@@ -608,7 +608,6 @@ export class Renderer {
     gl.uniform3fv(u.uShadowColor as WebGLUniformLocation, look.shadow);
     gl.uniform3fv(u.uInk as WebGLUniformLocation, look.ink);
     if (p === this.figure) {
-      gl.uniform3fv(u.uHot as WebGLUniformLocation, look.hot);
       gl.uniform3fv(u.uHotter as WebGLUniformLocation, look.hotter);
     }
   }
@@ -649,6 +648,8 @@ export class Renderer {
     bones: Float32Array;
     /** Heat left and right, pump left and right, for each muscle. */
     heat: Float32Array;
+    /** The colour of a worked muscle on this body. */
+    hot: Rgb;
     /** Colours of skin, shorts, top, shoes and soles, three numbers each. */
     zones: Float32Array;
     /** Colour of the neck: skin, or cloth under a headscarf. */
@@ -665,6 +666,7 @@ export class Renderer {
     this.bind(this.figure);
     gl.uniform4fv(fu.uBones as WebGLUniformLocation, o.bones);
     gl.uniform4fv(fu.uHeat as WebGLUniformLocation, o.heat);
+    gl.uniform3fv(fu.uHot as WebGLUniformLocation, o.hot);
     gl.uniform1f(fu.uSelect as WebGLUniformLocation, o.select);
     gl.uniform1f(fu.uGhost as WebGLUniformLocation, o.ghost);
     gl.uniform1f(fu.uMap as WebGLUniformLocation, o.map ? 1 : 0);

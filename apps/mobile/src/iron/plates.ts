@@ -7,7 +7,7 @@ export interface PlateSpec {
   /** Radius and thickness against the biggest plate's radius. */
   r: number;
   t: number;
-  /** Competition colours. Only equipment uses these, never a button or text (docs/UI.md, "Orange and ink"). */
+  /** Competition colours. Only equipment uses these, never a button or text (docs/UI.md, "Accent and ink"). */
   color: string;
 }
 

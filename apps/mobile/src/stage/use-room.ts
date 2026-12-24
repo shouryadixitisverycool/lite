@@ -17,7 +17,7 @@ export function useRoom(ground?: string): Room {
       shadow: mix(wall, dark ? "#000000" : c.primary, dark ? 0.7 : 0.2),
       ink: c.primary,
       hot: c.accent,
-      hotter: mix(c.accent, "#FFE08A", 0.45),
+      hotter: mix(c.accent, c.glow, 0.45),
     }),
     [c, dark, wall],
   );

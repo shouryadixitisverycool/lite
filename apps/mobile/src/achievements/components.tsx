@@ -10,10 +10,11 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { inkOn } from "@/ui/color-math";
 import { Haptic } from "@/ui/haptic";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import {
   type Amount,
   nameOf,
@@ -311,6 +312,7 @@ export function Moment({
   onClose: () => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const reduce = useReduceMotion();
@@ -379,14 +381,14 @@ export function Moment({
     .join(". ");
   return (
     <View style={styles.screen}>
-      <StatusBar style="dark" />
+      <StatusBar style={inkOn(c.accent) === "#000000" ? "dark" : "light"} />
       <ScrollView
         contentContainerStyle={[
           styles.momentScroll,
           { paddingTop: insets.top + 28 },
         ]}
       >
-        <Text role="heading" style={styles.onOrange} accessibilityRole="header">
+        <Text role="heading" style={styles.onAccent} accessibilityRole="header">
           Reached today
         </Text>
         <View style={[styles.stage, { width: size, height: size }]}>
@@ -461,7 +463,7 @@ export function Moment({
         >
           <Text style={styles.momentTitle}>{tierTitle(first, first.tier)}</Text>
           {detail !== "" && (
-            <Text style={[styles.onOrange, styles.centre]}>{detail}</Text>
+            <Text style={[styles.onAccent, styles.centre]}>{detail}</Text>
           )}
           {rest.length > 0 && (
             <View style={styles.extras}>
@@ -475,11 +477,11 @@ export function Moment({
                       look="moment"
                     />
                     <View style={styles.shrink}>
-                      <Text role="heading" style={styles.onOrange}>
+                      <Text role="heading" style={styles.onAccent}>
                         {tierTitle(r, r.tier)}
                       </Text>
                       {next && (
-                        <Text role="small" style={styles.onOrange}>
+                        <Text role="small" style={styles.onAccent}>
                           {next}
                         </Text>
                       )}
@@ -506,7 +508,7 @@ export function Moment({
   );
 }
 
-// `accent` is the app's orange. Every use of it for achievements is here.
+// Every use of the accent for achievements is here.
 const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   centre: { textAlign: "center" },
@@ -536,7 +538,7 @@ const useStyles = themedStyles((c) => ({
     borderColor: c.line,
   },
   screen: { flex: 1, backgroundColor: c.accent },
-  onOrange: { color: c.onAccent },
+  onAccent: { color: c.onAccent },
   momentScroll: {
     flexGrow: 1,
     alignItems: "center",
@@ -571,6 +573,6 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.onAccent,
   },
-  // White in both themes, because the screen is orange in both.
-  buttonText: { fontWeight: "600", color: "#FFFFFF" },
+  // `onAccent` is near black in some themes and near white in others.
+  buttonText: { fontWeight: "600", color: inkOn(c.onAccent) },
 }));

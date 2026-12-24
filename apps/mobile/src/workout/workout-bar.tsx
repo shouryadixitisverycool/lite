@@ -6,16 +6,20 @@ import {
   useContext,
   useEffect,
   useReducer,
+  useState,
 } from "react";
 import { View } from "react-native";
 import {
   SafeAreaInsetsContext,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { useBannerShown } from "@/data/app-store";
 import { durationLabel } from "@/friends/logic";
+import { useAppearance } from "@/ui/appearance";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
+import { TabRoom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import {
   type RunningWorkout,
@@ -23,6 +27,7 @@ import {
   useOpenWorkout,
   useStopwatchState,
 } from "./active-workout";
+import { FloatingBar, floatingRoom } from "./floating-bar";
 import { spokenTime, timeLabel } from "./stopwatch";
 
 /** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
@@ -42,6 +47,10 @@ export function useWindowBottomInset(): number {
  * screen. The bar sits under the screens rather than over them, so pinned
  * buttons stay clear, and the screens get no bottom inset, since the bar
  * carries it.
+ *
+ * With the One UI choice, a tab screen fills the whole height instead. The
+ * tabs and the in-progress bar float over it, and `TabRoom` tells it how much
+ * they cover.
  */
 export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const styles = useStyles();
@@ -49,20 +58,34 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { workout } = useActiveWorkout();
   const show = !!workout && !NO_BAR.has(pathname);
+  const oneUi = useAppearance().nav === "one-ui";
+  const tab = tabForPath(pathname);
+  const floats = oneUi && tab !== null;
+  const under = useBannerShown() ? 0 : insets.bottom;
+  const [measured, setMeasured] = useState<number | null>(null);
   return (
     <WindowBottomInset.Provider value={insets.bottom}>
       <View style={styles.flex}>
         <SafeAreaInsetsContext.Provider
-          value={show ? { ...insets, bottom: 0 } : insets}
+          value={show && !floats ? { ...insets, bottom: 0 } : insets}
         >
-          {children}
+          <TabRoom.Provider
+            value={oneUi ? (measured ?? floatingRoom(under)) : null}
+          >
+            {children}
+          </TabRoom.Provider>
         </SafeAreaInsetsContext.Provider>
+        {floats && (
+          <FloatingBar active={tab} bottomInset={under} onRoom={setMeasured}>
+            {show && <WorkoutBar workout={workout} bottomInset={0} floating />}
+          </FloatingBar>
+        )}
       </View>
-      {show && (
+      {show && !floats && (
         <WorkoutBar
           workout={workout}
           // On a tab screen the tab bar sits under the bar and carries the inset.
-          bottomInset={tabForPath(pathname) === null ? insets.bottom : 0}
+          bottomInset={tab === null ? insets.bottom : 0}
         />
       )}
     </WindowBottomInset.Provider>
@@ -73,9 +96,12 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
 export function WorkoutBar({
   workout,
   bottomInset,
+  floating = false,
 }: {
   workout: RunningWorkout;
   bottomInset: number;
+  /** A card over the screen, with the One UI tabs, rather than a strip under it. */
+  floating?: boolean;
 }) {
   const styles = useStyles();
   const openWorkout = useOpenWorkout();
@@ -138,6 +164,7 @@ export function WorkoutBar({
       testID="workout-bar"
       style={[
         styles.bar,
+        floating && styles.floating,
         inverted && styles.inverted,
         { paddingBottom: bottomInset },
       ]}
@@ -171,6 +198,12 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: c.surface,
     // Light mode needs the line to part the bar from a light screen; dark has the surface step.
     ...(dark ? {} : { borderTopWidth: 1, borderColor: c.line }),
+  },
+  floating: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: c.line,
+    boxShadow: `0 4px 16px rgba(0,0,0,${dark ? 0.5 : 0.16})`,
   },
   inverted: { backgroundColor: c.accent, borderColor: c.accent },
   row: {

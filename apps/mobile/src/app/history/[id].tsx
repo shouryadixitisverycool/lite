@@ -101,7 +101,7 @@ const noMenu = () => null;
  * hides it from friends, saves it as a routine or deletes it. `done=1` is the
  * screen right after Finish, which ends with Done instead of a back arrow and
  * has the menu beside the title. If the workout reached an achievement, the
- * orange moment comes first, once.
+ * accent moment comes first, once.
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
@@ -707,7 +707,7 @@ function Stat(props: { value: string; label: string }) {
   );
 }
 
-/** One exercise: its name, its note, then one row per logged set with an orange cell, the value, RPE and reactions. */
+/** One exercise: its name, its note, then one row per logged set with an accent cell, the value, RPE and reactions. */
 function ExerciseBlock({
   entry,
   name,
@@ -868,7 +868,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
-    // Every set on a finished workout is logged, so every cell is orange.
+    // Every set on a finished workout is logged, so every cell is accent.
     backgroundColor: c.accent,
   },
   cellArrow: { position: "absolute", top: 1, right: 0 },

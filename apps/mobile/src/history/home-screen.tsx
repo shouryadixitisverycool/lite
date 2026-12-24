@@ -4,7 +4,7 @@ import {
   readSelfHome,
   type SqlDatabase,
 } from "@lite/core";
-import { type Href, Stack, usePathname, useRouter } from "expo-router";
+import { type Href, Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -16,8 +16,9 @@ import { currentMonth, recapTitle } from "@/recap/logic";
 import { useRoutineActions } from "@/routines/actions";
 import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
+import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
-import { tabForPath } from "@/ui/tab-paths";
+import { useTabBottom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
 import { BoostLine } from "./boost-line";
@@ -48,8 +49,10 @@ export function HomeScreen({
   const app = useAppStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  // The tab bar under home keeps clear of the home indicator. It hides under the add-friend sheet.
-  const bottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  // The docked tab bar under home keeps clear of the home indicator. It hides under the add-friend sheet.
+  const bottom = useTabBottom();
+  // The One UI bar floats over the list, and its own button starts an empty workout.
+  const floating = useAppearance().nav === "one-ui";
   const read = useCallback(
     async (db: SqlDatabase, nowMs: number) => ({
       home: await readSelfHome(db, {
@@ -127,7 +130,12 @@ export function HomeScreen({
           onPress={() => router.push("/friends")}
         />
       </View>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scroll,
+          floating && { paddingBottom: bottom },
+        ]}
+      >
         {planned.length > 0 && (
           <View style={styles.plan}>
             {planned.map((r) => (
@@ -272,7 +280,7 @@ export function HomeScreen({
           ))
         )}
       </ScrollView>
-      {onStart ? (
+      {floating ? null : onStart ? (
         <View style={[styles.pinned, { paddingBottom: 16 + bottom }]}>
           <Button
             label="Start empty workout"

@@ -55,7 +55,7 @@ export function StreakLine({
 
 /**
  * Monday to Sunday: the day letters, then a 40 px cell per day with its date.
- * A trained day is an orange cell; today, before you train, is outlined.
+ * A trained day is an accent cell; today, before you train, is outlined.
  * Today's letter is `ink` SemiBold (spec call 26).
  */
 export function WeekStrip({ days }: { days: readonly WeekDay[] }) {

@@ -17,7 +17,7 @@ export const unstable_settings = { anchor: "index" };
 export default function RootLayout() {
   const c = useColors();
   const fontsReady = useAppFonts();
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+  const scheme = useColorScheme();
   useDocumentColorScheme(scheme, c.background);
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
@@ -41,7 +41,7 @@ export default function RootLayout() {
   if (!fontsReady) return null;
   return (
     <ThemeProvider value={theme}>
-      <StatusBar style="auto" />
+      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
         {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}

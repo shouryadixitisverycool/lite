@@ -34,6 +34,7 @@ import { useToday } from "@/routines/use-today";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Pressable } from "@/ui/pressable";
+import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 type SheetState =
@@ -54,6 +55,7 @@ type SheetState =
 export default function RoutinesScreen() {
   const styles = useStyles();
   const c = useColors();
+  const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
   const { data, error, refresh } = useRoutineList();
@@ -168,7 +170,10 @@ export default function RoutinesScreen() {
       {header}
       <Animated.ScrollView
         {...drag.scroll}
-        contentContainerStyle={styles.screen}
+        contentContainerStyle={[
+          styles.screen,
+          room > 0 && { paddingBottom: room },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

@@ -1,5 +1,7 @@
 import { useEffect } from "react";
-import { useColorScheme as useRNColorScheme } from "react-native";
+import { useColorScheme as useSystemScheme } from "react-native";
+import { useAppearance } from "./appearance";
+import type { Scheme } from "./palettes";
 
 // Read once on initial load so client-side route changes keep a ?theme=dark|light preview override.
 let initialThemeOverride: "light" | "dark" | null | undefined;
@@ -19,15 +21,16 @@ function getThemeOverride(): "light" | "dark" | null {
   return initialThemeOverride;
 }
 
-export function useColorScheme() {
-  const system = useRNColorScheme();
-  const override = getThemeOverride();
-  return override ?? system;
+/** Light or dark, from the Appearance screen or, by default, the system. */
+export function useColorScheme(): Scheme {
+  const system = useSystemScheme() === "dark" ? "dark" : "light";
+  const { mode } = useAppearance();
+  return getThemeOverride() ?? (mode === "system" ? system : mode);
 }
 
 /** Keeps the browser root background and scrollbars aligned with light/dark mode. */
 export function useDocumentColorScheme(
-  scheme: "light" | "dark",
+  scheme: Scheme,
   background: string,
 ): void {
   useEffect(() => {

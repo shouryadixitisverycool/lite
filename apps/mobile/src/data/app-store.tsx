@@ -45,6 +45,7 @@ import {
   startSync,
   updateBanner,
 } from "@/sync/sync-loop";
+import { useAppearance } from "@/ui/appearance";
 import { hideRestNotification } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
@@ -151,6 +152,10 @@ async function openAppStore(
 }
 
 const AppStoreContext = createContext<AppStore | null>(null);
+const BannerShown = createContext(false);
+
+/** True while the sync banner sits under the screens, where it carries the bottom inset for anything floating over them. */
+export const useBannerShown = () => use(BannerShown);
 
 /**
  * Opens the local database and the saved session at launch. With no session it
@@ -355,7 +360,7 @@ export function AppStoreProvider({
   if (!value) return null;
   return (
     <AppStoreContext value={value}>
-      {children}
+      <BannerShown value={banner?.app === app}>{children}</BannerShown>
       {banner?.app === app && <SyncBanner text={banner.text} />}
       {footer}
     </AppStoreContext>
@@ -379,8 +384,10 @@ async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
 function SyncBanner({ text }: { text: string }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  // Above the tab bar, the bar keeps clear of the home indicator instead.
-  const bottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  // Above the docked tab bar, that bar keeps clear of the home indicator instead.
+  const { nav } = useAppearance();
+  const docked = tabForPath(usePathname()) !== null && nav === "material";
+  const bottom = docked ? 0 : insets.bottom;
   return (
     <View
       style={[styles.banner, { paddingBottom: 12 + bottom }]}
