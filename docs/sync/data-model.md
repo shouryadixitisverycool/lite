@@ -125,7 +125,9 @@ For dumbbell curls you enter one dumbbell's weight and lift two. For one-arm lat
 
 Only volume uses `sides`. Weight and estimated 1RM stay per side, and reps show as entered.
 
-`core` sets `sides` on a new entry only to repeat an override. An entry from a routine or a copied workout takes the `sides` of the owner's latest entry for that exercise, and stays null if that was null. Copying a friend's workout never uses the friend's override, because it says how the friend logs. A cloned custom exercise does keep its `sides`, because that describes the exercise.
+A new entry gets `sides` only to repeat an override. An entry from a routine, a copied workout or the app's exercise picker takes the `sides` of the owner's latest entry for that exercise, and stays null if that was null. Copying a friend's workout never uses the friend's override, because it says how the friend logs. A cloned custom exercise does keep its `sides`, because that describes the exercise.
+
+When you pick a value in the app, it stores null if the value is the exercise's current default, and `1` or `2` if it isn't. So an entry on the default follows a later correction of that default, and the next workout has no override to repeat.
 
 The server stores `sides` and sends it to the owner's devices and to friends. It doesn't have the library, so it can't resolve a null and never computes volume. Routines have no `sides`: a `sides` key inside a routine's `exercises` is `invalid`.
 

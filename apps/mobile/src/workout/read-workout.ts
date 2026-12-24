@@ -1,4 +1,4 @@
-import type { SqlDatabase, Uuid } from "@lite/core";
+import type { Sides, SqlDatabase, Uuid } from "@lite/core";
 import { readLastTime } from "./last-time";
 import type { SetTime, WeightReps } from "./logic";
 
@@ -19,6 +19,8 @@ export interface EntryView {
   notes: string | null;
   /** The note that stays with the exercise. */
   lastingNote: string | null;
+  /** Its own override. Null follows the exercise's default. */
+  sides: Sides | null;
   sets: SetRow[];
   lastTime: (WeightReps & SetTime)[];
   /** Every weight used for this exercise, in grams, so each has a place on the 3D shelf. */
@@ -76,8 +78,9 @@ export async function readActiveWorkout(
     restSeconds: number | null;
     notes: string | null;
     lastingNote: string | null;
+    sides: Sides | null;
   }>(
-    `SELECT e.id, e.exercise_id AS exerciseId, e.rest_seconds AS restSeconds, e.notes, n.text AS lastingNote
+    `SELECT e.id, e.exercise_id AS exerciseId, e.rest_seconds AS restSeconds, e.notes, e.sides, n.text AS lastingNote
      FROM exercise_entries e
      LEFT JOIN exercise_notes n ON n.owner_id = ? AND n.exercise_id = e.exercise_id
      WHERE e.workout_id = ? ORDER BY e.position, e.id`,

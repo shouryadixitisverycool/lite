@@ -42,12 +42,12 @@ async function setup() {
     writeLocal(app as never, fn);
   const read = () => store.read((d) => readExerciseCatalog(d, ME));
   const outbox = () => store.transaction((tx) => tx.listOutbox());
-  return { store, writer, actions, write, read, outbox, triggers };
+  return { db, store, writer, actions, write, read, outbox, triggers };
 }
 
 describe("custom exercises", () => {
   it("creates, edits and archives through the writer, queueing a sync op for each", async () => {
-    const { writer, write, read, outbox, triggers } = await setup();
+    const { db, writer, write, read, outbox, triggers } = await setup();
     const id = nextId();
     const draft = toggleMuscle(
       { ...emptyDraft(), equipment: "bands" },
@@ -82,7 +82,7 @@ describe("custom exercises", () => {
     const before = (await outbox()).length;
     await write((tx) =>
       updateCustomExercise(
-        writer,
+        { writer, db, ownerId: ME },
         tx,
         id,
         draftFrom(existing),
@@ -94,7 +94,7 @@ describe("custom exercises", () => {
 
     await write((tx) =>
       updateCustomExercise(
-        writer,
+        { writer, db, ownerId: ME },
         tx,
         id,
         draftFrom(existing),
@@ -120,7 +120,7 @@ describe("custom exercises", () => {
   });
 
   it("never patches kind", async () => {
-    const { writer, write, read } = await setup();
+    const { db, writer, write, read } = await setup();
     const id = nextId();
     await write((tx) =>
       createCustomExercise(writer, tx, id, emptyDraft(), "Plank"),
@@ -129,7 +129,7 @@ describe("custom exercises", () => {
     if (!existing) throw new Error("missing");
     await write((tx) =>
       updateCustomExercise(
-        writer,
+        { writer, db, ownerId: ME },
         tx,
         id,
         draftFrom(existing),
@@ -141,7 +141,7 @@ describe("custom exercises", () => {
   });
 
   it("keeps another phone's changes that synced in while the form was open", async () => {
-    const { store, writer, write, read, outbox } = await setup();
+    const { db, store, writer, write, read, outbox } = await setup();
     const id = nextId();
     await write((tx) =>
       createCustomExercise(
@@ -176,7 +176,7 @@ describe("custom exercises", () => {
     // The user only renamed it.
     await write((tx) =>
       updateCustomExercise(
-        writer,
+        { writer, db, ownerId: ME },
         tx,
         id,
         baseline,

@@ -3,7 +3,9 @@ import {
   discardWorkout,
   removeExerciseEntry,
   reorderExerciseEntries,
+  resolveDefaultSides,
   type SetType,
+  type Sides,
   type SyncStoreTx,
   setSetType,
   setWorkoutPrivate,
@@ -58,6 +60,30 @@ export function workoutEdits(app: App) {
     /** The note that stays with the exercise. Blank clears it. */
     lastingNote: (tx: SyncStoreTx, exerciseId: Uuid, text: string) =>
       writer.setExerciseNote(tx, exerciseId, cleanNotes(text)),
+    /**
+     * Counts an entry's volume once or for both sides, and recomputes PRs here
+     * and in later workouts. The exercise's own default is stored as null, so
+     * the entry follows that default if it's ever corrected, and the next
+     * workout has no override to repeat. Anything else is stored as picked.
+     *
+     * The default is read in the transaction, because sync may have changed it
+     * since the screen drew. An entry that's gone changes nothing.
+     */
+    setSides: async (tx: SyncStoreTx, entryId: Uuid, sides: Sides) => {
+      const entry = await tx.getEntry(entryId);
+      if (!entry) return;
+      const custom = await tx.getCustomExercise(entry.exerciseId);
+      const byDefault = resolveDefaultSides(
+        entry.exerciseId,
+        custom ? [custom] : [],
+      );
+      await updateExerciseEntryMeta(tx, writer, {
+        ownerId,
+        entryId,
+        sides: sides === byDefault ? null : sides,
+        db,
+      });
+    },
     deleteSet: (tx: SyncStoreTx, setId: Uuid) =>
       deleteSet(tx, writer, db, { ownerId, setId }),
     setType: (tx: SyncStoreTx, setId: Uuid, type: SetType) =>
