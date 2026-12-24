@@ -137,7 +137,11 @@ describe("resolveEffectiveSides & setVolumeG", () => {
       weightG: number | null,
       reps: number | null,
       sides: Sides,
-    ) => setVolumeG({ ...EVEN_SET, weightG, reps }, sides);
+    ) =>
+      setVolumeG(
+        { ...EVEN_SET, weightG, reps, completedAt: "2026-12-20T09:00:00.000Z" },
+        sides,
+      );
     expect(volumeG(10_000, 12, 2)).toBe(240_000);
     expect(volumeG(10_000, 12, 1)).toBe(120_000);
     expect(volumeG(null, 12, 2)).toBe(0);

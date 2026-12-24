@@ -69,7 +69,10 @@ const LABELS: Record<string, string> = {
   duration: "Time",
 };
 
-/** The best of each metric over logged sets, as core's detector counts them. `sides` is the entry's `effectiveSides` and only counts toward volume. */
+/**
+ * The best of each metric over logged sets, as core's detector counts them.
+ * `sides` is the entry's `effectiveSides` and only counts toward volume.
+ */
 export function bestsOf(
   sets: readonly Parameters<typeof setPrMetrics>[0][],
   sides: Sides,

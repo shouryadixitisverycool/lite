@@ -147,9 +147,9 @@ The side logged first gets the old fields because apps older than version 5 read
 
 So logging the right side first writes `side: "right"` and swaps the numbers. Unticking the first side while the other is done swaps them too. A swap writes all seven fields.
 
-A set can still end up with `otherCompletedAt` and no `completedAt`. An old app's untick clears only the field it knows, and one phone can untick a side while another logs the other. Readers take it as "the other side is done".
+A set can still end up with `otherCompletedAt` and no `completedAt`. An old app's untick clears only the field it knows, and one phone can untick a side while another logs the other. Records count it as "the other side is done". Totals and history leave the set out until it's repaired.
 
-A pull repairs such a set by swapping it, and so does the server's copy that comes with a refused push. For your own set the swap is an ordinary edit and goes to the server. If it stayed on the phone, the next edit of one field would land on the wrong side. Two phones that repair the same set write the same values. A friend's set is only swapped in the local copy. If the server refuses the swap, the phone doesn't try again until a pull brings the set. The repair doesn't recount `prKinds`, because [pulled data never does](#set), so a record the remaining side holds stays off until the next recount.
+A pull repairs such a set by swapping it, and so does the server's copy that comes with a refused push. For your own set the swap is an ordinary edit and goes to the server. If it stayed on the phone, the next edit of one field would land on the wrong side. Two phones that repair the same set write the same values. A friend's set is only swapped in the local copy. If the server has refused a change to the set, which can be the swap itself, the phone waits until a pull brings the set. The repair doesn't recount `prKinds`, because [pulled data never does](#set), so a record the remaining side holds stays off until the next recount.
 
 The server checks each field on its own and doesn't check that they fit together. A push can carry them in two ops, and either can arrive first or change on another device in between. Friends get `otherWeightG` and `otherReps` only when `otherCompletedAt` is set, because until then they're a plan.
 
@@ -159,7 +159,8 @@ What a split set counts as:
 
 - It's one set. Its volume is both sides added up, each weight times reps. The entry's `sides` doesn't multiply it, because both are already there.
 - Weight, reps and estimated max come from the better side. That goes for records, best sets, comparisons and the set shown with a reaction.
-- A volume record compares both sides with both sides once a split set is involved. Splitting the same work isn't a record. An even set counts on both sides here even on a ×1 exercise, and a set with only one side counts that side. So an even 20 kg × 8 after a left only 20 kg × 8 is a record.
+- A volume record compares both sides with both sides once a split set is involved, and for every set of an exercise that has a split set in that workout, logged or not. Splitting the same work isn't a record. An even set counts on both sides here even on a ×1 exercise, and a set with only one side counts that side. So an even 20 kg × 8 after a left only 20 kg × 8 is a record.
+- Drop sets, timed sets and distance sets stay even.
 - A side that isn't logged is a plan and counts for nothing.
 - Finishing a workout turns a set with one side done into `leftOnly` or `rightOnly`, and deletes a set with neither.
 

@@ -54,10 +54,7 @@ export function resolveEffectiveSides(
  * reps are both positive. A split set is what its logged sides add up to, and
  * `sides` doesn't multiply it. Doesn't check whether the set is completed.
  */
-export function setVolumeG(
-  set: Omit<SplitFields, "completedAt">,
-  sides: Sides,
-): number {
+export function setVolumeG(set: SplitFields, sides: Sides): number {
   let volume = 0;
   for (const { weightG, reps } of liftsOf(set)) {
     if (weightG !== null && weightG > 0 && reps !== null && reps > 0)

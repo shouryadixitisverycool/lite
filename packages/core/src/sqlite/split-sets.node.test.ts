@@ -21,6 +21,7 @@ import {
   readSelfHome,
   readSelfWorkoutDetail,
   recomputeAllPrs,
+  SetStaysEvenError,
   SideLoggedError,
   SideMissingError,
   type Sides,
@@ -272,6 +273,7 @@ describe("a split set in volume and history", () => {
     expect(profile?.topExercisePrs[0]).toMatchObject({
       weightG: 22_500,
       reps: 8,
+      achievedAt: at(18, 2),
     });
     const compare = await readFriendCompare(db, {
       selfId: SAM,
@@ -323,6 +325,99 @@ describe("records with split sets", () => {
       expect(await kinds(store, same.workoutId)).toEqual([[]]);
       expect(await kinds(store, more.workoutId)).toEqual([
         ["oneRm", "volume", "reps"],
+      ]);
+    });
+  });
+
+  it("gives an even set no volume record for a split after it", async () => {
+    await onBothStores(async (store, db) => {
+      await log(store, sam, 1, LUNGE, [[[20_000, 10]]]);
+      const heavier = { ...PLANNED, reps: 11 };
+      const w = await log(
+        store,
+        sam,
+        2,
+        LUNGE,
+        [[[20_000, 8]], PLANNED, { ...heavier, completedAt: at(2, 20) }],
+        { open: true },
+      );
+      await store.transaction((tx) =>
+        chooseSetSides(tx, sam, db, {
+          ownerId: SAM,
+          setId: w.setIds[1] as Uuid,
+          choice: "both",
+        }),
+      );
+      // Its 160 kg counts as 320 now, and last time's 200 as 400.
+      const expected = [[], [], ["oneRm", "volume", "reps"]];
+      expect(await kinds(store, w.workoutId)).toEqual(expected);
+      expect(await recompute(store)).toBe(0);
+      const left = {
+        ownerId: SAM,
+        setId: w.setIds[1] as Uuid,
+        side: "left" as const,
+        completedAt: at(2, 30),
+      };
+      await store.transaction((tx) =>
+        completeSetReturningPrs(tx, sam, db, left),
+      );
+      expect(await kinds(store, w.workoutId)).toEqual(expected);
+      expect(await recompute(store)).toBe(0);
+    });
+  });
+
+  it("recounts the logged sets when a split leaves the entry at x2", async () => {
+    await onBothStores(async (store, db) => {
+      await log(store, sam, 1, LUNGE, [[[20_000, 10]]]);
+      const w = await log(store, sam, 2, LUNGE, [[[20_000, 8]], PLANNED], {
+        open: true,
+        sides: 2,
+      });
+      await recompute(store);
+      expect(await kinds(store, w.workoutId)).toEqual([["volume"], []]);
+      await store.transaction((tx) =>
+        chooseSetSides(tx, sam, db, {
+          ownerId: SAM,
+          setId: w.setIds[1] as Uuid,
+          choice: "both",
+        }),
+      );
+      expect(await kinds(store, w.workoutId)).toEqual([[], []]);
+      expect(await recompute(store)).toBe(0);
+    });
+  });
+
+  it("goes by the logged side of a row that isn't swapped yet", async () => {
+    await onBothStores(async (store, db) => {
+      await log(store, sam, 1, CURL, [[[17_000, 6]]]);
+      const old = await log(store, sam, 2, CURL, [
+        {
+          ...fieldsOf(
+            [
+              [30_000, 8],
+              [18_000, 7],
+            ],
+            2,
+            1,
+          ),
+          completedAt: null,
+        },
+      ]);
+      const next = await log(store, sam, 3, CURL, [PLANNED], { open: true });
+      const done = await store.transaction((tx) =>
+        completeSetReturningPrs(tx, sam, db, {
+          ownerId: SAM,
+          setId: next.setIds[0] as Uuid,
+          completedAt: at(3, 1),
+        }),
+      );
+      const all = ["weight", "oneRm", "volume", "reps"];
+      expect(done.earnedPrKinds).toEqual(all);
+      await recompute(store);
+      expect(await kinds(store, next.workoutId)).toEqual([all]);
+      // 126 kg on one side isn't more than 102 kg on both.
+      expect(await kinds(store, old.workoutId)).toEqual([
+        ["weight", "oneRm", "reps"],
       ]);
     });
   });
@@ -425,6 +520,68 @@ describe("chooseSetSides", () => {
         null,
         null,
       ]);
+    });
+  });
+});
+
+describe("sets that stay even", () => {
+  const choose = (
+    store: SyncStore,
+    db: SqlDatabase | null,
+    setId: Uuid | undefined,
+    choice: "both" | "leftOnly" | "even",
+  ) =>
+    store.transaction((tx) =>
+      chooseSetSides(tx, sam, db, {
+        ownerId: SAM,
+        setId: setId as Uuid,
+        choice,
+      }),
+    );
+
+  it("splits past a drop and refuses to split one", async () => {
+    await onBothStores(async (store, db) => {
+      const w = await log(store, sam, 5, CURL, [PLANNED, PLANNED, PLANNED], {
+        open: true,
+      });
+      await store.transaction((tx) =>
+        sam.patchSet(tx, w.setIds[1] as Uuid, { type: "drop" }),
+      );
+      await choose(store, db, w.setIds[0], "both");
+      expect((await setsOf(store, w.workoutId)).map((s) => s.side)).toEqual([
+        "left",
+        null,
+        "left",
+      ]);
+      await expect(choose(store, db, w.setIds[1], "both")).rejects.toThrow(
+        SetStaysEvenError,
+      );
+      await choose(store, db, w.setIds[1], "even");
+    });
+  });
+
+  it("refuses to split a timed or distance set", async () => {
+    await onBothStores(async (store, db) => {
+      const custom = nextId();
+      await store.transaction((tx) =>
+        sam.createCustomExercise(tx, custom, {
+          name: "Sled push",
+          kind: "distanceDuration",
+          equipment: "other",
+          primaryMuscles: ["quadriceps"],
+          secondaryMuscles: [],
+        } as never),
+      );
+      for (const exerciseId of [libraryExerciseId("Plank"), custom]) {
+        const w = await log(store, sam, 5, exerciseId, [PLANNED], {
+          open: true,
+        });
+        for (const choice of ["both", "leftOnly"] as const)
+          await expect(choose(store, db, w.setIds[0], choice)).rejects.toThrow(
+            SetStaysEvenError,
+          );
+        expect((await setsOf(store, w.workoutId))[0]?.side).toBeNull();
+      }
     });
   });
 });
@@ -579,7 +736,7 @@ describe("starting split again", () => {
             supersetGroup: null,
             restSeconds: null,
             notes: null,
-            sets: [set],
+            sets: [set, { ...set, type: "drop" as const }],
           },
           {
             exerciseId: LUNGE,
@@ -605,9 +762,9 @@ describe("starting split again", () => {
       tx.listEntriesByWorkout(workoutId),
     );
     const curl = byEntry.find((e) => e.exerciseId === CURL);
-    expect(sets.find((s) => s.entryId === curl?.id)).toMatchObject(
-      planned([22_500, 5], [22_500, 5]),
-    );
+    const curls = sets.filter((s) => s.entryId === curl?.id);
+    expect(curls[0]).toMatchObject(planned([22_500, 5], [22_500, 5]));
+    expect(curls[1]).toMatchObject({ type: "drop", side: null });
     expect(sets.find((s) => s.entryId !== curl?.id)?.side).toBeNull();
     // The planned sets aren't logged, so they don't change the answer.
     expect(await wasSplit()).toBe(true);

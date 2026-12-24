@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { setVolumeG } from "../library/sides.ts";
 import type { SetPatch } from "../protocol/types.ts";
 import { EVEN_SET } from "../sync/store.ts";
 import {
@@ -247,6 +248,18 @@ describe("numbers of a logged set", () => {
     const set = split({ completedAt: at(1), otherReps: 12 });
     expect(setReps(set)).toBe(8);
     expect(betterLift(set)).toEqual({ weightG: 20_000, reps: 8 });
+  });
+
+  it("ignores an open first side in a row that isn't swapped yet", () => {
+    const set = split({
+      weightG: 30_000,
+      otherWeightG: 18_000,
+      otherReps: 7,
+      otherCompletedAt: at(2),
+    });
+    expect(betterLift(set)).toEqual({ weightG: 18_000, reps: 7 });
+    expect(setReps(set)).toBe(7);
+    expect(setVolumeG(set, 2)).toBe(126_000);
   });
 
   it("takes the better side once both are done", () => {

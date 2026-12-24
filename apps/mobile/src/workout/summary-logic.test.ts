@@ -52,6 +52,7 @@ describe("labels", () => {
 
 const lift = (weightG: number | null, reps: number | null) => ({
   ...EVEN_SET,
+  completedAt: "2026-12-20T09:00:00.000Z",
   weightG,
   reps,
   durationS: null,

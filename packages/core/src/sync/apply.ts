@@ -1546,7 +1546,8 @@ export async function applyPushResponseInTx(
       options.protocolVersion,
     );
     // The next push sends the repair at once. If the server refuses that too, the
-    // set is marked by now, and repairing it again would go on forever.
+    // set is marked by now, and repairing it again would go on forever. So any
+    // set with a refused change waits for a pull.
     const repair: SetRepair | undefined =
       selfUserId === null
         ? undefined

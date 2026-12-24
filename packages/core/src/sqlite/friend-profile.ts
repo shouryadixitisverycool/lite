@@ -17,7 +17,7 @@ import {
   selectFriendActivity,
 } from "../sync/activity.ts";
 import type { StoredWorkout } from "../sync/store.ts";
-import { betterLift } from "../workout/split-sets.ts";
+import { betterLift, lastLoggedAt } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
 import {
   type FriendPrSet,
@@ -41,7 +41,16 @@ import {
   splitFieldsOf,
   workoutCodec,
 } from "./rows.ts";
-import { BEST_LIFT_KEY_SQL, readFinishedSetTotals } from "./volume.ts";
+import {
+  BEST_LIFT_KEY_SQL,
+  LAST_LOGGED_MS_SQL,
+  OTHER_SIDE_DONE_SQL,
+  readFinishedSetTotals,
+} from "./volume.ts";
+
+/** When a set was last logged, in ms, or NULL when an even set's time can't be parsed. */
+const SET_DONE_MS_SQL = `(CASE WHEN ${OTHER_SIDE_DONE_SQL}
+  THEN ${LAST_LOGGED_MS_SQL} ELSE s.completed_at_ms END)`;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // 1970-01-05 (UTC day index 4) was a Monday, so subtracting 4 aligns every
@@ -437,10 +446,10 @@ async function readTopExerciseTimes(
          printf(
            '%012d:%d:%013d:%s',
            s.duration_s,
-           CASE WHEN s.completed_at_ms IS NULL THEN 0 ELSE 1 END,
+           CASE WHEN ${SET_DONE_MS_SQL} IS NULL THEN 0 ELSE 1 END,
            CASE
-             WHEN s.completed_at_ms IS NULL THEN 0
-             ELSE 9999999999999 - MAX(0, MIN(9999999999999, s.completed_at_ms))
+             WHEN ${SET_DONE_MS_SQL} IS NULL THEN 0
+             ELSE 9999999999999 - MAX(0, MIN(9999999999999, ${SET_DONE_MS_SQL}))
            END,
            s.id
          )
@@ -686,7 +695,8 @@ export async function readFriendProfile(
 
   const topExercisePrs: FriendExercisePr[] = topPrRows.map((row) => {
     const exerciseId = String(row.exercise_id);
-    const lift = betterLift(splitFieldsOf(row));
+    const set = splitFieldsOf(row);
+    const lift = betterLift(set);
     const weightG = Number(lift.weightG);
     const reps = Number(lift.reps);
     return {
@@ -697,7 +707,7 @@ export async function readFriendProfile(
       estimated1RmG: Math.round(epley1RM(weightG, reps)),
       workoutId: String(row.workout_id),
       setId: String(row.set_id),
-      achievedAt: String(row.completed_at),
+      achievedAt: String(lastLoggedAt(set)),
     };
   });
   const topExerciseTimes: FriendExerciseTime[] = topTimeRows.map((row) => {

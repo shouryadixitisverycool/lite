@@ -140,7 +140,7 @@ export interface PatchSetAndRecomputeExercisePrsOptions {
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
 }
 
-type SetMetricInput = Omit<SplitFields, "completedAt"> &
+type SetMetricInput = SplitFields &
   Pick<StoredWorkoutSet, "durationS" | "distanceM">;
 
 /**
@@ -238,15 +238,21 @@ export function mergeMetricsIntoBest(
 }
 
 /**
- * The records `metrics` sets over `bestPrior`, in canonical order. Once either
- * has a split set, volume compares both sides with both sides.
+ * The records `metrics` sets over `bestPrior`, in canonical order. Volume
+ * compares both sides with both sides once either has a split set, or when
+ * `splitWorkout` says the workout has one for this exercise, logged or not. The
+ * first split turns a x1 entry to x2, and without that rule the even sets
+ * before it would count double against last time and earn a record.
  */
 export function computePrKindsFromMetrics(
   metrics: ExercisePrBests,
   bestPrior: ExercisePrBests,
+  splitWorkout: boolean,
 ): PrKind[] {
   const volume =
-    metrics.hasSplitSet || bestPrior.hasSplitSet ? "bothSidesVolume" : "volume";
+    splitWorkout || metrics.hasSplitSet || bestPrior.hasSplitSet
+      ? "bothSidesVolume"
+      : "volume";
   const prs: PrKind[] = [];
   for (const kind of PR_KIND_ORDER) {
     const measure = kind === "volume" ? volume : kind;
@@ -395,6 +401,8 @@ async function loadWorkoutExerciseSets(
 ): Promise<{
   eligible: Array<{ set: StoredWorkoutSet; entry: StoredExerciseEntry }>;
   ineligible: StoredWorkoutSet[];
+  /** True when any of the sets is split, logged or not. */
+  splitWorkout: boolean;
 }> {
   const entries = await tx.listEntriesByWorkout(workoutId);
   const matchingEntries = entries.filter((e) => e.exerciseId === exerciseId);
@@ -403,6 +411,7 @@ async function loadWorkoutExerciseSets(
     entry: StoredExerciseEntry;
   }> = [];
   const ineligible: StoredWorkoutSet[] = [];
+  let splitWorkout = false;
 
   for (const entry of matchingEntries) {
     const sets = await tx.listSetsByEntry(entry.id);
@@ -410,6 +419,7 @@ async function loadWorkoutExerciseSets(
       const set =
         overrideSet && rawSet.id === overrideSet.id ? overrideSet : rawSet;
       if (set.ownerId !== ownerId) continue;
+      splitWorkout ||= isSplit(set);
       if (!isPrEligible(set)) {
         ineligible.push(set);
       } else {
@@ -418,7 +428,7 @@ async function loadWorkoutExerciseSets(
     }
   }
 
-  return { eligible, ineligible };
+  return { eligible, ineligible, splitWorkout };
 }
 
 /**
@@ -476,12 +486,8 @@ async function recomputeLaterExerciseWorkouts(
     const groupBest = emptyExercisePrBests();
 
     for (const workout of group) {
-      const { eligible, ineligible } = await loadWorkoutExerciseSets(
-        tx,
-        ownerId,
-        workout.id,
-        exerciseId,
-      );
+      const { eligible, ineligible, splitWorkout } =
+        await loadWorkoutExerciseSets(tx, ownerId, workout.id, exerciseId);
       for (const set of ineligible) {
         if (!samePrKinds(set.prKinds, [])) {
           await writer.patchSet(tx, set.id, { prKinds: [] });
@@ -496,7 +502,11 @@ async function recomputeLaterExerciseWorkouts(
       const runningBest = cloneBestMetrics(committedBest);
       for (const { set, entry } of eligible) {
         const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
-        const expected = computePrKindsFromMetrics(metrics, runningBest);
+        const expected = computePrKindsFromMetrics(
+          metrics,
+          runningBest,
+          splitWorkout,
+        );
         mergeMetricsIntoBest(runningBest, metrics);
         mergeMetricsIntoBest(groupBest, metrics);
         if (!samePrKinds(set.prKinds, expected)) {
@@ -531,6 +541,7 @@ export async function detectPrKindsWithPriorBest(
   const targetMetrics = setPrMetrics(set, entry.sides ?? defaultSides);
 
   const bestPrior = cloneBestMetrics(priorWorkoutBest);
+  let splitWorkout = isSplit(set);
   const workoutEntries = await tx.listEntriesByWorkout(set.workoutId);
   const matchingEntries = workoutEntries.filter(
     (e) => e.exerciseId === entry.exerciseId,
@@ -541,6 +552,7 @@ export async function detectPrKindsWithPriorBest(
     for (const candidate of sets) {
       if (candidate.id === set.id) continue;
       if (candidate.ownerId !== set.ownerId) continue;
+      splitWorkout ||= isSplit(candidate);
       if (!isPrEligible(candidate)) continue;
       if (compareSameWorkoutSets(candidate, matchingEntry, set, entry) >= 0) {
         continue;
@@ -552,7 +564,7 @@ export async function detectPrKindsWithPriorBest(
     }
   }
 
-  return computePrKindsFromMetrics(targetMetrics, bestPrior);
+  return computePrKindsFromMetrics(targetMetrics, bestPrior, splitWorkout);
 }
 
 /**
@@ -634,7 +646,7 @@ export async function recomputeWorkoutExercisePrs(
   const workout = await tx.getWorkout(workoutId);
   if (!workout || workout.ownerId !== ownerId) return 0;
 
-  const { eligible, ineligible } = await loadWorkoutExerciseSets(
+  const { eligible, ineligible, splitWorkout } = await loadWorkoutExerciseSets(
     tx,
     ownerId,
     workoutId,
@@ -669,7 +681,11 @@ export async function recomputeWorkoutExercisePrs(
 
   for (const { set, entry } of eligible) {
     const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
-    const expected = computePrKindsFromMetrics(metrics, priorBest);
+    const expected = computePrKindsFromMetrics(
+      metrics,
+      priorBest,
+      splitWorkout,
+    );
     mergeMetricsIntoBest(priorBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
       await writer.patchSet(tx, set.id, { prKinds: expected });
@@ -696,7 +712,7 @@ export async function recomputeExercisePrsFromWorkout(
   const workout = await tx.getWorkout(workoutId);
   if (!workout || workout.ownerId !== ownerId) return 0;
 
-  const { eligible, ineligible } = await loadWorkoutExerciseSets(
+  const { eligible, ineligible, splitWorkout } = await loadWorkoutExerciseSets(
     tx,
     ownerId,
     workoutId,
@@ -745,7 +761,11 @@ export async function recomputeExercisePrsFromWorkout(
   );
   for (const { set, entry } of eligible) {
     const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
-    const expected = computePrKindsFromMetrics(metrics, runningBest);
+    const expected = computePrKindsFromMetrics(
+      metrics,
+      runningBest,
+      splitWorkout,
+    );
     mergeMetricsIntoBest(runningBest, metrics);
     if (!samePrKinds(set.prKinds, expected)) {
       await writer.patchSet(tx, set.id, { prKinds: expected });
@@ -914,21 +934,22 @@ export async function patchSetAndRecomputeExercisePrs(
 
   const loadFrom =
     options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
-  const [{ eligible, ineligible }, otherWorkouts] = await Promise.all([
-    loadWorkoutExerciseSets(
-      tx,
-      set.ownerId,
-      workout.id,
-      entry.exerciseId,
-      updatedSet,
-    ),
-    loadFrom(tx, {
-      ownerId: set.ownerId,
-      exerciseId: entry.exerciseId,
-      fromStartedAt: workout.startedAt,
-      excludeWorkoutId: workout.id,
-    }),
-  ]);
+  const [{ eligible, ineligible, splitWorkout }, otherWorkouts] =
+    await Promise.all([
+      loadWorkoutExerciseSets(
+        tx,
+        set.ownerId,
+        workout.id,
+        entry.exerciseId,
+        updatedSet,
+      ),
+      loadFrom(tx, {
+        ownerId: set.ownerId,
+        exerciseId: entry.exerciseId,
+        fromStartedAt: workout.startedAt,
+        excludeWorkoutId: workout.id,
+      }),
+    ]);
 
   const sameStartSiblings: StoredWorkout[] = [];
   const laterWorkouts: StoredWorkout[] = [];
@@ -976,7 +997,11 @@ export async function patchSetAndRecomputeExercisePrs(
 
   for (const { set: current, entry: currentEntry } of eligible) {
     const metrics = setPrMetrics(current, currentEntry.sides ?? defaultSides);
-    const expected = computePrKindsFromMetrics(metrics, runningBest);
+    const expected = computePrKindsFromMetrics(
+      metrics,
+      runningBest,
+      splitWorkout,
+    );
     mergeMetricsIntoBest(runningBest, metrics);
     if (current.id === set.id) {
       updatedSetPrKinds = expected;
@@ -1060,6 +1085,7 @@ export async function recomputeAllPrs(
         entries.map((e) => [e.id, e]),
       );
 
+      const splitExercises = new Set<Uuid>();
       const eligibleByExercise = new Map<
         Uuid,
         Array<{ set: StoredWorkoutSet; entry: StoredExerciseEntry }>
@@ -1068,6 +1094,7 @@ export async function recomputeAllPrs(
       for (const set of sets) {
         if (set.ownerId !== ownerId) continue;
         const entry = entryById.get(set.entryId);
+        if (entry && isSplit(set)) splitExercises.add(entry.exerciseId);
         if (!isPrEligible(set) || !entry) {
           if (!samePrKinds(set.prKinds, [])) {
             await writer.patchSet(tx, set.id, { prKinds: [] });
@@ -1084,6 +1111,7 @@ export async function recomputeAllPrs(
       }
 
       for (const [exerciseId, items] of eligibleByExercise) {
+        const splitWorkout = splitExercises.has(exerciseId);
         let defaultSides = defaultSidesByExercise.get(exerciseId);
         if (defaultSides === undefined) {
           defaultSides = await loadDefaultSides(tx, exerciseId);
@@ -1103,7 +1131,11 @@ export async function recomputeAllPrs(
 
         for (const { set, entry } of items) {
           const metrics = setPrMetrics(set, entry.sides ?? defaultSides);
-          const expected = computePrKindsFromMetrics(metrics, runningBest);
+          const expected = computePrKindsFromMetrics(
+            metrics,
+            runningBest,
+            splitWorkout,
+          );
           mergeMetricsIntoBest(runningBest, metrics);
           mergeMetricsIntoBest(groupBest, metrics);
           if (!samePrKinds(set.prKinds, expected)) {

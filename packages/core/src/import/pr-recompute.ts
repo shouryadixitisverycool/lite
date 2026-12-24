@@ -23,6 +23,7 @@ import {
 } from "../workout/pr-detection.ts";
 import {
   isAnySideLogged,
+  isSplit,
   lastLoggedAt,
   type SplitFields,
 } from "../workout/split-sets.ts";
@@ -391,10 +392,16 @@ export function createSqliteHevyPrRecompute(
 
           workout.eligible.sort(compareSameWorkoutItems);
           const runningBest: ExercisePrBests = { ...committedBest };
+          const splitWorkout =
+            workout.eligible.some(isSplit) || workout.ineligible.some(isSplit);
 
           for (const set of workout.eligible) {
             const metrics = setPrMetrics(set, set.entrySides ?? defaultSides);
-            const expected = computePrKindsFromMetrics(metrics, runningBest);
+            const expected = computePrKindsFromMetrics(
+              metrics,
+              runningBest,
+              splitWorkout,
+            );
             mergeMetricsIntoBest(runningBest, metrics);
             mergeMetricsIntoBest(groupBest, metrics);
             if (!samePrKinds(set.prKinds, expected)) {

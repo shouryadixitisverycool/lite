@@ -55,6 +55,14 @@ export class SideNotFoundError extends Error {
   }
 }
 
+/** Thrown when a change would give sides to a drop set, or to one that isn't counted in reps. */
+export class SetStaysEvenError extends Error {
+  constructor() {
+    super("This set can't have sides");
+    this.name = "SetStaysEvenError";
+  }
+}
+
 /** Throws unless `side` is one to log or untick on this set: null for an even set, a side it has for a split one. */
 export function assertSideOf(
   set: Pick<SplitFields, "side">,
@@ -189,19 +197,20 @@ export function lastLoggedSide(set: SplitFields): SideName | null {
 }
 
 /**
- * The lifts a set stands for once it's logged: one, or two when both sides are
- * done. An open side's numbers are a plan, so they're left out.
+ * The lifts a set stands for: one, or two when both sides are done. An open
+ * side's numbers are a plan, so they're left out, even when it's the first one
+ * and `settleSides` hasn't swapped the row yet. A set with nothing logged gives
+ * its first numbers.
  */
-export function liftsOf(
-  set: Omit<SplitFields, "completedAt">,
-): [SideLift] | [SideLift, SideLift] {
+export function liftsOf(set: SplitFields): [SideLift] | [SideLift, SideLift] {
   const first = { weightG: set.weightG, reps: set.reps };
   if (!hasTwoSides(set) || set.otherCompletedAt === null) return [first];
-  return [first, { weightG: set.otherWeightG, reps: set.otherReps }];
+  const other = { weightG: set.otherWeightG, reps: set.otherReps };
+  return set.completedAt === null ? [other] : [first, other];
 }
 
 /** Reps of a logged set. With both sides done it's the higher one, as an even 8 on both sides is 8. */
-export function setReps(set: Omit<SplitFields, "completedAt">): number | null {
+export function setReps(set: SplitFields): number | null {
   const reps = liftsOf(set).flatMap((l) => (l.reps === null ? [] : [l.reps]));
   return reps.length === 0 ? null : Math.max(...reps);
 }
@@ -226,7 +235,7 @@ function compareLifts(a: SideLift, b: SideLift): number {
 }
 
 /** The better lift of a logged set, by estimated 1RM, then weight, then reps. */
-export function betterLift(set: Omit<SplitFields, "completedAt">): SideLift {
+export function betterLift(set: SplitFields): SideLift {
   const [first, second] = liftsOf(set);
   return second !== undefined && compareLifts(second, first) < 0
     ? second

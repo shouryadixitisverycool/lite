@@ -7,9 +7,12 @@ import { numOrNull } from "./rows.ts";
 
 const LOOKUP_CHUNK_SIZE = 500;
 
-/** True for a set whose second side is logged too. An open side's numbers are only a plan. */
-const BOTH_SIDES_DONE_SQL =
+/** True when the side in the `other_*` columns is logged. An open side's numbers are only a plan. */
+export const OTHER_SIDE_DONE_SQL =
   "s.other_completed_at IS NOT NULL AND s.side IN ('left', 'right')";
+
+/** `isAnySideLogged` for a query over `sets s`. The second half is a row `settleSides` hasn't swapped yet. */
+export const ANY_SIDE_LOGGED_SQL = `(s.completed_at IS NOT NULL OR (${OTHER_SIDE_DONE_SQL}))`;
 
 /** True when a set has nothing left to log: `isSetDone` for a query over `sets s`. */
 export const SET_DONE_SQL = `(s.completed_at IS NOT NULL
@@ -24,8 +27,9 @@ export function betterSideSql(
 ): string {
   const first = expr("s.weight_g", "s.reps");
   const other = expr("s.other_weight_g", "s.other_reps");
-  return `CASE WHEN ${BOTH_SIDES_DONE_SQL}
-    THEN IFNULL(MAX(${first}, ${other}), COALESCE(${first}, ${other}))
+  return `CASE WHEN ${OTHER_SIDE_DONE_SQL}
+    THEN CASE WHEN s.completed_at IS NULL THEN ${other}
+      ELSE IFNULL(MAX(${first}, ${other}), COALESCE(${first}, ${other})) END
     ELSE ${first} END`;
 }
 
@@ -48,14 +52,17 @@ export const BEST_LIFT_KEY_SQL = betterSideSql(
 
 /** The left plus the right of a split set, or the one side that's logged. */
 export const SPLIT_VOLUME_SQL = `(
-  CASE WHEN s.weight_g > 0 AND s.reps > 0 THEN s.weight_g * s.reps ELSE 0 END
-  + CASE WHEN ${BOTH_SIDES_DONE_SQL} AND s.other_weight_g > 0 AND s.other_reps > 0
+  CASE WHEN s.weight_g > 0 AND s.reps > 0
+      AND (s.completed_at IS NOT NULL OR s.other_completed_at IS NULL)
+      THEN s.weight_g * s.reps ELSE 0 END
+  + CASE WHEN ${OTHER_SIDE_DONE_SQL} AND s.other_weight_g > 0 AND s.other_reps > 0
       THEN s.other_weight_g * s.other_reps ELSE 0 END
 )`;
 
 /**
- * When a logged set was last logged, in ms: the later of its two times. A time
- * that can't be parsed falls back to the workout's start, `w.started_at_ms`.
+ * When a logged set was last logged, in ms: the later of its two times. If the
+ * second can't be parsed, the first counts. If the first can't, the workout's
+ * start, `w.started_at_ms`, stands in for it.
  */
 export const LAST_LOGGED_MS_SQL = `COALESCE(
   MAX(

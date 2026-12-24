@@ -11,6 +11,7 @@ import type { DetectPrKinds } from "../workout/set-actions.ts";
 import type { SqlDatabase } from "./driver.ts";
 import { workoutCodec } from "./rows.ts";
 import {
+  ANY_SIDE_LOGGED_SQL,
   betterSideSql,
   SET_REPS_SQL,
   SPLIT_VOLUME_SQL,
@@ -72,13 +73,13 @@ WHERE e.owner_id = ?
 const PRIOR_BY_MS_SQL = `${SELECT_MAX_PROJECTION}
   AND w.started_at_ms < ?
   AND +s.owner_id = ?
-  AND s.completed_at IS NOT NULL
+  AND ${ANY_SIDE_LOGGED_SQL}
   AND s.type != 'warmup'`;
 
 const PRIOR_BY_FALLBACK_SQL = `${SELECT_MAX_PROJECTION}
   AND (w.started_at_ms IS NOT NULL OR w.started_at < ?)
   AND +s.owner_id = ?
-  AND s.completed_at IS NOT NULL
+  AND ${ANY_SIDE_LOGGED_SQL}
   AND s.type != 'warmup'`;
 
 const WORKOUT_COLUMNS = workoutCodec.columns.map((c) => `w.${c}`).join(", ");

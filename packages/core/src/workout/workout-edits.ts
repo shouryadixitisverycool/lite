@@ -38,6 +38,7 @@ import {
   type LookupPreviousPerformance,
   planSetCompletion,
 } from "./previous-performance.ts";
+import { canHaveSides } from "./set-actions.ts";
 import {
   assertSideOf,
   chooseSides,
@@ -47,6 +48,7 @@ import {
   isSplit,
   logSide,
   readSide,
+  SetStaysEvenError,
   type SideChoice,
   type SideName,
 } from "./split-sets.ts";
@@ -693,8 +695,9 @@ export interface ChooseSetSidesResult {
 
 /**
  * What an entry's `sides` becomes when its first set is split: x2, since the
- * work is on both sides. Undefined leaves it alone. Records don't depend on
- * it, because they compare split sets on both sides either way.
+ * work is on both sides. Undefined leaves it alone. This earns no record, as
+ * volume compares both sides while the exercise has a split set (see
+ * `computePrKindsFromMetrics`).
  */
 function sidesAfterFirstSplit(
   entry: StoredExerciseEntry,
@@ -715,11 +718,15 @@ function sidesAfterFirstSplit(
  * Splits a set into left and right, joins it, or makes it left only or right
  * only. Splitting and joining also change the entry's later sets that have
  * nothing logged, so the exercise keeps alternating or stops. Later sets with
- * only one side stay as they are.
+ * only one side stay as they are, and splitting leaves later drops even.
  *
  * The first split on a x1 entry turns it to x2 (see `sidesAfterFirstSplit`).
- * Throws `SideLoggedError`, and writes nothing, when the change would lose a
- * logged side.
+ * Joining leaves it at x2, so a caller that wants x1 back sets it in the same
+ * transaction.
+ *
+ * Throws and writes nothing when the change would lose a logged side
+ * (`SideLoggedError`), or give sides to a drop, timed or distance set
+ * (`SetStaysEvenError`).
  */
 export async function chooseSetSides(
   tx: SyncStoreTx,
@@ -737,6 +744,11 @@ export async function chooseSetSides(
   if (!entry) {
     throw new Error(`ExerciseEntry ${set.entryId} not found locally`);
   }
+  if (
+    choice !== "even" &&
+    (set.type === "drop" || !(await canHaveSides(tx, entry.exerciseId)))
+  )
+    throw new SetStaysEvenError();
   const sets = (await tx.listSetsByEntry(entry.id)).sort(compareByPosition);
 
   const targets = [set];
@@ -746,7 +758,9 @@ export async function chooseSetSides(
       ...later.filter(
         (s) =>
           !isAnySideLogged(s) &&
-          (choice === "both" ? !isSplit(s) : hasTwoSides(s)),
+          (choice === "both"
+            ? !isSplit(s) && s.type !== "drop"
+            : hasTwoSides(s)),
       ),
     );
   }
@@ -779,6 +793,16 @@ export async function chooseSetSides(
       });
       turnedToBothSides = true;
     }
+  }
+  // Splitting an open set changes how the logged ones compare. Turning the entry
+  // to x2 has already recounted them.
+  if (choice !== "even" && updatedSetIds.length > 0 && !turnedToBothSides) {
+    await recomputeExercisePrsFromWorkout(tx, writer, {
+      ownerId,
+      workoutId: set.workoutId,
+      exerciseId: entry.exerciseId,
+      ...createPrLoaders(db),
+    });
   }
   return { updatedSetIds, turnedToBothSides };
 }

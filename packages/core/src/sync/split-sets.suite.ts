@@ -682,6 +682,11 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       // The swap can take two ops, one for the fields older servers know.
       expect(refused.length).toBeGreaterThan(1);
       expect(refused.length).toBeLessThanOrEqual(3);
+      // The phone keeps the server's order, so a later edit lands on the right side.
+      expect(await setOf(store, id)).toMatchObject({
+        ...both,
+        completedAt: null,
+      });
       expect(store.getOutbox()).toEqual([]);
     });
 

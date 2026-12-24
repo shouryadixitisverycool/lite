@@ -64,6 +64,26 @@ const REP_KINDS: ReadonlySet<string> = new Set<ExerciseKind>([
   "assistedBodyweight",
 ]);
 
+/** The kind of an exercise, or undefined when this device doesn't know the exercise. */
+async function kindOf(
+  tx: SyncStoreTx,
+  exerciseId: Uuid,
+): Promise<string | undefined> {
+  return (
+    getLibraryExercise(exerciseId)?.kind ??
+    (await tx.getCustomExercise(exerciseId))?.kind
+  );
+}
+
+/** False for an exercise known to be timed or measured in distance. Its sets stay even. */
+export async function canHaveSides(
+  tx: SyncStoreTx,
+  exerciseId: Uuid,
+): Promise<boolean> {
+  const kind = await kindOf(tx, exerciseId);
+  return kind === undefined || REP_KINDS.has(kind);
+}
+
 /**
  * The one rule for refusing an empty set, for the phone and the watch. Throws `RepsMissingError`
  * when `reps` is null and the entry's exercise is counted in reps, and `TimeMissingError` when it
@@ -79,9 +99,7 @@ export async function assertSetLogged(
   if (reps !== null && hasTime(durationS)) return;
   const entry = await tx.getEntry(entryId);
   if (!entry) return;
-  const kind =
-    getLibraryExercise(entry.exerciseId)?.kind ??
-    (await tx.getCustomExercise(entry.exerciseId))?.kind;
+  const kind = await kindOf(tx, entry.exerciseId);
   if (kind === undefined) return;
   if (reps === null && REP_KINDS.has(kind)) throw new RepsMissingError();
   if (kind === "duration" && !hasTime(durationS)) throw new TimeMissingError();

@@ -2,6 +2,7 @@ import {
   type ExercisePrBests,
   gramsToUnit,
   isAnySideLogged,
+  isSplit,
   readPriorExercisePrBests,
   readSelfWorkoutDetail,
   readWorkoutSocial,
@@ -297,10 +298,14 @@ export default function SelfWorkoutScreen() {
       (s) => isAnySideLogged(s) && s.type !== "warmup",
     );
     const kinds = [...new Set(e.sets.flatMap((s) => s.prKinds))];
+    // One split set, a warm-up too, makes core compare volume on both sides.
+    const hasSplitSet = data.entries.some(
+      (o) => o.exerciseId === e.exerciseId && o.sets.some(isSplit),
+    );
     const rows = recordRows(
       kinds,
       before,
-      bestsOf(counted, e.effectiveSides),
+      { ...bestsOf(counted, e.effectiveSides), hasSplitSet },
       unit,
     );
     return rows.length > 0 ? [{ entry: e, rows }] : [];
