@@ -7,8 +7,14 @@ import {
   type WorkoutCommentView,
   type WorkoutSocialView,
 } from "@lite/core";
-import { useEffect, useRef, useState } from "react";
-import { Clipboard, Keyboard, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Clipboard,
+  type HostInstance,
+  Keyboard,
+  type ScrollViewInstance,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -33,20 +39,46 @@ function copyText(text: string) {
   Haptic.confirm();
 }
 
+/**
+ * Brings the comment you just posted to the top of the list, or as near as the
+ * list scrolls. Put `scroll` on the ScrollView and pass the rest to `Comments`
+ * and `CommentBar`.
+ */
+export function useRevealPosted() {
+  const scroll = useRef<ScrollViewInstance>(null);
+  const posted = useRef<Uuid | null>(null);
+  const onPost = useCallback((id: Uuid) => {
+    posted.current = id;
+  }, []);
+  const onRow = useCallback((id: Uuid, row: HostInstance | null) => {
+    const content = scroll.current?.getInnerViewRef();
+    if (id !== posted.current || !row || !content) return;
+    posted.current = null;
+    row.measureLayout(content, (_x, y) =>
+      scroll.current?.scrollTo({ y: Math.max(0, y - 16) }),
+    );
+  }, []);
+  return { scroll, onPost, onRow };
+}
+
 /** The comments under a workout's sets, yours or a friend's. Tapping one offers to copy it, and to delete it where you may. */
 export function Comments({
   social,
   nowMs,
   onChanged,
+  onRow,
 }: {
   social: WorkoutSocialView;
   /** Server time, like the comments' own. */
   nowMs: number;
   onChanged: () => unknown;
+  /** Each comment, once it has its place. */
+  onRow: (id: Uuid, row: HostInstance | null) => void;
 }) {
   const styles = useStyles();
   const app = useAppStore();
   const [picked, setPicked] = useState<WorkoutCommentView | null>(null);
+  const rows = useRef(new Map<Uuid, HostInstance | null>());
   const unposted = useUnposted().filter(
     (c) => c.workoutId === social.workoutId,
   );
@@ -72,6 +104,10 @@ export function Comments({
         return (
           <Pressable
             key={c.id}
+            ref={(row) => {
+              rows.current.set(c.id, row);
+            }}
+            onLayout={() => onRow(c.id, rows.current.get(c.id) ?? null)}
             haptic="tap"
             feedback="dim"
             onPress={() => setPicked(c)}
@@ -162,9 +198,12 @@ export function UnpostedComments({
 export function CommentBar({
   social,
   onChanged,
+  onPost,
 }: {
   social: WorkoutSocialView;
   onChanged: () => unknown;
+  /** The comment about to be saved. */
+  onPost: (id: Uuid) => void;
 }) {
   const styles = useStyles();
   const app = useAppStore();
@@ -192,11 +231,13 @@ export function CommentBar({
   const send = () => {
     if (sending.current) return;
     sending.current = true;
+    const id = app.newId();
+    onPost(id);
     void writeLocal(app, (tx) =>
       addComment(tx, app.writer, {
         workoutId: social.workoutId,
         text,
-        id: app.newId(),
+        id,
       }),
     )
       .then(

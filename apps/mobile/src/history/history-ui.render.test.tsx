@@ -36,7 +36,9 @@ import {
   Alert,
   type AlertButton,
   AppState,
+  ScrollView,
   StyleSheet,
+  View,
 } from "react-native";
 import * as safeArea from "react-native-safe-area-context";
 import { people } from "@/stage/engine";
@@ -801,7 +803,24 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: "You, 1 h: Deal." }),
     ).toBeTruthy();
-    expect(screen.getByLabelText("Add a comment")).toBeTruthy();
+
+    // One you post scrolls into view.
+    await fireEvent.changeText(
+      screen.getByLabelText("Add a comment"),
+      "Tomorrow?",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Post comment" }));
+    const mine = await screen.findByRole("button", {
+      name: /^You, .*: Tomorrow\?$/,
+    });
+    const list = ScrollView.prototype as unknown as Record<string, jest.Mock>;
+    const row = View.prototype as unknown as Record<string, jest.Mock>;
+    list.getInnerViewRef?.mockReturnValue({});
+    row.measureLayout?.mockImplementation((_list, done) =>
+      (done as (x: number, y: number) => void)(0, 900),
+    );
+    await fireEvent(mine, "layout");
+    expect(list.scrollTo).toHaveBeenLastCalledWith({ y: 884 });
 
     // It's your workout, so you can delete anyone's.
     const juns = "Jun, 1 h: Dinner is on you.";

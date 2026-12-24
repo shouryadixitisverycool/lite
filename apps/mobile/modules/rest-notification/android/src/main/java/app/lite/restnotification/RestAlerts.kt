@@ -100,13 +100,20 @@ internal object RestAlerts {
       it.id == NOTIFICATION_ID && it.notification.flags and Notification.FLAG_INSISTENT != 0
     }
 
-  /** False when the user turned it off in Android's settings. */
+  /** False when the user turned it off in Android's settings, or Do Not Disturb mutes it. */
   private fun canVibrate(context: Context, alerts: AlertSettings): Boolean {
     val manager = NotificationManagerCompat.from(context)
     if (!manager.areNotificationsEnabled()) return false
     // None before Android 8, where the notification itself vibrates.
-    val channel = manager.getNotificationChannelCompat(alerts.channelId) ?: return true
-    return channel.shouldVibrate() && channel.importance >= NotificationManagerCompat.IMPORTANCE_DEFAULT
+    val channel = manager.getNotificationChannelCompat(alerts.channelId)
+    val filter = manager.currentInterruptionFilter
+    val heard = getsPastDoNotDisturb(
+      off = filter == NotificationManager.INTERRUPTION_FILTER_ALL,
+      priorityOnly = filter == NotificationManager.INTERRUPTION_FILTER_PRIORITY,
+      allowed = channel?.canBypassDnd() == true
+    )
+    if (!heard) return false
+    return channel == null || channel.shouldVibrate() && channel.importance >= NotificationManagerCompat.IMPORTANCE_DEFAULT
   }
 
   /** Stop or "+1 min" on the notification. */

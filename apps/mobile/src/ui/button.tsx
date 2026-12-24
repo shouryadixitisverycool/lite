@@ -13,6 +13,7 @@ export function Button({
   busy = false,
   disabled = false,
   haptic = "tap",
+  fill = false,
   accessibilityLabel,
   longPressLabel,
   maxFontSizeMultiplier,
@@ -26,6 +27,8 @@ export function Button({
   disabled?: boolean;
   /** `none` when it only opens a screen, or when its result has its own haptic. */
   haptic?: PressHaptic;
+  /** Takes the full height of its box, to match a taller button beside it. */
+  fill?: boolean;
   accessibilityLabel?: string;
   /** What holding does. Screen readers offer it as an action only with this. */
   longPressLabel?: string;
@@ -62,6 +65,7 @@ export function Button({
         kind === "primary" && styles.primary,
         kind === "secondary" && styles.secondary,
         (kind === "plain" || kind === "danger") && styles.plain,
+        fill && styles.fill,
         off && styles.disabled,
       ]}
     >
@@ -98,6 +102,7 @@ const useStyles = themedStyles((c, dark) => ({
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.text },
   plain: { paddingHorizontal: 12 },
+  fill: { flexGrow: 1 },
   disabled: { opacity: 0.5 },
   text: { fontSize: 16, fontWeight: "600" },
   primaryText: { color: c.onAccent },

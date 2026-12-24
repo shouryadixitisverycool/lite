@@ -39,8 +39,10 @@ import {
   AppState,
   Clipboard,
   Keyboard,
+  ScrollView,
   Share,
   StyleSheet,
+  View,
 } from "react-native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
@@ -1136,6 +1138,20 @@ describe("friends and live follow-along", () => {
   const typeComment = async (text: string) =>
     fireEvent.changeText(await screen.findByLabelText("Add a comment"), text);
   const postButton = () => screen.getByRole("button", { name: "Post comment" });
+  /** Every row measures at `y` in the list from here on. */
+  const placeAt = (y: number) => {
+    const list = ScrollView.prototype as unknown as {
+      getInnerViewRef: jest.Mock;
+      scrollTo: jest.Mock;
+    };
+    const row = View.prototype as unknown as { measureLayout: jest.Mock };
+    list.getInnerViewRef.mockReturnValue({});
+    list.scrollTo.mockClear();
+    row.measureLayout.mockImplementation((_list, done) =>
+      (done as (x: number, y: number) => void)(0, y),
+    );
+    return list;
+  };
 
   it("comments on a friend's workout offline, sends it later and deletes it", async () => {
     const jun = net.server.workouts[1];
@@ -1168,11 +1184,16 @@ describe("friends and live follow-along", () => {
     net.server.failPushes = true;
     await typeComment(" Leg day tomorrow then. ");
     await fireEvent.press(postButton());
-    expect(
-      await screen.findByRole("button", {
-        name: "You, Sending: Leg day tomorrow then.",
-      }),
-    ).toBeTruthy();
+    const sending = await screen.findByRole("button", {
+      name: "You, Sending: Leg day tomorrow then.",
+    });
+    // It scrolls to your new comment once, and to nobody else's.
+    const { scrollTo } = placeAt(900);
+    await fireEvent(screen.getByRole("button", { name: theirs }), "layout");
+    expect(scrollTo).not.toHaveBeenCalled();
+    await fireEvent(sending, "layout");
+    await fireEvent(sending, "layout");
+    expect(scrollTo.mock.calls).toEqual([[{ y: 884 }]]);
     expect(screen.getByLabelText("Add a comment").props.value).toBe("");
 
     net.server.failPushes = false;
