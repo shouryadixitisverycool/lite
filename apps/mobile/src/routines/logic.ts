@@ -307,15 +307,14 @@ const FOLLOWS: DraftSet["fill"] = {
   rightReps: "follows",
 };
 
-export function newSet(previous?: DraftSet): DraftSet {
-  // A new set copies the last one, the way most people plan straight sets.
+export function newSet(
+  previous?: DraftSet,
+  type: SetType = "normal",
+): DraftSet {
+  // A new set copies the last one's numbers, the way most people plan straight sets.
   return {
     key: draftKey(),
-    // A warm-up's copy is a working set, and a type this app doesn't know isn't copied.
-    type:
-      previous && previous.type !== "warmup" && isKnownSetType(previous.type)
-        ? previous.type
-        : "normal",
+    type,
     weight: previous?.weight ?? "",
     reps: previous?.reps ?? "",
     split: previous?.split ?? false,
@@ -477,24 +476,32 @@ export function typeInSet(
 }
 
 /**
- * Adds a copy of the last set. The copy follows the lead if the last set did,
- * or if the last set is the lead. A warm-up's copy is a working set, so it
- * follows the first working set only if it's empty or equal to it.
+ * Adds a set with the last one's numbers, a normal one unless a type is given.
+ * Only a drop copies a drop, which is lighter than the sets around it. The new
+ * set follows the lead if the set it copies did, or if that one is the lead.
+ * When that one has another type, it follows the first set of its own type only
+ * where it's empty or equal to it.
  */
-export function addSet(sets: readonly DraftSet[]): DraftSet[] {
-  const last = sets.at(-1);
-  const added = newSet(last);
+export function addSet(
+  sets: readonly DraftSet[],
+  type: SetType = "normal",
+): DraftSet[] {
+  const heavier =
+    type === "drop" ? -1 : sets.findLastIndex((s) => s.type !== "drop");
+  const from = heavier < 0 ? sets.length - 1 : heavier;
+  const last = sets[from];
+  const added = newSet(last, type);
   const next = [...sets, added];
   if (last === undefined || last.type !== added.type)
     return linkSets(next, sets);
-  const lastLeads = leadOf(sets, sets.length - 1) === null;
+  const lastLeads = leadOf(sets, from) === null;
   // Nobody typed in the copy itself.
   const copied = (column: FillColumn): FillState => {
-    const from = last.fill[column];
+    const fill = last.fill[column];
     // A number typed in this session fills the copy, as if the copy had been there.
     if (lastLeads)
-      return from === "typed" || from === "filled" ? "filled" : "follows";
-    return from === "typed" ? "differs" : from;
+      return fill === "typed" || fill === "filled" ? "filled" : "follows";
+    return fill === "typed" ? "differs" : fill;
   };
   return [
     ...sets,
@@ -508,6 +515,23 @@ export function addSet(sets: readonly DraftSet[]): DraftSet[] {
       },
     },
   ];
+}
+
+/**
+ * Adds a set of a picked type. A warm-up joins the ones at the top, empty
+ * unless there's one to copy. Any other type goes at the end.
+ */
+export function addSetOfType(
+  sets: readonly DraftSet[],
+  type: SetType,
+): DraftSet[] {
+  if (type !== "warmup") return addSet(sets, type);
+  const at = sets.findIndex((s) => s.type !== "warmup");
+  const index = at < 0 ? sets.length : at;
+  // After another warm-up it follows the first one only if the one it copies did.
+  if (index > 0)
+    return [...addSet(sets.slice(0, index), type), ...sets.slice(index)];
+  return linkSets([newSet(undefined, type), ...sets], sets);
 }
 
 export function removeSet(sets: readonly DraftSet[], key: string): DraftSet[] {

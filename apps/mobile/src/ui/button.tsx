@@ -8,25 +8,29 @@ export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
 export function Button({
   label,
   onPress,
+  onLongPress,
   kind = "secondary",
   busy = false,
   disabled = false,
   haptic = "tap",
   accessibilityLabel,
-  onLongPress,
   longPressLabel,
+  maxFontSizeMultiplier,
 }: {
   label: string;
   onPress: () => void;
+  /** A shortcut. What it does also needs a control you can see. */
+  onLongPress?: () => void;
   kind?: ButtonKind;
   busy?: boolean;
   disabled?: boolean;
   /** `none` when it only opens a screen, or when its result has its own haptic. */
   haptic?: PressHaptic;
   accessibilityLabel?: string;
-  onLongPress?: () => void;
   /** What holding does, for screen readers, which offer it as an action. */
   longPressLabel?: string;
+  /** Only where a longer label would push something more important away. */
+  maxFontSizeMultiplier?: number;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -61,6 +65,7 @@ export function Button({
         <ActivityIndicator color={kind === "primary" ? c.onAccent : c.text} />
       ) : (
         <Text
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
           style={[
             styles.text,
             kind === "primary" && styles.primaryText,

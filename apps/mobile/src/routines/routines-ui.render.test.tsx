@@ -919,6 +919,14 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button(`${BENCH} set 1, Normal`));
     await fireEvent.press(await findButton("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 1, Warm-up`)).toBeTruthy());
+    // The arrow beside "Add set" adds one of a type. A warm-up joins the first.
+    await fireEvent.press(
+      button(`Add a warm-up, drop or failure set to ${BENCH}`),
+    );
+    await fireEvent.press(await findButton("Warm-up"));
+    await waitFor(() => expect(button(`${BENCH} set 2, Warm-up`)).toBeTruthy());
+    await fireEvent.press(button(`${BENCH} set 2, Warm-up`));
+    await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button(`Remove the last set from ${BENCH}`));
     await fireEvent.press(button(`Add a note for ${BENCH}`));
     const benchBlock = screen.getByLabelText(`Notes for ${BENCH}`);
@@ -936,7 +944,7 @@ describe("routines, folders and the tab bar", () => {
     );
     expect(button("Move up").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.press(button("Done"));
-    // A new set copies the last one.
+    // A new set takes the last one's numbers.
     await fireEvent.press(button(`Add set to ${DB_BENCH}`));
     expect(
       screen.getByLabelText(`${DB_BENCH} set 4 weight in kg`).props.value,

@@ -8,11 +8,13 @@ import {
 } from "react-native";
 import { clockLabel } from "@/friends/logic";
 import { Chip } from "@/ui/chip";
+import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
+import { SetMark } from "@/workout/set-type";
 import { FieldError, NotesField } from "./components";
 import {
   addSet,
@@ -49,6 +51,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   onMenu,
   onRest,
   onSetType,
+  onAddSet,
 }: {
   exercise: DraftExercise;
   name: string;
@@ -67,6 +70,8 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   onMenu: (key: string) => void;
   onRest: (key: string) => void;
   onSetType: (exerciseKey: string, setKey: string) => void;
+  /** Opens the types, to add a set of another one. */
+  onAddSet: (exerciseKey: string) => void;
 }) {
   const styles = useStyles();
   const fields = setFields(kind);
@@ -201,14 +206,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                   invalid.has("type") && styles.invalid,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.badgeText,
-                    s.type === "failure" && styles.badgeFailureText,
-                  ]}
-                >
-                  {labels[i] ?? String(i + 1)}
-                </Text>
+                <SetMark
+                  label={labels[i] ?? String(i + 1)}
+                  type={s.type}
+                  caret
+                />
               </Pressable>
               {columns.length > 0 && (
                 <View style={styles.lines}>
@@ -283,6 +285,10 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           <Pressable
             haptic="tap"
             onPress={() => changeSets(addSet(exercise.sets))}
+            onLongPress={() => {
+              Haptic.tap();
+              onAddSet(exercise.key);
+            }}
             disabled={full}
             accessibilityRole="button"
             accessibilityLabel={`Add set to ${name}`}
@@ -301,6 +307,17 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                 : "Add set"}
             </Text>
           </Pressable>
+          {!full && (
+            <Pressable
+              haptic="tap"
+              onPress={() => onAddSet(exercise.key)}
+              accessibilityRole="button"
+              accessibilityLabel={`Add a warm-up, drop or failure set to ${name}`}
+              style={[styles.colSet, styles.badge]}
+            >
+              <Icon name="keyboard_arrow_down" size="small" />
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
@@ -394,7 +411,8 @@ const useStyles = themedStyles((c) => ({
   table: { gap: 6 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   colLabel: { fontSize: 13, color: c.muted, textAlign: "center" },
-  colSet: { width: 48 },
+  // Wider when large text needs it.
+  colSet: { minWidth: 48 },
   // minWidth 0 lets a TextInput shrink below its intrinsic width (RN Web sizes it by `size`).
   colField: { flex: 1, minWidth: 0 },
   lines: { flex: 1, gap: 6 },
@@ -414,13 +432,13 @@ const useStyles = themedStyles((c) => ({
   letteredTight: { paddingLeft: 18, paddingRight: 0 },
   badge: {
     minHeight: 48,
+    // Room beside a wide number at large text.
+    paddingHorizontal: 4,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
-  badgeText: { fontSize: 16, fontWeight: "700" },
-  badgeFailureText: { color: c.error },
   input: {
     minHeight: 48,
     borderRadius: 8,
