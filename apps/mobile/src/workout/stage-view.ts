@@ -27,12 +27,13 @@ interface Asked {
 // Kept outside the screen, so leaving the workout and coming back in the same
 // rest doesn't change the deck.
 let askedInRest: Asked | null = null;
-let readerOn = false;
+/** Null until the phone answers. */
+let readerOn: boolean | null = Platform.OS === "web" ? false : null;
 
 /** For tests, where one workout follows another at the same time of day. */
 export function forgetStageView(): void {
   askedInRest = null;
-  readerOn = false;
+  readerOn = null;
 }
 
 export interface StageView {
@@ -48,10 +49,12 @@ export interface StageView {
   touch(down: boolean): void;
   /** The weight changed by hand. */
   moved(): void;
-  /** The same as `touch`, for a finger anywhere on the screen. */
-  touchScreen(down: boolean): void;
+  /** The same as `touch`, for a finger anywhere on the screen. `first` when no other one was down. */
+  touchScreen(down: boolean, first?: boolean): void;
   /** A finger started or stopped pulling the rep counts. */
   drag(on: boolean): void;
+  /** The rep counts went away, and a finger on them never says that it went. */
+  letGo(): void;
   /** The same as `drag`, for the list. */
   dragScreen(on: boolean): void;
   /** Milliseconds since the last touch or change. 0 while a finger is down. */
@@ -83,7 +86,7 @@ function useBefore(endsAt: number | null): boolean {
 }
 
 /** With a screen reader on, controls that go away by themselves take the focus with them. */
-function useScreenReader(): boolean {
+function useScreenReader(): boolean | null {
   const [on, setOn] = useState(readerOn);
   useEffect(() => {
     // A browser can't tell, and react-native-web always says yes.
@@ -136,7 +139,7 @@ export function useStageView({
   // Gone for good, or it would come back after the rest.
   if (asked && (asked.moment !== moment || !fits(asked.show))) setAsked(null);
   const held = asked ?? askedInRest;
-  let want: Show = canClose && !reader ? "closed" : "weight";
+  let want: Show = canClose && reader === false ? "closed" : "weight";
   if (held?.moment === moment && fits(held.show)) want = held.show;
   const [shown, setShown] = useState({ entryId, show: want });
   // Your figure never waits, or you'd still do the last exercise. The bar just
@@ -161,6 +164,9 @@ export function useStageView({
   const loading = useRef(noHand(0));
   const screen = useRef(noHand(0));
   const quietMs = useCallback(() => quietFor(loading.current), []);
+  const letGo = useCallback(() => {
+    if (quietFor(loading.current) === 0) loading.current = noHand(Date.now());
+  }, []);
   // Android doesn't say when it takes a drag away, for example to switch apps.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
@@ -190,8 +196,8 @@ export function useStageView({
         : TURNED_MS - quietFor(screen.current);
       if (closing && quietFor(screen.current) === 0)
         quiet = Math.max(quiet, FINGER_MS);
-      // You're typing a note, and the deck would push it away.
-      if (!closing && Keyboard.isVisible()) quiet = TURNED_MS;
+      // You're typing a note, and the deck would move it.
+      if (Keyboard.isVisible()) quiet = Math.max(quiet, TURNED_MS);
       const left = Math.max(ready - Date.now(), quiet);
       if (left > 0) t = setTimeout(look, left);
       else setShown({ entryId, show: want });
@@ -205,6 +211,7 @@ export function useStageView({
     canClose,
     resting: running && restingHere,
     quietMs,
+    letGo,
     swap: () => {
       const next =
         show === "closed"
@@ -225,8 +232,10 @@ export function useStageView({
     moved: () => {
       loading.current.atMs = Date.now();
     },
-    touchScreen: (down) => {
+    touchScreen: (down, first) => {
       screen.current = { ...screen.current, down, atMs: Date.now() };
+      // Android doesn't always say that a drag ended, but by now it has.
+      if (first) loading.current.dragging = screen.current.dragging = false;
     },
     drag: (dragging) => {
       loading.current = { ...loading.current, dragging, atMs: Date.now() };

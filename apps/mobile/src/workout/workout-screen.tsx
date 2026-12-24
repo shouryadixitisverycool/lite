@@ -660,9 +660,11 @@ export function WorkoutScreen({
     busy: padPhase !== "closed",
   });
   const deckClosed = stageView.show === "closed";
-  const { deckResized } = added;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what changes its height
-  useLayoutEffect(deckResized, [deckClosed, padPhase]);
+  const { deckGrows } = added;
+  // A closing deck gives the list room, so nothing goes out of view.
+  useLayoutEffect(() => {
+    if (!deckClosed || padPhase !== "closed") deckGrows();
+  }, [deckClosed, padPhase, deckGrows]);
   const touchScreen = (e: GestureResponderEvent) =>
     stageView.touchScreen(e.nativeEvent.touches.length > 0);
 
@@ -768,7 +770,9 @@ export function WorkoutScreen({
   return (
     <View
       style={[styles.workout, { paddingTop: insets.top }]}
-      onTouchStart={touchScreen}
+      onTouchStart={(e) =>
+        stageView.touchScreen(true, e.nativeEvent.touches.length === 1)
+      }
       onTouchEnd={touchScreen}
       onTouchCancel={touchScreen}
     >
@@ -1848,6 +1852,9 @@ function Deck(props: {
 }) {
   const styles = useStyles();
   const { app, set, hint, write, in3D, view } = props;
+  const { letGo } = view;
+  // The next set gets a deck of its own.
+  useEffect(() => letGo, [letGo]);
   // One row: the numbers, a button for the rest of the deck, and the check.
   const small = view.show === "closed";
   // Without the stepper and the rep counts, a number only has the pad.

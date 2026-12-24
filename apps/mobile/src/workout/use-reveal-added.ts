@@ -60,8 +60,8 @@ export function useRevealAdded() {
       requestAnimationFrame(scrollToShown);
   };
   return {
-    /** The deck's height is about to change. */
-    deckResized: useCallback(() => {
+    /** The deck or its pad is about to open. */
+    deckGrows: useCallback(() => {
       deckAtMs.current = Date.now();
     }, []),
     /** You just added this exercise, or a set to it, on this phone. */

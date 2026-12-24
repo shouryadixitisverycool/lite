@@ -2102,6 +2102,15 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
   });
 
+  it("closes for the next set after its rep counts came under a finger", async () => {
+    await open();
+    await fireEvent(screen.getByTestId("rep-strip"), "scrollBeginDrag");
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(6000);
+    expect(inView()).toBe("one row");
+  });
+
   it("finds the deck as you left it when you come back in the same rest", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
@@ -2121,18 +2130,53 @@ describe("active workout", () => {
     expect(inView()).toBe("the weight");
   });
 
-  it("doesn't open the 3D while you type a note", async () => {
+  it("doesn't close or open the 3D while you type a note", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByLabelText("Set 3 of 3");
-    await later(2000);
     const keyboard = jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    await later(3000);
+    expect(inView()).toBe("the weight");
+    keyboard.mockReturnValue(false);
+    await later(1000);
+    expect(inView()).toBe("one row");
+    keyboard.mockReturnValue(true);
     await later(125_000);
     expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
     expect(inView()).toBe("one row");
     keyboard.mockReturnValue(false);
     await later(1000);
     expect(inView()).toBe("the weight");
+  });
+
+  it("forgets a drag that Android took away once you touch the screen again", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByLabelText("Set 3 of 3");
+    await later(2000);
+    const list = screen.getByTestId("workout-list");
+    await fireEvent(list, "scrollBeginDrag");
+    await press("Skip rest");
+    await later(3000);
+    expect(inView()).toBe("one row");
+    await fireEvent(list, "touchStart", { nativeEvent: { touches: [{}] } });
+    await fireEvent(list, "touchEnd", { nativeEvent: { touches: [] } });
+    await later(1000);
+    expect(inView()).toBe("the weight");
+  });
+
+  it("leaves the deck open until the phone says there's no screen reader", async () => {
+    let answer: (on: boolean) => void = () => {};
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockReturnValueOnce(new Promise((done) => (answer = done)));
+    await open();
+    await press("Rest 2 minutes");
+    await later(6000);
+    expect(inView()).toBe("the weight");
+    await act(async () => answer(false));
+    await later(2000);
+    expect(inView()).toBe("one row");
   });
 
   it("forgets a finger that Android took away when you switched apps", async () => {
@@ -2186,6 +2230,14 @@ describe("active workout", () => {
     await fireEvent(list(), "layout", layout(0, 235));
     await later(50);
     expect(scrollTo.mock.calls).toEqual([[{ y: 225 }]]);
+
+    // A closing deck only makes room, so what shortens the list just after isn't the deck.
+    await later(2000);
+    await press("Show fewer controls");
+    await fireEvent(list(), "layout", layout(0, 600));
+    await fireEvent(list(), "layout", layout(0, 300));
+    await later(50);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it("shrinks the deck without 3D and for your own weight too", async () => {
