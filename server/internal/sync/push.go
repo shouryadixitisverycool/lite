@@ -1656,12 +1656,11 @@ func applySetUpsert(
 	_ = takeRev()
 	if !exists {
 		state.sets[op.id] = &setState{
-			id:          op.id,
-			ownerID:     userID,
-			workoutID:   parentWorkoutID,
-			entryID:     parentEntryID,
-			completedAt: completedAt,
-
+			id:               op.id,
+			ownerID:          userID,
+			workoutID:        parentWorkoutID,
+			entryID:          parentEntryID,
+			completedAt:      completedAt,
 			otherCompletedAt: otherCompletedAt,
 		}
 		batch.Queue(
