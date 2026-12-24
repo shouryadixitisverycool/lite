@@ -40,8 +40,8 @@ The suite prints push, pull and live round-trip latencies at the end.
 - `chaos-model.ts` records what the user did and builds comparable views of a store or of Postgres.
 - `chaos.e2e.test.ts` is the chaos suite.
 - `sync.e2e.test.ts` is the scenarios. They run in order on one server, and later steps use the accounts and workouts that earlier steps made.
-- `social.e2e.test.ts` checks who sees reactions, comments and private workouts, with an owner, two friends who don't know each other, and a stranger. It searches every byte each phone received, not only its store.
-- `version-skew.e2e.test.ts` edits a routine with days from older protocol versions, then runs this app on a real older server and deploys the new one over it. A private default set on the older server waits on the phone until then.
+- `social.e2e.test.ts` checks who sees reactions, comments, private workouts and exercise notes, with an owner, two friends who don't know each other, and a stranger. It searches every byte each phone received, not only its store.
+- `version-skew.e2e.test.ts` edits a routine with days from older protocol versions, then runs this app on a real older server and deploys the new one over it. A private default and an exercise note set on the older server wait on the phone until then.
 - `import.e2e.test.ts` pushes a Hevy import through the real server and checks that re-importing sends nothing.
 
 ## Chaos suite

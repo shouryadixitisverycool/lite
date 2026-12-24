@@ -30,6 +30,8 @@ const (
 	// ProtocolSocial is the first protocol version with nested reactions,
 	// comments and private workouts.
 	ProtocolSocial = 3
+	// ProtocolNotes is the first protocol version with lasting exercise notes.
+	ProtocolNotes = 5
 	// MaxCommentsPerWorkout caps one person's comments on one workout,
 	// deleted ones included.
 	MaxCommentsPerWorkout = 50
@@ -50,6 +52,14 @@ func SetReactionID(reactor, setID uuid.UUID) uuid.UUID {
 // may have.
 func WorkoutReactionID(reactor, workoutID uuid.UUID) uuid.UUID {
 	return uuid.NewSHA1(nsReaction, []byte(reactor.String()+":workout:"+workoutID.String()))
+}
+
+// nsExerciseNote is NS_EXERCISE_NOTE in packages/core/src/protocol/ids.ts.
+var nsExerciseNote = uuid.MustParse("4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c04")
+
+// ExerciseNoteID is the only ID owner's note on an exercise may have.
+func ExerciseNoteID(owner, exerciseID uuid.UUID) uuid.UUID {
+	return uuid.NewSHA1(nsExerciseNote, []byte(owner.String()+":"+exerciseID.String()))
 }
 
 // Domain errors mapped by HTTP handlers.

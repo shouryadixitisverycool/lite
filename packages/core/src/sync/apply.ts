@@ -10,6 +10,7 @@ import type {
   PullBodyWeight,
   PullCustomExercise,
   PullDeletedTombstone,
+  PullExerciseNote,
   PullProfile,
   PullResponse,
   PullRoutine,
@@ -209,6 +210,7 @@ export function countPullPageRows(page: PullResponse): PullPageCounts {
   rows += (page.routines ?? []).length;
   rows += (page.routineFolders ?? []).length;
   rows += (page.bodyWeights ?? []).length;
+  rows += (page.exerciseNotes ?? []).length;
   rows += (page.deleted ?? []).length;
 
   return { rows, sets };
@@ -584,6 +586,26 @@ export async function applyBodyWeightRow(
   await tx.upsertBodyWeight(next);
 }
 
+export async function applyExerciseNoteRow(
+  tx: SyncStoreTx,
+  row: PullExerciseNote,
+  pending: PendingOpSummary,
+): Promise<void> {
+  const existing = await tx.getExerciseNote(row.id);
+  if (existing && existing.ownerId !== row.ownerId) {
+    throw new Error(`ExerciseNote ${row.id} owner mismatch`);
+  }
+  const fields = pending.upsertFields.get(row.id);
+  await tx.upsertExerciseNote({
+    id: row.id,
+    ownerId: row.ownerId,
+    updatedAt: row.updatedAt,
+    exerciseId: row.exerciseId,
+    text: pickField(existing, row.text, fields, "text"),
+    syncError: existing?.syncError ?? false,
+  });
+}
+
 /**
  * Replaces a workout's reactions and comments with the server's copy, by the
  * same pending-op rules as its sets.
@@ -735,10 +757,13 @@ export async function applyPullPageInTx(
   //    plus the workouts and entries those rows belong to.
   //    Your own profile stays until the server's replaces it in step 4. An older server
   //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
+  //    It doesn't send exercise notes at all, so those stay too.
   if (page.reset) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     const own = selfId === undefined ? null : await tx.getProfile(selfId);
-    await tx.resetSyncedRows(pending.upsertIds);
+    await tx.resetSyncedRows(pending.upsertIds, {
+      keepExerciseNotes: page.exerciseNotes === undefined,
+    });
     if (own) await tx.upsertProfile(own);
   }
 
@@ -783,6 +808,9 @@ export async function applyPullPageInTx(
   }
   for (const bodyWeight of page.bodyWeights ?? []) {
     await applyBodyWeightRow(tx, bodyWeight, pending);
+  }
+  for (const note of page.exerciseNotes ?? []) {
+    await applyExerciseNoteRow(tx, note, pending);
   }
   await tx.upsertPeople(page.people ?? []);
   await tx.prunePeople();
@@ -844,6 +872,9 @@ async function applyCurrentSnapshot(
       break;
     case "bodyWeight":
       await applyBodyWeightRow(tx, current as PullBodyWeight, pending);
+      break;
+    case "exerciseNote":
+      await applyExerciseNoteRow(tx, current as PullExerciseNote, pending);
       break;
     case "reaction":
     case "comment":

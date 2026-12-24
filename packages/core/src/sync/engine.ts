@@ -360,6 +360,8 @@ function isValidPullResponse(
     !Array.isArray(page.routines) ||
     !Array.isArray(page.routineFolders) ||
     !Array.isArray(page.bodyWeights) ||
+    // Older servers leave this one out.
+    (page.exerciseNotes !== undefined && !Array.isArray(page.exerciseNotes)) ||
     !Array.isArray(page.people) ||
     !Array.isArray(page.deleted)
   ) {

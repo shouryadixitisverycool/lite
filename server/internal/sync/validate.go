@@ -26,6 +26,7 @@ const (
 	EntityBodyWeight     = "bodyWeight"
 	EntityReaction       = "reaction"
 	EntityComment        = "comment"
+	EntityExerciseNote   = "exerciseNote"
 )
 
 // Operation kinds on the wire.
@@ -37,7 +38,8 @@ const (
 func isValidEntity(e string) bool {
 	switch e {
 	case EntityProfile, EntityWorkout, EntityExerciseEntry, EntitySet,
-		EntityCustomExercise, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityReaction, EntityComment:
+		EntityCustomExercise, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityReaction, EntityComment,
+		EntityExerciseNote:
 		return true
 	default:
 		return false

@@ -182,6 +182,11 @@ type revBodyWeight struct {
 	row     BodyWeight
 }
 
+type revExerciseNote struct {
+	rev int64
+	row ExerciseNote
+}
+
 type revReaction struct {
 	rev int64
 	row Reaction
@@ -200,13 +205,14 @@ type ownerChunk struct {
 	routineFolders  []revRoutineFolder
 	bodyWeights     []revBodyWeight
 	reactions       []revReaction
+	exerciseNotes   []revExerciseNote
 }
 
 // Pull fetches visible changes since rawCursor in one REPEATABLE READ read-only
 // transaction. protocol is the client's version: it changes the shape of
 // reactions and comments, never who may see what.
 func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawCursor string, limit int) (PullResponse, error) {
-	social := protocol >= ProtocolSocial
+	social, notes := protocol >= ProtocolSocial, protocol >= ProtocolNotes
 	if limit <= 0 {
 		limit = DefaultPullLimit
 	}
@@ -237,6 +243,9 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 	if social {
 		// Set before the fast path returns: clients reject a page without it.
 		resp.People = []Person{}
+	}
+	if notes {
+		resp.ExerciseNotes = []ExerciseNote{}
 	}
 
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{
@@ -415,7 +424,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 			isSelf := ow.Self
 			for cur[ow.UserID] < tip[ow.UserID] && rowCount < limit {
 				c := cur[ow.UserID]
-				chunk, err := queryOwnerChunk(ctx, tx, ow.UserID, isSelf, social, friends[ow.UserID].since, c, 0)
+				chunk, err := queryOwnerChunk(ctx, tx, ow.UserID, isSelf, social, notes, friends[ow.UserID].since, c, 0)
 				if err != nil {
 					return err
 				}
@@ -431,7 +440,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 						nextCur = hi - 1
 					} else {
 						// One single rev holds more than N rows; fetch the whole rev with no limit.
-						chunk, err = queryOwnerChunk(ctx, tx, ow.UserID, isSelf, social, friends[ow.UserID].since, 0, hi)
+						chunk, err = queryOwnerChunk(ctx, tx, ow.UserID, isSelf, social, notes, friends[ow.UserID].since, 0, hi)
 						if err != nil {
 							return err
 						}
@@ -536,6 +545,11 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 					rowCount++
 				}
 
+				for _, n := range chunk.exerciseNotes {
+					resp.ExerciseNotes = append(resp.ExerciseNotes, n.row)
+					rowCount++
+				}
+
 				cur[ow.UserID] = nextCur
 			}
 			if rowCount >= limit {
@@ -626,7 +640,7 @@ func keepShared(ctx context.Context, tx pgx.Tx, edited []revCustomExercise) ([]r
 // The owner reads by rev. Friends read by friend_rev, which counts only what
 // they can see. A workout they can't see comes back as deleted, and only if it
 // went away after the friendship began (since).
-func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, social bool, since, afterRev, exactRev int64) (ownerChunk, error) {
+func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, social, notes bool, since, afterRev, exactRev int64) (ownerChunk, error) {
 	b := &pgx.Batch{}
 	var chunk ownerChunk
 
@@ -671,6 +685,12 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, so
 				 FROM reactions r
 				 WHERE r.owner_id = $1 AND r.rev `+cmp+` $2 AND (SELECT NOT w.private FROM workouts w WHERE w.id = r.workout_id)
 				 ORDER BY r.rev, r.id LIMIT $3`,
+				owner, bound, entityLimit)
+		}
+		if notes {
+			b.Queue(
+				`SELECT id, owner_id, rev, updated_at, exercise_id, text
+				 FROM exercise_notes WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
 				owner, bound, entityLimit)
 		}
 	} else {
@@ -731,6 +751,13 @@ func queryOwnerChunk(ctx context.Context, tx pgx.Tx, owner uuid.UUID, isSelf, so
 		// 7. Reactions, for clients that read them apart from workouts
 		if !social {
 			if err := scanChunkReactions(br, &chunk.reactions); err != nil {
+				_ = br.Close()
+				return ownerChunk{}, err
+			}
+		}
+		// 8. Exercise notes
+		if notes {
+			if err := scanChunkExerciseNotes(br, &chunk.exerciseNotes); err != nil {
 				_ = br.Close()
 				return ownerChunk{}, err
 			}
@@ -892,6 +919,24 @@ func scanChunkReactions(br pgx.BatchResults, dst *[]revReaction) error {
 	return rows.Err()
 }
 
+func scanChunkExerciseNotes(br pgx.BatchResults, dst *[]revExerciseNote) error {
+	rows, err := br.Query()
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var n revExerciseNote
+		var updatedAt time.Time
+		if err := rows.Scan(&n.row.ID, &n.row.OwnerID, &n.rev, &updatedAt, &n.row.ExerciseID, &n.row.Text); err != nil {
+			rows.Close()
+			return err
+		}
+		n.row.UpdatedAt = Timestamp(updatedAt)
+		*dst = append(*dst, n)
+	}
+	return rows.Err()
+}
+
 // findCutRev checks whether any query in chunk hit its N+1 limit and returns
 // the smallest last rev among all cut queries.
 func findCutRev(c ownerChunk) (cut bool, hi int64) {
@@ -918,6 +963,9 @@ func findCutRev(c ownerChunk) (cut bool, hi int64) {
 	}
 	if len(c.reactions) > EntityChunkSize {
 		check(c.reactions[len(c.reactions)-1].rev)
+	}
+	if len(c.exerciseNotes) > EntityChunkSize {
+		check(c.exerciseNotes[len(c.exerciseNotes)-1].rev)
 	}
 	return cut, hi
 }
@@ -957,11 +1005,16 @@ func filterChunkBeforeRev(c ownerChunk, hi int64) ownerChunk {
 			out.reactions = append(out.reactions, x)
 		}
 	}
+	for _, x := range c.exerciseNotes {
+		if x.rev < hi {
+			out.exerciseNotes = append(out.exerciseNotes, x)
+		}
+	}
 	return out
 }
 
 func chunkTotalRows(c ownerChunk) int {
-	n := len(c.workouts) + len(c.customExercises) + len(c.routines) + len(c.routineFolders) + len(c.bodyWeights) + len(c.reactions)
+	n := len(c.workouts) + len(c.customExercises) + len(c.routines) + len(c.routineFolders) + len(c.bodyWeights) + len(c.reactions) + len(c.exerciseNotes)
 	if c.profile != nil {
 		n++
 	}

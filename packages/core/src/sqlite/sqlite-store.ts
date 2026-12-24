@@ -48,6 +48,7 @@ import {
   ENTITY_TABLES,
   encodeOutboxAncestry,
   entryCodec,
+  exerciseNoteCodec,
   OWNED_TABLES,
   profileCodec,
   reactionCodec,
@@ -689,6 +690,9 @@ function createSqliteTx(
     upsertBodyWeight: (row) => upsertRow(bodyWeightCodec, row),
     deleteBodyWeight: (id) => deleteRow(bodyWeightCodec, id),
 
+    getExerciseNote: (id) => getRow(exerciseNoteCodec, id),
+    upsertExerciseNote: (row) => upsertRow(exerciseNoteCodec, row),
+
     getReaction: (id) => getRow(reactionCodec, id),
     upsertReaction: (row) => upsertRow(reactionCodec, row),
     listReactionsByWorkout: (workoutId) =>
@@ -767,7 +771,7 @@ function createSqliteTx(
       }
     },
 
-    async resetSyncedRows(pendingRowIds) {
+    async resetSyncedRows(pendingRowIds, options) {
       check();
       const pending = jsonIds(pendingRowIds);
       const keepSet = `(id ${IN_IDS} OR sync_error = 1)`;
@@ -795,6 +799,7 @@ function createSqliteTx(
         routineFolderCodec.table,
         routineCodec.table,
         bodyWeightCodec.table,
+        ...(options?.keepExerciseNotes ? [] : [exerciseNoteCodec.table]),
         ...SOCIAL_TABLES,
       ]) {
         count(

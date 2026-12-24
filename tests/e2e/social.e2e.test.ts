@@ -11,6 +11,7 @@ import {
   addComment,
   type CreateInviteResponse,
   deleteComment,
+  exerciseNoteId,
   libraryExerciseId,
   newWorkoutPrivacy,
   setWorkoutPrivate,
@@ -514,6 +515,52 @@ describe("who sees reactions, comments and private workouts", {
       await ben.write((tx, w) => w.deleteRow(tx, "workout", id));
     }
     await ben.sync();
+  });
+
+  test("a lasting note on an exercise reaches Ben's phones and nobody else", async () => {
+    await new Promise((r) => setTimeout(r, QUIET_MS));
+    await syncAll(ana, cal);
+    const cursors = [ana, cal].map((d) => d.store.getMetadata().cursor);
+    const mark = wire.mark();
+    const noteId = exerciseNoteId(ben.userId, SQUAT);
+    const noteOn = (d: Device) =>
+      d.store.transaction(
+        async (tx) => (await tx.getExerciseNote(noteId))?.text,
+      );
+
+    await ben.write((tx, w) => w.setExerciseNote(tx, SQUAT, "Rack at nine"));
+    await ben.sync();
+    assert.deepEqual(ben.store.getOutbox(), []);
+    const benNew = fresh(ben, "ben-notes-phone");
+    await benNew.sync();
+    assert.equal(await noteOn(benNew), "Rack at nine");
+
+    await new Promise((r) => setTimeout(r, QUIET_MS));
+    await syncAll(ana, cal);
+    assert.deepEqual(
+      [ana, cal].map((d) => d.store.getMetadata().cursor),
+      cursors,
+      "the counter friends see didn't move",
+    );
+
+    // A workout with that exercise, which friends do get, doesn't carry it.
+    const { workoutId } = await logWorkout(ben, "Noted squats");
+    await ben.sync();
+    await syncAll(ana, cal);
+    assert.equal(ana.store.getWorkout(workoutId)?.title, "Noted squats");
+    const calToo = fresh(cal, "cal-notes-phone");
+    await calToo.sync();
+    assert.equal(calToo.store.getWorkout(workoutId)?.title, "Noted squats");
+    for (const name of ["ana", "cal", "cal-notes-phone"]) {
+      assertNeverReceived(name, [noteId, "Rack at nine"], mark);
+    }
+
+    await benNew.write((tx, w) => w.setExerciseNote(tx, SQUAT, null));
+    await benNew.sync();
+    await ben.sync();
+    assert.equal(await noteOn(ben), null);
+    await ben.write((tx, w) => w.deleteRow(tx, "workout", workoutId));
+    await syncAll(ben, ana, cal);
   });
 
   test("showing it again brings everything back", async () => {

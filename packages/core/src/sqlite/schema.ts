@@ -332,6 +332,22 @@ CREATE INDEX outbox_min_protocol ON outbox (min_protocol) WHERE min_protocol > 1
 ALTER TABLE profiles ADD COLUMN private_by_default INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 9,
+    // Lasting notes on exercises (docs/sync/data-model.md, "exerciseNote").
+    // `text` is NULL once cleared.
+    sql: `
+CREATE TABLE exercise_notes (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  exercise_id TEXT NOT NULL,
+  text TEXT,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX exercise_notes_owner ON exercise_notes (owner_id, exercise_id);
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

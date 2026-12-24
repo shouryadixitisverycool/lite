@@ -131,6 +131,18 @@ CREATE TABLE comments (
 CREATE INDEX comments_workout_owner ON comments (workout_id, owner_id);
 CREATE INDEX comments_owner_target ON comments (owner_id, target_owner_id);
 
+-- 0009. The note a user keeps on an exercise. Only its owner may read it.
+CREATE TABLE exercise_notes (
+  id          uuid PRIMARY KEY,          -- made from owner_id and exercise_id
+  owner_id    uuid NOT NULL REFERENCES users (id),
+  rev         bigint NOT NULL,
+  updated_at  timestamptz NOT NULL,
+  exercise_id uuid NOT NULL,
+  text        text,                      -- NULL once cleared
+  UNIQUE (owner_id, exercise_id)
+);
+CREATE INDEX exercise_notes_owner_rev ON exercise_notes (owner_id, rev);
+
 -- Two rows per friendship.
 CREATE TABLE friendships (
   user_id    uuid NOT NULL REFERENCES users (id),
@@ -217,6 +229,7 @@ SELECT * FROM profiles         WHERE user_id  = $x AND rev > $c;
 SELECT * FROM routines         WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM routine_folders  WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM body_weights     WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
+SELECT * FROM exercise_notes   WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201; -- self only, version 5
 -- self, versions 1 and 2 only, without those on private workouts:
 SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c
   AND (SELECT NOT private FROM workouts w WHERE w.id = workout_id) ORDER BY rev LIMIT 201;
@@ -286,5 +299,6 @@ These follow `server/internal/db/migrations/README.md`.
 - Indexes: `CREATE INDEX CONCURRENTLY` can't run in a migration transaction. At our size (tens of thousands of rows) a plain `CREATE INDEX` takes well under a second, so use it. If a table ever gets big enough to matter, add the index by hand first, then a migration with `CREATE INDEX IF NOT EXISTS`.
 - `0006_social.sql` only adds, so the previous release runs against it, but that release would send private workouts to friends. [social.md](social.md#migration) says what to do after a rollback.
 - `0008_private_by_default.sql` only adds a defaulted column. The previous release ignores it, so after a rollback a workout from a phone that leaves `private` out is shared again. The current app sends `private: true` itself.
+- `0009_exercise_notes.sql` only adds a table. The previous release never reads it, and phones keep their notes and hold new edits until the server is updated again.
 - Never rename a column that a wire field maps to. Add the new one, write both, and drop the old one a release later.
 - The foreign keys from `sets` and `exercise_entries` to `workouts` work because the parent is created first, in the same push or an earlier one. The outbox order guarantees that. Tombstones are rows, so nothing is ever physically deleted out from under a foreign key.

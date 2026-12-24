@@ -289,6 +289,61 @@ func TestMigrationPrivateByDefaultKeepsOldRowsAndWrites(t *testing.T) {
 	}
 }
 
+func TestMigrationExerciseNotesKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "exercise_notes" })
+	if at < 0 {
+		t.Fatal("no exercise_notes migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		sam     = "00000000-0000-7000-8000-000000000001"
+		workout = "00000000-0000-7000-8000-000000000002"
+		press   = "00000000-0000-7000-8000-000000000003"
+	)
+	addEntry := func(id, note string) {
+		t.Helper()
+		exec(`INSERT INTO exercise_entries (id, owner_id, workout_id, updated_at, exercise_id, position, notes)
+		      VALUES ($1, $2, $3, now(), $4, 0, $5)`, id, sam, workout, press, note)
+	}
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash')`, sam)
+	exec(`INSERT INTO workouts (id, owner_id, rev, updated_at, title, started_at, source) VALUES ($1, $2, 2, now(), 'Push', now(), 'app')`, workout, sam)
+	addEntry("00000000-0000-7000-8000-000000000004", "Felt heavy")
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	// The previous release still writes the workout's own notes, and neither
+	// they nor the old ones turn into lasting ones.
+	addEntry("00000000-0000-7000-8000-000000000005", "Light day")
+	var entries, lasting int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM exercise_entries WHERE notes IN ('Felt heavy', 'Light day')), (SELECT count(*) FROM exercise_notes)`).Scan(&entries, &lasting); err != nil {
+		t.Fatal(err)
+	}
+	if entries != 2 || lasting != 0 {
+		t.Fatalf("%d workout notes and %d lasting ones, want 2 and 0", entries, lasting)
+	}
+
+	// One note per user and exercise.
+	add := `INSERT INTO exercise_notes (id, owner_id, rev, updated_at, exercise_id, text) VALUES ($1, $2, 3, now(), $3, 'Seat 4')`
+	exec(add, "00000000-0000-7000-8000-000000000006", sam, press)
+	if _, err := pool.Exec(ctx, add, "00000000-0000-7000-8000-000000000007", sam, press); err == nil {
+		t.Fatal("a second note on the same exercise was stored")
+	}
+}
+
 func TestMigrateMultiStatementAndOrder(t *testing.T) {
 	pool := newPool(t)
 	ctx := context.Background()

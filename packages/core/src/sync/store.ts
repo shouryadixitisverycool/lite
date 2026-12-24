@@ -1,4 +1,5 @@
 import {
+  EXERCISE_NOTES_PROTOCOL_VERSION,
   MAX_COMMENT_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_NOTES_LENGTH,
@@ -11,6 +12,7 @@ import {
 } from "../protocol/constants.ts";
 import {
   createUuidv7Generator,
+  exerciseNoteId,
   reactionId,
   workoutReactionId,
 } from "../protocol/ids.ts";
@@ -156,6 +158,16 @@ export interface StoredBodyWeight {
   syncError: boolean;
 }
 
+/** One per exercise, with `exerciseNoteId` as its ID. Clearing it leaves the row. */
+export interface StoredExerciseNote {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  exerciseId: Uuid;
+  text: string | null;
+  syncError: boolean;
+}
+
 export interface StoredReaction {
   id: Uuid;
   ownerId: Uuid;
@@ -258,6 +270,11 @@ export function createInitialSyncMetadata(): SyncMetadata {
  * Transactional storage handle. Every method runs inside one atomic transaction.
  * Backed by SQLite in apps/mobile and by MemorySyncStore in tests.
  */
+export interface ResetSyncedRowsOptions {
+  /** The server is too old to send exercise notes back, so leave them. */
+  keepExerciseNotes?: boolean;
+}
+
 export interface SyncStoreTx {
   // Sync metadata
   getMetadata(): Promise<SyncMetadata>;
@@ -337,6 +354,10 @@ export interface SyncStoreTx {
   upsertBodyWeight(row: StoredBodyWeight): Promise<void>;
   deleteBodyWeight(id: Uuid): Promise<void>;
 
+  // Lasting exercise notes
+  getExerciseNote(id: Uuid): Promise<StoredExerciseNote | null>;
+  upsertExerciseNote(row: StoredExerciseNote): Promise<void>;
+
   // Reactions
   getReaction(id: Uuid): Promise<StoredReaction | null>;
   upsertReaction(row: StoredReaction): Promise<void>;
@@ -365,7 +386,10 @@ export interface SyncStoreTx {
    * comment belongs with its workout, so it goes by the workout's owner.
    */
   deleteRowsNotOwnedBy(ownerIds: ReadonlySet<Uuid>): Promise<void>;
-  resetSyncedRows(pendingRowIds: ReadonlySet<Uuid>): Promise<void>;
+  resetSyncedRows(
+    pendingRowIds: ReadonlySet<Uuid>,
+    options?: ResetSyncedRowsOptions,
+  ): Promise<void>;
 
   // Watch inbox (live-and-watch.md, "How a watch tap reaches the outbox").
   // Untouched by pull, resets and owner cleanup.
@@ -488,6 +512,12 @@ export interface LocalWriter {
     tx: SyncStoreTx,
     id: Uuid,
     fields: CommentCreateFields,
+  ): Promise<OutboxEntry>;
+  /** Sets your lasting note on an exercise. Null clears it. */
+  setExerciseNote(
+    tx: SyncStoreTx,
+    exerciseId: Uuid,
+    text: string | null,
   ): Promise<OutboxEntry>;
   deleteRow(
     tx: SyncStoreTx,
@@ -712,11 +742,18 @@ const FIELD_PROTOCOLS: Partial<
   profile: { privateByDefault: PRIVATE_DEFAULT_PROTOCOL_VERSION },
 };
 
+/** Entities that came after protocol 1's. All their ops wait for that version. */
+const ENTITY_PROTOCOLS: Partial<Record<SyncEntity, number>> = {
+  exerciseNote: EXERCISE_NOTES_PROTOCOL_VERSION,
+};
+
 /** The oldest server version that takes an upsert with these fields, or undefined for any. */
 function minProtocolOf(
   entity: SyncEntity,
   fields: Record<string, unknown>,
 ): number | undefined {
+  const whole = ENTITY_PROTOCOLS[entity];
+  if (whole !== undefined) return whole;
   const versions = FIELD_PROTOCOLS[entity] ?? {};
   const names = Object.keys(fields);
   const late = names.find((name) => versions[name] !== undefined);
@@ -1328,6 +1365,21 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         ...(fields.weightG !== undefined ? { weightG: fields.weightG } : {}),
       });
       return enqueueUpsert(tx, "bodyWeight", id, sanitized);
+    },
+
+    async setExerciseNote(tx, exerciseId, text) {
+      assertOptionalNotes(text);
+      const id = exerciseNoteId(ownerId, exerciseId);
+      const existing = await tx.getExerciseNote(id);
+      await tx.upsertExerciseNote({
+        id,
+        ownerId,
+        updatedAt: existing?.updatedAt ?? null,
+        exerciseId,
+        text,
+        syncError: existing?.syncError ?? false,
+      });
+      return enqueueUpsert(tx, "exerciseNote", id, { exerciseId, text });
     },
 
     async createReaction(tx, id, fields, targetOwnerId = null) {
