@@ -154,11 +154,11 @@ export function SidesPicker(props: {
               color={(on ? styles.onPrimary : styles.ink).color as string}
             />
             <Text style={[styles.strong, ink]}>{NAMES[sides]}</Text>
-            <Text role="value" style={ink}>
+            <Text role="value" style={[styles.centre, ink]}>
               {math ? math.total : `×${sides}`}
             </Text>
             {math && (
-              <Text role="small" style={ink}>
+              <Text role="small" style={[styles.centre, ink]}>
                 {math.sum}
               </Text>
             )}
@@ -224,6 +224,7 @@ const useStyles = themedStyles((c, dark) => ({
   ink: { color: c.text },
   onPrimary: { color: c.onPrimary },
   strong: { fontWeight: "600", textAlign: "center" },
+  centre: { textAlign: "center" },
   scroll: { flexGrow: 0, flexShrink: 1 },
   cards: { flexDirection: "row", gap: 8, marginTop: 12 },
   stacked: { flexDirection: "column" },
