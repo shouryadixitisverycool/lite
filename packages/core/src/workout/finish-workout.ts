@@ -1,9 +1,11 @@
 import type { NewAchievement } from "../achievements/index.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
 import { readAchievementsEarnedByWorkout } from "../sqlite/achievements.ts";
+import type { SqlDatabase } from "../sqlite/driver.ts";
 import type { SqliteSyncStore } from "../sqlite/sqlite-store.ts";
 import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
-import { closeOpenSide, isAnySideLogged } from "./split-sets.ts";
+import { recountAfterUnsplit } from "./recount.ts";
+import { closeOpenSide, isAnySideLogged, isSplit } from "./split-sets.ts";
 
 /**
  * Finishes a workout (decision 11): deletes every set with nothing logged,
@@ -24,19 +26,31 @@ export async function finishWorkout(
   return true;
 }
 
-/** Leaves only what was logged in a workout, for a finish. */
+/**
+ * Leaves only what was logged in a workout, for a finish. Pass the connection
+ * behind `tx` as `db`, if it has one, so a recount of records needn't walk the
+ * whole history.
+ */
 export async function dropOpenSets(
   tx: SyncStoreTx,
   writer: LocalWriter,
   workoutId: Uuid,
+  db?: SqlDatabase | null,
 ): Promise<void> {
+  /** The entries that lost an open split set. */
+  const unsplit = new Set<Uuid>();
   for (const set of await tx.listSetsByWorkout(workoutId)) {
     if (!isAnySideLogged(set)) {
       await writer.deleteRow(tx, "set", set.id);
+      if (isSplit(set)) unsplit.add(set.entryId);
       continue;
     }
     const patch = closeOpenSide(set);
     if (patch !== null) await writer.patchSet(tx, set.id, patch);
+  }
+  for (const entryId of unsplit) {
+    const entry = await tx.getEntry(entryId);
+    if (entry) await recountAfterUnsplit(tx, writer, db, entry);
   }
 }
 

@@ -24,8 +24,6 @@ import type {
 } from "../sync/store.ts";
 import { compareByPosition } from "./order.ts";
 import {
-  type LoadExerciseWorkoutsFrom,
-  type LoadPriorExercisePrBests,
   PR_KIND_ORDER,
   patchSetAndRecomputeExercisePrs,
   recomputeExercisePrs,
@@ -38,6 +36,7 @@ import {
   type LookupPreviousPerformance,
   planSetCompletion,
 } from "./previous-performance.ts";
+import { createPrLoaders, recountAfterUnsplit } from "./recount.ts";
 import { canHaveSides } from "./set-actions.ts";
 import {
   assertSideOf,
@@ -71,26 +70,6 @@ function assertOwned(entity: string, rowOwnerId: Uuid, ownerId: Uuid): void {
     throw new Error(`Cannot modify ${entity} owned by another user`);
   }
 }
-
-/**
- * Builds SQLite-backed PR loaders when `db` is provided.
- *
- * IMPORTANT: `db` must be the same SQLite connection backing `tx` so reads
- * observe uncommitted writes and deletes made earlier in the transaction. Pass
- * `null` or `undefined` when running against an in-memory `SyncStoreTx`.
- */
-function createPrLoaders(db: SqlDatabase | null | undefined): {
-  loadPriorBest?: LoadPriorExercisePrBests;
-  loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
-} {
-  if (!db) return {};
-  return {
-    loadPriorBest: (_tx, query) => readPriorExercisePrBests(db, query),
-    loadExerciseWorkoutsFrom: (_tx, query) =>
-      readExerciseWorkoutsFrom(db, query),
-  };
-}
-
 export interface UpdateWorkoutMetaOptions {
   ownerId: Uuid;
   workoutId: Uuid;
@@ -227,7 +206,8 @@ export interface RemoveExerciseEntryResult {
  * Deletes an exercise entry and its sets via `writer.deleteRow`, recompacts
  * remaining sibling entries' `position` values to `0..n-1`, and recomputes PRs
  * for that `exerciseId` (in the same workout and strictly later workouts) if
- * the removed entry had any completed non-warmup sets. Idempotent when the
+ * the removed entry had any completed non-warmup sets, or an open split one
+ * while the exercise is in the workout again. Idempotent when the
  * entry is already gone.
  */
 export async function removeExerciseEntry(
@@ -282,6 +262,12 @@ export async function removeExerciseEntry(
       exerciseId: entry.exerciseId,
       ...createPrLoaders(db),
     });
+  } else if (entrySets.some(isSplit)) {
+    const same = remainingSiblings.find(
+      (sibling) => sibling.exerciseId === entry.exerciseId,
+    );
+    if (same)
+      patchedPrSetCount = await recountAfterUnsplit(tx, writer, db, same);
   }
 
   return {
@@ -561,7 +547,8 @@ export interface DeleteSetResult {
 /**
  * Deletes a set owned by `ownerId` via `writer.deleteRow` and recomputes PRs
  * for that `exerciseId` (same workout and strictly later workouts) if the
- * deleted set was a completed non-warmup set. Idempotent when the set is
+ * deleted set was a completed non-warmup set, or an open split one, which
+ * changes how volume compares. Idempotent when the set is
  * already gone.
  *
  * Sibling set `position` values are intentionally not recompacted (gaps are
@@ -600,6 +587,8 @@ export async function deleteSet(
       exerciseId: entry.exerciseId,
       ...createPrLoaders(db),
     });
+  } else if (entry && isSplit(set)) {
+    patchedPrSetCount = await recountAfterUnsplit(tx, writer, db, entry);
   }
 
   return {
@@ -662,7 +651,8 @@ export async function setSetType(
   // them, as joining would throw a lift away.
   if (type === "drop" && isSplit(set) && !isAnySideLogged(set)) {
     await writer.patchSet(tx, setId, { type, ...chooseSides(set, "even") });
-    await recountAfterJoin(tx, writer, db, set);
+    const entry = await tx.getEntry(set.entryId);
+    if (entry) await recountAfterUnsplit(tx, writer, db, entry);
     return { updated: true, prKinds: filterValidPrKinds(set.prKinds) };
   }
 
@@ -686,29 +676,6 @@ export async function setSetType(
     updated: true,
     prKinds,
   };
-}
-
-/**
- * Recounts the exercise's records after `set` lost its sides, since volume may
- * compare as entered again. An entry at x2 is left alone: the split may have
- * turned it, and then its even sets would earn records for the turn.
- */
-async function recountAfterJoin(
-  tx: SyncStoreTx,
-  writer: LocalWriter,
-  db: SqlDatabase | null | undefined,
-  set: StoredWorkoutSet,
-): Promise<void> {
-  const entry = await tx.getEntry(set.entryId);
-  if (!entry) return;
-  const custom = await tx.getCustomExercise(entry.exerciseId);
-  if (resolveEffectiveSides(entry, custom ? [custom] : []) === 2) return;
-  await recomputeExercisePrsFromWorkout(tx, writer, {
-    ownerId: set.ownerId,
-    workoutId: set.workoutId,
-    exerciseId: entry.exerciseId,
-    ...createPrLoaders(db),
-  });
 }
 
 export interface ChooseSetSidesOptions {
@@ -828,7 +795,7 @@ export async function chooseSetSides(
   // Splitting an open set changes how the logged ones compare. Turning the entry
   // to x2 has already recounted them.
   if (choice === "even" && updatedSetIds.length > 0) {
-    await recountAfterJoin(tx, writer, db, set);
+    await recountAfterUnsplit(tx, writer, db, entry);
   } else if (updatedSetIds.length > 0 && !turnedToBothSides) {
     await recomputeExercisePrsFromWorkout(tx, writer, {
       ownerId,

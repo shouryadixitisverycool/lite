@@ -29,10 +29,12 @@ import {
 import { compareByPosition } from "./order.ts";
 import {
   buildRightSides,
+  planEven,
   planFromLogged,
   routineLeftLift,
   routineRightLift,
 } from "./planned-sides.ts";
+import { canHaveSides } from "./set-actions.ts";
 import { isAnySideLogged } from "./split-sets.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
@@ -478,15 +480,20 @@ export async function copyFriendWorkoutToActiveWorkout(
       ...(sides !== null ? { sides } : {}),
     });
 
+    const splittable = await canHaveSides(tx, item.exerciseId);
     for (let setPos = 0; setPos < item.source.sets.length; setPos++) {
       const sourceSet = item.source.sets[setPos];
       if (!sourceSet) continue;
+      const type = normalizeSetType(sourceSet.type);
       await writer.createSet(tx, nextId(), {
         workoutId,
         entryId,
         position: setPos,
-        type: normalizeSetType(sourceSet.type),
-        ...planFromLogged(sourceSet),
+        type,
+        // A logged drop can have sides. Its plan is even, as from a routine.
+        ...(splittable && type !== "drop"
+          ? planFromLogged(sourceSet)
+          : planEven(sourceSet)),
         durationS: sourceSet.durationS,
         distanceM: sourceSet.distanceM,
         rpe: null,

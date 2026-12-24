@@ -242,7 +242,7 @@ export function createSetActions(options: {
     async finishWorkout(tx, workoutId, finishedAt) {
       const workout = await tx.getWorkout(workoutId);
       if (!workout || workout.finishedAt) return; // a double tap finishes once
-      await dropOpenSets(tx, writer, workoutId);
+      await dropOpenSets(tx, writer, workoutId, db);
       await writer.patchWorkout(tx, workoutId, { finishedAt });
     },
   };

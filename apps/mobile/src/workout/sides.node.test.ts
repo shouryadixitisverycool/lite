@@ -180,6 +180,27 @@ describe("adding an exercise again", () => {
     await t.pick(open.entryId, 1);
     expect((await read())?.entries[0]?.sides).toBe(1);
   });
+
+  it("tells the workout screen which sets are split, so the sheet's sum skips them", async () => {
+    const t = await setup();
+    const last = await t.log("2026-12-13T09:00:00.000Z", CURL, 20, 8);
+    const now = await t.log("2026-12-14T09:00:00.000Z", CURL, 20, 8, true);
+    await t.store.transaction(async (tx) => {
+      for (const { setId } of [last, now])
+        await t.writer.patchSet(tx, setId, {
+          side: "left",
+          otherWeightG: 17_500,
+          otherReps: 6,
+        });
+    });
+    const view = await t.store.read((d) => readActiveWorkout(d, ME));
+    const entry = view?.entries[0];
+    expect(entry?.sets[0]?.side).toBe("left");
+    expect(entry?.lastTime[0]?.side).toBe("left");
+    expect(
+      exampleSet([...(entry?.sets ?? []), ...(entry?.lastTime ?? [])]),
+    ).toBeNull();
+  });
 });
 
 describe("a custom exercise's sides", () => {
@@ -241,15 +262,15 @@ describe("the sides sheet", () => {
   });
 
   it("does the sum with the newest set that has one", () => {
-    const set = { weightG: 20_000, reps: 10 };
+    const set = { weightG: 20_000, reps: 10, side: null };
     expect(
       exampleSet([
-        { weightG: 5_000, reps: 5 },
+        { weightG: 5_000, reps: 5, side: null },
         set,
-        { weightG: null, reps: 8 },
+        { weightG: null, reps: 8, side: null },
       ]),
     ).toBe(set);
-    expect(exampleSet([{ weightG: 0, reps: 8 }])).toBeNull();
+    expect(exampleSet([{ weightG: 0, reps: 8, side: null }])).toBeNull();
     // A split set's volume is the same at both settings.
     const split = { weightG: 30_000, reps: 8, side: "left" as const };
     expect(exampleSet([set, split])).toBe(set);

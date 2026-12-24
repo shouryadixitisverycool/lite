@@ -1,4 +1,4 @@
-import type { Sides, SqlDatabase, Uuid } from "@lite/core";
+import type { SetSide, Sides, SqlDatabase, Uuid } from "@lite/core";
 import { readLastTime } from "./last-time";
 import type { SetTime, WeightReps } from "./logic";
 
@@ -6,6 +6,8 @@ export type SetRow = WeightReps &
   SetTime & {
     id: Uuid;
     type: string;
+    /** Null for an even set. */
+    side: SetSide | null;
     completedAt: string | null;
     /** The PRs this set holds right now. Recomputes change them; only a live tap celebrates. */
     prKinds: string[];
@@ -22,7 +24,7 @@ export interface EntryView {
   /** Its own override. Null follows the exercise's default. */
   sides: Sides | null;
   sets: SetRow[];
-  lastTime: (WeightReps & SetTime)[];
+  lastTime: (WeightReps & SetTime & Pick<SetRow, "side">)[];
   /** Every weight used for this exercise, in grams, so each has a place on the 3D shelf. */
   ownWeightsG: number[];
   /** When last time's workout started, or null with no last time. */
@@ -89,7 +91,7 @@ export async function readActiveWorkout(
   const sets = await db.all<
     Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
   >(
-    `SELECT id, entry_id AS entryId, type, weight_g AS weightG, reps, duration_s AS durationS, completed_at AS completedAt,
+    `SELECT id, entry_id AS entryId, type, side, weight_g AS weightG, reps, duration_s AS durationS, completed_at AS completedAt,
        pr_kinds_json AS prKinds
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],

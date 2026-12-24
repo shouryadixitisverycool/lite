@@ -1,5 +1,8 @@
-import type { SqlDatabase, Uuid } from "@lite/core";
+import type { SetSide, SqlDatabase, Uuid } from "@lite/core";
 import type { SetTime, WeightReps } from "./logic";
+
+type LastTimeSet = WeightReps &
+  SetTime & { side: SetSide | null; startedAtMs: number | null };
 
 /**
  * The owner's completed sets of `exerciseId` from the most recently started workout other than
@@ -14,9 +17,9 @@ export function readLastTime(
   exerciseId: Uuid,
   workoutId: Uuid,
   beforeMs: number | null = null,
-): Promise<(WeightReps & SetTime & { startedAtMs: number | null })[]> {
-  return db.all<WeightReps & SetTime & { startedAtMs: number | null }>(
-    `SELECT weight_g AS weightG, reps, duration_s AS durationS,
+): Promise<LastTimeSet[]> {
+  return db.all<LastTimeSet>(
+    `SELECT side, weight_g AS weightG, reps, duration_s AS durationS,
        (SELECT started_at_ms FROM workouts w WHERE w.id = sets.workout_id) AS startedAtMs
      FROM sets
      WHERE completed_at IS NOT NULL AND entry_id = (
