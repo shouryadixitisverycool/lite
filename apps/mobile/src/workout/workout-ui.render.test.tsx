@@ -355,6 +355,8 @@ function installFakeServer() {
         });
       if (url.pathname === "/v1/devices" && method === "GET")
         return json(200, { devices: [] });
+      if (url.pathname === "/v1/logout" && method === "POST")
+        return json(200, {});
       if (url.pathname === "/v1/sync/push" && method === "POST") {
         if (server.pushFails === "network")
           throw new TypeError("Network request failed");
@@ -1700,6 +1702,29 @@ describe("active workout", () => {
       }),
     );
     await act(async () => forgetGlFailure());
+  });
+
+  it("forgets the bars when you sign out before a plate is saved", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+    mockKvStore.set("splashSeen", "1");
+    await open();
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "Done"]) await press(key);
+    await screen.findByRole("button", { name: "10 kg bar" });
+    await act(async () => expoRouter.push("/settings"));
+    const signOut = await screen.findByRole("button", { name: "Sign out" });
+    await fireEvent.press(signOut);
+    // Still under Settings, and not saved yet when the workout goes.
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Add 5 kg each side",
+        includeHiddenElements: true,
+      }),
+    );
+    await pressAlert(alertSpy, "Sign out");
+    expect(await screen.findByText("Create your account")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(mockKvStore.get("exerciseBars")).toBeUndefined();
   });
 
   it("draws the flat bar with your own bars and plates, and leaves the weight alone", async () => {

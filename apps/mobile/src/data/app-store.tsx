@@ -221,12 +221,17 @@ export function AppStoreProvider({
       active = false;
     };
   }, []);
+  // True once someone signs out on purpose. An expired sign-in keeps their bars.
+  const leftOnPurpose = useRef(false);
   // Nobody is signed in, so no rest is left to alert for and no set to time.
   useEffect(() => {
     if (session !== null) return;
     hideRestNotification();
     saveRest(null).catch(() => {});
     saveStopwatch(null).catch(() => {});
+    // After the workout has closed, which can still save the bar of its last set.
+    if (leftOnPurpose.current) forgetBars().catch(() => {});
+    leftOnPurpose.current = false;
   }, [session]);
   // Set by the effect below once the store is open.
   const refreshUnit = useRef(async () => {});
@@ -251,11 +256,11 @@ export function AppStoreProvider({
         void push.signOut();
         signingOut.current = false;
         await clearSession().catch(() => {});
+        leftOnPurpose.current = true;
         setApp(null);
         setSession(null);
         // Only here: an expired sign-in keeps them. Last, so it goes behind every save of this account.
         forgetExerciseRests().catch(() => {});
-        forgetBars().catch(() => {});
         return true;
       },
       refreshProfile: () => refreshUnit.current(),

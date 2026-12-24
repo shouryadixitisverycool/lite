@@ -172,14 +172,16 @@ describe("loading a bar", () => {
   });
 
   it("keeps a plate that isn't saved yet when your plates change", async () => {
-    await render(<Bar />);
+    await render(<Bar grams={10_000} />);
     await press("Add 5 kg each side");
     await act(async () => {
       setSize("kg", "plates", 25, false);
     });
     expect(screen.getByLabelText("Weight").props.accessibilityValue.text).toBe(
-      "30 kg",
+      "20 kg",
     );
+    // On the bar it's on.
+    expect(button("10 kg bar")).toBeTruthy();
   });
 
   it("goes on saving a plate when your plates change meanwhile", async () => {

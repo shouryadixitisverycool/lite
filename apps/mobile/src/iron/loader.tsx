@@ -108,11 +108,16 @@ export function useLoader(p: LoaderProps) {
   );
   const picked = (total: number) =>
     rig.kind === "bar" ? barFor(p.exerciseId, unit, total, rig.bars) : null;
-  const make = (grams: number): Loaded => {
+  /** `on` is the bar it's on now, if that isn't remembered yet. */
+  const make = (grams: number, on: number | null = null): Loaded => {
     const total = gramsToUnit(grams, unit);
     const load =
       rig.kind === "bar"
-        ? loadBar(total, rig, picked(total))
+        ? loadBar(
+            total,
+            rig,
+            on !== null && rig.bars.includes(on) ? on : picked(total),
+          )
         : { bar: total, plates: [], odd: 0 };
     return { load, keys: load.plates.map(newKey) };
   };
@@ -145,13 +150,13 @@ export function useLoader(p: LoaderProps) {
     unsaved.current = null;
     // Already saved, or still on its way.
     if (!change) return lastSave.current;
+    change.keep();
     const here = shownId.current === change.p.id;
     // A plate on and off again: nothing to save.
     if (here && change.grams === stored.current) {
       change.p.onLive(null);
       return lastSave.current;
     }
-    change.keep();
     if (here) stored.current = change.grams;
     saving.current++;
     lastSave.current = change.p.onWeight(change.grams).finally(() => {
@@ -207,7 +212,12 @@ export function useLoader(p: LoaderProps) {
       gramsToUnit(now, unit) !== total ||
       (exerciseId !== p.exerciseId && make(now).load.bar !== loaded.load.bar)
     )
-      setLoaded(make(now));
+      setLoaded(
+        make(
+          now,
+          ours && unsaved.current?.p.unit === unit ? loaded.load.bar : null,
+        ),
+      );
   }
   // The deck can move on before the plates settle. They still count for the set they were for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
