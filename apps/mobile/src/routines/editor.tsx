@@ -15,6 +15,12 @@ import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { SetMark } from "@/workout/set-type";
+import {
+  digitsLabel,
+  digitsToSeconds,
+  MAX_TIME_S,
+  secondsToDigits,
+} from "@/workout/stopwatch";
 import { FieldError, NotesField } from "./components";
 import {
   addSet,
@@ -74,7 +80,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   onAddSet: (exerciseKey: string) => void;
 }) {
   const styles = useStyles();
-  const fields = setFields(kind);
+  const columns = setFields(kind);
   const labels = setLabels(exercise.sets.map((s) => s.type));
   const changeSets = (sets: DraftSet[]) => onChange({ ...exercise, sets });
   const full = exercise.sets.length >= MAX_ROUTINE_SETS_PER_EXERCISE;
@@ -83,14 +89,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 
   // The keyboard's Next goes across a row, then down to the next set.
   const inputs = useRef(new Map<string, TextInputInstance>());
-  const columns: (keyof typeof RIGHT_OF)[] = [];
-  if (fields.weight) columns.push("weight");
-  if (fields.reps) columns.push("reps");
-  const hasSides = (s: DraftSet) => s.split && fields.reps;
+  const hasSides = (s: DraftSet) => s.split && columns.includes("reps");
   /** A set's fields by line: one line, or the left and then the right. */
   const linesOf = (s: DraftSet): FillColumn[][] =>
     hasSides(s)
-      ? [columns, columns.map((column) => RIGHT_OF[column])]
+      ? [columns, columns.map((c) => (c === "durationS" ? c : RIGHT_OF[c]))]
       : [columns];
   const order = exercise.sets.flatMap((s) =>
     linesOf(s)
@@ -177,7 +180,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             <Text style={[styles.colLabel, styles.colSet]}>Set</Text>
             {columns.map((column) => (
               <Text key={column} style={[styles.colLabel, styles.colField]}>
-                {column === "weight" ? unit : "Reps"}
+                {column === "weight"
+                  ? unit
+                  : column === "reps"
+                    ? "Reps"
+                    : "Time"}
               </Text>
             ))}
             {columns.length === 0 && (
@@ -219,6 +226,37 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                       {line.map((column, at) => {
                         const id = `${s.key} ${column}`;
                         const next = order[order.indexOf(id) + 1];
+                        const shared = {
+                          ref: (input: TextInputInstance | null) => {
+                            if (input) inputs.current.set(id, input);
+                            else inputs.current.delete(id);
+                          },
+                          returnKeyType: next ? "next" : "done",
+                          submitBehavior: next ? "submit" : "blurAndSubmit",
+                          onSubmitEditing: () => {
+                            if (next) inputs.current.get(next)?.focus();
+                          },
+                        } as const;
+                        if (column === "durationS")
+                          return (
+                            <TimeCell
+                              key={column}
+                              {...shared}
+                              seconds={s.durationS}
+                              onChangeSeconds={(seconds) =>
+                                changeSets(
+                                  typeInSet(
+                                    exercise.sets,
+                                    s.key,
+                                    column,
+                                    seconds,
+                                  ),
+                                )
+                              }
+                              accessibilityLabel={`${what} time`}
+                              invalid={false}
+                            />
+                          );
                         const weight =
                           column === "weight" || column === "rightWeight";
                         const which = split
@@ -227,10 +265,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                         return (
                           <NumberCell
                             key={column}
-                            ref={(input) => {
-                              if (input) inputs.current.set(id, input);
-                              else inputs.current.delete(id);
-                            }}
+                            {...shared}
                             letter={
                               split && at === 0 ? (right ? "R" : "L") : null
                             }
@@ -242,11 +277,6 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                             }
                             keyboardType={weight ? "decimal-pad" : "number-pad"}
                             maxLength={weight ? 8 : 4}
-                            returnKeyType={next ? "next" : "done"}
-                            submitBehavior={next ? "submit" : "blurAndSubmit"}
-                            onSubmitEditing={() => {
-                              if (next) inputs.current.get(next)?.focus();
-                            }}
                             accessibilityLabel={
                               weight
                                 ? `${which} weight in ${unit}`
@@ -342,16 +372,45 @@ export function useNote(text: string) {
   };
 }
 
-function NumberCell({
-  invalid,
-  letter,
-  ...props
-}: Omit<ComponentProps<typeof TextInput>, "style"> & {
+type NumberCellProps = Omit<ComponentProps<typeof TextInput>, "style"> & {
   ref: Ref<TextInputInstance>;
   invalid: boolean;
   /** The side this line is for. The input's label says it too. */
-  letter: "L" | "R" | null;
+  letter?: "L" | "R" | null;
+};
+
+/** A planned time. Digits fill from the right, like the workout's pad: 1, 1, 0 is 1:10. */
+function TimeCell({
+  seconds,
+  onChangeSeconds,
+  ...props
+}: Omit<NumberCellProps, "value" | "onChangeText"> & {
+  seconds: number | null;
+  onChangeSeconds: (seconds: number | null) => void;
 }) {
+  // What's typed while focused. The seconds alone would turn "90" into 1:30 before the next digit.
+  const [digits, setDigits] = useState<string | null>(null);
+  const stored = seconds ? secondsToDigits(seconds) : "";
+  const shown = digits ?? stored;
+  return (
+    <NumberCell
+      {...props}
+      value={shown && digitsLabel(shown)}
+      onFocus={() => setDigits(stored)}
+      onBlur={() => setDigits(null)}
+      onChangeText={(text) => {
+        const typed = text.replace(/\D/g, "").replace(/^0+/, "");
+        const next = digitsToSeconds(typed);
+        if (typed.length > 6 || next > MAX_TIME_S) return;
+        setDigits(typed);
+        onChangeSeconds(next || null);
+      }}
+      keyboardType="number-pad"
+    />
+  );
+}
+
+function NumberCell({ invalid, letter = null, ...props }: NumberCellProps) {
   const styles = useStyles();
   const c = useColors();
   const [focused, setFocused] = useState(false);
@@ -362,8 +421,14 @@ function NumberCell({
     <View style={styles.colField}>
       <TextInput
         {...props}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={(e) => {
+          setFocused(true);
+          props.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          props.onBlur?.(e);
+        }}
         placeholder="–"
         placeholderTextColor={c.muted}
         selectionColor={c.selection}

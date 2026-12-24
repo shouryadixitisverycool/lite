@@ -509,8 +509,11 @@ export function carriedAt(
   const top = box.height / 2 + (4 - box.height / 2) / k + r;
   return [x, Math.max(top, y - 46), z];
 }
+/** The biggest plate in the tray, so a tray with few plates doesn't draw them over its edges. */
+const TRAY_PLATE = (TRAY - 6) / 2;
 // Big plates stay clear of each other, and small ones are drawn a bit large so you can grab them.
-const traySize = (r: number, step: number) => (step * 0.56) / r ** 0.35;
+const traySize = (r: number, step: number) =>
+  Math.min(step * 0.56, TRAY_PLATE) / r ** 0.35;
 
 export const trayAt = (box: LoaderBox) => box.height - TRAY / 2;
 

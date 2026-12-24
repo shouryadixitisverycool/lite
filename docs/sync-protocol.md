@@ -1,6 +1,6 @@
 # Sync protocol
 
-lite. Status: draft for review, 2026-12-15. Protocol version 5.
+lite. Status: draft for review, 2026-12-15. Protocol version 6.
 
 This is the contract between the phone app, the watch, the shared `core` package and the Go server. If the code and this document disagree, one of them is a bug. Fix whichever is wrong and update the other in the same PR. Once `packages/protocol` exists, its types are the source of truth for field names and this document explains the rules around them.
 
@@ -127,17 +127,18 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 2 | 1 | `sides` on `exerciseEntry` and `customExercise`, for [per-side lifts](sync/data-model.md#per-side-lifts) |
 | 3 | 1 | `private` on `workout`, `emoji` and whole-workout targets on `reaction`, the `comment` entity, reactions and comments nested in pulled workouts, and `people`. See [social.md](sync/social.md). |
 | 4 | 1 | `weekdays` on [`routine`](sync/data-model.md#routine) |
-| 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity. `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides). |
+| 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity |
+| 6 | 1 | `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides) |
 
-**Why version 5 keeps `minProtocolVersion` at 1.** An older app doesn't show the default and never sends it. The server [applies it](sync/social.md#the-default) to the workouts that app starts, so they're hidden too. It doesn't show exercise notes or get them, and it has nothing to wipe them with.
-
-Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
+**Why version 6 keeps `minProtocolVersion` at 1.** Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
 
 - It never sends the new fields, so editing the set leaves the other side alone.
 - Raising the minimum would stop sync for everyone who hasn't updated, over one side of some sets.
-- After updating, the app pulls everything again and has both sides.
+- After updating, the app speaks version 6 for the first time, so it [pulls everything again](#cursor-reset-on-upgrade) and has both sides.
 
 One thing can lose a logged side. If an older app unticks a split set and then finishes the workout, it deletes the set with both sides. It can also add or miss a badge on a split set when it recounts records, until an updated app recounts them.
+
+**Why version 5 keeps `minProtocolVersion` at 1.** An older app doesn't show the default and never sends it. The server [applies it](sync/social.md#the-default) to the workouts that app starts, so they're hidden too. It doesn't show exercise notes or get them, and it has nothing to wipe them with.
 
 **Why version 4 keeps `minProtocolVersion` at 1.** An older app doesn't show the days, and that is all. It never sends `weekdays`, so its edits leave them alone. If it copies a routine, the copy is unscheduled.
 

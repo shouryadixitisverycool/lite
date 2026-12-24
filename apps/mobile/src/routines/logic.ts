@@ -147,35 +147,38 @@ export function groupRoutines(data: {
 // ---- Editor draft -------------------------------------------------------
 
 /**
- * Which targets a set row asks for, by exercise kind. Timed kinds plan sets
- * by type only: their time is logged in the workout.
+ * Which targets a set row asks for, by exercise kind, in order. A distance,
+ * or a time beside a weight, can't be planned.
  */
-export function setFields(kind: string): { weight: boolean; reps: boolean } {
+export function setFields(kind: string): SetField[] {
   switch (kind) {
     case "repsOnly":
-      return { weight: false, reps: true };
+      return ["reps"];
     case "weightDuration":
-      return { weight: true, reps: false };
+      return ["weight"];
     case "duration":
+      return ["durationS"];
     case "distanceDuration":
-      return { weight: false, reps: false };
+      return [];
     default:
-      return { weight: true, reps: true };
+      return ["weight", "reps"];
   }
 }
 
-/**
- * The columns the first set of a type fills in the later sets of that type. On a
- * split set, `weight` and `reps` are the left side.
- */
-export type FillColumn = "weight" | "reps" | "rightWeight" | "rightReps";
-
+/** The columns with a right side of their own in a split set. */
 export const RIGHT_OF = { weight: "rightWeight", reps: "rightReps" } as const;
 const LEFT_OF = { rightWeight: "weight", rightReps: "reps" } as const;
-export const sideOf = (column: FillColumn): SideName =>
-  isRight(column) ? "right" : "left";
+
+/** A field of a set row. On a split set, `weight` and `reps` are the left side. */
+export type SetField = keyof typeof RIGHT_OF | "durationS";
+
+/** The columns the first set of a type fills in the later sets of that type. */
+export type FillColumn = SetField | keyof typeof LEFT_OF;
+
 const isRight = (column: FillColumn): column is keyof typeof LEFT_OF =>
   column in LEFT_OF;
+export const sideOf = (column: FillColumn): SideName =>
+  isRight(column) ? "right" : "left";
 
 /**
  * How a field relates to its lead, the same field of the first set of its type.
@@ -191,7 +194,15 @@ export type FillState = "follows" | "filled" | "differs" | "typed";
 /** A stored weight and the text it loaded as. */
 type LoadedWeight = { text: string; grams: number } | null;
 
-/** A planned set as the editor holds it: weight and reps as typed text. */
+const FOLLOWS: Record<FillColumn, FillState> = {
+  weight: "follows",
+  reps: "follows",
+  durationS: "follows",
+  rightWeight: "follows",
+  rightReps: "follows",
+};
+
+/** A planned set as the editor holds it: weight and reps as typed text, time in seconds. */
 export interface DraftSet {
   key: string;
   type: string;
@@ -202,8 +213,9 @@ export interface DraftSet {
   split: boolean;
   rightWeight: string;
   rightReps: string;
-  /** Kept as they came, for routines saved by an importer or a newer app. */
+  /** Only kind `duration` has a field for it. Other kinds keep what an importer or a newer app saved. */
   durationS: number | null;
+  /** Kept as it came. */
   distanceM: number | null;
   /**
    * The stored grams and the text they loaded as. While the text is
@@ -300,13 +312,6 @@ export function draftFromRoutine(
   };
 }
 
-const FOLLOWS: DraftSet["fill"] = {
-  weight: "follows",
-  reps: "follows",
-  rightWeight: "follows",
-  rightReps: "follows",
-};
-
 export function newSet(
   previous?: DraftSet,
   type: SetType = "normal",
@@ -339,7 +344,7 @@ function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
 }
 
 /** What a set has in a column. An even set answers for both sides. */
-function valueIn(set: DraftSet, column: FillColumn): string {
+function valueIn(set: DraftSet, column: FillColumn): string | number | null {
   return isRight(column) && !set.split ? set[LEFT_OF[column]] : set[column];
 }
 
@@ -349,7 +354,8 @@ function linkTo(
   set: DraftSet,
   column: FillColumn,
 ): "follows" | "differs" {
-  return set[column] === "" || set[column] === valueIn(lead, column)
+  const value = set[column];
+  return value === "" || value === null || value === valueIn(lead, column)
     ? "follows"
     : "differs";
 }
@@ -403,6 +409,7 @@ function linkSets(
       fill: {
         weight: link("weight"),
         reps: link("reps"),
+        durationS: link("durationS"),
         rightWeight: link("rightWeight"),
         rightReps: link("rightReps"),
       },
@@ -410,43 +417,43 @@ function linkSets(
   });
 }
 
-/** `set` with `text` in `column`, and the stored grams `from` has if they're for this text. */
+/** `set` with `value` in `column`, and the stored grams `from` has if they're for this text. */
 function fillIn(
   set: DraftSet,
   column: FillColumn,
-  text: string,
+  value: string | number | null,
   from: LoadedWeight,
 ): DraftSet {
   const next: DraftSet = {
     ...set,
-    [column]: text,
+    [column]: value,
     fill: { ...set.fill, [column]: "filled" },
   };
-  if (from?.text !== text) return next;
+  if (from?.text !== value) return next;
   if (column === "weight") return { ...next, loadedWeight: from };
   return column === "rightWeight" ? { ...next, loadedRightWeight: from } : next;
 }
 
 /**
- * Types `text` into one field. In the first set of a type, it also fills that
+ * Types `value` into one field. In the first set of a type, it also fills that
  * column in the later sets of the type that still follow it, so a warm-up
  * never fills working sets. Clearing the field clears them too.
  *
  * The left of that first set also fills its own right while the right still
  * follows it. The left of a later set fills nothing.
  */
-export function typeInSet(
+export function typeInSet<C extends FillColumn>(
   sets: readonly DraftSet[],
   key: string,
-  column: FillColumn,
-  text: string,
+  column: C,
+  value: DraftSet[C],
 ): DraftSet[] {
   const index = sets.findIndex((s) => s.key === key);
   const edited = sets[index];
   if (edited === undefined) return [...sets];
   const typed: DraftSet = {
     ...edited,
-    [column]: text,
+    [column]: value,
     fill: { ...edited.fill, [column]: "typed" },
   };
   if (leadOf(sets, index) !== null)
@@ -458,9 +465,10 @@ export function typeInSet(
   const grams = isRight(column)
     ? edited.loadedRightWeight
     : edited.loadedWeight;
-  const right = isRight(column) ? null : RIGHT_OF[column];
+  const right =
+    column in RIGHT_OF ? RIGHT_OF[column as keyof typeof RIGHT_OF] : null;
   // An even first set stands for both sides of the later ones.
-  const filled =
+  const filled: FillColumn[] =
     right !== null && (!edited.split || follows(edited, right))
       ? [column, right]
       : [column];
@@ -468,10 +476,10 @@ export function typeInSet(
     if (s.type !== edited.type) return s;
     if (s === edited)
       return right !== null && edited.split && filled.includes(right)
-        ? fillIn(typed, right, text, grams)
+        ? fillIn(typed, right, value, grams)
         : typed;
     return filled.reduce(
-      (now, c) => (follows(now, c) ? fillIn(now, c, text, grams) : now),
+      (now, c) => (follows(now, c) ? fillIn(now, c, value, grams) : now),
       s,
     );
   });
@@ -512,6 +520,7 @@ export function addSet(
       fill: {
         weight: copied("weight"),
         reps: copied("reps"),
+        durationS: copied("durationS"),
         rightWeight: copied("rightWeight"),
         rightReps: copied("rightReps"),
       },

@@ -137,12 +137,13 @@ describe("labels", () => {
     expect(notePreview("\n  Go heavy \nthen light")).toBe("Go heavy");
   });
 
-  it("asks timed kinds for no targets and reps-only kinds for reps", () => {
-    expect(setFields("weightReps")).toEqual({ weight: true, reps: true });
-    expect(setFields("repsOnly")).toEqual({ weight: false, reps: true });
-    expect(setFields("weightDuration")).toEqual({ weight: true, reps: false });
-    expect(setFields("duration")).toEqual({ weight: false, reps: false });
-    expect(setFields("somethingNew")).toEqual({ weight: true, reps: true });
+  it("asks for a time only when that's all there is, and for no distance", () => {
+    expect(setFields("weightReps")).toEqual(["weight", "reps"]);
+    expect(setFields("repsOnly")).toEqual(["reps"]);
+    expect(setFields("weightDuration")).toEqual(["weight"]);
+    expect(setFields("duration")).toEqual(["durationS"]);
+    expect(setFields("distanceDuration")).toEqual([]);
+    expect(setFields("somethingNew")).toEqual(["weight", "reps"]);
   });
 });
 
@@ -579,6 +580,24 @@ describe("filling sets from the first one", () => {
   const keyOf = (sets: DraftSet[], n: number) => sets[n - 1]?.key ?? "";
   const weights = (sets: DraftSet[]) => sets.map((s) => s.weight);
   const reps = (sets: DraftSet[]) => sets.map((s) => s.reps);
+
+  it("fills a time from the first set, but not one typed by hand or a warm-up", () => {
+    let sets = load([
+      [null, null, "warmup"],
+      [null, null],
+      [null, null],
+      [null, null],
+    ]);
+    const time = (n: number, seconds: number | null) => {
+      sets = typeInSet(sets, keyOf(sets, n), "durationS", seconds);
+      return sets.map((s) => s.durationS);
+    };
+    expect(time(2, 60)).toEqual([null, 60, 60, 60]);
+    expect(time(3, 45)).toEqual([null, 60, 45, 60]);
+    expect(time(2, 90)).toEqual([null, 90, 45, 90]);
+    sets = addSet(sets);
+    expect(time(2, null)).toEqual([null, null, 45, null, null]);
+  });
 
   it("adds a warm-up under the ones at the top, and other types at the end", () => {
     const sets = load([

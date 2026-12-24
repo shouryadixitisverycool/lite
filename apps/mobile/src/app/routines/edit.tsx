@@ -768,9 +768,9 @@ export default function RoutineEditorScreen() {
                 sets: changeSetType(target.sets, shownSheet.setKey, type),
               });
             }}
-            canSplit={
-              setFields(items.get(target.exerciseId)?.kind ?? "weightReps").reps
-            }
+            canSplit={setFields(
+              items.get(target.exerciseId)?.kind ?? "weightReps",
+            ).includes("reps")}
             onSplit={(split) => {
               closeSheet();
               changeExercise({
