@@ -1,15 +1,9 @@
-import { DEFAULT_REST_SECONDS, type Uuid } from "@lite/core";
+import { DEFAULT_REST_PREFERENCES, type RestPreferences } from "@lite/core";
 import Storage from "expo-sqlite/kv-store";
 import { makeQueue } from "./saved-rest";
 
 /** How rests behave, from Settings. On this phone only: the profile that syncs has no fields for them. */
-export interface RestSettings {
-  /** Off: no set starts a rest, and the workout has no rest strip. */
-  on: boolean;
-  /** The rest of an exercise without its own. */
-  defaultSeconds: number;
-  /** The rest last picked for an exercise in a workout, by exercise. 0 is off. A routine's own rest wins over it. */
-  exercises: Readonly<Record<Uuid, number>>;
+export interface RestSettings extends RestPreferences {
   sound: boolean;
   vibration: boolean;
   /** Three one-second pulses in place of two short ones. */
@@ -22,9 +16,7 @@ export interface RestSettings {
 
 // AlertSettings in modules/rest-notification has the same alert defaults.
 export const REST_SETTINGS: RestSettings = {
-  on: true,
-  defaultSeconds: DEFAULT_REST_SECONDS,
-  exercises: {},
+  ...DEFAULT_REST_PREFERENCES,
   sound: false,
   vibration: true,
   longVibration: false,

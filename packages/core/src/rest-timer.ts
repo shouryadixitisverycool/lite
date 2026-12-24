@@ -1,3 +1,5 @@
+import type { Uuid } from "./protocol/types.ts";
+
 // The rest timer from docs/UI.md, "Rest timer". It keeps wall-clock times, never a running
 // counter, so it stays right across backgrounding, and the watch gets `endsAt` as `restEndsAt`.
 //
@@ -74,4 +76,77 @@ export function restState(
 function clock(ms: number, round: (n: number) => number): string {
   const s = round(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/**
+ * Phone-local rest preferences: the "Start after each set" switch, the default rest, and the
+ * per-exercise picks remembered on this phone. `apps/mobile`'s `RestSettings` extends this.
+ */
+export interface RestPreferences {
+  /** Off ("Start after each set" in Settings): no set starts a rest. */
+  on: boolean;
+  /** The rest of an exercise without its own. */
+  defaultSeconds: number;
+  /** The rest remembered per exercise on this phone. 0 is off. An entry's own rest wins over it. */
+  exercises: Readonly<Record<Uuid, number>>;
+}
+
+export const DEFAULT_REST_PREFERENCES: RestPreferences = {
+  on: true,
+  defaultSeconds: DEFAULT_REST_SECONDS,
+  exercises: {},
+};
+
+/**
+ * The configured rest for an exercise entry before falling back to the default: the entry's own
+ * rest (from a routine or edited for this workout), else the rest remembered for that exercise on
+ * this phone, else null (use default). 0 means off.
+ */
+export function restForEntry(
+  entry: { exerciseId: Uuid; restSeconds: number | null },
+  exercises: Readonly<Record<Uuid, number>>,
+): number | null {
+  if (entry.restSeconds !== null) return entry.restSeconds;
+  return Object.hasOwn(exercises, entry.exerciseId)
+    ? (exercises[entry.exerciseId] ?? null)
+    : null;
+}
+
+/**
+ * How long to rest after completing the set at `index` of `entry`, using the phone's rest
+ * preferences: the entry's own rest, else the remembered pick, else the default. A set and its
+ * drops rest once all of them are done (in any order), never after a warm-up or its drops, and
+ * never when "Start after each set" or the exercise's rest is off.
+ *
+ * Pass `{ assumePriorDone: true }` when precomputing lookahead values for sets worked in order
+ * (such as the watch's `upcoming` list), so earlier sets in the group count as done.
+ */
+export function effectiveRestSecondsAfter(
+  entry: { exerciseId: Uuid; restSeconds: number | null },
+  sets: readonly { type: string; completedAt: string | null }[],
+  index: number,
+  preferences: RestPreferences = DEFAULT_REST_PREFERENCES,
+  options?: { assumePriorDone?: boolean },
+): number | null {
+  if (!preferences.on || index < 0 || index >= sets.length) return null;
+  let groupStart = index;
+  while (groupStart > 0 && sets[groupStart]?.type === "drop") groupStart--;
+  let groupEnd = index;
+  while (groupEnd + 1 < sets.length && sets[groupEnd + 1]?.type === "drop") {
+    groupEnd++;
+  }
+  if (sets[groupStart]?.type === "warmup") return null;
+  const start = options?.assumePriorDone ? index + 1 : groupStart;
+  for (let i = start; i <= groupEnd; i++) {
+    if (i !== index && sets[i]?.completedAt === null) return null;
+  }
+  const seconds = restSecondsAfter(
+    sets.map((s) => s.type),
+    groupEnd,
+    restForEntry(entry, preferences.exercises),
+    preferences.defaultSeconds,
+  );
+  return seconds !== null && Number.isFinite(seconds) && seconds > 0
+    ? seconds
+    : null;
 }
