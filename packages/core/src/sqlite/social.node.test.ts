@@ -362,7 +362,6 @@ describe.each(["memory", "sqlite"] as const)("social rows on %s", (kind) => {
     await store.transaction(async (tx) => {
       await calWriter.patchSet(tx, u(0x102), { reps: 6 });
       await setWorkoutPrivate(tx, calWriter, u(0x100), true);
-      await setWorkoutPrivate(tx, calWriter, u(0x100), true); // no change, no op
     });
     steps.push(...inspect.getOutbox().map(show));
     expect(steps).toEqual(["workout private=true", "set"]);

@@ -99,7 +99,7 @@ While a workout is private, the server:
 
 - When it's `true`, `core` puts `private: true` in the op that creates the workout, for an empty one, one from a routine and a copied one. It's never visible first and hidden after.
 - When a create doesn't say `private`, the server uses the default. That covers an older app, a new phone and a phone that was offline when you changed it. The phone learns it from its next pull.
-- So `core` leaves `private` out when its copy of the default is `false`. It sends `false` only when you say so, by sharing a workout or by finishing with Friends after holding Finish. It sends that even if the phone already shows the workout as shared, because the server may have hidden it.
+- So `core` leaves `private` out when its copy of the default is `false`. It sends `false` only when you say so, by sharing a workout or by finishing with Friends after holding Finish. A choice like that is sent, `true` or `false`, even if the phone already shows the workout that way, because the server may have something else.
 - Changing it touches no workout that exists. If a phone starts a workout offline and you turn "Only me" on elsewhere before it syncs, that workout is private.
 - Imports (`source: "hevy"`) don't follow it.
 - A server older than version 5 can't store it. The change waits in the outbox, and that phone's new workouts are private anyway, because `private` is from version 3. Your other phones don't know until the server is updated.

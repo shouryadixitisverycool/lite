@@ -3903,27 +3903,43 @@ describe("active workout", () => {
     expect(isPrivate()).toEqual({ private: 0 });
   });
 
-  // Another phone may have changed the default, so Friends has to be said.
+  // Another phone may have changed it, so the choice has to be said.
   it.each([
-    { how: "hold", sent: 1 },
-    { how: "tap", sent: 0 },
-  ])("finishing with a $how sends who can see it $sent times", async (c) => {
-    // Keeps the ops in the outbox.
-    net.server.pushFails = "network";
-    await open();
-    const finish = screen.getByRole("button", { name: "Finish" });
-    if (c.how === "hold") await fireEvent(finish, "longPress");
-    else await fireEvent.press(finish);
-    const sheet = within(screen.getByTestId("finish-sheet"));
-    await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
-    await screen.findByRole("button", { name: "Done" });
-    expect(
-      row(
-        `SELECT count(*) AS n FROM outbox
-         WHERE entity = 'workout' AND json_extract(fields_json, '$.private') = 0`,
-      ),
-    ).toEqual({ n: c.sent });
-  });
+    { how: "hold", hidden: 0, sent: [0] },
+    { how: "hold", hidden: 1, sent: [1] },
+    { how: "tap", hidden: 0, sent: [] },
+    { how: "tap", hidden: 1, sent: [] },
+  ])(
+    "finishing a workout (private $hidden) with a $how sends $sent",
+    async (c) => {
+      // Keeps the ops in the outbox.
+      net.server.pushFails = "network";
+      await open();
+      // As a pull leaves it, with nothing in the outbox.
+      db()
+        .prepare("UPDATE workouts SET private = ? WHERE id = ?")
+        .run(c.hidden, ACTIVE);
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Leave workout" }),
+      );
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      const finish = await screen.findByRole("button", { name: "Finish" });
+      if (c.how === "hold") await fireEvent(finish, "longPress");
+      else await fireEvent.press(finish);
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      await screen.findByRole("button", { name: "Done" });
+      expect(
+        db()
+          .prepare(
+            `SELECT json_extract(fields_json, '$.private') AS private FROM outbox
+           WHERE entity = 'workout' AND private IS NOT NULL`,
+          )
+          .all()
+          .map((op) => op.private),
+      ).toEqual(c.sent);
+    },
+  );
 
   it("finishes on a tap without asking who can see it", async () => {
     await open();
