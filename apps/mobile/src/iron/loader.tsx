@@ -57,6 +57,8 @@ export interface LoaderProps {
   onLive: (grams: number | null) => void;
   /** Saves it, once the plates settle. False if it couldn't. Until that lands, the store's old value is ignored. */
   onWeight: (grams: number) => Promise<boolean>;
+  /** A finger starts or stops sliding the tray. */
+  onSlide?: (sliding: boolean) => void;
 }
 
 interface Shelf {
@@ -361,6 +363,7 @@ export function useLoader(p: LoaderProps) {
         total={total}
         shelf={shelf}
         tray={tray}
+        onSlide={p.onSlide}
         stepPlates={(total, by) =>
           rig.kind === "bar" ? stepBar(total, by, rig, picked(total)) : total
         }

@@ -2091,6 +2091,31 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
   });
 
+  it("waits for a finger that slides a tray with many plates", async () => {
+    mockKvStore.set(
+      "gym",
+      JSON.stringify({
+        // More than fit on the wide screen of a test.
+        kg: { plates: Array.from({ length: 20 }, (_, i) => 50 - i) },
+      }),
+    );
+    await open();
+    await press("Rest 2 minutes");
+    let tray = screen.getByRole("button", {
+      name: "Add 50 kg each side",
+    }).parent;
+    while (tray && tray.type !== "RCTScrollView") tray = tray.parent;
+    if (!tray) throw new Error("the tray doesn't slide");
+    await fireEvent(tray, "scrollBeginDrag");
+    await later(6000);
+    expect(inView()).toBe("the weight");
+    await fireEvent(tray, "scrollEndDrag");
+    await later(3000);
+    expect(inView()).toBe("the weight");
+    await later(2000);
+    expect(inView()).toBe("one row");
+  });
+
   it("closes for the next rest after the rep counts went away under a finger", async () => {
     await open();
     await press("Rest 2 minutes");

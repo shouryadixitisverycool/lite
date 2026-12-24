@@ -44,6 +44,7 @@ export function Controls({
   total,
   shelf: { sizes, slider },
   tray: slid,
+  onSlide,
   stepPlates,
   layout: l,
   newKey,
@@ -64,6 +65,7 @@ export function Controls({
   shelf: { sizes: readonly number[]; slider: Slider };
   /** How many plates the tray has slid past. */
   tray: Slider;
+  onSlide: ((sliding: boolean) => void) | undefined;
   /** The next total up or down the plates can make. */
   stepPlates: (total: number, by: 1 | -1) => number;
   layout: Layout;
@@ -327,7 +329,12 @@ export function Controls({
       {rig.kind === "bar" && (
         <View {...tray} style={[styles.tray, slides && styles.trayWide]}>
           {slides ? (
-            <SlidingTray key={plates.join(" ")} slid={slid} step={step}>
+            <SlidingTray
+              key={plates.join(" ")}
+              slid={slid}
+              step={step}
+              onSlide={onSlide}
+            >
               {places}
             </SlidingTray>
           ) : (
@@ -360,10 +367,13 @@ export function Controls({
 function SlidingTray({
   slid,
   step,
+  onSlide,
   children,
 }: {
   slid: Slider;
   step: number;
+  /** The scroll takes the touch away, so it says itself that a finger is on it. */
+  onSlide: ((sliding: boolean) => void) | undefined;
   children: ReactNode[];
 }) {
   const styles = useStyles();
@@ -382,6 +392,8 @@ function SlidingTray({
       overScrollMode="never"
       showsHorizontalScrollIndicator={false}
       scrollEventThrottle={16}
+      onScrollBeginDrag={() => onSlide?.(true)}
+      onScrollEndDrag={() => onSlide?.(false)}
       onScroll={(e) => follow(e.nativeEvent.contentOffset.x)}
       // Back from your figure, it's where you left it.
       onContentSizeChange={() =>
