@@ -1565,6 +1565,9 @@ describe("active workout", () => {
       expect(
         await screen.findByRole("button", { name: "Barbell Curl" }),
       ).toBeTruthy();
+      // It opens once. After that, your own tap holds.
+      await press(new RegExp(`^${ROW_NAME}, `));
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
     },
   );
 
