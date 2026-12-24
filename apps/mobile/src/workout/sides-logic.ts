@@ -22,9 +22,12 @@ export function countsSides(kind: string | null | undefined): boolean {
   );
 }
 
-/** The newest set with a weight and reps, as the sheet's example. `sets` is oldest first. */
-export function exampleSet(sets: readonly WeightReps[]): WeightReps | null {
-  return sets.findLast((s) => setVolumeG(s, 1) > 0) ?? null;
+/** The newest set with a weight and reps, as the sheet's example. A drop only if there's no other. `sets` is oldest first. */
+export function exampleSet(
+  sets: readonly (WeightReps & { type?: string })[],
+): WeightReps | null {
+  const counted = sets.filter((s) => setVolumeG(s, 1) > 0);
+  return counted.findLast((s) => s.type !== "drop") ?? counted.at(-1) ?? null;
 }
 
 /** What one set counts for, like "20 × 10 × 2" and "400 kg". */

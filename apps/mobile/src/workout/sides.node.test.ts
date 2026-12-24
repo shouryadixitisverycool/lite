@@ -250,6 +250,10 @@ describe("the sides sheet", () => {
       ]),
     ).toBe(set);
     expect(exampleSet([{ weightG: 0, reps: 8 }])).toBeNull();
+    // A drop is lighter than what you plan to lift.
+    const drop = { weightG: 15_000, reps: 10, type: "drop" };
+    expect(exampleSet([set, drop])).toBe(set);
+    expect(exampleSet([drop])).toBe(drop);
     expect(sidesMath(set, 1, "kg")).toEqual({
       sum: "20 × 10",
       total: "200 kg",

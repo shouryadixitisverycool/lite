@@ -27,7 +27,12 @@ import { useReachedBefore } from "@/achievements/use-achievements";
 import { useMoment } from "@/achievements/use-moment";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { CommentBar, Comments, UnpostedComments } from "@/friends/comments";
+import {
+  CommentBar,
+  Comments,
+  UnpostedComments,
+  useRevealPosted,
+} from "@/friends/comments";
 import {
   durationLabel,
   groupByEmoji,
@@ -183,6 +188,7 @@ export default function SelfWorkoutScreen() {
   }, []);
   const drafts = useDrafts();
   const works = useGlWorks();
+  const { scroll, onPost, onRow } = useRevealPosted();
   // The title as typed, so "Save as routine" names the routine what the field shows.
   const titleDraft = useRef<string | null>(null);
 
@@ -343,6 +349,7 @@ export default function SelfWorkoutScreen() {
         keyboardVerticalOffset={headerHeight}
       >
         <ScrollView
+          ref={scroll}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
         >
@@ -551,12 +558,13 @@ export default function SelfWorkoutScreen() {
                 social={social}
                 nowMs={nowMs + data.serverClockOffsetMs}
                 onChanged={refresh}
+                onRow={onRow}
               />
             </View>
           )}
         </ScrollView>
         {social && !afterFinish && (
-          <CommentBar social={social} onChanged={refresh} />
+          <CommentBar social={social} onChanged={refresh} onPost={onPost} />
         )}
       </KeyboardAvoidingView>
       {afterFinish && (

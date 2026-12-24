@@ -145,6 +145,14 @@ class RestTest {
   }
 
   @Test
+  fun `do not disturb mutes the alert, unless it is priority only and the user allowed it`() {
+    assertTrue(getsPastDoNotDisturb(off = true, priorityOnly = false, allowed = false))
+    assertTrue(getsPastDoNotDisturb(off = false, priorityOnly = true, allowed = true))
+    assertFalse(getsPastDoNotDisturb(off = false, priorityOnly = true, allowed = false))
+    assertFalse(getsPastDoNotDisturb(off = false, priorityOnly = false, allowed = true))
+  }
+
+  @Test
   fun `a phase alerts once, whichever of JS and the alarm sees it first`() {
     val loud = AlertSettings(sound = true)
     assertEquals(Announce.ALERT, loud.announce(inFront = true, posted = false))
