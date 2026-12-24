@@ -446,7 +446,8 @@ function installFakeServer() {
         });
       if (url.pathname === "/v1/server-invites" && method === "POST")
         return json(201, {
-          code: "LIFT-2026",
+          code: "7KQ2M-XW9PD-0F3RT-HB8NC",
+          url: `${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
       const preview = /^\/v1\/invites\/([^/]+)$/.exec(url.pathname);
@@ -1304,12 +1305,12 @@ describe("friends and live follow-along", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "New to lite" }));
     expect(screen.queryByText(link)).toBeNull();
     await fireEvent.press(
-      screen.getByRole("button", { name: "Create sign-up code" }),
+      screen.getByRole("button", { name: "Create sign-up invite" }),
     );
-    expect(await screen.findByText("LIFT-2026")).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Share code" }));
+    expect(await screen.findByText("7KQ2M-XW9PD-0F3RT-HB8NC")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Share invite" }));
     expect(shareSpy).toHaveBeenLastCalledWith({
-      message: expect.stringContaining("LIFT-2026"),
+      message: `Join me on lite and we'll be friends: ${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
     });
     await fireEvent.press(screen.getByRole("tab", { name: "Already on lite" }));
     expect(screen.getByText(link)).toBeTruthy();
@@ -2072,7 +2073,7 @@ describe("friends and live follow-along", () => {
           .children;
         await fireEvent.press(screen.getByText("New to lite"));
         await fireEvent.press(
-          screen.getByRole("button", { name: "Create sign-up code" }),
+          screen.getByRole("button", { name: "Create sign-up invite" }),
         );
         const code = await screen.findByLabelText(/^Sign-up code /);
 

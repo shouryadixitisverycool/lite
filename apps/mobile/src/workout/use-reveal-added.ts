@@ -21,31 +21,55 @@ export function revealSet(id: Uuid): Uuid {
  * edge. Spread `list` on the ScrollView, give each entry in it `onEntryLayout`,
  * and pass the new set's id through `revealSet`. A set that another device adds
  * doesn't move the list. The set in the deck scrolls into view too, through
- * `showSet` and each row's `onRowLayout`.
+ * `showSet`, each row's `onRowLayout` and each value's `onValueLayout`.
  */
 export function useRevealAdded() {
+  const deckAtMs = useRef(0);
   const ref = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
   const height = useRef(0);
   // Where each set's row is in the list, so the one the deck moves to comes into view.
   const entryTop = useRef(new Map<Uuid, number>());
   const rows = useRef(new Map<Uuid, { y: number; height: number }>());
+  // A set and its drops share a row, which can be taller than the list. This is each one's place in it.
+  const values = useRef(
+    new Map<Uuid, { rowId: Uuid; y: number; height: number }>(),
+  );
   // `atMs` is when its row first had a place. A phone busy with its first 3D takes a while.
-  const shown = useRef<{ id: Uuid; atMs: number | null } | null>(null);
+  const shown = useRef<{
+    id: Uuid;
+    above: Uuid | null;
+    atMs: number | null;
+  } | null>(null);
   const scrollToShown = useCallback(() => {
     const id = shown.current?.id;
-    const top = id && entryTop.current.get(id);
-    const row = id && rows.current.get(id);
+    const value = id && values.current.get(id);
+    const rowId = value ? value.rowId : id;
+    const top = rowId && entryTop.current.get(rowId);
+    const row = rowId && rows.current.get(rowId);
     if (top === undefined || !row || height.current === 0) return;
     if (shown.current) shown.current.atMs ??= Date.now();
-    const y = Number(top) + row.y;
-    const below = y + row.height + 8 - height.current;
-    if (y < offset.current) ref.current?.scrollTo({ y: Math.max(0, y - 8) });
+    const part =
+      value && row.height + 8 > height.current
+        ? { y: row.y + value.y, height: value.height }
+        : row;
+    const y = Number(top) + part.y;
+    const below = y + part.height + 8 - height.current;
+    // The exercise you just left stays too, when both fit.
+    const above = entryTop.current.get(shown.current?.above ?? "");
+    if (
+      above !== undefined &&
+      above < offset.current &&
+      y + part.height + 8 - above <= height.current
+    )
+      ref.current?.scrollTo({ y: above });
+    else if (y < offset.current)
+      ref.current?.scrollTo({ y: Math.max(0, y - 8) });
     else if (below > offset.current) ref.current?.scrollTo({ y: below });
   }, []);
   const showSet = useCallback(
-    (id: Uuid) => {
-      shown.current = { id, atMs: null };
+    (id: Uuid, above: Uuid | null = null) => {
+      shown.current = { id, above, atMs: null };
       // The next exercise's rows get their places after this render.
       const frame = requestAnimationFrame(scrollToShown);
       return () => cancelAnimationFrame(frame);
@@ -59,11 +83,25 @@ export function useRevealAdded() {
       requestAnimationFrame(scrollToShown);
   };
   return {
-    /** Brings a set into view. Returns its cancel. */
+    /** The deck or its pad is about to open. */
+    deckGrows: useCallback(() => {
+      deckAtMs.current = Date.now();
+    }, []),
+    /** You just added this exercise, or a set to it, on this phone. */
+    isNew: (entry: { sets: readonly { id: Uuid }[] }) =>
+      entry.sets.some((s) => s.id === wanted),
+    /** Brings a set into view, and the exercise of the set `above` with it if there's room. Returns its cancel. */
     showSet,
     onRowLayout: (id: Uuid, e: LayoutChangeEvent) => {
       const { y, height } = e.nativeEvent.layout;
       rows.current.set(id, { y, height });
+      const shownId = shown.current?.id;
+      if (shownId && (values.current.get(shownId)?.rowId ?? shownId) === id)
+        settle();
+    },
+    onValueLayout: (id: Uuid, rowId: Uuid, e: LayoutChangeEvent) => {
+      const { y, height } = e.nativeEvent.layout;
+      values.current.set(id, { rowId, y, height });
       if (id === shown.current?.id) settle();
     },
     list: {
@@ -74,9 +112,26 @@ export function useRevealAdded() {
       },
       scrollEventThrottle: 16,
       onLayout: (e: LayoutChangeEvent) => {
+        const before = height.current;
         height.current = e.nativeEvent.layout.height;
+        // The deck or its pad opened. Its set stays in view, unless you had scrolled away from it.
+        // The keyboard makes the list shorter too, but then you're typing somewhere else.
+        const id = shown.current?.id;
+        // A drop is in its set's row.
+        const rowId = id && (values.current.get(id)?.rowId ?? id);
+        const row = rowId && rows.current.get(rowId);
+        const y =
+          Number(rowId && entryTop.current.get(rowId)) + (row ? row.y : 0);
+        if (
+          row &&
+          Date.now() - deckAtMs.current < 1000 &&
+          height.current < before &&
+          y >= offset.current &&
+          y + row.height <= offset.current + before
+        )
+          requestAnimationFrame(scrollToShown);
         // The rest bar that comes with a ticked set makes the list shorter just after.
-        settle();
+        else settle();
       },
     },
     onEntryLayout: (

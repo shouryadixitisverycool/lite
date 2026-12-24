@@ -34,6 +34,8 @@ Every command below runs on the server machine, over SSH if it's a VPS.
    nano .env    # set LITE_DOMAIN=lite.example.com, then Ctrl+O, Enter, Ctrl+X
    ```
 
+   In the same file, remove the `#` before `LITE_PUBLIC_URL` and set it to `https://lite.example.com`. Then your first invite is a link.
+
    Moving from another machine? Skip this step and copy your old `.env` into `~/lite` instead. It has to be there before step 5, because PostgreSQL only takes the password the first time it starts.
 
 4. Point your domain at the machine. In your DNS provider, add an `A` record for `lite.example.com` with the machine's public IP address (`curl -4 ifconfig.me` prints it). Wait until `ping -c 1 lite.example.com` shows that address.
@@ -54,7 +56,7 @@ The `caddy` container gets a free certificate from Let's Encrypt and renews it o
 
 ### Without a domain
 
-For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https` and `LITE_TRUSTED_PROXIES` lines and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose --profile https rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
+For trying it out on your home network only: in `.env`, delete the `COMPOSE_PROFILES=https`, `LITE_TRUSTED_PROXIES` and `LITE_PUBLIC_URL` lines and add `LITE_PUBLISH=8080`, then run `sudo docker compose up -d`. If you'd already started it with HTTPS, run `sudo docker compose --profile https rm -sf caddy` first, because Compose stops managing Caddy once the line is gone and it would keep running. The server is then at `http://<the machine's local IP>:8080`. This is plain HTTP, so don't open port 8080 to the internet. Passwords and workouts would travel unencrypted.
 
 ## What's running
 
@@ -221,7 +223,7 @@ sudo docker compose --profile https rm -sf caddy
 Next, delete `COMPOSE_PROFILES=https` from `.env`, check the two proxy variables below, and apply the change with `sudo docker compose up -d`:
 
 - `LITE_TRUSTED_PROXIES`: comma-separated IPs or CIDRs for your proxy. In Docker, a proxy on the host reaches the container through the compose bridge gateway, usually in `172.16.0.0/12`. Without this, every client arrives as that gateway IP and shares one login and registration rate-limit bucket. Keep `LITE_PUBLISH` bound to `127.0.0.1` whenever this is set, or direct callers can spoof `X-Forwarded-For`. The bundled `.env.example` already sets `172.16.0.0/12` for both bundled Caddy and host proxies. If your Docker daemon uses a custom address pool outside `172.16.0.0/12`, inspect `lite_default` with `docker network inspect lite_default` and put that subnet here.
-- `LITE_PUBLIC_URL`: the external `https://` origin, scheme and host with optional port and no path, that the server puts into friend invite URLs and deep links. Set this if your proxy does not send `X-Forwarded-Proto: https` or rewrites `Host`.
+- `LITE_PUBLIC_URL`: the external `https://` origin, scheme and host with optional port and no path, that the server puts into sign-up and friend invite links. `admin invite` needs it to print a link. Also set this if your proxy does not send `X-Forwarded-Proto: https` or rewrites `Host`.
 
 ### Tailscale serve
 
@@ -254,6 +256,8 @@ lite.example.com {
 Keep `LITE_TRUSTED_PROXIES=172.16.0.0/12` in `.env`, and set `LITE_PUBLIC_URL=https://lite.example.com` if you want to pin the invite origin.
 
 Nginx and Traefik work the same way. Point the proxy at `127.0.0.1:8080`, forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and enable WebSocket upgrades for `/v1/live`. In nginx, also set `large_client_header_buffers 4 64k;`. The pull cursor is part of the URL and grows with each friend, and nginx's default refuses URLs over 8 KiB, which someone with about 60 friends reaches. The server sets `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up.
+
+A sign-up link has a one-time code in its path, `/join/<code>`. The server and the bundled Caddy keep it out of their logs. If your own proxy writes access logs, turn them off for `/join/`.
 
 ## Remove
 

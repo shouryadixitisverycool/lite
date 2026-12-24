@@ -1,4 +1,4 @@
-import type { RoutineFolderView, Uuid } from "@lite/core";
+import type { RoutineFolderView, SetType, Uuid } from "@lite/core";
 import { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -10,13 +10,14 @@ import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
+import { setNumber } from "@/workout/logic";
+import { typeActions } from "@/workout/set-type";
 import { SheetActions } from "./components";
 import {
   type DraftExercise,
   type RoutineDraft,
   restLabel,
   restOptions,
-  SET_TYPES,
   setTypeName,
 } from "./logic";
 
@@ -108,18 +109,40 @@ export function SetTypeActions({
   const index = exercise.sets.findIndex((s) => s.key === setKey);
   const set = exercise.sets[index];
   if (!set) return null;
+  const number = setNumber(
+    exercise.sets.map((s) => s.type),
+    index,
+  );
+  // The badge's own number, which leaves warm-ups out.
+  const which = set.type === "normal" ? `set ${number}` : setTypeName(set.type);
   return (
     <SheetActions
-      title={`${name} · set ${index + 1}`}
+      title={`${name} · ${which}`}
       onClose={onClose}
       actions={[
-        ...SET_TYPES.map((t) => ({
-          label: setTypeName(t),
-          selected: set.type === t,
-          onPress: () => onPick(t),
-        })),
+        ...typeActions(number, onPick, { current: set.type }),
         { label: "Remove set", destructive: true, onPress: onRemove },
       ]}
+    />
+  );
+}
+
+/** The types to add a set of. */
+export function AddSetActions({
+  exercise,
+  onPick,
+  onClose,
+}: {
+  exercise: DraftExercise;
+  onPick: (type: SetType) => void;
+  onClose: () => void;
+}) {
+  const types = exercise.sets.map((s) => s.type);
+  return (
+    <SheetActions
+      title="Add set"
+      onClose={onClose}
+      actions={typeActions(setNumber(types, types.length), onPick)}
     />
   );
 }

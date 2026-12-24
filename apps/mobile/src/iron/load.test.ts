@@ -1,3 +1,4 @@
+import { unitToGrams } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   addPlate,
@@ -5,6 +6,7 @@ import {
   barTotal,
   heft,
   loadBar,
+  nextLighter,
   rackSizes,
   removePlate,
   rigFor,
@@ -48,6 +50,57 @@ describe("loading a bar", () => {
     expect(load.plates).toEqual([25, 10]);
     expect(addPlate(load, 15).plates).toEqual([25, 15, 10]);
     expect(barTotal(removePlate(load, 0), 2)).toBe(40);
+  });
+});
+
+describe("the next weight down", () => {
+  const kg = (value: number, equipment: string | null, kind?: string) =>
+    (nextLighter(value * 1000, equipment, "kg", kind) ?? Number.NaN) / 1000;
+
+  it("is the next dumbbell, a slab, or two small plates", () => {
+    expect(kg(14, "dumbbell")).toBe(12);
+    expect(kg(13, "dumbbell")).toBe(12);
+    expect(kg(50, "cable")).toBe(45);
+    expect(kg(80, "barbell")).toBe(70);
+    expect(nextLighter(unitToGrams(135, "lb"), "barbell", "lb")).toBe(
+      unitToGrams(115, "lb"),
+    );
+  });
+
+  it("stops at the empty bar, then takes a lighter bar", () => {
+    expect(kg(25, "barbell")).toBe(20);
+    expect(kg(20, "barbell")).toBe(15);
+    expect(kg(10, "barbell")).toBe(10);
+    expect(nextLighter(unitToGrams(45, "lb"), "barbell", "lb")).toBe(
+      unitToGrams(35, "lb"),
+    );
+  });
+
+  it("takes small steps below a bar's weight on equipment it doesn't know", () => {
+    expect(kg(40, null)).toBe(30);
+    expect(kg(25, "other")).toBe(20);
+    expect(kg(20, "other")).toBe(17.5);
+    expect(kg(10, null)).toBe(7.5);
+    expect(nextLighter(unitToGrams(35, "lb"), null, "lb")).toBe(
+      unitToGrams(30, "lb"),
+    );
+  });
+
+  it("stops at nothing", () => {
+    expect(kg(3, "cable")).toBe(0);
+    expect(kg(0, "cable")).toBe(0);
+    expect(kg(1, "dumbbell")).toBe(1);
+  });
+
+  it("takes added weight off you, and adds help on an assisted machine", () => {
+    expect(kg(10, "other", "weightedBodyweight")).toBe(7.5);
+    // Help is negative.
+    expect(kg(-20, "machine", "assistedBodyweight")).toBe(-25);
+    expect(kg(0, "machine", "assistedBodyweight")).toBe(-5);
+    // Above 0 it could be help or added weight.
+    expect(nextLighter(20_000, "machine", "kg", "assistedBodyweight")).toBe(
+      null,
+    );
   });
 });
 

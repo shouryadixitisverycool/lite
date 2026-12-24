@@ -14,6 +14,8 @@ import {
   updateWorkoutMeta,
 } from "@lite/core";
 import type { AppStore } from "@/data/app-store";
+import { headType } from "./logic";
+import { setsInOrder } from "./set-actions";
 
 type App = Pick<AppStore, "writer" | "db" | "ownerId">;
 
@@ -84,8 +86,25 @@ export function workoutEdits(app: App) {
         db,
       });
     },
-    deleteSet: (tx: SyncStoreTx, setId: Uuid) =>
-      deleteSet(tx, writer, db, { ownerId, setId }),
+    /** Deletes a set or one drop. A set's first drop takes its place, so its drops don't join the set above. */
+    deleteSet: async (tx: SyncStoreTx, setId: Uuid) => {
+      const set = await tx.getSet(setId);
+      const sets = set ? await setsInOrder(tx, set.entryId) : [];
+      const index = sets.findIndex((s) => s.id === setId);
+      const next = sets[index + 1];
+      const promoted =
+        set && next?.type === "drop" && (index === 0 || set.type !== "drop")
+          ? next.id
+          : null;
+      const result = await deleteSet(tx, writer, db, { ownerId, setId });
+      if (set && promoted)
+        await setSetType(tx, writer, db, {
+          ownerId,
+          setId: promoted,
+          type: headType(set.type),
+        });
+      return result;
+    },
     setType: (tx: SyncStoreTx, setId: Uuid, type: SetType) =>
       setSetType(tx, writer, db, { ownerId, setId, type }),
   };
