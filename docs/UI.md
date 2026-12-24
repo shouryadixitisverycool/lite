@@ -89,10 +89,16 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
-- Tapping either number opens lite's own number pad, never the system keyboard. The five rep counts are always there. While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
+- Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are always there (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What no plate covers is kept until you change the load.
+
+### Picking reps: `RepStrip`
+
+- Five counts are in view, from the hint's reps. The strip scrolls sideways to the rest, from 1 to 1000, and always stops on whole counts. The next ones peek in at the screen's edges.
+- A tap picks a count and never moves the strip, so no number shifts under a finger. Scrolling picks nothing.
+- The strip scrolls by itself only when the reps change to a count out of view, for example from the pad. It puts that one in the middle, and jumps there with "Remove animations" on.
 
 ### Without 3D: `NumberStepper`
 
@@ -100,7 +106,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
-- The first tap on a number selects it (the stepper for weight, a strip of five rep counts for reps). Tapping a count never moves the strip. It moves only when the reps go outside it, for example from the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
+- The first tap on a number selects it (the stepper for weight, the rep counts for reps). The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.

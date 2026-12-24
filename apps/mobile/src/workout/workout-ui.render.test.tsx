@@ -757,38 +757,64 @@ describe("active workout", () => {
     });
   });
 
-  it("keeps the rep strip still under taps, and moves it for a number outside it", async () => {
+  it("scrolls to any rep count, stays still under taps, and follows a number out of view", async () => {
+    // Jest's ScrollView has one mock `scrollTo` for every list.
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    const reps = (n: number) =>
+      screen.queryByRole("button", { name: `${n} reps` });
+    const saved = (n: number | null) =>
+      waitFor(() =>
+        expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
+          reps: n,
+        }),
+      );
     await open();
-    // Rows have no last time and no reps, so the strip starts around 8.
+    // Rows have no last time and no reps, so the strip opens on 6 to 10.
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
     );
     await screen.findByRole("button", { name: "Reps –" });
-    const strip = () =>
-      screen
-        .getAllByRole("button", { name: /^\d+ reps$/ })
-        .map((b) => Number.parseInt(b.props.accessibilityLabel, 10));
-    expect(strip()).toEqual([6, 7, 8, 9, 10]);
-    await fireEvent.press(screen.getByRole("button", { name: "10 reps" }));
-    await waitFor(() =>
-      expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
-        reps: 10,
-      }),
-    );
-    expect(strip()).toEqual([6, 7, 8, 9, 10]);
+    for (const n of [6, 7, 8, 9, 10]) expect(reps(n)).toBeTruthy();
+    expect(reps(28)).toBeNull();
+    // Every count is as wide as a fifth of the strip.
+    const strip = () => screen.getByTestId("rep-strip");
+    const step = StyleSheet.flatten(reps(6)?.props.style).width + 8;
+    await fireEvent(strip(), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 750, height: 56 } },
+    });
+    await fireEvent(strip(), "contentSizeChange", 1000 * step, 56);
+    scrollTo.mockClear();
+    await press("10 reps");
+    await saved(10);
 
-    // 12 on the pad is outside, so the strip follows it and then stays there.
-    await fireEvent.press(screen.getByRole("button", { name: "Reps 10" }));
-    for (const key of ["1", "2", "Done"])
-      await fireEvent.press(screen.getByRole("button", { name: key }));
-    await waitFor(() => expect(strip()).toEqual([10, 11, 12, 13, 14]));
-    await fireEvent.press(screen.getByRole("button", { name: "14 reps" }));
+    // Scrolling shows other counts and picks none.
+    await fireEvent.scroll(strip(), {
+      nativeEvent: {
+        contentOffset: { x: 24 * step, y: 0 },
+        contentSize: { width: 1000 * step, height: 56 },
+        layoutMeasurement: { width: 750, height: 56 },
+      },
+    });
+    await act(() => jest.advanceTimersByTimeAsync(500));
+    await saved(10);
+    await press("28 reps");
+    await saved(28);
+    // It ends just past the fifth count, and a tap there doesn't move it either.
+    await press("30 reps");
+    await saved(30);
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await press("Reps 30");
+    for (const key of ["1", "2", "Done"]) await press(key);
+    await saved(12);
+    // The strip is back from under the pad, and waits until it has a size.
+    expect(scrollTo).not.toHaveBeenCalled();
+    await fireEvent(strip(), "contentSizeChange", 1000 * step, 56);
     await waitFor(() =>
-      expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
-        reps: 14,
-      }),
+      expect(scrollTo.mock.lastCall?.[0]).toMatchObject({ x: 9 * step }),
     );
-    expect(strip()).toEqual([10, 11, 12, 13, 14]);
   });
 
   it.each(["This set done", "Set 2 done"])(

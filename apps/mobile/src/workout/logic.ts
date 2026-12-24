@@ -138,13 +138,19 @@ export function platesFor(
 /** The most reps a set can have. */
 export const MAX_REPS = 1000;
 
-/** The five rep counts on the rep strip: centred on `center`, from 1 to `MAX_REPS`, and moved to `current` if it falls outside. */
-export function repWindow(center: number, current: number | null): number[] {
-  const startAt = (c: number) => Math.min(MAX_REPS - 4, Math.max(1, c - 2));
-  let start = startAt(center);
-  if (current !== null && (current < start || current > start + 4))
-    start = startAt(current);
-  return [0, 1, 2, 3, 4].map((i) => start + i);
+/** How many rep counts fit on the rep strip. It scrolls to the rest. */
+export const REPS_IN_VIEW = 5;
+
+/**
+ * The first rep count in view on the rep strip. It stays at `first` while
+ * `current` is in view, and otherwise puts `current` in the middle.
+ */
+export function repStart(first: number, current: number | null): number {
+  const inView =
+    current === null ||
+    (current >= first && current <= first + REPS_IN_VIEW - 1);
+  const start = inView ? first : current - Math.floor(REPS_IN_VIEW / 2);
+  return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
