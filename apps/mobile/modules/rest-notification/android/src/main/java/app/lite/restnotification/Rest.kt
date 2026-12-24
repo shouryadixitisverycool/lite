@@ -5,6 +5,37 @@ package app.lite.restnotification
 /** What "+1 min" adds. */
 internal const val MORE_MS = 60_000L
 
+/**
+ * What a rest belongs to: an even set, or one side of a split set. Each has its own notification,
+ * alarm and place in [RestStore], so the two sides can rest at once.
+ */
+internal enum class Side(
+  /** As JS sends it. In src/ui/rest-notification.android.ts too. */
+  val id: String,
+  val notificationId: Int
+) {
+  EVEN("", 1), LEFT("left", 2), RIGHT("right", 3);
+
+  /** EVEN keeps the keys from before there were sides, so a rest survives the app's update. */
+  val keySuffix get() = if (this == EVEN) "" else "_$id"
+
+  /** "Resting", or "Left resting". Null when the rest is gone. */
+  fun title(phase: Rest.Phase): String? {
+    val text = when (phase) {
+      Rest.Phase.RESTING -> "resting"
+      Rest.Phase.READY -> "ready"
+      Rest.Phase.OVER -> "rest over"
+      Rest.Phase.GONE -> return null
+    }
+    return (if (this == EVEN) text else "$id $text").replaceFirstChar(Char::uppercaseChar)
+  }
+
+  companion object {
+    /** Null, from an alarm or button made before there were sides, is EVEN. */
+    fun of(id: String?) = entries.firstOrNull { it.id == id } ?: EVEN
+  }
+}
+
 /** One rest, in epoch ms. The phases are the ones in packages/core/src/rest-timer.ts. */
 internal data class Rest(
   val startedAt: Long,
@@ -13,7 +44,9 @@ internal data class Rest(
   val goneAt: Long,
   val countUp: Boolean,
   /** "Bench press, set 2". Empty when no set started the rest. */
-  val label: String = ""
+  val label: String = "",
+  /** Whether this side is lifted next. The other one alerts when it's ready, but not when it's over. */
+  val upNext: Boolean = true
 ) {
   enum class Phase { RESTING, READY, OVER, GONE }
 
@@ -24,8 +57,15 @@ internal data class Rest(
     else -> Phase.GONE
   }
 
-  /** When the next alert is due, or null when none is left. */
-  fun nextAlertAt(now: Long): Long? = when (phase(now)) {
+  /** Whether the phase it is in should be heard or felt. */
+  fun alerts(now: Long): Boolean = when (phase(now)) {
+    Phase.READY -> true
+    Phase.OVER -> upNext
+    else -> false
+  }
+
+  /** When the notification has to change next, or null when it doesn't. */
+  fun nextChangeAt(now: Long): Long? = when (phase(now)) {
     Phase.RESTING -> endsAt
     Phase.READY -> overAt
     else -> null
@@ -111,9 +151,11 @@ internal data class AlertSettings(
   /**
    * What to do when a phase begins. JS and the alarm can both report it, and the second one finds it
    * `posted`. Posting again would cut the alert short, or repeat it once the user left the app.
+   * Not `wanted` is a phase that only changes the text, see [Rest.alerts].
    */
-  fun announce(inFront: Boolean, posted: Boolean): Announce = when {
+  fun announce(inFront: Boolean, posted: Boolean, wanted: Boolean = true): Announce = when {
     posted -> Announce.NOTHING
+    !wanted -> Announce.SILENT
     !inFront || alertsInFront -> Announce.ALERT
     else -> Announce.SILENT
   }

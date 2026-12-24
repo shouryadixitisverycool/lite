@@ -20,10 +20,10 @@ class RestTest {
   }
 
   @Test
-  fun `alerts are due at ready and over, then never`() {
-    assertEquals(91_000L, rest.nextAlertAt(1_000))
-    assertEquals(181_000L, rest.nextAlertAt(91_000))
-    assertNull(rest.nextAlertAt(181_000))
+  fun `the notification changes at ready and over, then never`() {
+    assertEquals(91_000L, rest.nextChangeAt(1_000))
+    assertEquals(181_000L, rest.nextChangeAt(91_000))
+    assertNull(rest.nextChangeAt(181_000))
   }
 
   @Test
@@ -159,5 +159,45 @@ class RestTest {
       assertEquals(Announce.ALERT, alerts.announce(inFront = false, posted = false))
       assertEquals(Announce.NOTHING, alerts.announce(inFront = false, posted = true))
     }
+  }
+
+  @Test
+  fun `the side that is not up next alerts when it is ready, and changes to over without a sound`() {
+    val other = rest.copy(upNext = false)
+    assertEquals(listOf(false, true, true, false), listOf(1_000L, 91_000L, 181_000L, 1_981_000L).map(rest::alerts))
+    assertEquals(listOf(false, true, false, false), listOf(1_000L, 91_000L, 181_000L, 1_981_000L).map(other::alerts))
+    assertEquals(181_000L, other.nextChangeAt(91_000))
+    val loud = AlertSettings(sound = true)
+    assertEquals(Announce.SILENT, loud.announce(inFront = false, posted = false, wanted = false))
+    assertEquals(Announce.NOTHING, loud.announce(inFront = false, posted = true, wanted = false))
+  }
+
+  @Test
+  fun `the title names the side, and an even set's stays as it was`() {
+    val titles = { side: Side -> Phase.entries.map(side::title) }
+    assertEquals(listOf("Resting", "Ready", "Rest over", null), titles(Side.EVEN))
+    assertEquals(listOf("Left resting", "Left ready", "Left rest over", null), titles(Side.LEFT))
+    assertEquals("Right ready", Side.RIGHT.title(Phase.READY))
+  }
+
+  @Test
+  fun `each side has its own notification and keys, and an even set keeps the old ones`() {
+    assertEquals(3, Side.entries.map { it.notificationId }.toSet().size)
+    assertEquals(3, Side.entries.map { it.keySuffix }.toSet().size)
+    assertEquals(listOf(1, ""), listOf(Side.EVEN.notificationId, Side.EVEN.keySuffix))
+  }
+
+  @Test
+  fun `an alarm or button without a side is for an even set`() {
+    assertEquals(listOf(Side.EVEN, Side.EVEN, Side.LEFT, Side.RIGHT), listOf(null, "", "left", "right").map(Side::of))
+  }
+
+  @Test
+  fun `a press on one side keeps whether it is up next`() {
+    val pressed = RestState(rest.copy(upNext = false), null).press(false, 50_000)
+    assertEquals(false, pressed.rest?.upNext)
+    // Picking the other side moves it, and the press still waits for JS.
+    val moved = pressed.set(pressed.rest?.copy(upNext = true))
+    assertEquals(listOf(true, pressed.change), listOf(moved.rest?.upNext, moved.change))
   }
 }

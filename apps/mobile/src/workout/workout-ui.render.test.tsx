@@ -61,6 +61,8 @@ const mockRestNotification = {
       countUp: boolean,
       label: string,
       began: boolean,
+      side: string,
+      upNext: boolean,
     ) => boolean
   >(() => false),
   setAlerts:
@@ -78,7 +80,7 @@ const mockRestNotification = {
   setStartAlarm: jest.fn<(at: number) => void>(),
   cancelStartAlarm: jest.fn(),
   pendingChange: jest.fn(() => ""),
-  acknowledge: jest.fn<(change: string) => void>(),
+  acknowledge: jest.fn<(side: string, change: string) => void>(),
 };
 (
   globalThis as unknown as { expo: { modules: Record<string, unknown> } }
@@ -1918,6 +1920,8 @@ describe("active workout", () => {
       false,
       expect.any(String),
       expect.any(Boolean),
+      "",
+      true,
     );
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -1961,6 +1965,8 @@ describe("active workout", () => {
       true,
       expect.any(String),
       expect.any(Boolean),
+      "",
+      true,
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
@@ -1980,6 +1986,8 @@ describe("active workout", () => {
       true,
       expect.any(String),
       expect.any(Boolean),
+      "",
+      true,
     );
   });
 
@@ -2504,7 +2512,7 @@ describe("active workout", () => {
       const press = async (change: object, running = true) => {
         const json = JSON.stringify(change);
         mockRestNotification.pendingChange.mockReturnValue(json);
-        mockRestNotification.acknowledge.mockImplementation((id) => {
+        mockRestNotification.acknowledge.mockImplementation((_side, id) => {
           if (id === json)
             mockRestNotification.pendingChange.mockReturnValue("");
         });
@@ -2572,7 +2580,10 @@ describe("active workout", () => {
         expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
         await act(async () => finishSave());
         await waitFor(() =>
-          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(
+            "",
+            json,
+          ),
         );
         expect(saved().timer.endsAt).toBe(endsAt + MIN);
         expect(shown().endsAt).toBe(endsAt + MIN);
@@ -2596,7 +2607,10 @@ describe("active workout", () => {
         expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
         await act(async () => finishSave());
         await waitFor(() =>
-          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(
+            "",
+            json,
+          ),
         );
         expect(shown().endsAt).toBe(once + MIN);
         expect(saved().timer.endsAt).toBe(once + MIN);

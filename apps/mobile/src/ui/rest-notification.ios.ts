@@ -1,6 +1,7 @@
 // shortcut: no iOS Live Activity yet (docs/UI.md, "Rest timer"), so the rest timer shows only in the app. Add one when the iOS app gets its rest timer.
 export const showRestNotification = () => false;
 export function hideRestNotification() {}
+export function hideRestNotifications() {}
 export function setRestAlerts() {}
 export const exactAlarmsOff = () => false;
 export function openExactAlarmSettings() {}

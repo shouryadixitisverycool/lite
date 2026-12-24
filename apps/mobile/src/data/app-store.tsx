@@ -41,7 +41,7 @@ import {
   startSync,
   updateBanner,
 } from "@/sync/sync-loop";
-import { hideRestNotification } from "@/ui/rest-notification";
+import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
@@ -222,7 +222,7 @@ export function AppStoreProvider({
   // Nobody is signed in, so no rest is left to alert for and no set to time.
   useEffect(() => {
     if (session !== null) return;
-    hideRestNotification();
+    hideRestNotifications();
     saveRest(null).catch(() => {});
     saveStopwatch(null).catch(() => {});
   }, [session]);

@@ -19,14 +19,15 @@ import java.lang.ref.WeakReference
 
 /** Channels of earlier versions. The ones now are in [AlertSettings.channelId]. */
 private val OLD_CHANNEL_IDS = listOf("rest_timer", "rest_timer_alerts")
-private const val NOTIFICATION_ID = 1
 private const val STOP_ACTION = "app.lite.rest.STOP"
 private const val MORE_ACTION = "app.lite.rest.MORE"
+/** On alarm and button intents: the [Side.id] they are for. */
+private const val SIDE_EXTRA = "side"
 /** Tells a running JS to read the change. In src/ui/rest-notification.android.ts too. */
 private const val CHANGED_EVENT = "restNotificationChanged"
 
 /**
- * Keeps the notification on the rest's current phase without JS. An alarm starts [RestAlarmReceiver]
+ * Keeps each side's notification on its rest's current phase without JS. An alarm starts [RestAlarmReceiver]
  * when the next phase begins, also under Doze and after Android ended the process. The notification's
  * buttons work the same way, through [RestActionReceiver]. Both use the rest in [RestStore], never one
  * from an intent, which may be out of date. The system chronometer draws the time.
@@ -35,69 +36,77 @@ internal object RestAlerts {
   /** Null in a process Android started for the alarm. */
   private var app: WeakReference<ReactContext>? = null
   /** What this process last put on the lock screen. */
-  private var posted: Posted? = null
+  private val posted = mutableMapOf<Side, Posted>()
 
   /**
-   * JS started, moved or ended (null) the rest. The user did that, so it is silent, and stops an
-   * alert that still rings. With `began`, JS says instead that the next phase began in front. True
-   * when the notification vibrates for that, so JS needn't.
+   * JS started, moved or ended (null) a side's rest. The user did that, so it is silent, and stops
+   * an alert that still rings, on the other side too. With `began`, JS says instead that the next
+   * phase began in front. True when the notification vibrates for that, so JS needn't.
    */
   @Synchronized
-  fun set(context: ReactContext, rest: Rest?, began: Boolean): Boolean {
+  fun set(context: ReactContext, side: Side, rest: Rest?, began: Boolean): Boolean {
     app = WeakReference(context)
-    val store = RestStore(context)
-    val announce =
-      if (began && rest != null) store.alerts.announce(inFront = true, posted = isPosted(rest))
-      else Announce.SILENT
-    if (announce != Announce.NOTHING) show(context, store, rest, announce == Announce.ALERT)
-    return began && store.alerts.vibration && store.alerts.alertsInFront && canVibrate(context, store.alerts)
+    val store = RestStore(context, side)
+    val announce = if (began && rest != null) announce(store, side, rest, inFront = true) else Announce.SILENT
+    if (!began) silence(context, Side.entries - side)
+    if (announce != Announce.NOTHING) show(context, store, side, rest, announce == Announce.ALERT)
+    return began && rest?.alerts(System.currentTimeMillis()) == true &&
+      store.alerts.vibration && store.alerts.alertsInFront && canVibrate(context, store.alerts)
   }
 
-  private fun show(context: Context, store: RestStore, rest: Rest?, alert: Boolean) {
+  private fun announce(store: RestStore, side: Side, rest: Rest, inFront: Boolean): Announce {
+    val now = System.currentTimeMillis()
+    return store.alerts.announce(inFront, posted[side] == Posted(rest, rest.phase(now)), rest.alerts(now))
+  }
+
+  /** Ends the alerts that still ring on these sides. Their notifications stay. */
+  private fun silence(context: Context, sides: Iterable<Side>) {
+    for (side in sides)
+      if (isRinging(context, side)) update(context, side, RestStore(context, side).state.rest, alert = false)
+  }
+
+  private fun show(context: Context, store: RestStore, side: Side, rest: Rest?, alert: Boolean) {
     val state = store.state.set(rest)
     // JS is behind a press. The notification shows that already.
     if (state.rest != rest) return
     store.state = state
-    update(context, rest, alert)
+    update(context, side, rest, alert)
   }
 
   /** Also ends an alert that rings by the settings before. */
   @Synchronized
   fun setAlerts(context: Context, alerts: AlertSettings) {
-    val store = RestStore(context)
-    store.alerts = alerts
-    if (isRinging(context)) update(context, store.state.rest, alert = false)
+    RestStore(context, Side.EVEN).alerts = alerts
+    silence(context, Side.entries)
   }
 
   @Synchronized
-  fun changeJson(context: ReactContext): String {
+  fun changeJson(context: ReactContext, side: Side): String {
     // From here on JS hears about each press.
     app = WeakReference(context)
-    return RestStore(context).changeJson
+    return RestStore(context, side).changeJson
   }
 
   @Synchronized
-  fun acknowledge(context: Context, json: String) {
-    val store = RestStore(context)
+  fun acknowledge(context: Context, side: Side, json: String) {
+    val store = RestStore(context, side)
     store.state = store.state.acknowledge(store.parseChange(json))
   }
 
   @Synchronized
-  fun onAlarm(context: Context) {
-    val store = RestStore(context)
+  fun onAlarm(context: Context, side: Side) {
+    val store = RestStore(context, side)
     val rest = store.state.rest ?: return
     // In front, JS plays the haptic. AppState in JS reads the same state.
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
-    val announce = store.alerts.announce(inFront, isPosted(rest))
-    if (announce != Announce.NOTHING) update(context, rest, announce == Announce.ALERT)
+    val announce = announce(store, side, rest, inFront)
+    if (announce != Announce.NOTHING) update(context, side, rest, announce == Announce.ALERT)
   }
 
-  private fun isPosted(rest: Rest) = posted == Posted(rest, rest.phase(System.currentTimeMillis()))
-
   /** Asks Android, because the process that started it may be gone. */
-  private fun isRinging(context: Context) =
+  private fun isRinging(context: Context, side: Side) =
     context.getSystemService(NotificationManager::class.java).activeNotifications.any {
-      it.id == NOTIFICATION_ID && it.notification.flags and Notification.FLAG_INSISTENT != 0
+      it.id == side.notificationId && it.notification.flags and Notification.FLAG_INSISTENT != 0
     }
 
   /** False when the user turned it off in Android's settings. */
@@ -111,40 +120,42 @@ internal object RestAlerts {
 
   /** Stop or "+1 min" on the notification. */
   @Synchronized
-  fun onPress(context: Context, stop: Boolean) {
-    val store = RestStore(context)
+  fun onPress(context: Context, side: Side, stop: Boolean) {
+    val store = RestStore(context, side)
     store.state = store.state.press(stop, System.currentTimeMillis())
-    update(context, store.state.rest, alert = false)
+    update(context, side, store.state.rest, alert = false)
     app?.get()?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent(CHANGED_EVENT)
   }
 
-  private fun update(context: Context, rest: Rest?, alert: Boolean) {
+  private fun update(context: Context, side: Side, rest: Rest?, alert: Boolean) {
     val now = System.currentTimeMillis()
     val live = rest?.takeIf { now < it.goneAt }
-    schedule(context, live, now)
-    posted = live?.let { Posted(it, it.phase(now)) }
-    if (live == null) NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    schedule(context, side, live, now)
+    if (live == null) posted.remove(side) else posted[side] = Posted(live, live.phase(now))
+    if (live == null) NotificationManagerCompat.from(context).cancel(side.notificationId)
     // Still resting after an alarm means the phone's clock was set back.
-    else notify(context, live, now, alert && now >= live.endsAt)
+    else notify(context, side, live, now, alert && now >= live.endsAt)
   }
 
-  /** One alarm at a time, for the next phase. It replaces or cancels the one before. */
-  private fun schedule(context: Context, rest: Rest?, now: Long) {
+  /** One alarm at a time for each side, for its next phase. It replaces or cancels the one before. */
+  private fun schedule(context: Context, side: Side, rest: Rest?, now: Long) {
     val alarms = context.getSystemService(AlarmManager::class.java)
     val intent = Intent(context, RestAlarmReceiver::class.java)
+      .putExtra(SIDE_EXTRA, side.id)
       .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+    // Extras don't tell two of these apart, the request code does.
     val pending = PendingIntent.getBroadcast(
-      context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+      context, side.ordinal, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    val at = rest?.nextAlertAt(now) ?: return alarms.cancel(pending)
+    val at = rest?.nextChangeAt(now) ?: return alarms.cancel(pending)
     alarms.setExactOrLate(at, pending)
   }
 
-  private fun notify(context: Context, rest: Rest, now: Long, alert: Boolean) {
+  private fun notify(context: Context, side: Side, rest: Rest, now: Long, alert: Boolean) {
     val manager = NotificationManagerCompat.from(context)
     // Missing permission (Android 13+, not yet granted): the in-app rest bar still works.
     if (!manager.areNotificationsEnabled()) return
-    val alerts = RestStore(context).alerts
+    val alerts = RestStore(context, side).alerts
     createChannel(manager, alerts)
     val open = PendingIntent.getActivity(
       context,
@@ -160,11 +171,11 @@ internal object RestAlerts {
       manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
     val builder = NotificationCompat.Builder(context, alerts.channelId)
       .setSmallIcon(R.drawable.rest_timer_24)
-      .setContentTitle(if (resting) "Resting" else if (over) "Rest over" else "Ready")
+      .setContentTitle(side.title(rest.phase(now)))
       .setContentText(rest.label.ifEmpty { null })
       .setContentIntent(open)
-      .addAction(0, "Stop", press(context, STOP_ACTION))
-      .addAction(0, "+1 min", press(context, MORE_ACTION))
+      .addAction(0, "Stop", press(context, side, STOP_ACTION))
+      .addAction(0, "+1 min", press(context, side, MORE_ACTION))
       .setCategory(
         if (timer) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STOPWATCH
       )
@@ -186,19 +197,20 @@ internal object RestAlerts {
     // Until someone opens the shade or the app, or presses a button.
     if (alert && alerts.keepRinging) notification.flags = notification.flags or Notification.FLAG_INSISTENT
     // A silent update leaves the one before ringing. Taking it away first ends that.
-    if (!alert && isRinging(context)) manager.cancel(NOTIFICATION_ID)
+    if (!alert && isRinging(context, side)) manager.cancel(side.notificationId)
     try {
-      manager.notify(NOTIFICATION_ID, notification)
+      manager.notify(side.notificationId, notification)
     } catch (_: SecurityException) {
       // Permission revoked between the check and the post. Same as not granted.
     }
   }
 
-  private fun press(context: Context, action: String) = PendingIntent.getBroadcast(
+  private fun press(context: Context, side: Side, action: String) = PendingIntent.getBroadcast(
     context,
-    0,
+    side.ordinal,
     Intent(context, RestActionReceiver::class.java)
       .setAction(action)
+      .putExtra(SIDE_EXTRA, side.id)
       .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
     PendingIntent.FLAG_IMMUTABLE
   )
@@ -224,6 +236,8 @@ internal object RestAlerts {
   }
 }
 
+private val Intent.side get() = Side.of(getStringExtra(SIDE_EXTRA))
+
 /** Only Android 12 and 12L let the user turn exact alarms off. */
 internal fun AlarmManager.exactAllowed() =
   Build.VERSION.SDK_INT < Build.VERSION_CODES.S || canScheduleExactAlarms()
@@ -237,14 +251,14 @@ internal fun AlarmManager.setExactOrLate(at: Long, pending: PendingIntent) {
 
 /** Runs when a phase begins. */
 class RestAlarmReceiver : BroadcastReceiver() {
-  override fun onReceive(context: Context, intent: Intent) = RestAlerts.onAlarm(context)
+  override fun onReceive(context: Context, intent: Intent) = RestAlerts.onAlarm(context, intent.side)
 }
 
 /** Runs when someone presses a button on the notification. */
 class RestActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) = when (intent.action) {
-    STOP_ACTION -> RestAlerts.onPress(context, stop = true)
-    MORE_ACTION -> RestAlerts.onPress(context, stop = false)
+    STOP_ACTION -> RestAlerts.onPress(context, intent.side, stop = true)
+    MORE_ACTION -> RestAlerts.onPress(context, intent.side, stop = false)
     else -> Unit
   }
 }
