@@ -219,24 +219,26 @@ const FRIEND_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 // text-direction mark or a lookalike letter could make it read as another one.
 const PLAIN_HOST_RE = /^https?:\/\/(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::\d+)?$/;
 
+/** A code on its own, in the server's own format. Null if it isn't one. */
+export function signupCode(text: string): string | null {
+  if (!SIGNUP_CODE_RE.test(text.trim())) return null;
+  const groups = text.toUpperCase().match(/[0-9A-Z]/g) ?? [];
+  return groups.join("").replace(/(.{5})(?=.)/g, "$1-");
+}
+
 function signupInvite(
   server: string | null,
-  code: string | null,
+  codeText: string | null,
 ): ParsedSignupInvite {
+  const code = codeText === null ? null : signupCode(codeText);
   const serverOrigin = server === null ? null : normalizeServerOrigin(server);
   if (
     serverOrigin === null ||
     !PLAIN_HOST_RE.test(serverOrigin) ||
-    code === null ||
-    !SIGNUP_CODE_RE.test(code.trim())
+    code === null
   )
     return { kind: "wrong", message: BROKEN_SIGNUP_MESSAGE };
-  const groups = code.toUpperCase().match(/[0-9A-Z]/g) ?? [];
-  return {
-    kind: "invite",
-    serverOrigin,
-    code: groups.join("").replace(/(.{5})(?=.)/g, "$1-"),
-  };
+  return { kind: "invite", serverOrigin, code };
 }
 
 /**

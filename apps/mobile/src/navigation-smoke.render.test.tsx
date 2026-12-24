@@ -673,6 +673,22 @@ describe("navigation render smoke test", () => {
         expect(screen.queryByText("Joining")).toBeNull();
       });
 
+      it("doesn't bring back a link whose code you typed yourself", async () => {
+        mockKvStore.set("splashSeen", "1");
+        await renderRouter("./src/app");
+        await screen.findByText("Create your account");
+        await type("Invite link or code", CODE.toLowerCase());
+        await type("Server URL", SERVER_URL);
+        await type("Username", "alex");
+        await type("Password", "correct-horse-battery");
+        await press("Create account");
+        await screen.findByText("About you");
+        await press("Done");
+        await screen.findByRole("button", { name: "Start empty workout" });
+        await (await startLate())(link(SERVER_URL));
+        expect(alertSpy).not.toHaveBeenCalled();
+      });
+
       it("takes one link once, and prefers one opened in the meantime", async () => {
         signedIn();
         await renderRouter("./src/app");
@@ -683,6 +699,10 @@ describe("navigation render smoke test", () => {
         await openLink(link("https://other.example"), true);
         expect(getInitialURL).not.toHaveBeenCalled();
         expect(alertSpy).toHaveBeenCalledTimes(1);
+
+        // Neither does a link opened while the app runs, like the rest timer's.
+        redirectSystemPath({ path: "lite://workout", initial: false });
+        expect(getInitialURL).not.toHaveBeenCalled();
 
         const deliver = await startLate();
         const deliverAgain = await startLate();

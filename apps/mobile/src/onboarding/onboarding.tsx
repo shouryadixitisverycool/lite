@@ -42,6 +42,7 @@ import {
   type ParsedSignupInvite,
   parseSignupInvite,
   serverLabel,
+  signupCode,
 } from "@/friends/invite-link";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -255,7 +256,9 @@ function Account({
       setError(result.message);
       return;
     }
-    if (joining) await markInviteUsed(joining.code).catch(() => {});
+    // A code typed on its own can also be in a link opened before.
+    const used = creating ? signupCode(inviteCode) : null;
+    if (used) await markInviteUsed(used).catch(() => {});
     onSignedIn(result.session, result.created);
   };
 
