@@ -17,7 +17,7 @@ private const val NOTIFICATION_ID = 2 // 1 is the rest timer
 
 /**
  * The alerts lite knows. `id` is the server's name for the category and the Android channel ID, so
- * never rename one. A comment alert needs an entry here, its strings, and a rule on the server
+ * never rename one. A new one needs an entry here, its strings, and a rule on the server
  * (docs/push-notifications.md).
  */
 private enum class Kind(
@@ -30,7 +30,8 @@ private enum class Kind(
   STARTED("friendStarted", R.string.push_friend_started, R.string.push_channel_started, "friend-workout"),
   FINISHED("friendFinished", R.string.push_friend_finished, R.string.push_channel_finished, "friend-workout"),
   PR("friendPr", R.string.push_friend_pr, R.string.push_channel_pr, "friend-workout"),
-  REACTION("reaction", R.string.push_reaction, R.string.push_channel_reaction, "history")
+  REACTION("reaction", R.string.push_reaction, R.string.push_channel_reaction, "history"),
+  COMMENT("comment", R.string.push_comment, R.string.push_channel_comment, "history")
 }
 
 internal object PushAlerts {
@@ -66,8 +67,13 @@ internal object PushAlerts {
     if (!manager.areNotificationsEnabled()) return
     createChannels(context)
 
-    // One slot per friend's workout, so "finished" replaces "started". Reactions get one per friend.
-    val tag = if (kind == Kind.REACTION) "$workout/${data["a"]}" else workout
+    // One slot per friend's workout, so "finished" replaces "started". Reactions get one per friend, and so do
+    // comments, apart from the reactions.
+    val tag = when (kind) {
+      Kind.REACTION -> "$workout/${data["a"]}"
+      Kind.COMMENT -> "$workout/${data["a"]}/comment"
+      else -> workout
+    }
     // Google can deliver out of order: a late "started" must not replace "finished".
     val newer = context.getSystemService(NotificationManager::class.java)?.activeNotifications
       ?.any { it.id == NOTIFICATION_ID && it.tag == tag && it.notification.`when` > sentAt }
@@ -84,6 +90,8 @@ internal object PushAlerts {
       .setContentTitle(context.getString(text, name))
       .setCategory(NotificationCompat.CATEGORY_SOCIAL)
       .setAutoCancel(true)
+      // More comments from the same friend update the alert without another buzz.
+      .setOnlyAlertOnce(kind == Kind.COMMENT)
       .setShowWhen(true)
       .setWhen(if (sentAt > 0) sentAt else System.currentTimeMillis())
       .setContentIntent(

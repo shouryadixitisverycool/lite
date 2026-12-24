@@ -260,7 +260,6 @@ ARCHITECTURE.md writes these as `/sync/push` and `/sync/pull`. They get the `/v1
 - **Photos and videos** on exercises, avatars.
 - **Background sync with no workout running.** iOS background fetch and Android WorkManager come later. Today the sync loop runs while the app is open, and on Android also while the workout foreground service is up, so friends see you training with the phone in your pocket. The live socket may close in the background (see [connecting](sync/live-and-watch.md#connecting)), but push and pull keep going.
 - **A standalone watch**, and watch-to-server sync.
-- **Push alerts for comments.** Comments sync, but no alert goes out for them yet. See [adding an alert](push-notifications.md#adding-an-alert).
 - **Push notifications on iOS.** Apple requires a paid developer account. Android has them, see [push-notifications.md](push-notifications.md).
 - **Comment replies, editing and mentions.** Comments are a flat list you can add to and delete from.
 - **Account deletion and data export.** Belongs with the accounts PR.
