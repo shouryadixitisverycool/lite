@@ -350,6 +350,74 @@ func parseWeekdays(raw json.RawMessage) ([]int32, bool) {
 	return days, true
 }
 
+// parseNullableSide reads a set's side, or null for an even set.
+func parseNullableSide(raw json.RawMessage) (*string, bool) {
+	if isJSONNull(raw) {
+		return nil, true
+	}
+	s, ok := parseJSONString(raw)
+	if !ok || (s != "left" && s != "right" && s != "leftOnly" && s != "rightOnly") {
+		return nil, false
+	}
+	return &s, true
+}
+
+// maxRightSides is every set a routine can hold.
+const maxRightSides = 50 * 20
+
+// parseRightSides reads a routine's rightSides. The result is never nil, so an
+// empty list is stored as one.
+func parseRightSides(raw json.RawMessage) ([]RoutineRightSide, error) {
+	b := bytes.TrimSpace(raw)
+	if len(b) < 2 || b[0] != '[' {
+		return nil, fmt.Errorf("rightSides must be an array")
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(b, &items); err != nil {
+		return nil, fmt.Errorf("rightSides must be an array")
+	}
+	if len(items) > maxRightSides {
+		return nil, fmt.Errorf("rightSides exceeds %d items", maxRightSides)
+	}
+	out := make([]RoutineRightSide, len(items))
+	for i, item := range items {
+		obj, ok := parseJSONObject(item)
+		if !ok {
+			return nil, fmt.Errorf("rightSides[%d] must be an object", i)
+		}
+		rs := &out[i]
+		var hasExercise, hasNumber bool
+		for k, v := range obj {
+			ok := true
+			switch k {
+			case "exerciseId":
+				rs.ExerciseID, ok = parseJSONUUID(v)
+				hasExercise = true
+			case "setNumber":
+				rs.SetNumber, ok = parseInt32(v, 1, maxRightSides)
+				hasNumber = true
+			case "weightG":
+				rs.WeightG, ok = parseNullableInt32(v, -500_000, 1_000_000)
+			case "reps":
+				rs.Reps, ok = parseNullableInt32(v, 0, 1000)
+			case "rightWeightG":
+				rs.RightWeightG, ok = parseNullableInt32(v, -500_000, 1_000_000)
+			case "rightReps":
+				rs.RightReps, ok = parseNullableInt32(v, 0, 1000)
+			default:
+				return nil, fmt.Errorf("rightSides[%d]: unknown field %q", i, k)
+			}
+			if !ok {
+				return nil, fmt.Errorf("rightSides[%d].%s is invalid", i, k)
+			}
+		}
+		if !hasExercise || !hasNumber {
+			return nil, fmt.Errorf("rightSides[%d] needs exerciseId and setNumber", i)
+		}
+	}
+	return out, nil
+}
+
 func parseRoutineExercises(raw json.RawMessage) ([]RoutineExercise, error) {
 	b := bytes.TrimSpace(raw)
 	if len(b) < 2 || b[0] != '[' {

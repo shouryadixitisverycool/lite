@@ -88,6 +88,10 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 		}
 		at, ok := timeField(op, "completedAt")
 		if !ok {
+			// Logging the second side.
+			at, ok = timeField(op, "otherCompletedAt")
+		}
+		if !ok {
 			if set.completedAt == nil || !changesSet(op) {
 				return
 			}
@@ -115,7 +119,7 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 // changesSet reports whether a set operation changes what was lifted, or turns
 // a warm-up into a set that counts.
 func changesSet(op *parsedOp) bool {
-	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM"} {
+	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM", "side", "otherWeightG", "otherReps", "otherCompletedAt"} {
 		if _, ok := op.fields[f]; ok {
 			return true
 		}

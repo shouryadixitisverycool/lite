@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -286,6 +287,61 @@ func TestMigrationPrivateByDefaultKeepsOldRowsAndWrites(t *testing.T) {
 	}
 	if !private {
 		t.Fatal("an old edit turned the setting off")
+	}
+}
+
+// TestMigrationSplitSetsKeepsOldRowsAndWrites upgrades a database that has a
+// set and a routine, then writes like the previous release, which doesn't know
+// the new columns.
+func TestMigrationSplitSetsKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "split_sets" })
+	if at < 0 {
+		t.Fatal("no split_sets migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := func(n int) string { return fmt.Sprintf("00000000-0000-7000-8000-%012d", n) }
+	insertSet := `INSERT INTO sets (id, owner_id, workout_id, entry_id, deleted, updated_at, position, type, weight_g, reps, completed_at, pr_kinds)
+		VALUES ($1, $2, $3, $4, false, now(), 0, 'normal', 20000, 8, now(), '{}')`
+	insertRoutine := `INSERT INTO routines (id, owner_id, rev, deleted, updated_at, name, position, exercises)
+		VALUES ($1, $2, 1, false, now(), 'Arms', 0, '[]')`
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash')`, id(1))
+	exec(`INSERT INTO workouts (id, owner_id, rev, friend_rev, deleted, updated_at, title, started_at) VALUES ($1, $2, 1, 1, false, now(), 'Arms', now())`, id(2), id(1))
+	exec(`INSERT INTO exercise_entries (id, owner_id, workout_id, deleted, updated_at, exercise_id, position) VALUES ($1, $2, $3, false, now(), $4, 0)`, id(3), id(1), id(2), id(9))
+	exec(insertSet, id(4), id(1), id(2), id(3))
+	exec(insertRoutine, id(5), id(1))
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	exec(insertSet, id(6), id(1), id(2), id(3))
+	exec(insertRoutine, id(7), id(1))
+
+	var even, plain int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM sets WHERE side IS NULL AND other_weight_g IS NULL AND other_reps IS NULL AND other_completed_at IS NULL),
+		(SELECT count(*) FROM routines WHERE right_sides = '[]')`).Scan(&even, &plain); err != nil {
+		t.Fatal(err)
+	}
+	if even != 2 || plain != 2 {
+		t.Fatalf("%d even sets and %d plain routines, want 2 and 2", even, plain)
+	}
+	for _, bad := range []string{"side = 'both'", "other_reps = -1", "other_weight_g = 1000001"} {
+		if _, err := pool.Exec(ctx, "UPDATE sets SET "+bad); err == nil {
+			t.Errorf("%s passed the CHECK", bad)
+		}
 	}
 }
 

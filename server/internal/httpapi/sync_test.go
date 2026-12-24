@@ -899,6 +899,151 @@ func TestSides(t *testing.T) {
 	want(eV1, nil)
 }
 
+// TestSplitSets checks the left and right side of a set, and the right sides of a routine's planned sets.
+func TestSplitSets(t *testing.T) {
+	e := newSyncEnv(t)
+	e.proto = strconv.Itoa(version.ProtocolVersion)
+	_, _, samTok := e.registerUser("sam")
+	_, _, riaTok := e.registerUser("ria")
+	e.befriend(samTok, riaTok)
+
+	push := func(entity, id string, fields map[string]any) map[string]any {
+		t.Helper()
+		r := e.push(samTok, []map[string]any{{"opId": newUUID(), "entity": entity, "id": id, "kind": "upsert", "fields": fields}})
+		wantStatus(t, r, http.StatusOK, "")
+		return r.body["results"].([]any)[0].(map[string]any)
+	}
+	apply := func(entity, id string, fields map[string]any) {
+		t.Helper()
+		if res := push(entity, id, fields); res["status"] != "applied" {
+			t.Fatalf("push %v = %v", fields, res)
+		}
+	}
+	// want checks the set in a full pull. A key must be there even when null.
+	want := func(tok, id string, fields map[string]any) {
+		t.Helper()
+		r := e.pull(tok, "", 0)
+		wantStatus(t, r, http.StatusOK, "")
+		for _, w := range r.body["workouts"].([]any) {
+			for _, en := range w.(map[string]any)["entries"].([]any) {
+				for _, st := range en.(map[string]any)["sets"].([]any) {
+					m := st.(map[string]any)
+					if m["id"] != id {
+						continue
+					}
+					for k, v := range fields {
+						if got, ok := m[k]; !ok || got != v {
+							t.Fatalf("%s = %v (present %v), want %v", k, got, ok, v)
+						}
+					}
+					return
+				}
+			}
+		}
+		t.Fatalf("set %s not in pull", id)
+	}
+
+	const left, right = "2026-12-15T09:05:00.000Z", "2026-12-15T09:06:00.000Z"
+	workout, entry, set := newUUID(), newUUID(), newUUID()
+	apply("workout", workout, map[string]any{"title": "Arms", "startedAt": "2026-12-15T09:00:00.000Z"})
+	apply("exerciseEntry", entry, map[string]any{"workoutId": workout, "exerciseId": newUUID(), "position": 0})
+	apply("set", set, map[string]any{"workoutId": workout, "entryId": entry, "position": 0, "weightG": 20000, "reps": 8, "completedAt": left})
+	even := map[string]any{"side": nil, "otherWeightG": nil, "otherReps": nil, "otherCompletedAt": nil}
+	want(samTok, set, even)
+	want(riaTok, set, even)
+
+	// The right is still planned, so only its owner gets the numbers.
+	apply("set", set, map[string]any{"side": "left", "otherWeightG": 18000, "otherReps": 7})
+	want(samTok, set, map[string]any{"side": "left", "otherWeightG": 18000.0, "otherReps": 7.0, "otherCompletedAt": nil})
+	want(riaTok, set, map[string]any{"side": "left", "weightG": 20000.0, "otherWeightG": nil, "otherReps": nil, "otherCompletedAt": nil})
+
+	apply("set", set, map[string]any{"otherCompletedAt": right})
+	for _, tok := range []string{samTok, riaTok} {
+		want(tok, set, map[string]any{"side": "left", "completedAt": left, "otherWeightG": 18000.0, "otherReps": 7.0, "otherCompletedAt": right})
+	}
+
+	// An older app edits the side it knows and leaves the other alone.
+	e.proto = "1"
+	apply("set", set, map[string]any{"weightG": 22000, "reps": 6})
+	e.proto = strconv.Itoa(version.ProtocolVersion)
+	want(samTok, set, map[string]any{"weightG": 22000.0, "reps": 6.0, "side": "left", "otherWeightG": 18000.0, "otherReps": 7.0, "otherCompletedAt": right})
+
+	// A set made with both sides at once.
+	both := newUUID()
+	apply("set", both, map[string]any{
+		"workoutId": workout, "entryId": entry, "position": 1, "weightG": 18000, "reps": 7, "completedAt": left,
+		"side": "right", "otherWeightG": 20000, "otherReps": 8, "otherCompletedAt": right,
+	})
+	want(riaTok, both, map[string]any{"side": "right", "weightG": 18000.0, "otherWeightG": 20000.0, "otherReps": 8.0, "otherCompletedAt": right})
+
+	for _, only := range []string{"leftOnly", "rightOnly"} {
+		apply("set", both, map[string]any{"side": only, "otherWeightG": nil, "otherReps": nil, "otherCompletedAt": nil})
+		want(riaTok, both, map[string]any{"side": only, "otherCompletedAt": nil})
+	}
+	apply("set", both, map[string]any{"side": nil})
+	want(riaTok, both, even)
+
+	for _, bad := range []map[string]any{
+		{"side": "both"}, {"side": "LEFT"}, {"side": 1}, {"side": ""},
+		{"otherWeightG": 1_000_001}, {"otherWeightG": -500_001}, {"otherWeightG": 1.5},
+		{"otherReps": -1}, {"otherReps": 1001}, {"otherReps": "8"},
+		{"otherCompletedAt": "yesterday"}, {"otherCompletedAt": 1},
+	} {
+		if res := push("set", set, bad); res["code"] != "invalid" {
+			t.Fatalf("%v = %v, want invalid", bad, res)
+		}
+	}
+
+	// Routines.
+	rightSides := func(id string) []any {
+		t.Helper()
+		for _, row := range e.pull(samTok, "", 0).body["routines"].([]any) {
+			if m := row.(map[string]any); m["id"] == id {
+				return m["rightSides"].([]any)
+			}
+		}
+		t.Fatalf("routine %s not in pull", id)
+		return nil
+	}
+	routine, exercise := newUUID(), newUUID()
+	apply("routine", routine, map[string]any{"name": "Arms", "position": 0, "exercises": []any{}})
+	if got := rightSides(routine); len(got) != 0 {
+		t.Fatalf("new routine has rightSides %v", got)
+	}
+	item := map[string]any{"exerciseId": exercise, "setNumber": 1, "weightG": 20000, "reps": 8, "rightWeightG": 18000, "rightReps": nil}
+	apply("routine", routine, map[string]any{"rightSides": []any{item}})
+	e.proto = "1"
+	apply("routine", routine, map[string]any{"name": "Arms A", "exercises": []any{}})
+	e.proto = strconv.Itoa(version.ProtocolVersion)
+	got := rightSides(routine)
+	wantItem := map[string]any{"exerciseId": exercise, "setNumber": 1.0, "weightG": 20000.0, "reps": 8.0, "rightWeightG": 18000.0, "rightReps": nil}
+	if len(got) != 1 || !maps.Equal(got[0].(map[string]any), wantItem) {
+		t.Fatalf("rightSides = %v, want %v", got, wantItem)
+	}
+	change := func(k string, v any) []any {
+		m := maps.Clone(item)
+		m[k] = v
+		return []any{m}
+	}
+	for _, bad := range []any{
+		nil, 1, map[string]any{}, []any{1}, []any{map[string]any{"exerciseId": exercise}}, []any{map[string]any{"setNumber": 1}},
+		change("exerciseId", "x"), change("setNumber", 0), change("setNumber", nil), change("weightG", 1_000_001),
+		change("reps", -1), change("rightWeightG", "18"), change("rightReps", 1001), change("side", "right"),
+	} {
+		res := push("routine", routine, map[string]any{"rightSides": bad})
+		if res["code"] != "invalid" {
+			t.Fatalf("rightSides %v = %v, want invalid", bad, res)
+		}
+		if cur := res["current"].(map[string]any)["rightSides"].([]any); len(cur) != 1 {
+			t.Fatalf("current rightSides = %v", cur)
+		}
+	}
+	apply("routine", routine, map[string]any{"rightSides": []any{}})
+	if got := rightSides(routine); len(got) != 0 {
+		t.Fatalf("cleared rightSides = %v", got)
+	}
+}
+
 func TestRoutineWeekdays(t *testing.T) {
 	e := newSyncEnv(t)
 	e.proto = strconv.Itoa(version.ProtocolVersion)
