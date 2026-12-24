@@ -1533,12 +1533,31 @@ describe("active workout", () => {
         );
         return screen.findByLabelText("Search exercises");
       };
-      // Coming back without one changes nothing.
+      // Coming back without one changes nothing, also when another phone adds one meanwhile.
       await add();
+      const more = active();
+      more.updatedAt = ago(0);
+      more.entries.splice(0, 1 - above);
+      const own = more.entries[above];
+      if (!own) throw new Error("no row");
+      more.entries.push({
+        ...own,
+        id: "00000000-0000-7000-8000-00000000d001",
+        position: 5,
+        exerciseId: exerciseId("Pullups"),
+        sets: own.sets.map((s) => ({
+          ...s,
+          id: "00000000-0000-7000-8000-00000000d002",
+        })),
+      });
+      own.sets = [];
+      net.server.next = [more];
+      await net.changed();
       await act(() => expoRouter.back());
       expect(
-        await screen.findByRole("button", { name: ROW_NAME }),
+        await screen.findByRole("button", { name: /^Pullups, 0 of 1 sets/ }),
       ).toBeTruthy();
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
       await fireEvent.changeText(await add(), "barbell curl");
       await fireEvent.press(
         await screen.findByRole("button", { name: /^Barbell Curl, / }),
