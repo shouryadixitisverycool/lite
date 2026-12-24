@@ -2506,6 +2506,49 @@ describe("active workout", () => {
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps a drop's row in view when the deck opens", async () => {
+    await open();
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 390, height } },
+    });
+    const list = () => screen.getByTestId("workout-list");
+    const bench = screen.getByRole("button", {
+      name: `${BENCH_NAME} options`,
+    }).parent?.parent;
+    if (!bench) throw new Error("no open exercise");
+    await fireEvent(bench, "layout", layout(0, 500));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add a drop to set 2" }),
+    );
+    const drop = () =>
+      screen.findByRole("button", { name: /^Set 2, drop 1, / });
+    // It fits on its set's line, so the exercise keeps its size and gets no new layout.
+    await fireEvent(await drop(), "layout", layout(0, 52));
+    await fireEvent(
+      screen.getByRole("button", { name: "Set 2, drop 1 options" }),
+      "layout",
+      layout(400, 52),
+    );
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "Set 2, drop 1 done" }),
+    );
+    await screen.findByRole("button", { name: "Skip rest" });
+    await fireEvent.press(await drop());
+    await later(2000);
+    expect(inView()).toBe("one row");
+    await fireEvent(list(), "layout", layout(0, 600));
+    await later(2000);
+    scrollTo.mockClear();
+    await press("Show more controls");
+    await fireEvent(list(), "layout", layout(0, 235));
+    await later(50);
+    expect(scrollTo.mock.calls).toEqual([[{ y: 225 }]]);
+  });
+
   it("shrinks the deck without 3D and for your own weight too", async () => {
     await open();
     jest.spyOn(console, "warn").mockImplementation(() => {});

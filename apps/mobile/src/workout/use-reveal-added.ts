@@ -120,7 +120,8 @@ export function useRevealAdded() {
         // A drop is in its set's row.
         const rowId = id && (values.current.get(id)?.rowId ?? id);
         const row = rowId && rows.current.get(rowId);
-        const y = Number(id && entryTop.current.get(id)) + (row ? row.y : 0);
+        const y =
+          Number(rowId && entryTop.current.get(rowId)) + (row ? row.y : 0);
         if (
           row &&
           Date.now() - deckAtMs.current < 1000 &&
