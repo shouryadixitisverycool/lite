@@ -262,8 +262,10 @@ export interface WatchInboxEntry {
   msgId: Uuid;
   /** The command's setId, or null for a command that failed to parse. */
   setId: Uuid | null;
+  /** The side the command named, or null. */
+  side: "left" | "right" | null;
   ok: boolean;
-  /** Set when `ok` is false: "set_removed", "workout_finished", "reps_missing", "time_missing" or "invalid". */
+  /** Set when `ok` is false. `WatchHandledFailureReason` has the values. */
   reason: string | null;
   handledAt: number;
 }
@@ -400,10 +402,13 @@ export interface SyncStoreTx {
   // Untouched by pull, resets and owner cleanup.
   getWatchInboxEntry(msgId: Uuid): Promise<WatchInboxEntry | null>;
   /**
-   * The highest msgId recorded with `ok: true` for `setId` (lowercase string order), or null.
-   * Failed results never shadow an older command for the same set.
+   * The highest msgId recorded with `ok: true` for `setId` and `side` (lowercase string order), or
+   * null. Failed results never shadow an older command for the same set.
    */
-  getLatestWatchInboxMsgIdForSet(setId: Uuid): Promise<Uuid | null>;
+  getLatestWatchInboxMsgIdForSet(
+    setId: Uuid,
+    side: WatchInboxEntry["side"],
+  ): Promise<Uuid | null>;
   /**
    * Appends an entry, then deletes the oldest entries (by insertion order) so at most `keep`
    * remain. Throws if `msgId` is already present.

@@ -353,6 +353,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
             {
               msgId: id(0xaa, i),
               setId: id(0xbb, i),
+              side: null,
               ok: false,
               reason: "workout_finished",
               handledAt: 0,
@@ -562,6 +563,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
       const entries = Array.from({ length: 120 }, (_, i) => ({
         msgId: id(3, i),
         setId: null,
+        side: null,
         ok: true,
         reason: null,
         handledAt: i,

@@ -1042,13 +1042,14 @@ export class MemorySyncStore implements SyncStore {
         return row ? cloneJson(row) : null;
       },
 
-      async getLatestWatchInboxMsgIdForSet(setId) {
+      async getLatestWatchInboxMsgIdForSet(setId, side) {
         check();
         let latest: Uuid | null = null;
         for (const row of working.watchInbox) {
           if (
             row.ok &&
             row.setId === setId &&
+            row.side === side &&
             (latest === null || row.msgId > latest)
           ) {
             latest = row.msgId;

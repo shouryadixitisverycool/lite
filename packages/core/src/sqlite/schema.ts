@@ -344,6 +344,13 @@ ALTER TABLE sets ADD COLUMN other_completed_at TEXT;
 ALTER TABLE routines ADD COLUMN right_sides_json TEXT NOT NULL DEFAULT '[]';
 `,
   },
+  {
+    version: 10,
+    // Which side of a split set a watch command was for.
+    sql: `
+ALTER TABLE watch_inbox ADD COLUMN side TEXT;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

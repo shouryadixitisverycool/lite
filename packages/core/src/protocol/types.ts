@@ -643,6 +643,11 @@ export interface WatchUpcomingSet {
   durationFromPrevious: boolean;
   distanceM: number | null;
   restSeconds: number | null;
+  /**
+   * Set when the set has sides: the one that's up next, which `weightG` and `reps` belong to. A
+   * command for the set must name its side.
+   */
+  side?: "left" | "right";
 }
 
 export interface WatchLastPr {
@@ -655,6 +660,8 @@ export type WatchHandledFailureReason = OpenString<
   | "workout_finished"
   | "reps_missing"
   | "time_missing"
+  | "side_missing"
+  | "side_removed"
   | "invalid"
 >;
 
@@ -680,6 +687,8 @@ export interface WatchStatePayload {
   weightUnit: WeightUnit;
   upcoming: WatchUpcomingSet[];
   restEndsAt: Timestamp | null;
+  /** The other side's rest, while the set up next has sides and that side is resting too. */
+  otherRestEndsAt?: Timestamp;
   lastPr: WatchLastPr | null;
   handled: WatchHandledCommand[];
 }
@@ -690,6 +699,8 @@ export interface WatchSetDoneCommand {
   t: "setDone";
   workoutId: Uuid;
   setId: Uuid;
+  /** Which side was done. Needed when the set has sides. */
+  side?: "left" | "right";
   completedAt: Timestamp;
 }
 
@@ -699,6 +710,8 @@ export interface WatchSetUndoneCommand {
   t: "setUndone";
   workoutId: Uuid;
   setId: Uuid;
+  /** As in `setDone`. */
+  side?: "left" | "right";
 }
 
 export type WatchCommandPayload = WatchSetDoneCommand | WatchSetUndoneCommand;

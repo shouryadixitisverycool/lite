@@ -26,16 +26,18 @@ export const DEFAULT_REST_SECONDS = 90;
 
 /**
  * How long to rest after completing the set at `index` among an entry's set types, or null for
- * no rest: after a warm-up, or before a drop set (docs/UI.md, from Hevy and Flexify).
+ * no rest: after a warm-up, or before a drop set (docs/UI.md, from Hevy and Flexify). While the
+ * set has a side left to do (`sideOpen`), that side comes before the drop, so the logged one rests.
  */
 export function restSecondsAfter(
   setTypes: readonly string[],
   index: number,
   restSeconds: number | null,
   defaultSeconds = DEFAULT_REST_SECONDS,
+  sideOpen = false,
 ): number | null {
-  if (setTypes[index] === "warmup" || setTypes[index + 1] === "drop")
-    return null;
+  if (setTypes[index] === "warmup") return null;
+  if (setTypes[index + 1] === "drop" && !sideOpen) return null;
   return restSeconds === 0 ? null : (restSeconds ?? defaultSeconds);
 }
 
