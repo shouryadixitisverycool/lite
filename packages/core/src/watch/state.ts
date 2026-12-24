@@ -114,6 +114,16 @@ interface SideLog {
   sideOpen: boolean;
 }
 
+/** The set is split, or a drop under a split one. `sets` are its entry's sets in order. */
+function inSplitGroup(
+  sets: readonly StoredWorkoutSet[],
+  set: StoredWorkoutSet,
+): boolean {
+  let index = sets.indexOf(set);
+  while (index > 0 && sets[index]?.type === "drop") index--;
+  return isSplit(sets[index] ?? set);
+}
+
 /** Both sides of the set at `index` are done and a drop under it isn't. */
 function dropIsNext(sets: readonly StoredWorkoutSet[], index: number): boolean {
   if (!isSetDone(sets[index] as StoredWorkoutSet)) return false;
@@ -179,7 +189,8 @@ export interface WorkoutWatchView {
  * - `setNumber` is the set's 1-based index among all sets of its entry, warm-ups included.
  *   `setCount` is the number of sets in the entry, done or not.
  * - A split set stays in `upcoming` while a side is open, with the side that's up next. After a
- *   side, what follows it comes first (`nextPart`), as in the phone's deck.
+ *   side or a drop under a split set, what follows it comes first (`nextPart`), as in the phone's
+ *   deck.
  * - `restEndsAt` is when the most recently logged set was logged, plus its effective rest seconds
  *   (entry's own rest, else remembered pick, else default; null when rests are off, while any set
  *   in its drop group is still open, or after a warm-up group). Null when nothing is done, that
@@ -233,8 +244,9 @@ export async function buildWorkoutView(
     }
   }
 
-  if (lastDone !== null && isSplit(lastDone)) {
-    const next = nextPart(setsByEntry.get(lastDone.entryId) ?? []);
+  const lastSets = lastDone ? (setsByEntry.get(lastDone.entryId) ?? []) : [];
+  if (lastDone !== null && inSplitGroup(lastSets, lastDone)) {
+    const next = nextPart(lastSets);
     const at = open.findIndex((o) => o.set === next?.set);
     if (next && at >= 0) {
       const [first] = open.splice(at, 1) as [OpenSet];
