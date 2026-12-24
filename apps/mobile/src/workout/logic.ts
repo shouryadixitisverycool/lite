@@ -6,28 +6,58 @@ export type WeightReps = {
   reps: number | null;
 };
 
+/** A set's type. Left out, it's a working set. */
+type Typed = { type?: string };
+
+const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
+
+/** Last time's set to compare the one at `index` with: warm-ups line up with warm-ups, and working sets with working sets. */
+export function lastFor<L extends Typed>(
+  index: number,
+  lastTime: readonly L[],
+  sets: readonly Typed[],
+): L | null {
+  const warmup = isWarmup(sets[index]);
+  const alike = (s: Typed) => isWarmup(s) === warmup;
+  return (
+    lastTime.filter(alike)[sets.slice(0, index).filter(alike).length] ?? null
+  );
+}
+
 /**
  * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
- * set takes last time's first set (`lastTime` is that exercise's completed sets from its most
- * recent earlier workout, in position order). Every later set takes the set above it, its own
- * values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
+ * working set takes last time's first one (`lastTime` is that exercise's completed sets from its
+ * most recent earlier workout, in position order). Every later one takes the working set above it,
+ * its own values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
+ * Warm-ups follow warm-ups the same way, so a warm-up never lowers the sets after it. With no
+ * working set to go by, a working set takes the set above, or else last time's first. A warm-up
+ * takes nothing then, because a working weight is too heavy to warm up with.
  */
 export function hintFor(
   index: number,
-  lastTime: readonly WeightReps[],
-  sets: readonly WeightReps[],
+  lastTime: readonly (WeightReps & Typed)[],
+  sets: readonly (WeightReps & Typed)[],
 ): WeightReps | null {
-  const first = lastTime[0];
-  let hint: WeightReps | null = first
-    ? { weightG: first.weightG, reps: first.reps }
-    : null;
-  for (let i = 1; i <= index; i++) {
-    const above = sets[i - 1];
-    const weightG = above?.weightG ?? hint?.weightG ?? null;
-    const reps = above?.reps ?? hint?.reps ?? null;
-    hint = weightG === null && reps === null ? null : { weightG, reps };
+  const warmup = isWarmup(sets[index]);
+  const alike = (s: Typed) => isWarmup(s) === warmup;
+  const above = sets.slice(0, index).findLastIndex(alike);
+  const last = lastTime.find(alike);
+  if (warmup && above < 0 && !last) return null;
+  const from =
+    above >= 0
+      ? above
+      : !last && index > 0
+        ? Math.min(index, sets.length) - 1
+        : -1;
+  const set = sets[from];
+  if (!set) {
+    const first = last ?? lastTime[0];
+    return first ? { weightG: first.weightG, reps: first.reps } : null;
   }
-  return hint;
+  const hint = hintFor(from, lastTime, sets);
+  const weightG = set.weightG ?? hint?.weightG ?? null;
+  const reps = set.reps ?? hint?.reps ?? null;
+  return weightG === null && reps === null ? null : { weightG, reps };
 }
 
 /**
@@ -35,7 +65,7 @@ export function hintFor(
  * hint. With only warm-ups, the first warm-up's.
  */
 export function shownWeightG(
-  lastTime: readonly WeightReps[],
+  lastTime: readonly (WeightReps & Typed)[],
   sets: readonly (WeightReps & { type: string })[],
 ): number | null {
   const i = Math.max(
@@ -49,17 +79,25 @@ export function shownWeightG(
 /** A set's time in seconds. 0 isn't a time, so it counts as none. */
 export type SetTime = { durationS: number | null };
 
-/** The hint for a timed set, by the same rule as `hintFor`: the set above, or last time's first set for the first one. */
+/**
+ * The hint for a timed set, by the same rule as `hintFor`: the set above of its kind, or last
+ * time's first one. Only a working set falls back on the other kind.
+ */
 export function timeHint(
   index: number,
-  lastTime: readonly SetTime[],
-  sets: readonly SetTime[],
+  lastTime: readonly (SetTime & Typed)[],
+  sets: readonly (SetTime & Typed)[],
 ): number | null {
-  for (let i = index - 1; i >= 0; i--) {
-    const above = sets[i]?.durationS;
-    if (above) return above;
-  }
-  return lastTime[0]?.durationS || null;
+  const warmup = isWarmup(sets[index]);
+  const alike = (s: Typed) => isWarmup(s) === warmup;
+  const above = sets.slice(0, index).reverse();
+  const timed = (s: SetTime) => !!s.durationS;
+  const own =
+    above.find((s) => alike(s) && timed(s))?.durationS ||
+    lastTime.find(alike)?.durationS ||
+    null;
+  if (own || warmup) return own;
+  return above.find(timed)?.durationS || lastTime[0]?.durationS || null;
 }
 
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */
@@ -107,6 +145,24 @@ export function setLabels(types: readonly string[]): string[] {
   return types.map((type) =>
     type === "normal" ? String(++n) : (LETTERS[type] ?? "Set"),
   );
+}
+
+/** The number a set at `index` has, or would have as a normal set. */
+export const setNumber = (types: readonly string[], index: number): string =>
+  String(types.slice(0, index).filter((t) => t === "normal").length + 1);
+
+/**
+ * Where "Add set" puts a set of `type`: at the end, except that a warm-up goes
+ * before the first working set you haven't done.
+ */
+export function addIndex(
+  sets: readonly { type: string; completedAt: string | null }[],
+  type: string,
+): number {
+  const next = sets.findIndex(
+    (s) => s.completedAt === null && s.type !== "warmup" && s.type !== "drop",
+  );
+  return type === "warmup" && next >= 0 ? next : sets.length;
 }
 
 const PLATES: Record<WeightUnit, number[]> = {

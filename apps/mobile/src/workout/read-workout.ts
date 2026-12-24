@@ -1,5 +1,5 @@
 import type { Sides, SqlDatabase, Uuid } from "@lite/core";
-import { readLastTime } from "./last-time";
+import { type LastSet, readLastTime } from "./last-time";
 import type { SetTime, WeightReps } from "./logic";
 
 export type SetRow = WeightReps &
@@ -19,7 +19,7 @@ export interface EntryView {
   /** Its own override. Null follows the exercise's default. */
   sides: Sides | null;
   sets: SetRow[];
-  lastTime: (WeightReps & SetTime)[];
+  lastTime: LastSet[];
   /** Every weight used for this exercise, in grams, so each has a place on the 3D shelf. */
   ownWeightsG: number[];
   /** When last time's workout started, or null with no last time. */

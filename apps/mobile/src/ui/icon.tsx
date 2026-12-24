@@ -4,8 +4,14 @@ import { type Colors, useColors } from "./theme";
 
 export type { IconName } from "./icon-glyphs";
 
-/** `small` sits beside text, `medium` is the default, `large` is for the deck's check, and `tiny` is for the corner of a set cell. */
-const sizes = { tiny: 12, small: 20, medium: 24, large: 32 } as const;
+/** `small` sits beside text, `medium` is the default, `large` is for the deck's check, `tiny` is for the corner of a set cell, and `caret` says a small control opens a list. */
+const sizes = {
+  tiny: 12,
+  caret: 16,
+  small: 20,
+  medium: 24,
+  large: 32,
+} as const;
 
 export type IconSize = keyof typeof sizes;
 

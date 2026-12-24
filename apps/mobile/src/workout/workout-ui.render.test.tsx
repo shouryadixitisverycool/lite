@@ -4070,6 +4070,67 @@ describe("active workout", () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ y: 154 });
   });
 
+  it("leaves the list where it is when a warm-up lands among the sets", async () => {
+    await open();
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    const layout = (y: number, height: number) => ({
+      nativeEvent: { layout: { x: 0, y, width: 390, height } },
+    });
+    const bench = () => {
+      const head = screen.getByRole("button", {
+        name: `${BENCH_NAME} options`,
+      }).parent;
+      if (!head?.parent) throw new Error("no open exercise");
+      return head.parent;
+    };
+    await fireEvent(
+      screen.getByTestId("workout-list"),
+      "layout",
+      layout(0, 400),
+    );
+    await fireEvent(bench(), "layout", layout(0, 380));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    scrollTo.mockClear();
+
+    const add = async (type: string, badge: string) => {
+      await fireEvent.press(
+        screen.getByRole("button", {
+          name: "Add a warm-up, drop or failure set",
+        }),
+      );
+      await fireEvent.press(await screen.findByRole("button", { name: type }));
+      await screen.findByRole("button", { name: badge });
+    };
+    await add("Warm-up", "Set W, Warm-up");
+    await fireEvent(bench(), "layout", layout(0, 432));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // Its row turns out to be above what you see, so the list goes up to it.
+    await fireEvent.scroll(screen.getByTestId("workout-list"), {
+      nativeEvent: { contentOffset: { x: 0, y: 200 } },
+    });
+    const row = screen.getByRole("button", { name: "Set W, Warm-up" });
+    let box = row.parent;
+    while (box && !box.props.onLayout) box = box.parent;
+    if (!box) throw new Error("no row");
+    await fireEvent(box, "layout", layout(120, 52));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo.mock.calls).toEqual([[{ y: 112 }]]);
+    scrollTo.mockClear();
+
+    // One at the end scrolls into view.
+    await fireEvent.scroll(screen.getByTestId("workout-list"), {
+      nativeEvent: { contentOffset: { x: 0, y: 0 } },
+    });
+    await add("Failure", "Set F, Failure");
+    await fireEvent(bench(), "layout", layout(0, 484));
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(scrollTo).toHaveBeenCalled();
+  });
+
   it("says when the server can't be reached, with the count waiting", async () => {
     await open();
     net.server.pushFails = "network";
@@ -4265,6 +4326,25 @@ describe("active workout", () => {
       });
       await fireEvent(badge, "longPress");
       expect(played).toEqual(["tap", "tick", "tick"]);
+    });
+
+    it("taps once to add a set of a type, picked or held", async () => {
+      await open();
+      const played = recordHaptics();
+      await button("Add a warm-up, drop or failure set");
+      expect(played).toEqual(["tap"]);
+      expect(
+        screen.getByRole("button", { name: "Failure" }).props.accessibilityHint,
+      ).toBe("Until you can't do another");
+      await button("Failure");
+      await screen.findByRole("button", { name: "Set F, Failure" });
+      expect(played).toEqual(["tap", "tap"]);
+      await fireEvent(
+        screen.getByRole("button", { name: "Add set" }),
+        "longPress",
+      );
+      expect(screen.getByRole("button", { name: "Failure" })).toBeTruthy();
+      expect(played).toEqual(["tap", "tap", "tap"]);
     });
 
     it("confirms a finished workout once", async () => {
