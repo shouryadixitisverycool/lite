@@ -1,3 +1,4 @@
+import { DEFAULT_WORKOUT_TITLE } from "../import/group.ts";
 import { resolveExerciseName } from "../library/catalog.ts";
 import { setVolumeG } from "../library/sides.ts";
 import { epley1RM } from "../one-rep-max.ts";
@@ -222,7 +223,7 @@ export interface SelfWorkoutVsLastTime {
   previousWorkoutId: Uuid;
   previousTitle: string;
   previousStartedAt: Timestamp;
-  matchedBy: "routine" | "previous";
+  matchedBy: "routine" | "title";
   previousSets: number;
   previousReps: number;
   previousVolumeG: number;
@@ -788,41 +789,28 @@ async function computeVsLastTime(
   const startedAtMs = Date.parse(workout.startedAt);
   if (!Number.isFinite(startedAtMs)) return null;
 
-  let prevRow: PreviousWorkoutRow | null = null;
-  let matchedBy: "routine" | "previous" = "previous";
+  // Another kind of workout says nothing about this one, and the default title
+  // says nothing about what was trained.
+  const matchedBy = workout.routineId !== null ? "routine" : "title";
+  const title = workout.title.trim();
+  if (
+    matchedBy === "title" &&
+    (title === "" || title === DEFAULT_WORKOUT_TITLE)
+  )
+    return null;
 
-  if (workout.routineId !== null) {
-    prevRow = await db.get<PreviousWorkoutRow>(
-      `SELECT id, title, started_at
-       FROM workouts INDEXED BY workouts_owner_finished
-       WHERE owner_id = ?
-         AND finished_at IS NOT NULL
-         AND started_at_ms IS NOT NULL
-         AND (started_at_ms, id) < (?, ?)
-         AND routine_id = ?
-       ORDER BY started_at_ms DESC, id DESC
-       LIMIT 1`,
-      [ownerId, startedAtMs, workout.id, workout.routineId],
-    );
-    if (prevRow) {
-      matchedBy = "routine";
-    }
-  }
-
-  if (!prevRow) {
-    prevRow = await db.get<PreviousWorkoutRow>(
-      `SELECT id, title, started_at
-       FROM workouts INDEXED BY workouts_owner_finished
-       WHERE owner_id = ?
-         AND finished_at IS NOT NULL
-         AND started_at_ms IS NOT NULL
-         AND (started_at_ms, id) < (?, ?)
-       ORDER BY started_at_ms DESC, id DESC
-       LIMIT 1`,
-      [ownerId, startedAtMs, workout.id],
-    );
-  }
-
+  const prevRow = await db.get<PreviousWorkoutRow>(
+    `SELECT id, title, started_at
+     FROM workouts INDEXED BY workouts_owner_finished
+     WHERE owner_id = ?
+       AND finished_at IS NOT NULL
+       AND started_at_ms IS NOT NULL
+       AND (started_at_ms, id) < (?, ?)
+       AND ${matchedBy === "routine" ? "routine_id" : "TRIM(title)"} = ?
+     ORDER BY started_at_ms DESC, id DESC
+     LIMIT 1`,
+    [ownerId, startedAtMs, workout.id, workout.routineId ?? title],
+  );
   if (!prevRow) return null;
 
   const previousWorkoutId = String(prevRow.id);
@@ -853,8 +841,8 @@ async function computeVsLastTime(
  * Loads the full detail of one workout owned by `ownerId` (active or finished),
  * including all entries and sets (planned and completed), active non-self
  * reactions with reactor display names, custom exercise names, owner names, and
- * a `vsLastTime` comparison against the previous finished workout (preferring
- * the same `routineId` when set).
+ * a `vsLastTime` comparison against the previous finished workout of the same
+ * routine, or with the same title when it has no routine.
  *
  * Returns `null` if the workout does not exist or is not owned by `ownerId`.
  */
