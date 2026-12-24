@@ -1,5 +1,6 @@
 import {
   assertSetLogged,
+  dropOpenSets,
   isTimedExercise,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
@@ -74,7 +75,7 @@ export interface SetActions {
   setReps(tx: SyncStoreTx, setId: Uuid, reps: number): Promise<void>;
   /** Saves a timed set's seconds, from 1 to `MAX_TIME_S`. */
   setTime(tx: SyncStoreTx, setId: Uuid, durationS: number): Promise<void>;
-  /** Deletes every incomplete set, then writes `finishedAt` (decision 11). */
+  /** Deletes every set with nothing logged and drops the open side of a split one, then writes `finishedAt` (decision 11). */
   finishWorkout(
     tx: SyncStoreTx,
     workoutId: Uuid,
@@ -233,9 +234,7 @@ export function createSetActions(options: {
     async finishWorkout(tx, workoutId, finishedAt) {
       const workout = await tx.getWorkout(workoutId);
       if (!workout || workout.finishedAt) return; // a double tap finishes once
-      for (const set of await tx.listSetsByWorkout(workoutId)) {
-        if (set.completedAt === null) await writer.deleteRow(tx, "set", set.id);
-      }
+      await dropOpenSets(tx, writer, workoutId);
       await writer.patchWorkout(tx, workoutId, { finishedAt });
     },
   };

@@ -1,13 +1,14 @@
 // Pure rules for the finished workout's summary (UI v1 spec, "Finish"). Free of React Native so vitest runs them in Node.
 import {
   type ExercisePrBests,
+  emptyExercisePrBests,
   gramsToUnit,
+  mergeMetricsIntoBest,
   type PrKind,
   type Sides,
-  setVolumeG,
+  setPrMetrics,
   type WeightUnit,
 } from "@lite/core";
-import type { SetTime, WeightReps } from "./logic";
 import { timeLabel } from "./stopwatch";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
@@ -68,28 +69,14 @@ const LABELS: Record<string, string> = {
   duration: "Time",
 };
 
-/** The best of each metric over logged sets, in core's units (`oneRm` is grams × 30 Epley, see `ExercisePrBests`). `sides` is the entry's `effectiveSides` and only counts toward volume. */
+/** The best of each metric over logged sets, as core's detector counts them. `sides` is the entry's `effectiveSides` and only counts toward volume. */
 export function bestsOf(
-  sets: readonly (WeightReps & Partial<SetTime>)[],
+  sets: readonly Parameters<typeof setPrMetrics>[0][],
   sides: Sides,
 ): ExercisePrBests {
-  const max = (xs: number[]) => (xs.length ? Math.max(...xs) : null);
-  const w = sets.flatMap((s) => (s.weightG && s.weightG > 0 ? [s] : []));
-  const wr = w.filter((s) => s.reps !== null && s.reps > 0);
-  return {
-    weight: max(w.map((s) => s.weightG ?? 0)),
-    oneRm: max(
-      wr.map((s) =>
-        s.reps === 1
-          ? (s.weightG ?? 0) * 30
-          : (s.weightG ?? 0) * (30 + (s.reps ?? 0)),
-      ),
-    ),
-    volume: max(wr.map((s) => setVolumeG(s, sides))),
-    reps: max(sets.flatMap((s) => (s.reps && s.reps > 0 ? [s.reps] : []))),
-    duration: max(sets.flatMap((s) => (s.durationS ? [s.durationS] : []))),
-    distance: null,
-  };
+  const best = emptyExercisePrBests();
+  for (const set of sets) mergeMetricsIntoBest(best, setPrMetrics(set, sides));
+  return best;
 }
 
 export interface RecordRow {
