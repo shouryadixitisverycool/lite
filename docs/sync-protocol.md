@@ -42,12 +42,13 @@ All IDs are UUIDs, written in JSON as lowercase hyphenated strings.
 | Watch command IDs (`msgId`) | The watch | UUIDv7 |
 | Rows created by a Hevy import | The importing device, from the source data | UUIDv5, see [import.md](sync/import.md) |
 | Reactions | The reacting device, from reactor and target | UUIDv5, see [data-model.md](sync/data-model.md#reaction) |
+| Exercise notes | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisenote) |
 | Seeded library exercises | Fixed in the repo | UUIDv5 from the free-exercise-db `id` |
 | User IDs (also the profile ID) | The server, at sign-up | Defined by the accounts PR. Any UUID works here. |
 
-The server accepts any UUID version. It checks ownership, not format: if a row with that ID already exists and belongs to someone else, the operation is rejected with `forbidden`.
+The server accepts any UUID version. It checks ownership, not format: if a row with that ID already exists and belongs to someone else, the operation is rejected with `forbidden`. An exercise note is the exception. Friends can work out its ID, so the answer is the same whether or not the note exists.
 
-Deterministic UUIDv5 IDs exist for two reasons. Re-importing the same Hevy file must not duplicate workouts, and two devices reacting to the same PR must not create two reactions. UUIDv5 namespaces are fixed constants in `packages/protocol`.
+Deterministic UUIDv5 IDs stop duplicates. Re-importing the same Hevy file must not duplicate workouts, two devices reacting to the same PR must not create two reactions, and two devices writing a note on the same exercise must not create two notes. UUIDv5 namespaces are fixed constants in `packages/protocol`.
 
 ## Clocks
 
@@ -96,7 +97,7 @@ Someone sets the floor by hand in each release. It isn't "one below the current 
 
 **When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check. Two raises are at least 5 minutes apart, because each is a full pull and servers can disagree in the middle of a deploy. It doesn't wait if the server no longer takes the lower version.
 
-One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes stay on the phone, which sends the ones the server lacks after the update. That covers only a phone that synced while the server was old. One that comes back after the update gets the backup's notes, as with any other row.
+One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes stay on the phone, which sends the ones the server lacks after the update. If two phones have different texts for a lost note, the first to sync after the update wins, even with the older one. This covers only a phone that synced while the server was old. One that comes back after the update gets the backup's notes, as with any other row.
 
 ### What bumps which number
 
