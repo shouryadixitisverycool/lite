@@ -1853,6 +1853,7 @@ export class SyncEngine {
                   selfUserId: this.selfUserId,
                   nowMs: this.now(),
                   generateId: this.generateId,
+                  protocolVersion: version,
                 },
               );
               if (this.isAborted(gen)) {

@@ -904,6 +904,8 @@ export interface ApplyPushResponseOptions {
   selfUserId: Uuid | null;
   nowMs: number;
   generateId: () => Uuid;
+  /** The version spoken with the server. Defaults to this build's. */
+  protocolVersion?: number;
 }
 
 /** A change that only removes a reaction, which the server always accepts. */
@@ -1410,7 +1412,10 @@ export async function applyPushResponseInTx(
 
   // Phase 4: reconcile non-null `current` snapshots after all sync_error flags are set.
   if (ordinaryRejections.length > 0) {
-    const currentPending = summarizePendingOps(await tx.listOutbox());
+    const currentPending = summarizePendingOps(
+      await tx.listOutbox(),
+      options.protocolVersion,
+    );
     for (const { sentOp, result } of ordinaryRejections) {
       if (result.current !== null) {
         await applyCurrentSnapshot(
