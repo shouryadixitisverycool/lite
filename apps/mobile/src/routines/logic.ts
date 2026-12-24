@@ -1,5 +1,7 @@
 // Pure routine-screen rules. Free of React Native so vitest runs them in Node.
 import {
+  buildRightSides,
+  createRightSideReader,
   gramsToUnit,
   MAX_NOTES_LENGTH,
   MAX_ROUTINE_EXERCISES,
@@ -8,9 +10,12 @@ import {
   type RoutineDetail,
   type RoutineExerciseTemplate,
   type RoutineFolderView,
+  type RoutineRightSide,
   type RoutineSummary,
   type RoutineValidationReason,
   type SetType,
+  type SideLift,
+  type SideName,
   type Uuid,
   unitToGrams,
   type Weekday,
@@ -145,7 +150,7 @@ export function groupRoutines(data: {
  * Which targets a set row asks for, by exercise kind, in order. A distance,
  * or a time beside a weight, can't be planned.
  */
-export function setFields(kind: string): FillColumn[] {
+export function setFields(kind: string): SetField[] {
   switch (kind) {
     case "repsOnly":
       return ["reps"];
@@ -160,11 +165,24 @@ export function setFields(kind: string): FillColumn[] {
   }
 }
 
+/** The columns with a right side of their own in a split set. */
+export const RIGHT_OF = { weight: "rightWeight", reps: "rightReps" } as const;
+const LEFT_OF = { rightWeight: "weight", rightReps: "reps" } as const;
+
+/** A field of a set row. On a split set, `weight` and `reps` are the left side. */
+export type SetField = keyof typeof RIGHT_OF | "durationS";
+
 /** The columns the first set of a type fills in the later sets of that type. */
-export type FillColumn = "weight" | "reps" | "durationS";
+export type FillColumn = SetField | keyof typeof LEFT_OF;
+
+const isRight = (column: FillColumn): column is keyof typeof LEFT_OF =>
+  column in LEFT_OF;
+export const sideOf = (column: FillColumn): SideName =>
+  isRight(column) ? "right" : "left";
 
 /**
- * How a field relates to its lead, the first set of the same type.
+ * How a field relates to its lead, the same field of the first set of its type.
+ * In that first set, the right side's lead is the left side.
  * - `follows`: empty or equal to the lead, so it takes whatever is typed there.
  * - `filled`: typing in the lead filled it. It also follows the next lead if this one goes.
  * - `differs`: loaded or copied with its own value, so typing in the lead leaves it alone.
@@ -173,10 +191,15 @@ export type FillColumn = "weight" | "reps" | "durationS";
  */
 export type FillState = "follows" | "filled" | "differs" | "typed";
 
+/** A stored weight and the text it loaded as. */
+type LoadedWeight = { text: string; grams: number } | null;
+
 const FOLLOWS: Record<FillColumn, FillState> = {
   weight: "follows",
   reps: "follows",
   durationS: "follows",
+  rightWeight: "follows",
+  rightReps: "follows",
 };
 
 /** A planned set as the editor holds it: weight and reps as typed text, time in seconds. */
@@ -186,6 +209,10 @@ export interface DraftSet {
   /** In the user's unit. Empty means no target. */
   weight: string;
   reps: string;
+  /** Whether it has a left and a right side. The right's fields are empty when it doesn't. */
+  split: boolean;
+  rightWeight: string;
+  rightReps: string;
   /** Only kind `duration` has a field for it. Other kinds keep what an importer or a newer app saved. */
   durationS: number | null;
   /** Kept as it came. */
@@ -195,7 +222,8 @@ export interface DraftSet {
    * unchanged, save keeps the grams: pounds show rounded to 0.01 lb, so
    * converting back could move an untouched weight by a gram or two.
    */
-  loadedWeight: { text: string; grams: number } | null;
+  loadedWeight: LoadedWeight;
+  loadedRightWeight: LoadedWeight;
   /** Editor state only. It is never saved. */
   fill: Record<FillColumn, FillState>;
 }
@@ -241,10 +269,14 @@ export function weightText(grams: number | null, unit: WeightUnit): string {
 export function draftFromRoutine(
   routine: Pick<
     RoutineDetail,
-    "name" | "folderId" | "weekdays" | "notes" | "exercises"
+    "name" | "folderId" | "weekdays" | "notes" | "exercises" | "rightSides"
   >,
   unit: WeightUnit,
 ): RoutineDraft {
+  const rightOf = createRightSideReader(routine.rightSides);
+  const loaded = (grams: number | null): LoadedWeight =>
+    grams === null ? null : { text: weightText(grams, unit), grams };
+  const repsText = (reps: number | null) => (reps === null ? "" : String(reps));
   return {
     name: routine.name,
     folderId: routine.folderId,
@@ -258,16 +290,20 @@ export function draftFromRoutine(
       notes: e.notes ?? "",
       sets: linkSets(
         e.sets.map((s) => {
-          const weight = weightText(s.weightG, unit);
+          const planned = rightOf(e.exerciseId, s);
+          const right = s.type === "drop" ? null : planned;
           return {
             key: draftKey(),
             type: s.type,
-            weight,
-            reps: s.reps === null ? "" : String(s.reps),
+            weight: weightText(s.weightG, unit),
+            reps: repsText(s.reps),
+            split: right !== null,
+            rightWeight: weightText(right?.weightG ?? null, unit),
+            rightReps: repsText(right?.reps ?? null),
             durationS: s.durationS,
             distanceM: s.distanceM,
-            loadedWeight:
-              s.weightG === null ? null : { text: weight, grams: s.weightG },
+            loadedWeight: loaded(s.weightG),
+            loadedRightWeight: loaded(right?.weightG ?? null),
             fill: FOLLOWS,
           };
         }),
@@ -286,11 +322,17 @@ export function newSet(
     type,
     weight: previous?.weight ?? "",
     reps: previous?.reps ?? "",
+    split: previous?.split ?? false,
+    rightWeight: previous?.rightWeight ?? "",
+    rightReps: previous?.rightReps ?? "",
     // A copied time or distance core would refuse would carry the problem along.
     durationS: previous && timingInRange(previous) ? previous.durationS : null,
     distanceM: previous && timingInRange(previous) ? previous.distanceM : null,
     loadedWeight: previous?.loadedWeight ?? null,
+    loadedRightWeight: previous?.loadedRightWeight ?? null,
     fill: FOLLOWS,
+    // A drop is always even.
+    ...(type === "drop" ? JOINED : {}),
   };
 }
 
@@ -299,6 +341,41 @@ function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
   const set = sets[index];
   const lead = sets.find((s) => s.type === set?.type);
   return lead === undefined || lead === set ? null : lead;
+}
+
+/** What a set has in a column. An even set answers for both sides. */
+function valueIn(set: DraftSet, column: FillColumn): string | number | null {
+  return isRight(column) && !set.split ? set[LEFT_OF[column]] : set[column];
+}
+
+/** How a field nobody typed in relates to its lead. */
+function linkTo(
+  lead: DraftSet,
+  set: DraftSet,
+  column: FillColumn,
+): "follows" | "differs" {
+  const value = set[column];
+  return value === "" || value === null || value === valueIn(lead, column)
+    ? "follows"
+    : "differs";
+}
+
+/** The first set's right side can only follow its left while it's empty or equal to it. */
+function linkOwnRight(set: DraftSet): DraftSet {
+  if (!set.split) return set;
+  const link = (column: keyof typeof LEFT_OF): FillState => {
+    const now = set.fill[column];
+    if (now === "typed" || now === "differs") return now;
+    return set[column] === "" || set[column] === set[LEFT_OF[column]]
+      ? now
+      : "differs";
+  };
+  const rightWeight = link("rightWeight");
+  const rightReps = link("rightReps");
+  return rightWeight === set.fill.rightWeight &&
+    rightReps === set.fill.rightReps
+    ? set
+    : { ...set, fill: { ...set.fill, rightWeight, rightReps } };
 }
 
 /**
@@ -318,17 +395,14 @@ function linkSets(
   const oldTypes = new Map(before.map((s) => [s.key, s.type]));
   return sets.map((s, i) => {
     const lead = leadOf(sets, i);
-    if (lead === null || lead.key === oldLeads.get(s.key)) return s;
+    if (lead === null) return linkOwnRight(s);
+    if (lead.key === oldLeads.get(s.key)) return s;
     const handedOn =
       oldTypes.get(s.key) === s.type && oldTypes.get(lead.key) === s.type;
     const link = (column: FillColumn): FillState => {
       const now = s.fill[column];
       if (now === "typed" || (now === "filled" && handedOn)) return now;
-      return s[column] === "" ||
-        s[column] === null ||
-        s[column] === lead[column]
-        ? "follows"
-        : "differs";
+      return linkTo(lead, s, column);
     };
     return {
       ...s,
@@ -336,15 +410,37 @@ function linkSets(
         weight: link("weight"),
         reps: link("reps"),
         durationS: link("durationS"),
+        rightWeight: link("rightWeight"),
+        rightReps: link("rightReps"),
       },
     };
   });
+}
+
+/** `set` with `value` in `column`, and the stored grams `from` has if they're for this text. */
+function fillIn(
+  set: DraftSet,
+  column: FillColumn,
+  value: string | number | null,
+  from: LoadedWeight,
+): DraftSet {
+  const next: DraftSet = {
+    ...set,
+    [column]: value,
+    fill: { ...set.fill, [column]: "filled" },
+  };
+  if (from?.text !== value) return next;
+  if (column === "weight") return { ...next, loadedWeight: from };
+  return column === "rightWeight" ? { ...next, loadedRightWeight: from } : next;
 }
 
 /**
  * Types `value` into one field. In the first set of a type, it also fills that
  * column in the later sets of the type that still follow it, so a warm-up
  * never fills working sets. Clearing the field clears them too.
+ *
+ * The left of that first set also fills its own right while the right still
+ * follows it. The left of a later set fills nothing.
  */
 export function typeInSet<C extends FillColumn>(
   sets: readonly DraftSet[],
@@ -355,23 +451,37 @@ export function typeInSet<C extends FillColumn>(
   const index = sets.findIndex((s) => s.key === key);
   const edited = sets[index];
   if (edited === undefined) return [...sets];
-  const leads = leadOf(sets, index) === null;
+  const typed: DraftSet = {
+    ...edited,
+    [column]: value,
+    fill: { ...edited.fill, [column]: "typed" },
+  };
+  if (leadOf(sets, index) !== null)
+    return sets.map((s) => (s === edited ? typed : s));
+  const follows = (s: DraftSet, c: FillColumn) =>
+    (s.split || !isRight(c)) &&
+    (s.fill[c] === "follows" || s.fill[c] === "filled");
+  // With the first set's stored grams if they're for this text, so all save the same weight.
+  const grams = isRight(column)
+    ? edited.loadedRightWeight
+    : edited.loadedWeight;
+  const right =
+    column in RIGHT_OF ? RIGHT_OF[column as keyof typeof RIGHT_OF] : null;
+  // An even first set stands for both sides of the later ones.
+  const filled: FillColumn[] =
+    right !== null && (!edited.split || follows(edited, right))
+      ? [column, right]
+      : [column];
   return sets.map((s) => {
+    if (s.type !== edited.type) return s;
     if (s === edited)
-      return { ...s, [column]: value, fill: { ...s.fill, [column]: "typed" } };
-    const state = s.fill[column];
-    if (!leads || s.type !== edited.type) return s;
-    if (state !== "follows" && state !== "filled") return s;
-    return {
-      ...s,
-      [column]: value,
-      // With the lead's stored grams if they're for this text, so both save the same weight.
-      loadedWeight:
-        column === "weight" && edited.loadedWeight?.text === value
-          ? edited.loadedWeight
-          : s.loadedWeight,
-      fill: { ...s.fill, [column]: "filled" },
-    };
+      return right !== null && edited.split && filled.includes(right)
+        ? fillIn(typed, right, value, grams)
+        : typed;
+    return filled.reduce(
+      (now, c) => (follows(now, c) ? fillIn(now, c, value, grams) : now),
+      s,
+    );
   });
 }
 
@@ -411,6 +521,8 @@ export function addSet(
         weight: copied("weight"),
         reps: copied("reps"),
         durationS: copied("durationS"),
+        rightWeight: copied("rightWeight"),
+        rightReps: copied("rightReps"),
       },
     },
   ];
@@ -440,13 +552,68 @@ export function removeSet(sets: readonly DraftSet[], key: string): DraftSet[] {
   );
 }
 
+const JOINED = {
+  split: false,
+  rightWeight: "",
+  rightReps: "",
+  loadedRightWeight: null,
+} as const;
+
+/**
+ * Gives a set and the later ones of its exercise a left and a right side, or
+ * joins them again, as splitting does in a workout. A split starts with the
+ * same numbers on both sides, and joining keeps the left's. Drop sets stay even.
+ */
+export function splitSets(
+  sets: readonly DraftSet[],
+  key: string,
+  split: boolean,
+): DraftSet[] {
+  const from = sets.findIndex((s) => s.key === key);
+  const next = sets.map((s, i): DraftSet => {
+    if (from < 0 || i < from || s.split === split) return s;
+    const fill = {
+      ...s.fill,
+      rightWeight: "follows",
+      rightReps: "follows",
+    } as const;
+    if (!split) return { ...s, ...JOINED, fill };
+    if (s.type === "drop") return s;
+    return {
+      ...s,
+      split: true,
+      rightWeight: s.weight,
+      rightReps: s.reps,
+      loadedRightWeight: s.loadedWeight,
+      fill,
+    };
+  });
+  // A new right side follows the first set's only if it has the same numbers.
+  return next.map((s, i) => {
+    if (s === sets[i] || !s.split) return s;
+    const lead = leadOf(next, i);
+    if (lead === null) return s;
+    return {
+      ...s,
+      fill: {
+        ...s.fill,
+        rightWeight: linkTo(lead, s, "rightWeight"),
+        rightReps: linkTo(lead, s, "rightReps"),
+      },
+    };
+  });
+}
+
+/** Changes a set's type. One that becomes a drop set is joined, because drops have no sides. */
 export function changeSetType(
   sets: readonly DraftSet[],
   key: string,
   type: string,
 ): DraftSet[] {
   return linkSets(
-    sets.map((s) => (s.key === key ? { ...s, type } : s)),
+    sets.map((s) =>
+      s.key === key ? { ...s, type, ...(type === "drop" ? JOINED : {}) } : s,
+    ),
     sets,
   );
 }
@@ -489,7 +656,7 @@ export type DraftField =
       column: SetColumn;
     };
 
-export type SetColumn = "type" | "weight" | "reps";
+export type SetColumn = "type" | FillColumn;
 
 export interface DraftProblem {
   field: DraftField;
@@ -497,7 +664,12 @@ export interface DraftProblem {
 }
 
 export type DraftCheck =
-  | { ok: true; exercises: RoutineExerciseTemplate[]; notes: string | null }
+  | {
+      ok: true;
+      exercises: RoutineExerciseTemplate[];
+      rightSides: RoutineRightSide[];
+      notes: string | null;
+    }
   | { ok: false; problems: DraftProblem[] };
 
 const INT32_MIN = -2_147_483_648;
@@ -572,6 +744,7 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
     });
 
   const exercises: RoutineExerciseTemplate[] = [];
+  const rights: (SideLift | null)[][] = [];
   for (const e of draft.exercises) {
     const exNotes = e.notes.trim();
     if (badText(exNotes))
@@ -608,6 +781,7 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
         field: { kind: "exercise", key: e.key, part: "sets" },
         message: `Up to ${MAX_ROUTINE_SETS_PER_EXERCISE} sets per exercise.`,
       });
+    const right: (SideLift | null)[] = [];
     const sets = e.sets.map((s) => {
       const where = (column: SetColumn): DraftField => ({
         kind: "set",
@@ -621,39 +795,56 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
           field: where("type"),
           message: "Pick a set type for the sets marked in red.",
         });
-      const w = parseNumber(s.weight);
-      let weightG: number | null = null;
-      if (w === "bad")
-        problems.push({
-          field: where("weight"),
-          message: "Weight must be a number.",
-        });
-      else if (w !== null) {
-        weightG =
-          s.loadedWeight !== null && s.loadedWeight.text === s.weight
-            ? s.loadedWeight.grams
-            : unitToGrams(w, unit);
-        if (weightG > WEIGHT_MAX_G || weightG < WEIGHT_MIN_G)
+      const readWeight = (
+        column: "weight" | "rightWeight",
+        loaded: LoadedWeight,
+      ): number | null => {
+        const text = s[column];
+        const w = parseNumber(text);
+        if (w === null) return null;
+        if (w === "bad") {
           problems.push({
-            field: where("weight"),
+            field: where(column),
+            message: "Weight must be a number.",
+          });
+          return null;
+        }
+        const grams =
+          loaded?.text === text ? loaded.grams : unitToGrams(w, unit);
+        if (grams > WEIGHT_MAX_G || grams < WEIGHT_MIN_G)
+          problems.push({
+            field: where(column),
             message: "That weight is out of range.",
           });
-      }
-      const r = parseNumber(s.reps);
-      let reps: number | null = null;
-      if (r === "bad" || (r !== null && (!Number.isInteger(r) || r < 0)))
-        problems.push({
-          field: where("reps"),
-          message: "Reps must be a whole number.",
-        });
-      else if (r !== null) {
-        reps = r;
+        return grams;
+      };
+      const readReps = (column: "reps" | "rightReps"): number | null => {
+        const r = parseNumber(s[column]);
+        if (r === null) return null;
+        if (r === "bad" || !Number.isInteger(r) || r < 0) {
+          problems.push({
+            field: where(column),
+            message: "Reps must be a whole number.",
+          });
+          return null;
+        }
         if (r > REPS_MAX)
           problems.push({
-            field: where("reps"),
+            field: where(column),
             message: `Up to ${REPS_MAX} reps.`,
           });
-      }
+        return r;
+      };
+      const weightG = readWeight("weight", s.loadedWeight);
+      const reps = readReps("reps");
+      right.push(
+        s.split
+          ? {
+              weightG: readWeight("rightWeight", s.loadedRightWeight),
+              reps: readReps("rightReps"),
+            }
+          : null,
+      );
       return {
         type: s.type,
         weightG,
@@ -669,9 +860,17 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
       notes: exNotes.length > 0 ? exNotes : null,
       sets,
     });
+    rights.push(right);
   }
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, exercises, notes: notes.length > 0 ? notes : null };
+  return {
+    ok: true,
+    exercises,
+    rightSides: buildRightSides(
+      exercises.map((e, i) => ({ ...e, rights: rights[i] ?? [] })),
+    ),
+    notes: notes.length > 0 ? notes : null,
+  };
 }
 
 /**
@@ -763,11 +962,17 @@ export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
     ...d,
     exercises: d.exercises.map(({ key: _k, sets, ...e }) => ({
       ...e,
-      sets: sets.map(({ key: _s, fill: _f, loadedWeight, ...s }) => ({
-        ...s,
-        // Stored grams only count while their text is still the weight.
-        grams: loadedWeight?.text === s.weight ? loadedWeight.grams : null,
-      })),
+      sets: sets.map(
+        ({ key: _s, fill: _f, loadedWeight, loadedRightWeight, ...s }) => ({
+          ...s,
+          // Stored grams only count while their text is still the weight.
+          grams: loadedWeight?.text === s.weight ? loadedWeight.grams : null,
+          rightGrams:
+            loadedRightWeight?.text === s.rightWeight
+              ? loadedRightWeight.grams
+              : null,
+        }),
+      ),
     })),
   });
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));

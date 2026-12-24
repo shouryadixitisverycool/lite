@@ -7,6 +7,7 @@ import {
   type RestDirection,
   type RestTimer,
   restState,
+  type SideName,
   stepSizes,
   type WeightUnit,
 } from "@lite/core";
@@ -43,8 +44,9 @@ import {
 import { fonts, Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
+import { isDone, isLogged, partKey } from "./parts";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
-import { shiftRest } from "./rest-bar";
+import { SIDE_NAMES, shiftRest } from "./rest-bar";
 import {
   type Stopwatch,
   spokenTime,
@@ -74,8 +76,8 @@ const GROWS = 1.3;
 
 export interface ZenProps {
   view: WorkoutView;
-  /** What to do next. Null once every set is logged. */
-  next: { entry: EntryView; set: SetRow } | null;
+  /** What to do next, with one side's numbers for a split set. Null once every set is logged. */
+  next: { entry: EntryView; set: SetRow; side: SideName | null } | null;
   exercise: ExerciseItem | null;
   hint: WeightReps | null;
   /** The hint for a timed set. */
@@ -100,6 +102,9 @@ export interface ZenProps {
   /** To the normal screen, which has the same set open. */
   onLeave(): void;
 }
+
+const keyOf = ({ set, side }: NonNullable<ZenProps["next"]>) =>
+  partKey({ setId: set.id, side });
 
 export function ZenScreen(props: ZenProps) {
   const styles = useStyles();
@@ -150,7 +155,7 @@ export function ZenScreen(props: ZenProps) {
   };
   // The number that has its buttons open.
   const [editing, setEditing] = useState<string | null>(null);
-  const turn = resting ? null : next?.set.id;
+  const turn = resting || !next ? null : keyOf(next);
   const turnAt = useRef({ turn, at: 0 });
   useEffect(() => {
     if (turnAt.current.turn !== turn) turnAt.current = { turn, at: Date.now() };
@@ -350,6 +355,14 @@ function Face(props: FaceProps) {
         </Pressable>
       </View>
       {next && <Marks {...next} filled={filled} />}
+      {next?.side && (
+        <Text
+          maxFontSizeMultiplier={GROWS}
+          style={[styles.strong, styles.side, { fontSize: 8 * u }, ink]}
+        >
+          {SIDE_NAMES[next.side]} side
+        </Text>
+      )}
       {props.ringing && (
         <Pressable
           haptic="tap"
@@ -379,7 +392,7 @@ function Face(props: FaceProps) {
         <AllDone {...props} />
       ) : resting ? (
         <Resting {...props} next={next} rest={resting} />
-      ) : !canLogInZen(exercise?.kind, next.set) ? (
+      ) : !canLogInZen(exercise?.kind) ? (
         <Body
           filled={filled}
           label="Zen can't log this set."
@@ -392,7 +405,7 @@ function Face(props: FaceProps) {
       ) : exercise?.kind === "duration" ? (
         <Timed {...props} set={next.set} />
       ) : (
-        <Lift {...props} set={next.set} key={next.set.id} />
+        <Lift {...props} set={next.set} id={keyOf(next)} key={keyOf(next)} />
       )}
     </View>
   );
@@ -427,10 +440,10 @@ function Marks(props: { entry: EntryView; set: SetRow; filled: boolean }) {
                   ]
                 : filled
                   ? styles.onAccentFill
-                  : s.completedAt === null
-                    ? styles.todo
-                    : styles.done,
-              filled && !here && s.completedAt === null && styles.faint,
+                  : isDone(s)
+                    ? styles.done
+                    : styles.todo,
+              filled && !here && !isDone(s) && styles.faint,
             ]}
           />
         );
@@ -558,7 +571,7 @@ function AllDone({ view, filled, onFinish }: FaceProps) {
   const { done } = progress(view.entries);
   const records = view.entries
     .flatMap((e) => e.sets)
-    .filter((s) => s.completedAt !== null && s.prKinds.length > 0).length;
+    .filter((s) => isLogged(s) && s.prKinds.length > 0).length;
   return (
     <Body
       filled={filled}
@@ -578,7 +591,7 @@ function AllDone({ view, filled, onFinish }: FaceProps) {
 
 /** "65 kg × 6", "× 12" without a weight, or "1:00". Null when nothing is planned. */
 function planText({ next, exercise, hint, hintS, unit }: ZenProps) {
-  if (!next || !canLogInZen(exercise?.kind, next.set)) return null;
+  if (!next || !canLogInZen(exercise?.kind)) return null;
   if (exercise?.kind === "duration") {
     const seconds = next.set.durationS || hintS;
     return seconds ? timeLabel(seconds) : null;
@@ -610,7 +623,10 @@ function Resting(
   const load =
     props.exercise?.equipment === "barbell" &&
     last?.entry.id === next.entry.id &&
-    canLogInZen(props.exercise.kind, next.set)
+    // One side's weight doesn't say what's on the bar.
+    last.set.side === null &&
+    next.side === null &&
+    canLogInZen(props.exercise.kind)
       ? loadChange(
           last.set.weightG,
           next.set.weightG ?? props.hint?.weightG ?? null,
@@ -750,7 +766,7 @@ function Timed(props: FaceProps & { set: SetRow }) {
   );
 }
 
-function Lift(props: FaceProps & { set: SetRow }) {
+function Lift(props: FaceProps & { set: SetRow; id: string }) {
   const u = useSize();
   const { set, hint, unit, exercise, filled, editing, onEdit } = props;
   const weightG = set.weightG ?? hint?.weightG ?? null;
@@ -758,7 +774,7 @@ function Lift(props: FaceProps & { set: SetRow }) {
   // Push-ups have no weight to show, so the reps are the big number.
   const repsOnly = exercise?.kind === "repsOnly" && weightG === null;
   const field = (name: "weight" | "reps") => {
-    const id = `${set.id} ${name}`;
+    const id = `${props.id} ${name}`;
     return {
       name,
       filled,
@@ -951,6 +967,7 @@ const useStyles = themedStyles((c) => ({
   // Keeps its own height when there's less room, so it can be measured.
   content: { flexShrink: 0, transformOrigin: "left center" },
   button: { alignItems: "center", justifyContent: "center" },
+  side: { marginTop: 12, pointerEvents: "none" },
   stop: { alignSelf: "flex-start" },
   tools: { flexDirection: "row" },
   tool: { flex: 1 },

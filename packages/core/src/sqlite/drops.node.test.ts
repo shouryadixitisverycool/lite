@@ -198,6 +198,34 @@ describe("a set and its drops count as one", () => {
     ).toMatchObject({ completedSetCount: 2, totalSetCount: 3 });
   });
 
+  it("while a workout is open, with a split set done once both its sides are", async () => {
+    const h = await open();
+    const at = "2026-12-20T11:00:00.000Z";
+    const { id, setIds } = await h.add({
+      at,
+      minutes: null,
+      exercises: [[BENCH, [set("normal"), set("drop"), set("normal")]]],
+    });
+    const split = setIds[0] as Uuid;
+    const patch = (
+      fields: Parameters<ReturnType<typeof h.writerFor>["patchSet"]>[2],
+    ) =>
+      h.store.transaction((tx) => h.writerFor(SAM).patchSet(tx, split, fields));
+    const home = async () =>
+      (await readSelfHome(h.db, { ownerId: SAM, nowMs: NOW_MS })).activeWorkout;
+    const logged = async () =>
+      (await readSelfWorkoutDetail(h.db, { ownerId: SAM, workoutId: id }))
+        ?.completedSetCount;
+
+    // The left side and the drop are logged, the right side is open.
+    await patch({ side: "left", otherWeightG: 10_000, otherReps: 10 });
+    expect(await home()).toMatchObject({ doneSets: 1, totalSets: 2 });
+    expect(await logged()).toBe(2);
+    await patch({ otherCompletedAt: at });
+    expect(await home()).toMatchObject({ doneSets: 2, totalSets: 2 });
+    expect(await logged()).toBe(2);
+  });
+
   it("for friends, on the boards and side by side", async () => {
     const h = await open();
     const at = "2026-12-18T10:00:00.000Z";

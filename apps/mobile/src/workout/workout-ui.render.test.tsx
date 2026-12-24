@@ -60,10 +60,11 @@ const mockRestNotification = {
       startedAt: number,
       endsAt: number,
       overAt: number,
-      goneAt: number,
       countUp: boolean,
       label: string,
       began: boolean,
+      side: string,
+      upNext: boolean,
     ) => boolean
   >(() => false),
   setAlerts:
@@ -80,8 +81,8 @@ const mockRestNotification = {
   hide: jest.fn(),
   setStartAlarm: jest.fn<(at: number) => void>(),
   cancelStartAlarm: jest.fn(),
-  pendingChange: jest.fn(() => ""),
-  acknowledge: jest.fn<(change: string) => void>(),
+  pendingChange: jest.fn((_side: string) => ""),
+  acknowledge: jest.fn<(side: string, change: string) => void>(),
 };
 (
   globalThis as unknown as { expo: { modules: Record<string, unknown> } }
@@ -92,6 +93,9 @@ const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
 // Holds back the read of what a finish reached. A rejected one makes it fail.
 let mockReachedGate: Promise<void> | null = null;
+
+// Holds back the end of a save.
+let mockCommitGate: Promise<void> | null = null;
 
 jest.mock("@lite/core", () => {
   const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
@@ -110,7 +114,14 @@ jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
     if (!mockSqliteDb) throw new Error("test database not initialized");
     const { fakeExpoDatabase } = require("@/data/fake-expo-database");
-    return fakeExpoDatabase(mockSqliteDb);
+    const fake = fakeExpoDatabase(mockSqliteDb);
+    return {
+      ...fake,
+      execAsync: async (sql: string) => {
+        if (mockCommitGate && /^COMMIT/i.test(sql)) await mockCommitGate;
+        return fake.execAsync(sql);
+      },
+    };
   }),
 }));
 
@@ -2987,10 +2998,11 @@ describe("active workout", () => {
       expect.any(Number),
       expect.any(Number),
       expect.any(Number),
-      expect.any(Number),
       false,
       expect.any(String),
       expect.any(Boolean),
+      "",
+      true,
     );
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -3006,7 +3018,7 @@ describe("active workout", () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting for 0:0[01]$/ });
-    const [start = 0, end = 0, , , countUp] =
+    const [start = 0, end = 0, , countUp] =
       mockRestNotification.show.mock.lastCall ?? [];
     expect(countUp).toBe(true);
     expect(start).toBeGreaterThanOrEqual(NOW);
@@ -3030,10 +3042,11 @@ describe("active workout", () => {
       start,
       end,
       end + 90_000,
-      expect.any(Number),
       true,
       expect.any(String),
       expect.any(Boolean),
+      "",
+      true,
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
@@ -3049,10 +3062,11 @@ describe("active workout", () => {
       start,
       end,
       end + 90_000,
-      expect.any(Number),
       true,
       expect.any(String),
       expect.any(Boolean),
+      "",
+      true,
     );
   });
 
@@ -3084,14 +3098,16 @@ describe("active workout", () => {
     };
     /** What the last call put on the lock screen and in the alarm. */
     const shown = () => {
-      const [startedAt, endsAt, overAt, goneAt, countUp] =
+      const [startedAt, endsAt, overAt, countUp] =
         mockRestNotification.show.mock.lastCall ?? [];
-      if (startedAt === undefined || !endsAt || !overAt || !goneAt)
+      if (startedAt === undefined || !endsAt || !overAt)
         throw new Error("no rest shown");
-      return { startedAt, endsAt, overAt, goneAt, countUp };
+      return { startedAt, endsAt, overAt, countUp };
     };
-    const saved = () => JSON.parse(mockKvStore.get("rest") ?? "null");
+    const saved = () =>
+      JSON.parse(mockKvStore.get("rest") ?? "null")?.rests?.[0] ?? null;
     const MIN = 60_000;
+    /** As a version without sides saved it. */
     const save = (over: object, timer: object = {}) =>
       mockKvStore.set(
         "rest",
@@ -3118,7 +3134,6 @@ describe("active workout", () => {
       const first = shown();
       expect(first.endsAt - first.startedAt).toBe(90_000);
       expect(first.overAt - first.endsAt).toBe(90_000);
-      expect(first.goneAt - first.overAt).toBe(30 * MIN);
 
       await fireEvent.press(
         screen.getByRole("button", { name: "15 seconds more" }),
@@ -3127,7 +3142,6 @@ describe("active workout", () => {
         ...first,
         endsAt: first.endsAt + 15_000,
         overAt: first.overAt + 15_000,
-        goneAt: first.goneAt + 15_000,
       });
       await fireEvent.press(
         screen.getByRole("button", { name: "15 seconds less" }),
@@ -3206,7 +3220,7 @@ describe("active workout", () => {
         await logSet2();
         await press("15 seconds less");
         const alerted = () =>
-          mockRestNotification.show.mock.calls.filter((c) => c[6]).length;
+          mockRestNotification.show.mock.calls.filter((c) => c[5]).length;
         expect(alerted()).toBe(0);
         await tick(76_000);
         expect(screen.getByLabelText("Ready")).toBeTruthy();
@@ -3235,7 +3249,7 @@ describe("active workout", () => {
         mockRestNotification.show.mockClear();
         await appState("active");
         expect(shown()).toEqual(before);
-        expect(mockRestNotification.show.mock.calls.map((c) => c[6])).toEqual([
+        expect(mockRestNotification.show.mock.calls.map((c) => c[5])).toEqual([
           false,
         ]);
       });
@@ -3250,7 +3264,7 @@ describe("active workout", () => {
         await appState("active");
         await tick(500);
         expect(mockRestNotification.show).toHaveBeenCalled();
-        expect(mockRestNotification.show.mock.calls.some((c) => c[6])).toBe(
+        expect(mockRestNotification.show.mock.calls.some((c) => c[5])).toBe(
           false,
         );
         expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
@@ -3576,8 +3590,10 @@ describe("active workout", () => {
       /** Presses a button on the notification, as RestAlerts.kt reports it. */
       const press = async (change: object, running = true) => {
         const json = JSON.stringify(change);
-        mockRestNotification.pendingChange.mockReturnValue(json);
-        mockRestNotification.acknowledge.mockImplementation((id) => {
+        mockRestNotification.pendingChange.mockImplementation((side) =>
+          side === "" ? json : "",
+        );
+        mockRestNotification.acknowledge.mockImplementation((_side, id) => {
           if (id === json)
             mockRestNotification.pendingChange.mockReturnValue("");
         });
@@ -3611,7 +3627,7 @@ describe("active workout", () => {
       it("names the exercise and set, and keeps the name when the rest moves", async () => {
         await open();
         await logSet2();
-        const label = () => mockRestNotification.show.mock.lastCall?.[5];
+        const label = () => mockRestNotification.show.mock.lastCall?.[4];
         expect(label()).toMatch(/^.+, set \d$/);
         const first = label();
         await fireEvent.press(
@@ -3626,9 +3642,9 @@ describe("active workout", () => {
         await fireEvent.press(
           await screen.findByRole("button", { name: "Rest 1 minute" }),
         );
-        await waitFor(() => expect(saved().workoutId).toBe(ACTIVE));
+        await waitFor(() => expect(saved()?.workoutId).toBe(ACTIVE));
         expect(saved().label).toBeUndefined();
-        expect(mockRestNotification.show.mock.lastCall?.[5]).toBe("");
+        expect(mockRestNotification.show.mock.lastCall?.[4]).toBe("");
       });
 
       it("adds a minute to the running rest, and acknowledges once it's saved", async () => {
@@ -3645,7 +3661,10 @@ describe("active workout", () => {
         expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
         await act(async () => finishSave());
         await waitFor(() =>
-          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(
+            "",
+            json,
+          ),
         );
         expect(saved().timer.endsAt).toBe(endsAt + MIN);
         expect(shown().endsAt).toBe(endsAt + MIN);
@@ -3669,7 +3688,10 @@ describe("active workout", () => {
         expect(mockRestNotification.acknowledge).not.toHaveBeenCalled();
         await act(async () => finishSave());
         await waitFor(() =>
-          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(json),
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(
+            "",
+            json,
+          ),
         );
         expect(shown().endsAt).toBe(once + MIN);
         expect(saved().timer.endsAt).toBe(once + MIN);
@@ -3931,7 +3953,7 @@ describe("active workout", () => {
         await screen.findByRole("button", { name: /^Resting 0:(40|39|38)$/ }),
       ).toBeTruthy();
       expect(shown()).toEqual(before);
-      expect(mockRestNotification.hide).not.toHaveBeenCalled();
+      expect(mockRestNotification.hide).not.toHaveBeenCalledWith("");
       expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
       // It alerts in front as usual.
       await tick(45_000);
@@ -3999,6 +4021,491 @@ describe("active workout", () => {
       await tick(1_000);
       expect(screen.getByLabelText("Ready")).toBeTruthy();
       expect(haptics()).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("split sets", () => {
+    const CURL = exerciseId("Dumbbell Bicep Curl");
+    const CURL_1 = SET_DONE;
+    const CURL_2 = SET_HEAVY;
+    const CURL_3 = SET_EMPTY;
+    /** Today: three planned sets of 20 × 8, no rows and no last time. */
+    beforeEach(() => {
+      const today = active();
+      const entry = today.entries[0];
+      if (!entry) throw new Error("no entry");
+      entry.exerciseId = CURL;
+      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
+        set(id, i, 20, 8, null),
+      );
+      today.entries = [entry];
+      net.server.workouts = [today];
+      mockRestNotification.show.mockClear();
+    });
+    const start = async () => {
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(/ 0 of 3 sets/);
+    };
+    const press = (name: string | RegExp) =>
+      fireEvent.press(screen.getByRole("button", { name }));
+    const split = async () => {
+      await press("Split left and right");
+      await screen.findByRole("radio", { name: "Left side" });
+    };
+    const logDeck = () =>
+      fireEvent.press(
+        screen.getByRole("checkbox", { name: /^(This set|\w+ side) done$/ }),
+      );
+    const wait = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    const lit = () =>
+      screen
+        .getAllByRole("radio")
+        .filter((r) => r.props.accessibilityState?.checked)
+        .map((r) => r.props.accessibilityLabel);
+    const stored = (id: Uuid) =>
+      row(
+        `SELECT side, reps, completed_at IS NOT NULL AS done, other_reps AS otherReps,
+           other_completed_at IS NOT NULL AS otherDone FROM sets WHERE id = ?`,
+        id,
+      );
+    const rowOf = (name: string | RegExp) =>
+      screen.queryByRole("button", { name });
+    const alerting = () =>
+      mockRestNotification.show.mock.calls
+        .slice(-2)
+        .map(([, , , , label, , side, upNext]) => ({ label, side, upNext }));
+
+    it("splits this set and the ones after it, and joins them again", async () => {
+      await start();
+      await split();
+      for (const id of [CURL_1, CURL_2, CURL_3])
+        expect(stored(id)).toMatchObject({ side: "left", done: 0 });
+      expect(rowOf(/^Set 1, left, 20 × 8/)).toBeTruthy();
+      expect(rowOf(/^Set 1, right, 20 × 8/)).toBeTruthy();
+      expect(lit()).toEqual(["Left side"]);
+
+      await press("Join left and right");
+      await screen.findByRole("button", { name: "Split left and right" });
+      expect(stored(CURL_3)).toMatchObject({ side: null });
+    });
+
+    it("logs one side after the other, with a rest each", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      expect(stored(CURL_1)).toMatchObject({
+        side: "left",
+        done: 1,
+        otherDone: 0,
+      });
+      // It says so on the side you left, and it can't be joined any more.
+      expect(
+        screen.getByRole("radio", { name: "Left side, logged" }),
+      ).toBeTruthy();
+      expect(rowOf("Join left and right")).toBeNull();
+      // Only the left rests, so nothing holds you up.
+      expect(rowOf(/^Left, resting 1:/)).toBeTruthy();
+      expect(rowOf("Skip rest")).toBeNull();
+      await wait(2000);
+      expect(screen.queryByTestId("lift-stage")).toBeTruthy();
+
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 1 });
+      // The left is next, so its rest is the large one.
+      expect(rowOf(/^Left, resting 1:0/)).toBeTruthy();
+      expect(rowOf(/^Right, resting 1:/)).toBeTruthy();
+      expect(rowOf("Skip rest")).toBeTruthy();
+      expect(alerting()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ side: "left", upNext: true }),
+          expect.objectContaining({ side: "right", upNext: false }),
+        ]),
+      );
+    });
+
+    it("starts with the side you pick, and keeps to it in the next set", async () => {
+      await start();
+      await split();
+      await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Left side"]));
+      expect(stored(CURL_1)).toMatchObject({ side: "right", done: 1 });
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, right");
+    });
+
+    it("swaps the two rests, and the deck goes along", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await press(/^Right, resting /);
+      await screen.findByLabelText("Set 2 of 3, right");
+      expect(alerting()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ side: "left", upNext: false }),
+          expect.objectContaining({ side: "right", upNext: true }),
+        ]),
+      );
+      // Skip ends the large one only.
+      await press("Skip rest");
+      expect(rowOf(/^Right, resting /)).toBeNull();
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+    });
+
+    it("changes the numbers of one side only", async () => {
+      await start();
+      await split();
+      await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press("7 reps");
+      await waitFor(() =>
+        expect(stored(CURL_1)).toMatchObject({ reps: 8, otherReps: 7 }),
+      );
+      expect(rowOf(/^Set 1, right, 20 × 7/)).toBeTruthy();
+      expect(rowOf(/^Set 1, left, 20 × 8/)).toBeTruthy();
+    });
+
+    it("logs and unticks a side from its row with a screen reader", async () => {
+      await start();
+      await split();
+      const right = () =>
+        screen.getByRole("button", { name: /^Set 1, right,/ });
+      expect(right().props.accessibilityActions).toEqual([
+        { name: "toggle", label: "Log the right side" },
+      ]);
+      const toggle = () =>
+        fireEvent(right(), "accessibilityAction", {
+          nativeEvent: { actionName: "toggle" },
+        });
+      await toggle();
+      await waitFor(() =>
+        expect(right().props.accessibilityActions).toEqual([
+          { name: "toggle", label: "Untick the right side" },
+        ]),
+      );
+      expect(stored(CURL_1)).toMatchObject({ side: "right", done: 1 });
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
+      await toggle();
+      await waitFor(() => expect(stored(CURL_1)).toMatchObject({ done: 0 }));
+      expect(rowOf(/^Right, resting /)).toBeNull();
+    });
+
+    it("splits, joins and drops a side in the set's sheet", async () => {
+      await start();
+      await press("Set 3, Normal");
+      // The deck has the first one, for the first set.
+      const splits = screen.getAllByRole("button", {
+        name: "Split left and right",
+      });
+      expect(splits).toHaveLength(2);
+      await fireEvent.press(splits[1] as (typeof splits)[number]);
+      await waitFor(() =>
+        expect(stored(CURL_3)).toMatchObject({ side: "left" }),
+      );
+      expect(stored(CURL_2)).toMatchObject({ side: null });
+      await press("Set 3, Normal");
+      await press("Right only");
+      await waitFor(() =>
+        expect(stored(CURL_3)).toMatchObject({ side: "rightOnly" }),
+      );
+      expect(rowOf(/^Set 3, left/)).toBeNull();
+      await press("Set 3, Normal");
+      await press("Left and right");
+      await screen.findByRole("button", { name: /^Set 3, left/ });
+    });
+
+    it("says before Finish which sets have one side done, and keeps that side", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press("Finish");
+      const sheet = within(screen.getByTestId("finish-sheet"));
+      expect(
+        sheet.getByText("2 planned sets weren't done and will be dropped."),
+      ).toBeTruthy();
+      expect(
+        sheet.getByText(
+          "1 set has one side done. The other side will be dropped.",
+        ),
+      ).toBeTruthy();
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      await waitFor(() =>
+        expect(stored(CURL_1)).toMatchObject({ side: "leftOnly", done: 1 }),
+      );
+    });
+
+    it("comes back with both rests and the side up next after a restart", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/" });
+      expect(
+        await screen.findByRole("button", { name: /^Left, resting 1:/ }),
+      ).toBeTruthy();
+      expect(rowOf(/^Right, resting 1:/)).toBeTruthy();
+      expect(rowOf("Skip rest")).toBeTruthy();
+    });
+
+    it("rests on when you add a drop with one side still to do", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+      await press("Set 1, Normal");
+      await press("Add drop");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: /^Set 1, drop 1, / }),
+      );
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+      // The drop first. The set isn't done before its right side is.
+      await fireEvent.press(
+        await screen.findByRole("checkbox", { name: "This set done" }),
+      );
+      await waitFor(() =>
+        expect(
+          row(
+            "SELECT count(*) AS n FROM sets WHERE type = 'drop' AND completed_at IS NOT NULL",
+          ),
+        ).toEqual({ n: 1 }),
+      );
+      expect(await screen.findByText(/ 0 of 3 sets/)).toBeTruthy();
+    });
+
+    it("rests on when you make the next set a drop with one side still to do", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press("Set 2, Normal");
+      await press(/^Drop set/);
+      await waitFor(() =>
+        expect(row("SELECT type FROM sets WHERE id = ?", CURL_2)).toEqual({
+          type: "drop",
+        }),
+      );
+      expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
+      expect(rowOf(/^Left, resting /)).toBeTruthy();
+    });
+
+    it("keeps a side's rest when you untick a drop of its set", async () => {
+      await start();
+      await split();
+      await press("Set 2, Normal");
+      await press(/^Drop set/);
+      await screen.findByText(/ 0 of 2 sets/);
+      const tick = async (name: RegExp, id: Uuid, done: 0 | 1) => {
+        await fireEvent.press(await screen.findByRole("button", { name }));
+        await wait(100);
+        await logDeck();
+        await waitFor(() => expect(stored(id)).toMatchObject({ done }));
+      };
+      const drop = /^Set 1, drop 1, /;
+      await tick(drop, CURL_2, 1);
+      await tick(/^Set 1, right,/, CURL_1, 1);
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
+      await tick(drop, CURL_2, 0);
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
+    });
+
+    it("leaves a closed exercise's cell empty while a side is still to do", async () => {
+      const today = active();
+      const [entry, next] = today.entries;
+      if (!entry || !next) throw new Error("no entries");
+      entry.exerciseId = CURL;
+      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
+        set(id, i, 20, 8, null),
+      );
+      net.server.workouts = [today];
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(/ 0 of 4 sets/);
+      await split();
+      await press("Set 2, Normal");
+      await press(/^Drop set/);
+      await fireEvent.press(
+        await screen.findByRole("button", { name: /^Set 1, drop 1, / }),
+      );
+      await wait(100);
+      await logDeck();
+      await waitFor(() => expect(stored(CURL_2)).toMatchObject({ done: 1 }));
+      await press(/^Set 1, left,/);
+      await wait(100);
+      await logDeck();
+      await waitFor(() => expect(stored(CURL_1)).toMatchObject({ done: 1 }));
+      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      const closed = await screen.findByRole("button", {
+        name: "Dumbbell Bicep Curl, 0 of 2 sets logged",
+      });
+      const [first, second] = within(closed)
+        .getAllByText("8")
+        .map((t) => StyleSheet.flatten(t.props.style).color);
+      expect(second).toBeDefined();
+      expect(first).toBe(second);
+    });
+
+    it("rests for the side you pick while the last one still saves", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      let land = () => {};
+      mockCommitGate = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      try {
+        await logDeck();
+        const other = screen.getByRole("button", { name: /^Set 2, right,/ });
+        // The save ends before the pick is on screen.
+        await act(async () => {
+          other.props.onClick({ nativeEvent: {}, stopPropagation: () => {} });
+          land();
+        });
+      } finally {
+        mockCommitGate = null;
+        land();
+      }
+      await screen.findByLabelText("Set 2 of 3, right");
+      expect(alerting()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ side: "left", upNext: false }),
+          expect.objectContaining({ side: "right", upNext: true }),
+        ]),
+      );
+    });
+
+    it("says in the deck which side it's about", async () => {
+      await start();
+      await split();
+      expect(rowOf("Left side, Weight 20 kg")).toBeTruthy();
+      expect(
+        screen.getByRole("checkbox", { name: "Left side done" }),
+      ).toBeTruthy();
+    });
+
+    it("keeps the other side's rest when you log before the rests are read", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await cleanup();
+      const storage = require("expo-sqlite/kv-store").default as {
+        getItem: jest.Mock<(key: string) => Promise<string | null>>;
+      };
+      const read = storage.getItem.getMockImplementation();
+      if (!read) throw new Error("no getItem");
+      let land = () => {};
+      const held = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      storage.getItem.mockImplementation(async (key) => {
+        const value = await read(key);
+        if (key === "rest") await held;
+        return value;
+      });
+      try {
+        await renderRouter("./src/app", { initialUrl: "/workout" });
+        await screen.findByRole("checkbox", { name: "Right side done" });
+        await logDeck();
+        await waitFor(() =>
+          expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 1 }),
+        );
+        await act(async () => land());
+        expect(
+          await screen.findByRole("button", { name: /^Right, resting / }),
+        ).toBeTruthy();
+        expect(rowOf("Skip rest")).toBeTruthy();
+      } finally {
+        storage.getItem.mockImplementation(read);
+      }
+    });
+
+    it("moves only the side whose notification you pressed while the app was closed", async () => {
+      await start();
+      await split();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await cleanup();
+      const rests = () =>
+        JSON.parse(mockKvStore.get("rest") ?? "null")?.rests as {
+          side: string;
+          timer: { startedAt: number; endsAt: number };
+        }[];
+      const [left, right] = rests();
+      if (!left || !right) throw new Error("no rests");
+      expect([left.side, right.side]).toEqual(["left", "right"]);
+      const { startedAt, endsAt } = right.timer;
+      const json = JSON.stringify({
+        startedAt,
+        knownEnds: [endsAt],
+        endsAt: endsAt + 60_000,
+      });
+      mockRestNotification.acknowledge.mockReset();
+      mockRestNotification.pendingChange.mockImplementation((side) =>
+        side === "right" ? json : "",
+      );
+      try {
+        await renderRouter("./src/app", { initialUrl: "/" });
+        await waitFor(() =>
+          expect(mockRestNotification.acknowledge).toHaveBeenCalledWith(
+            "right",
+            json,
+          ),
+        );
+        expect(rests().map((r) => r.timer.endsAt)).toEqual([
+          left.timer.endsAt,
+          endsAt + 60_000,
+        ]);
+      } finally {
+        mockRestNotification.pendingChange.mockReset().mockReturnValue("");
+      }
+    });
+
+    it("counts a barbell lift once again after a join, also when you left in between", async () => {
+      net.server.workouts = [active()];
+      await open();
+      const sides = () =>
+        row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
+      const inSheet = async (name: string) => {
+        await press("Set 3, Normal");
+        await press(name);
+      };
+      await inSheet("Split left and right");
+      await waitFor(() => expect(sides()).toEqual({ sides: 2 }));
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Set 3, Normal" });
+      await inSheet("Join left and right");
+      await waitFor(() => expect(sides()).toEqual({ sides: null }));
+    });
+
+    it("offers a barbell lift its split in the sheet and not in the deck", async () => {
+      net.server.workouts = [active()];
+      await open();
+      expect(rowOf("Split left and right")).toBeNull();
+      await press("Set 2, Normal");
+      expect(rowOf("Split left and right")).toBeTruthy();
     });
   });
 
@@ -4518,7 +5025,7 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Counts up" }));
     expect(bar()).toMatch(/, resting for 0:2[01]$/);
     // One repost with the new direction, and only the chip's own tick for it.
-    expect(mockRestNotification.show.mock.calls.map((c) => c[4])).toEqual([
+    expect(mockRestNotification.show.mock.calls.map((c) => c[3])).toEqual([
       true,
     ]);
     expect(played).toEqual(["tick"]);
@@ -5456,6 +5963,8 @@ describe("active workout", () => {
         "SELECT weight_g AS g, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
         id,
       );
+    const savedRest = () =>
+      JSON.parse(mockKvStore.get("rest") ?? "").rests[0].timer;
     const saved = () => JSON.parse(mockKvStore.get("zen") ?? "{}");
     /** Zen was used before, so there's no sheet. */
     const used = (more: object = {}) =>
@@ -5545,13 +6054,9 @@ describe("active workout", () => {
       expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
       await press("Show the rest buttons");
       await tick(4_000);
-      const before = JSON.parse(mockKvStore.get("rest") ?? "").timer.endsAt;
+      const before = savedRest().endsAt;
       await press("15 seconds more");
-      await waitFor(() =>
-        expect(JSON.parse(mockKvStore.get("rest") ?? "").timer.endsAt).toBe(
-          before + 15_000,
-        ),
-      );
+      await waitFor(() => expect(savedRest().endsAt).toBe(before + 15_000));
       await press("15 seconds less");
       await tick(4_000);
       expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
@@ -5585,7 +6090,7 @@ describe("active workout", () => {
       await press("Done");
       await button("Show the rest buttons");
       expect(stop()).toBeNull();
-      const { endsAt } = JSON.parse(mockKvStore.get("rest") ?? "").timer;
+      const { endsAt } = savedRest();
       await tick(endsAt - Date.now() + 500);
       expect(await button("Done")).toBeTruthy();
       await press("Stop ringing");
@@ -5765,8 +6270,52 @@ describe("active workout", () => {
       await waitFor(() => expect(screen).toHavePathname(`/history/${ACTIVE}`));
     });
 
+    it("does a split set one side at a time", async () => {
+      bench().exerciseId = exerciseId("Dumbbell Bicep Curl");
+      bench().sets = [SET_DONE, SET_HEAVY].map((id, i) => ({
+        ...set(id, i, 20, 8, null),
+        side: "left" as const,
+        otherWeightG: 18_000,
+        otherReps: 7,
+        otherCompletedAt: null,
+      }));
+      net.server.workouts[1]?.entries.splice(1);
+      const sides = (id: Uuid) =>
+        row(
+          `SELECT side, completed_at IS NOT NULL AS done, other_weight_g AS otherG,
+             other_completed_at IS NOT NULL AS otherDone FROM sets WHERE id = ?`,
+          id,
+        );
+      await openZen();
+      expect(screen.getByText("Left side")).toBeTruthy();
+      expect(await button("Weight 20 kg")).toBeTruthy();
+      await press("Done");
+      // The right side hasn't worked yet, so there's nothing to wait for.
+      expect(await screen.findByText("Right side")).toBeTruthy();
+      expect(sides(SET_DONE)).toMatchObject({ done: 1, otherDone: 0 });
+      await press("Weight 18 kg");
+      const plus = screen.getByRole("button", { name: /kg more$/ });
+      await fireEvent(plus, "pressIn");
+      await fireEvent(plus, "pressOut");
+      await tick(500);
+      await press("Done");
+      await waitFor(() =>
+        expect(sides(SET_DONE)).toMatchObject({ done: 1, otherDone: 1 }),
+      );
+      expect(sides(SET_DONE)?.["otherG"]).toBeGreaterThan(18_000);
+      // Now the left side rests, and it's next.
+      await button("Show the rest buttons");
+      expect(screen.getByText("Left side")).toBeTruthy();
+      expect(screen.getByLabelText("Set 2 of 2")).toBeTruthy();
+      await press("Show the rest buttons");
+      await press("Undo last set");
+      expect(await screen.findByText("Right side")).toBeTruthy();
+      expect(sides(SET_DONE)).toMatchObject({ done: 1, otherDone: 0 });
+      expect(screen.getByLabelText("Set 1 of 2")).toBeTruthy();
+    });
+
     it("sends a set it can't log to the normal screen, with that set open", async () => {
-      bench().sets[1] = { ...set(SET_HEAVY, 1, 90, 5, null), side: "left" };
+      bench().exerciseId = exerciseId("Running, Treadmill");
       await openZen();
       expect(screen.getByText("Zen can't log this set.")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Done" })).toBeNull();

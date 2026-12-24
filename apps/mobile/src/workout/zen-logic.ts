@@ -7,6 +7,7 @@ import {
 } from "@lite/core";
 import { type Kit, loadBar } from "../iron/load";
 import type { Focus } from "./logic";
+import { type Checkable, isDone, onSide } from "./parts";
 import type { Stopwatch } from "./stopwatch";
 
 const KINDS: ReadonlySet<string> = new Set<ExerciseKind>([
@@ -17,26 +18,26 @@ const KINDS: ReadonlySet<string> = new Set<ExerciseKind>([
   "duration",
 ]);
 
-/** Zen has no control for a distance, a weight with a time, one side of a set, or a kind this app doesn't know. */
-export const canLogInZen = (
-  kind: string | null | undefined,
-  set: { side: string | null },
-): boolean => set.side === null && KINDS.has(kind ?? "");
+/** Zen has no control for a distance, a weight with a time, or a kind this app doesn't know. */
+export const canLogInZen = (kind: string | null | undefined): boolean =>
+  KINDS.has(kind ?? "");
 
-/** Zen shows only what's left to do, so a pick of a logged set or an empty exercise doesn't count. */
+/** Zen shows only what's left to do, so a pick of a logged set or side, or an empty exercise, doesn't count. */
 export function openFocus(
   entries: readonly {
     id: string;
-    sets: readonly { id: string; completedAt: string | null }[];
+    sets: readonly (Checkable & { id: string })[];
   }[],
   focus: Focus,
 ): Focus {
   const entry = entries.find((e) => e.id === focus?.entryId);
   if (!focus || !entry || entry.sets.length === 0) return null;
-  const open = entry.sets.some(
-    (s) => s.id === focus.setId && s.completedAt === null,
-  );
-  return open ? focus : { ...focus, setId: null };
+  const set = entry.sets.find((s) => s.id === focus.setId);
+  if (!set || isDone(set)) return { entryId: entry.id, setId: null };
+  // The other side is still open.
+  return focus.side && onSide(set, focus.side).completedAt !== null
+    ? { entryId: entry.id, setId: set.id }
+    : focus;
 }
 
 /** "Add 2.5 kg each side". Null when nothing changes, or the bar or the plates for it aren't known. */

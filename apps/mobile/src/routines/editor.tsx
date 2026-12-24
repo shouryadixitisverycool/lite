@@ -1,6 +1,11 @@
 import { MAX_ROUTINE_SETS_PER_EXERCISE, type WeightUnit } from "@lite/core";
 import { type ComponentProps, memo, type Ref, useRef, useState } from "react";
-import { TextInput, type TextInputInstance, View } from "react-native";
+import {
+  TextInput,
+  type TextInputInstance,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { clockLabel } from "@/friends/logic";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -21,11 +26,14 @@ import {
   addSet,
   type DraftExercise,
   type DraftSet,
+  type FillColumn,
+  RIGHT_OF,
   removeSet,
   restLabel,
   type SetColumn,
   setFields,
   setTypeName,
+  sideOf,
   typeInSet,
 } from "./logic";
 
@@ -81,8 +89,16 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 
   // The keyboard's Next goes across a row, then down to the next set.
   const inputs = useRef(new Map<string, TextInputInstance>());
+  const hasSides = (s: DraftSet) => s.split && columns.includes("reps");
+  /** A set's fields by line: one line, or the left and then the right. */
+  const linesOf = (s: DraftSet): FillColumn[][] =>
+    hasSides(s)
+      ? [columns, columns.map((c) => (c === "durationS" ? c : RIGHT_OF[c]))]
+      : [columns];
   const order = exercise.sets.flatMap((s) =>
-    columns.map((column) => `${s.key} ${column}`),
+    linesOf(s)
+      .flat()
+      .map((column) => `${s.key} ${column}`),
   );
 
   return (
@@ -181,6 +197,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
         {exercise.sets.map((s, i) => {
           const what = `${name} set ${i + 1}`;
           const invalid = badSets.get(s.key) ?? NONE;
+          const split = hasSides(s);
           return (
             <View key={s.key} style={styles.setRow}>
               <Pressable
@@ -192,6 +209,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                 style={[
                   styles.colSet,
                   styles.badge,
+                  styles.tall,
                   invalid.has("type") && styles.invalid,
                 ]}
               >
@@ -201,56 +219,77 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                   caret
                 />
               </Pressable>
-              {columns.map((column) => {
-                const id = `${s.key} ${column}`;
-                const next = order[order.indexOf(id) + 1];
-                const shared = {
-                  ref: (input: TextInputInstance | null) => {
-                    if (input) inputs.current.set(id, input);
-                    else inputs.current.delete(id);
-                  },
-                  returnKeyType: next ? "next" : "done",
-                  submitBehavior: next ? "submit" : "blurAndSubmit",
-                  onSubmitEditing: () => {
-                    if (next) inputs.current.get(next)?.focus();
-                  },
-                } as const;
-                if (column === "durationS")
-                  return (
-                    <TimeCell
-                      key={column}
-                      {...shared}
-                      seconds={s.durationS}
-                      onChangeSeconds={(seconds) =>
-                        changeSets(
-                          typeInSet(exercise.sets, s.key, column, seconds),
-                        )
-                      }
-                      accessibilityLabel={`${what} time`}
-                      invalid={false}
-                    />
-                  );
-                return (
-                  <NumberCell
-                    key={column}
-                    {...shared}
-                    value={s[column]}
-                    onChangeText={(text) =>
-                      changeSets(typeInSet(exercise.sets, s.key, column, text))
-                    }
-                    keyboardType={
-                      column === "weight" ? "decimal-pad" : "number-pad"
-                    }
-                    maxLength={column === "weight" ? 8 : 4}
-                    accessibilityLabel={
-                      column === "weight"
-                        ? `${what} weight in ${unit}`
-                        : `${what} reps`
-                    }
-                    invalid={invalid.has(column)}
-                  />
-                );
-              })}
+              {columns.length > 0 && (
+                <View style={styles.lines}>
+                  {linesOf(s).map((line, right) => (
+                    <View key={line[0]} style={styles.setRow}>
+                      {line.map((column, at) => {
+                        const id = `${s.key} ${column}`;
+                        const next = order[order.indexOf(id) + 1];
+                        const shared = {
+                          ref: (input: TextInputInstance | null) => {
+                            if (input) inputs.current.set(id, input);
+                            else inputs.current.delete(id);
+                          },
+                          returnKeyType: next ? "next" : "done",
+                          submitBehavior: next ? "submit" : "blurAndSubmit",
+                          onSubmitEditing: () => {
+                            if (next) inputs.current.get(next)?.focus();
+                          },
+                        } as const;
+                        if (column === "durationS")
+                          return (
+                            <TimeCell
+                              key={column}
+                              {...shared}
+                              seconds={s.durationS}
+                              onChangeSeconds={(seconds) =>
+                                changeSets(
+                                  typeInSet(
+                                    exercise.sets,
+                                    s.key,
+                                    column,
+                                    seconds,
+                                  ),
+                                )
+                              }
+                              accessibilityLabel={`${what} time`}
+                              invalid={false}
+                            />
+                          );
+                        const weight =
+                          column === "weight" || column === "rightWeight";
+                        const which = split
+                          ? `${what} ${sideOf(column)}`
+                          : what;
+                        return (
+                          <NumberCell
+                            key={column}
+                            {...shared}
+                            letter={
+                              split && at === 0 ? (right ? "R" : "L") : null
+                            }
+                            value={s[column]}
+                            onChangeText={(text) =>
+                              changeSets(
+                                typeInSet(exercise.sets, s.key, column, text),
+                              )
+                            }
+                            keyboardType={weight ? "decimal-pad" : "number-pad"}
+                            maxLength={weight ? 8 : 4}
+                            accessibilityLabel={
+                              weight
+                                ? `${which} weight in ${unit}`
+                                : `${which} reps`
+                            }
+                            invalid={invalid.has(column)}
+                          />
+                        );
+                      })}
+                    </View>
+                  ))}
+                </View>
+              )}
               {columns.length === 0 && (
                 <Text style={[styles.colField, styles.timed]}>
                   {s.durationS && s.distanceM === null
@@ -336,6 +375,8 @@ export function useNote(text: string) {
 type NumberCellProps = Omit<ComponentProps<typeof TextInput>, "style"> & {
   ref: Ref<TextInputInstance>;
   invalid: boolean;
+  /** The side this line is for. The input's label says it too. */
+  letter?: "L" | "R" | null;
 };
 
 /** A planned time. Digits fill from the right, like the workout's pad: 1, 1, 0 is 1:10. */
@@ -369,35 +410,52 @@ function TimeCell({
   );
 }
 
-function NumberCell({ invalid, ...props }: NumberCellProps) {
+function NumberCell({ invalid, letter = null, ...props }: NumberCellProps) {
   const styles = useStyles();
   const c = useColors();
   const [focused, setFocused] = useState(false);
+  const { width, fontScale } = useWindowDimensions();
+  // A small phone or large text has no room to centre the number past the letter.
+  const tight = letter !== null && width / fontScale < 340;
   return (
-    <TextInput
-      {...props}
-      onFocus={(e) => {
-        setFocused(true);
-        props.onFocus?.(e);
-      }}
-      onBlur={(e) => {
-        setFocused(false);
-        props.onBlur?.(e);
-      }}
-      placeholder="–"
-      placeholderTextColor={c.muted}
-      selectionColor={c.selection}
-      cursorColor={c.primary}
-      selectTextOnFocus
-      // Past this, a weight like 102.5 no longer fits half a small phone.
-      maxFontSizeMultiplier={1.6}
-      style={[
-        styles.colField,
-        styles.input,
-        focused && styles.focused,
-        invalid && styles.invalid,
-      ]}
-    />
+    <View style={styles.colField}>
+      <TextInput
+        {...props}
+        onFocus={(e) => {
+          setFocused(true);
+          props.onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          props.onBlur?.(e);
+        }}
+        placeholder="–"
+        placeholderTextColor={c.muted}
+        selectionColor={c.selection}
+        cursorColor={c.primary}
+        selectTextOnFocus
+        // Past this, a weight like 102.5 no longer fits half a small phone.
+        maxFontSizeMultiplier={tight ? 1.5 : 1.6}
+        style={[
+          styles.input,
+          letter !== null && styles.lettered,
+          tight && styles.letteredTight,
+          focused && styles.focused,
+          invalid && styles.invalid,
+        ]}
+      />
+      {letter !== null && (
+        <View
+          style={[styles.letter, tight && styles.letterTight]}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
+          <Text role="small" maxFontSizeMultiplier={tight ? 1.2 : 1.6}>
+            {letter}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -422,6 +480,21 @@ const useStyles = themedStyles((c) => ({
   colSet: { minWidth: 48 },
   // minWidth 0 lets a TextInput shrink below its intrinsic width (RN Web sizes it by `size`).
   colField: { flex: 1, minWidth: 0 },
+  lines: { flex: 1, gap: 6 },
+  // As tall as both sides, so they read as one set.
+  tall: { alignSelf: "stretch" },
+  // Over the first field, so split and even sets keep the same columns.
+  letter: {
+    position: "absolute",
+    left: 10,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+    pointerEvents: "none",
+  },
+  lettered: { paddingLeft: 22, paddingRight: 22 },
+  letterTight: { left: 6 },
+  letteredTight: { paddingLeft: 18, paddingRight: 0 },
   badge: {
     minHeight: 48,
     // Room beside a wide number at large text.

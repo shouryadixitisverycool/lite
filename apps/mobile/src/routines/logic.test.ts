@@ -25,6 +25,7 @@ import {
   sameDraft,
   setFields,
   setTypeName,
+  splitSets,
   typeInSet,
   validationMessage,
 } from "./logic";
@@ -183,6 +184,7 @@ describe("drafts", () => {
         folderId: null,
         weekdays: [1, 4],
         notes: null,
+        rightSides: [],
         exercises: [
           {
             exerciseId: EX_A,
@@ -252,6 +254,7 @@ describe("drafts", () => {
         folderId: null,
         weekdays: [],
         notes: null,
+        rightSides: [],
         exercises: [
           {
             exerciseId: EX_A,
@@ -313,6 +316,7 @@ describe("drafts", () => {
         folderId: null,
         weekdays: [],
         notes: null,
+        rightSides: [],
         exercises: [
           {
             exerciseId: EX_A,
@@ -544,6 +548,7 @@ describe("filling sets from the first one", () => {
         folderId: null,
         weekdays: [],
         notes: null,
+        rightSides: [],
         exercises: [
           {
             exerciseId: EX_A,
@@ -613,6 +618,20 @@ describe("filling sets from the first one", () => {
       "warmup , normal 100",
     );
     expect(show(addSetOfType([], "warmup"))).toBe("warmup ");
+  });
+
+  it("adds an even drop after a split set", () => {
+    const [first] = load([[20, 8]]);
+    if (!first) throw new Error("no set");
+    const split = { ...first, split: true, rightWeight: "18", rightReps: "7" };
+    expect(addSetOfType([split], "drop")[1]).toMatchObject({
+      type: "drop",
+      split: false,
+      weight: "20",
+      rightWeight: "",
+      rightReps: "",
+    });
+    expect(addSetOfType([split], "normal")[1]).toMatchObject({ split: true });
   });
 
   it("adds a warm-up that follows the first one only if the one it copies did", () => {
@@ -945,5 +964,219 @@ describe("filling sets from the first one", () => {
       100_001, 90_000, 100_001,
     ]);
     expect(sameDraft(of(loaded), of(sets))).toBe(true);
+  });
+});
+
+describe("sets with a left and a right side", () => {
+  type Row = [
+    left: [number, number],
+    right: [number, number] | null,
+    type?: string,
+  ];
+  const routine = (rows: Row[]) => ({
+    name: "Arms",
+    folderId: null,
+    weekdays: [],
+    notes: null,
+    rightSides: rows.flatMap(([[kg, reps], right], i) =>
+      right === null
+        ? []
+        : [
+            {
+              exerciseId: EX_A,
+              setNumber: i + 1,
+              weightG: kg * 1000,
+              reps,
+              rightWeightG: right[0] * 1000,
+              rightReps: right[1],
+            },
+          ],
+    ),
+    exercises: [
+      {
+        exerciseId: EX_A,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        sets: rows.map(([[kg, reps], , type = "normal"]) => ({
+          type: type as "normal",
+          weightG: kg * 1000,
+          reps,
+          durationS: null,
+          distanceM: null,
+        })),
+      },
+    ],
+  });
+  const load = (rows: Row[]) =>
+    draftFromRoutine(routine(rows), "kg").exercises[0]?.sets ?? [];
+  const keyOf = (sets: DraftSet[], n: number) => sets[n - 1]?.key ?? "";
+  const type = (
+    sets: DraftSet[],
+    n: number,
+    column: Parameters<typeof typeInSet>[2],
+    text: string,
+  ) => typeInSet(sets, keyOf(sets, n), column, text);
+  /** "20×8 18×7" for a split set, "20×8" for an even one. */
+  const shown = (sets: DraftSet[]) =>
+    sets.map((s) =>
+      [
+        `${s.weight}×${s.reps}`,
+        ...(s.split ? [`${s.rightWeight}×${s.rightReps}`] : []),
+      ].join(" "),
+    );
+  const saved = (sets: DraftSet[], unit: "kg" | "lb" = "kg") => {
+    const check = checkDraft(
+      draft({ exercises: [{ ...exercise([]), exerciseId: EX_A, sets }] }),
+      unit,
+    );
+    if (!check.ok) throw new Error(JSON.stringify(check.problems));
+    return check.rightSides;
+  };
+
+  it("loads and saves them unchanged, in kg and lb", () => {
+    const rows: Row[] = [
+      [[20, 8], null],
+      [
+        [20, 8],
+        [17.5, 6],
+      ],
+      [
+        [15, 8],
+        [15, 8],
+      ],
+    ];
+    const given = routine(rows);
+    for (const unit of ["kg", "lb"] as const) {
+      const d = draftFromRoutine(given, unit);
+      const check = checkDraft(d, unit);
+      expect(check.ok && check.rightSides).toEqual(given.rightSides);
+      expect(check.ok && check.exercises).toEqual(given.exercises);
+      expect(sameDraft(d, draftFromRoutine(given, unit))).toBe(true);
+    }
+    expect(shown(load(rows))).toEqual(["20×8", "20×8 17.5×6", "15×8 15×8"]);
+  });
+
+  it("splits a set and the later ones with the same numbers, and joins them again", () => {
+    let sets = load([
+      [[20, 8], null],
+      [[22.5, 6], null],
+      [[10, 12], null, "drop"],
+      [[25, 4], null],
+    ]);
+    sets = splitSets(sets, keyOf(sets, 2), true);
+    expect(shown(sets)).toEqual([
+      "20×8",
+      "22.5×6 22.5×6",
+      "10×12",
+      "25×4 25×4",
+    ]);
+    expect(saved(sets).map((r) => r.setNumber)).toEqual([2, 4]);
+    sets = type(sets, 2, "rightWeight", "20");
+    sets = splitSets(sets, keyOf(sets, 4), false);
+    expect(shown(sets)).toEqual(["20×8", "22.5×6 20×6", "10×12", "25×4"]);
+    sets = splitSets(sets, keyOf(sets, 1), false);
+    expect(shown(sets)).toEqual(["20×8", "22.5×6", "10×12", "25×4"]);
+    expect(saved(sets)).toEqual([]);
+  });
+
+  it("fills the right from the left until the right has its own numbers", () => {
+    let sets = newExercise(EX_A).sets;
+    sets = splitSets(sets, keyOf(sets, 1), true);
+    for (const text of ["2", "20"]) sets = type(sets, 1, "weight", text);
+    sets = type(sets, 1, "reps", "8");
+    expect(shown(sets)).toEqual(Array(3).fill("20×8 20×8"));
+    sets = type(sets, 1, "rightWeight", "18");
+    expect(shown(sets)).toEqual(Array(3).fill("20×8 18×8"));
+    sets = type(sets, 1, "weight", "22");
+    expect(shown(sets)).toEqual(Array(3).fill("22×8 18×8"));
+    // A later set's left fills nothing.
+    sets = type(sets, 2, "weight", "25");
+    expect(shown(sets)).toEqual(["22×8 18×8", "25×8 18×8", "22×8 18×8"]);
+  });
+
+  it("fills both sides of later sets from an even first one", () => {
+    let sets = newExercise(EX_A).sets;
+    sets = splitSets(sets, keyOf(sets, 2), true);
+    sets = type(sets, 1, "weight", "20");
+    expect(shown(sets)).toEqual(["20×", "20× 20×", "20× 20×"]);
+  });
+
+  it("leaves a right side that differs alone, also once its set leads", () => {
+    let sets = load([
+      [
+        [20, 8],
+        [18, 8],
+      ],
+      [
+        [20, 8],
+        [18, 8],
+      ],
+    ]);
+    expect(shown(type(sets, 1, "weight", "22"))).toEqual([
+      "22×8 18×8",
+      "22×8 18×8",
+    ]);
+    sets = type(sets, 1, "rightWeight", "16");
+    sets = removeSet(sets, keyOf(sets, 1));
+    expect(shown(type(sets, 1, "weight", "22"))).toEqual(["22×8 16×8"]);
+  });
+
+  it("copies both sides to an added set", () => {
+    let sets = addSet(
+      load([
+        [
+          [20, 8],
+          [18, 7],
+        ],
+      ]),
+    );
+    expect(shown(sets)).toEqual(["20×8 18×7", "20×8 18×7"]);
+    sets = type(sets, 1, "rightReps", "6");
+    expect(shown(sets)).toEqual(["20×8 18×6", "20×8 18×6"]);
+  });
+
+  it("joins a set that becomes a drop, and reads a planned drop as even", () => {
+    const sets = load([
+      [
+        [20, 8],
+        [18, 7],
+      ],
+    ]);
+    const drop = changeSetType(sets, keyOf(sets, 1), "drop");
+    expect(shown(drop)).toEqual(["20×8"]);
+    expect(saved(drop)).toEqual([]);
+    expect(shown(splitSets(drop, keyOf(drop, 1), true))).toEqual(["20×8"]);
+    expect(shown(load([[[20, 8], [18, 7], "drop"]]))).toEqual(["20×8"]);
+  });
+
+  it("points at the side a problem is on, and sees a changed right as a change", () => {
+    const d = draftFromRoutine(
+      routine([
+        [
+          [20, 8],
+          [18, 7],
+        ],
+      ]),
+      "kg",
+    );
+    const e = d.exercises[0] as DraftExercise;
+    const edit = (column: "rightWeight" | "rightReps", text: string) => ({
+      ...d,
+      exercises: [{ ...e, sets: type(e.sets, 1, column, text) }],
+    });
+    for (const [column, text] of [
+      ["rightWeight", "x"],
+      ["rightWeight", "2000"],
+      ["rightReps", "1.5"],
+      ["rightReps", "5000"],
+    ] as const) {
+      const check = checkDraft(edit(column, text), "kg");
+      expect(!check.ok && check.problems.map((p) => p.field)).toEqual([
+        expect.objectContaining({ kind: "set", column }),
+      ]);
+    }
+    expect(changedFields(d, edit("rightReps", "6")).exercises).toBe(true);
+    expect(changedFields(d, edit("rightReps", "7")).exercises).toBe(false);
   });
 });

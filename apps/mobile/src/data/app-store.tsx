@@ -45,11 +45,11 @@ import {
   startSync,
   updateBanner,
 } from "@/sync/sync-loop";
-import { hideRestNotification } from "@/ui/rest-notification";
+import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
-import { saveRest } from "@/workout/saved-rest";
+import { NO_RESTS, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { loadZen } from "@/workout/zen-store";
@@ -231,8 +231,8 @@ export function AppStoreProvider({
   // Nobody is signed in, so no rest is left to alert for and no set to time.
   useEffect(() => {
     if (session !== null) return;
-    hideRestNotification();
-    saveRest(null).catch(() => {});
+    hideRestNotifications();
+    saveRests(NO_RESTS).catch(() => {});
     saveStopwatch(null).catch(() => {});
     // After the workout has closed, which can still save the bar of its last set.
     if (leftOnPurpose.current) forgetBars().catch(() => {});

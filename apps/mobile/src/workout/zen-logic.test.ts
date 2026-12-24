@@ -58,6 +58,28 @@ it("keeps a pick that's still open, and drops any other", () => {
   expect(openFocus(entries, null)).toBeNull();
 });
 
+it("moves off a side that's logged while the other is open", () => {
+  const half = {
+    id: "a1",
+    side: "left" as const,
+    completedAt: "2026-01-01T00:00:00.000Z",
+    otherWeightG: 20_000,
+    otherReps: 8,
+    otherCompletedAt: null,
+  };
+  const entries = [{ id: "a", sets: [half] }];
+  const pick = (side: "left" | "right") => ({
+    entryId: "a",
+    setId: "a1",
+    side,
+  });
+  expect(openFocus(entries, pick("left"))).toEqual({
+    entryId: "a",
+    setId: "a1",
+  });
+  expect(openFocus(entries, pick("right"))).toEqual(pick("right"));
+});
+
 describe("the level", () => {
   it("rises through a rest, and drops back with +15 s", () => {
     const rest = { startedAt: 0, endsAt: 100_000, readyMs: 100_000 };
@@ -81,11 +103,10 @@ describe("the level", () => {
 });
 
 it("logs only what it has controls for", () => {
-  expect(canLogInZen("weightReps", { side: null })).toBe(true);
-  expect(canLogInZen("duration", { side: null })).toBe(true);
-  expect(canLogInZen("weightReps", { side: "left" })).toBe(false);
-  expect(canLogInZen("distanceDuration", { side: null })).toBe(false);
-  expect(canLogInZen(undefined, { side: null })).toBe(false);
+  expect(canLogInZen("weightReps")).toBe(true);
+  expect(canLogInZen("duration")).toBe(true);
+  expect(canLogInZen("distanceDuration")).toBe(false);
+  expect(canLogInZen(undefined)).toBe(false);
 });
 
 it("makes a long number smaller", () => {
