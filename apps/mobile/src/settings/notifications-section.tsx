@@ -9,6 +9,7 @@ const LABELS = {
   friendFinished: "A friend finishes a workout",
   friendPr: "A friend hits a PR",
   reaction: "Someone reacts to your workout",
+  comment: "Someone comments on your workout",
 } as const;
 
 /** Which alerts your phones get. */

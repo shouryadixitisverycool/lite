@@ -4,14 +4,17 @@ import { gramsToUnit, type WeightUnit } from "@lite/core";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useColorScheme } from "@/ui/color-scheme";
 import { Haptic } from "@/ui/haptic";
+import { barFor, keepBar, pickBar, useKit } from "./gym";
 import {
   addPlate,
+  type BarLoad,
   bare,
   barTotal,
   loadBar,
   rackSizes,
   removePlate,
   rigFor,
+  stepBar,
   toGrams,
 } from "./load";
 import { Controls } from "./loader-controls";
@@ -54,6 +57,8 @@ export interface LoaderProps {
   onLive: (grams: number | null) => void;
   /** Saves it, once the plates settle. False if it couldn't. Until that lands, the store's old value is ignored. */
   onWeight: (grams: number) => Promise<boolean>;
+  /** A finger starts or stops sliding the tray. */
+  onSlide?: (sliding: boolean) => void;
 }
 
 interface Shelf {
@@ -98,15 +103,23 @@ function useShelf(
 
 export function useLoader(p: LoaderProps) {
   const { unit, equipment, kind, box } = p;
+  const kit = useKit(unit);
   const rig = useMemo(
-    () => rigFor(equipment, unit, kind),
-    [equipment, unit, kind],
+    () => rigFor(equipment, unit, kind, kit),
+    [equipment, unit, kind, kit],
   );
-  const make = (grams: number): Loaded => {
+  const picked = (total: number) =>
+    rig.kind === "bar" ? barFor(p.exerciseId, unit, total, rig.bars) : null;
+  /** `on` is the bar it's on now, if that isn't remembered yet. */
+  const make = (grams: number, on: number | null = null): Loaded => {
     const total = gramsToUnit(grams, unit);
     const load =
       rig.kind === "bar"
-        ? loadBar(total, rig.bars, unit)
+        ? loadBar(
+            total,
+            rig,
+            on !== null && rig.bars.includes(on) ? on : picked(total),
+          )
         : { bar: total, plates: [], odd: 0 };
     return { load, keys: load.plates.map(newKey) };
   };
@@ -122,7 +135,11 @@ export function useLoader(p: LoaderProps) {
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The weight on the bar that isn't saved yet, with the props of the set it's for.
-  const unsaved = useRef<{ grams: number; p: LoaderProps } | null>(null);
+  const unsaved = useRef<{
+    grams: number;
+    p: LoaderProps;
+    keep: () => void;
+  } | null>(null);
   const stored = useRef(p.grams);
   const saving = useRef(0);
   const lastSave = useRef(Promise.resolve(true));
@@ -135,6 +152,7 @@ export function useLoader(p: LoaderProps) {
     unsaved.current = null;
     // Already saved, or still on its way.
     if (!change) return lastSave.current;
+    change.keep();
     const here = shownId.current === change.p.id;
     // A plate on and off again: nothing to save.
     if (here && change.grams === stored.current) {
@@ -155,6 +173,7 @@ export function useLoader(p: LoaderProps) {
   // plate you just put on.
   const seen = useRef({
     id: p.id,
+    exerciseId: p.exerciseId,
     rig,
     grams: p.grams,
   });
@@ -170,16 +189,37 @@ export function useLoader(p: LoaderProps) {
   shownId.current = p.id;
   // Our own save coming back, or a drag still going, leaves the bar alone.
   if (swapped || (moved && !unsaved.current && saving.current === 0)) {
-    const rigSame = seen.current.rig === rig;
-    seen.current = { id: p.id, rig, grams: p.grams };
+    const { id, exerciseId, rig: before } = seen.current;
+    // Your bars or plates changed before the last plate was saved. It stays on, and its save goes on.
+    const ours =
+      id === p.id && (unsaved.current !== null || saving.current > 0);
+    const now = ours ? (unsaved.current?.grams ?? stored.current) : p.grams;
+    seen.current = {
+      id: p.id,
+      exerciseId: p.exerciseId,
+      rig,
+      grams: ours ? seen.current.grams : p.grams,
+    };
     // Also one that was typed, which keeps its place on the shelf.
-    if (swapped || p.grams !== stored.current) setTyped((t) => [...t, p.grams]);
-    stored.current = p.grams;
-    // An earlier failed save is over, so it mustn't block the next tick.
-    lastSave.current = Promise.resolve(true);
+    if (swapped || now !== stored.current) setTyped((t) => [...t, now]);
+    if (!ours) {
+      stored.current = now;
+      // An earlier failed save is over, so it mustn't block the next tick.
+      lastSave.current = Promise.resolve(true);
+    }
     // The same load for the next set stays on the bar, as it would in the gym.
-    if (!rigSame || gramsToUnit(p.grams, unit) !== total)
-      setLoaded(make(p.grams));
+    // Another exercise can have its own bar for it.
+    if (
+      before !== rig ||
+      gramsToUnit(now, unit) !== total ||
+      (exerciseId !== p.exerciseId && make(now).load.bar !== loaded.load.bar)
+    )
+      setLoaded(
+        make(
+          now,
+          ours && unsaved.current?.p.unit === unit ? loaded.load.bar : null,
+        ),
+      );
   }
   // The deck can move on before the plates settle. They still count for the set they were for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
@@ -197,6 +237,10 @@ export function useLoader(p: LoaderProps) {
     [shape, unit, p.ownGrams, typed],
   );
   const shelf = useShelf(shape, unit, sizes, total);
+  const trayPlates = rig.kind === "bar" ? rig.plates.join(" ") : "";
+  /** How far a tray with too many plates to fit has slid. Other plates start it over. */
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new tray for new plates
+  const tray = useMemo(() => new Slider(0), [trayPlates]);
 
   // A plate you put on clicks when it lands. The ones already there when a
   // set opens, or that a sync brought, land silently.
@@ -205,6 +249,15 @@ export function useLoader(p: LoaderProps) {
     if (Date.now() - touchedMs.current < TOUCHED_MS) Haptic.click();
   });
 
+  /** Only the total is saved with the set, so a bar it wouldn't come back on is remembered with it. */
+  const remember = (load: BarLoad) => {
+    const total = barTotal(load, sides);
+    if (
+      rig.kind === "bar" &&
+      loadBar(total, rig, picked(total)).bar !== load.bar
+    )
+      keepBar(p.exerciseId, unit, total, load.bar);
+  };
   /** `draw` is false while a finger slides the shelf. The slider moves that, so only the number has to change. */
   const change = (next: Loaded, draw = true) => {
     touchedMs.current = Date.now();
@@ -216,7 +269,7 @@ export function useLoader(p: LoaderProps) {
       gramsToUnit(stored.current, unit) === to
         ? stored.current
         : toGrams(to, unit);
-    unsaved.current = { grams, p };
+    unsaved.current = { grams, p, keep: () => remember(next.load) };
     p.onLive(grams);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(flush, SETTLE_MS);
@@ -234,10 +287,8 @@ export function useLoader(p: LoaderProps) {
     const value = loaded.load.plates[index];
     if (value === undefined) return;
     Haptic.tap();
-    change({
-      load: removePlate(loaded.load, index),
-      keys: loaded.keys.filter((_, i) => i !== index),
-    });
+    const load = removePlate(loaded.load, index);
+    change({ load, keys: loaded.keys.filter((_, i) => i !== index) });
   };
   const set = (value: number, sliding = false) => {
     const next = make(toGrams(value, unit));
@@ -268,6 +319,7 @@ export function useLoader(p: LoaderProps) {
     const next = total === 0 && loaded.load.bar > 0 ? i : i + 1;
     const bar = rig.bars[next % rig.bars.length] ?? 0;
     Haptic.tick();
+    pickBar(p.exerciseId, unit, bar);
     change({ ...loaded, load: { ...loaded.load, bar, odd: 0 } });
   };
   const dark = useColorScheme() === "dark";
@@ -289,9 +341,10 @@ export function useLoader(p: LoaderProps) {
             layout,
             racked: p.racked,
             dark,
+            tray,
             onSeat,
           }),
-    [shape, shelf, p.racked, dark, rig, box, onShelf, unit, flying],
+    [shape, shelf, p.racked, dark, rig, box, onShelf, unit, flying, tray],
   );
 
   return {
@@ -309,6 +362,11 @@ export function useLoader(p: LoaderProps) {
         unit={unit}
         total={total}
         shelf={shelf}
+        tray={tray}
+        onSlide={p.onSlide}
+        stepPlates={(total, by) =>
+          rig.kind === "bar" ? stepBar(total, by, rig, picked(total)) : total
+        }
         layout={layout}
         newKey={newKey}
         setFlying={setFlying}

@@ -1,6 +1,7 @@
 import {
   applySidePatch,
   type ExerciseItem,
+  effectiveRestSecondsAfter,
   epley1RM,
   formatWeight,
   gramsToUnit,
@@ -11,7 +12,7 @@ import {
   RepsMissingError,
   resolveEffectiveSides,
   resolveExercise,
-  restSecondsAfter,
+  restForEntry,
   SetStaysEvenError,
   type SetType,
   type SideChoice,
@@ -64,7 +65,8 @@ import {
   restLabel,
   SET_TYPE_LABELS,
 } from "@/history/logic";
-import { nextLighter, rigFor } from "@/iron/load";
+import { useKit } from "@/iron/gym";
+import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
@@ -168,13 +170,18 @@ const isTimed = (exercise: ExerciseItem | null) =>
 
 /** The exercise's next weight down, for a drop's hint. */
 const lighterFor =
-  (exercise: ExerciseItem | null, app: Pick<AppStore, "weightUnit">): Lighter =>
+  (
+    exercise: ExerciseItem | null,
+    app: Pick<AppStore, "weightUnit">,
+    kit: Kit,
+  ): Lighter =>
   (grams) =>
     nextLighter(
       grams,
       exercise?.equipment ?? null,
       app.weightUnit,
       exercise?.kind ?? null,
+      kit,
     );
 
 /** Its sets can be split into a left and a right side. */
@@ -261,6 +268,7 @@ export function WorkoutScreen({
 }) {
   const styles = useStyles();
   const app = useAppStore();
+  const kit = useKit(app.weightUnit);
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -399,7 +407,7 @@ export function WorkoutScreen({
     exerciseOf(exerciseId)?.name ?? "Unknown exercise";
   /** The routine's rest, or else the one remembered on this phone. Null: the default. */
   const restOf = (entry: EntryView) =>
-    entry.restSeconds ?? restSettings.exercises[entry.exerciseId] ?? null;
+    restForEntry(entry, restSettings.exercises);
   /** A rest from the routine changes for this workout only. Default drops both. */
   const pickRest = (entry: EntryView, seconds: number | null) => {
     if (seconds === null || entry.restSeconds === null)
@@ -703,7 +711,7 @@ export function WorkoutScreen({
         tx,
         set.id,
         at,
-        lighterFor(exerciseOf(entry.exerciseId), app),
+        lighterFor(exerciseOf(entry.exerciseId), app, kit),
         side,
       );
     });
@@ -729,20 +737,13 @@ export function WorkoutScreen({
     const { group } = groupOf({ ...entry, sets: after }, set.id);
     // Its other side is still to do. That comes before its drops, so this side rests now.
     const sideOpen = after.some((x) => x.id === set.id && !isDone(x));
-    // It rests once the set and its drops are all done, in any order.
-    const over = sideOpen || group.every(isDone);
-    const last = sideOpen ? set.id : group.at(-1)?.id;
-    // After a warm-up there's none, also with a drop from a routine under it.
-    const s =
-      over && !isWarmup(group[0])
-        ? restSecondsAfter(
-            types,
-            after.findIndex((x) => x.id === last),
-            restOf(entry),
-            restSettings.defaultSeconds,
-            sideOpen,
-          )
-        : null;
+    const s = effectiveRestSecondsAfter(
+      entry,
+      after,
+      after.findIndex((x) => x.id === set.id),
+      restSettings,
+      { sideOpen },
+    );
     // What you picked while this saved stays in the deck, and so does another
     // set of this exercise that you still have to log.
     const waiting = after.find(
@@ -753,7 +754,7 @@ export function WorkoutScreen({
       id: set.id,
       entryId: entry.id,
       // A drop comes next, without a rest on either side.
-      side: over ? side : null,
+      side: sideOpen || group.every(isDone) ? side : null,
       upNext: waiting
         ? sideToShow(after, waiting, focus?.side)
         : (nextPart(after)?.side ?? null),
@@ -809,7 +810,7 @@ export function WorkoutScreen({
         deckIndex,
         deckEntry.lastTime,
         deckEntry.sets,
-        lighterFor(exerciseOf(deckEntry.exerciseId), app),
+        lighterFor(exerciseOf(deckEntry.exerciseId), app, kit),
       )) ??
     null;
   const deckTimed =
@@ -830,7 +831,7 @@ export function WorkoutScreen({
           liftEntry.sets.indexOf(liftSet),
           liftEntry.lastTime,
           liftEntry.sets,
-          lighterFor(liftExercise, app),
+          lighterFor(liftExercise, app, kit),
         )
       : null;
   const lift: Lift | null =
@@ -1836,7 +1837,8 @@ function ClosedEntry(props: {
   const timed = isTimed(props.exercise);
   const weightG = timed ? null : shownWeightG(entry.lastTime, entry.sets);
   const groups = groupSets(entry.sets);
-  const lighter = lighterFor(props.exercise, app);
+  const kit = useKit(app.weightUnit);
+  const lighter = lighterFor(props.exercise, app, kit);
   return (
     <View style={styles.closed} onLayout={props.onLayout}>
       <Pressable
@@ -1958,7 +1960,8 @@ function OpenEntry(props: {
     () => (deck ? showSet(deck, above) : undefined),
     [deck, above, showSet],
   );
-  const lighter = lighterFor(props.exercise, props.app);
+  const kit = useKit(props.app.weightUnit);
+  const lighter = lighterFor(props.exercise, props.app, kit);
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
   const name = props.exercise?.name ?? "Unknown exercise";
@@ -2859,7 +2862,11 @@ function Deck(props: {
         </View>
       </View>
       {!in3D && !small && props.equipment === "barbell" && (
-        <Barbell weight={shownWeight ?? 0} unit={unit} />
+        <Barbell
+          exerciseId={props.entry.exerciseId}
+          weight={shownWeight ?? 0}
+          unit={unit}
+        />
       )}
       {pad ? (
         <View style={styles.padWrap}>

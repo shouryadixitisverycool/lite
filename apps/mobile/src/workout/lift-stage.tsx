@@ -167,6 +167,7 @@ export function LiftStage({
       if (!saved) setTries((n) => n + 1);
       return saved;
     },
+    onSlide: view.drag,
   });
 
   const scene = useLiftScene({

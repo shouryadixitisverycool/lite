@@ -12,19 +12,21 @@ iOS has no alerts. Apple only allows push with a paid developer account ($99 a y
 | `friendPr` | All friends | 5 minutes after the server hears of the first PR, one alert for all of them | 1 hour from the newest PR set |
 | `friendFinished` | All friends | At once, if the workout has a completed set | 1 hour from the finish |
 | `reaction` | The workout's owner | After 30 seconds, if the reaction is still there | 24 hours |
+| `comment` | The workout's owner | After 30 seconds, if the comment is still there | 24 hours |
 
-- **Once per workout.** Each category alerts at most once per workout, and a reaction at most once per friend and workout. A reaction can be to a set or to the whole workout. A workout can buzz a friend three times at most.
+- **Once per workout.** Each category except `comment` alerts at most once per workout, and a reaction at most once per friend and workout. A reaction can be to a set or to the whole workout. A workout can buzz a friend three times at most.
+- **Comments share a slot.** The server sends one alert per comment. The phone shows one per friend and workout, so another comment from Sam replaces Sam's last alert, without a second buzz while that one is still showing.
 - **PR, then finish.** Finishing while a PR alert is held sends one alert, "Sam finished a workout and hit a PR". A friend who turned off one of the two gets the other.
 - **The hold catches mistakes.** A workout discarded within the minute, or a mistyped PR undone within five, alerts nobody.
 - **Old news is dropped.** Someone who trained offline and syncs hours later hasn't "just started". After an outage, the server sends only what is still fresh.
 - **Not from history.** A Hevy import never alerts. A recompute changes only `prKinds`, so the server can tell it from a set just logged or corrected. A PR added to an old workout doesn't count, because the set was completed after the workout finished. Correcting a set logged before the finish still counts for an hour after you logged it, and so does adding the other side of a [split set](sync/data-model.md#split-sets). Correcting that side counts from when you logged it, and a side added after the finish never alerts.
-- **Private workouts stay quiet.** Friends hear nothing about a [private workout](sync/social.md#private-workouts), even if it was still shared when the alert was queued. Sharing it again doesn't bring back an alert that was dropped. The owner still hears of a reaction made before the workout went private.
-- **Checked when sent.** Right before every attempt the server checks that the event is still true and that the friend may still see the workout. A deleted or private workout, an ended friendship, a signed-out device or a category turned off meanwhile means no alert.
+- **Private workouts stay quiet.** Friends hear nothing about a [private workout](sync/social.md#private-workouts), even if it was still shared when the alert was queued. Sharing it again doesn't bring back an alert that was dropped. The owner still hears of a reaction made before the workout went private, but not of a comment, because whoever wrote it can no longer see the workout.
+- **Checked when sent.** Right before every attempt the server checks that the event is still true and that the friend may still see the workout. A deleted or private workout, a deleted comment, an ended friendship, a signed-out device or a category turned off meanwhile means no alert.
 - **Never to yourself.** None of your own devices hear about what you did.
 
-A phone that's off gets an alert when it's back, if that's within 30 minutes for `friendStarted`, 24 hours for `reaction` and 12 hours for the others.
+A phone that's off gets an alert when it's back, if that's within 30 minutes for `friendStarted`, 24 hours for `reaction` and `comment`, and 12 hours for the others.
 
-Ages come from the phone's clock, like every time in lite. A phone whose clock is more than 10 minutes fast causes no alerts, and one that is slow may miss some.
+Ages come from the phone's clock, like almost every time in lite. A comment's age counts from when it reached the server, like its `createdAt`. A phone whose clock is more than 10 minutes fast causes no alerts, and one that is slow may miss some.
 
 ## On the server
 
@@ -55,7 +57,7 @@ One message per device, for example:
 
 `k` is the category, `a` the friend's user ID, `w` the workout's ID, `d` the receiving device's ID, and `pr` is there only when a finished workout had a PR. The IDs mean nothing outside your server, but they repeat, so Google could tell that the same unknown person trains on Mondays. Google also sees when each message is sent, your server's IP address, and what any app using Firebase tells it about the phone.
 
-Names, usernames, workout titles, exercises, weights and your server's address are never sent. A test in `internal/push` fails if a field is added.
+Names, usernames, workout titles, comments, exercises, weights and your server's address are never sent. A test in `internal/push` fails if a field is added.
 
 ## On the phone
 
@@ -63,17 +65,17 @@ Names, usernames, workout titles, exercises, weights and your server's address a
 - **No token without permission.** The app contacts Google only when notifications are allowed and the server has push on. It checks its token at launch and on return to the foreground, at most once an hour. If Google replaces a token while the app is closed, alerts stop until the app is next opened.
 - **When the app is closed,** Android starts it for the message without running any JavaScript. `FirebaseStartProvider` starts Firebase from values saved on the phone, and `PushAlerts` writes the text from saved friends' names. A name it doesn't have becomes "A friend". It never shows an ID.
 - **Signing out** deletes the token. If the phone is offline then, messages for the old session still arrive, and the phone drops them because `d` doesn't match. The same happens when the app opens and can't read its saved session. Signing in to another server, or a new Firebase project on the same one, replaces the token.
-- **A tap** opens `lite://friend-workout/<id>`, or `lite://history/<id>` for a reaction. If the workout hasn't synced yet, the screen waits for it.
-- **The workout on screen** gets no alerts, and opening one clears its alerts. That includes the workout you're logging. Tapping a reaction to it goes to the workout screen.
+- **A tap** opens `lite://friend-workout/<id>`, or `lite://history/<id>` for a reaction or comment. If the workout hasn't synced yet, the screen waits for it.
+- **The workout on screen** gets no alerts, and opening one clears its alerts. That includes the workout you're logging. Tapping a reaction to it or a comment on it goes to the workout screen.
 - **Permission taken away.** The app deletes its token the next time it's opened. Until then messages still reach the phone through Google, and Android shows nothing.
 - **Force stop.** Android delivers nothing to an app the user force-stopped until they open it again. Some phone makers do the same when they save battery.
 
 ## Adding an alert
 
-Commenting on a workout is the next one. It needs:
+A new one needs:
 
 1. In `server/internal/sync/activity.go`, a new kind and a case in `add`.
-2. In `server/internal/push/push.go`, an entry in `rules`, `Categories` and `stillTrue`. If it goes only to the workout's owner, add it next to `reaction` in `recipients`. Otherwise friends hear nothing when the workout is private. If one workout can cause several, give it its own `subject_id`.
+2. In `server/internal/push/push.go`, an entry in `rules`, `Categories` and `stillTrue`. If it goes only to the workout's owner, add it next to `reaction` and `comment` in `recipients`. A private workout alerts nobody unless you allow it there. If one workout can cause several, give it its own `subject_id`, as `comment` does.
 3. In the app's `modules/push-notifications`, an entry in `Kind` and its strings.
 4. In the app, the category in `PUSH_CATEGORIES` and a label in `notifications-section.tsx`.
 

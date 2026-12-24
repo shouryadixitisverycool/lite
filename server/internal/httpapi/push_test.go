@@ -47,7 +47,7 @@ func TestPushRoutes(t *testing.T) {
 
 	r = e.call("PATCH", "/v1/push/categories", tok, map[string]any{"friendPr": false})
 	wantStatus(t, r, http.StatusOK, "")
-	if c, _ := r.body["categories"].(map[string]any); c["friendPr"] != false || c["friendStarted"] != true || len(c) != 4 {
+	if c, _ := r.body["categories"].(map[string]any); c["friendPr"] != false || c["friendStarted"] != true || c["comment"] != true || len(c) != 5 {
 		t.Errorf("categories: %v", r.body)
 	}
 	wantStatus(t, e.call("PATCH", "/v1/push/categories", tok, map[string]any{"nope": false}), http.StatusBadRequest, "invalid_request")

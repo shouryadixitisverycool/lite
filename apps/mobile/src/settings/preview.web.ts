@@ -56,6 +56,7 @@ export function previewAccountApi(session: Session): AccountApi | null {
       friendFinished: true,
       friendPr: true,
       reaction: false,
+      comment: true,
     },
   };
   return {

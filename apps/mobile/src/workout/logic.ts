@@ -1,10 +1,5 @@
 // Pure set-row rules from docs/UI.md, "The set row". Free of React Native so vitest runs them in Node.
-import {
-  fillSide,
-  previousLift,
-  type SideName,
-  type WeightUnit,
-} from "@lite/core";
+import { fillSide, previousLift, type SideName } from "@lite/core";
 import {
   asSplit,
   type Checkable,
@@ -287,32 +282,6 @@ export function addIndex(
     (s) => !isLogged(s) && s.type !== "warmup" && s.type !== "drop",
   );
   return type === "warmup" && next >= 0 ? next : sets.length;
-}
-
-const PLATES: Record<WeightUnit, number[]> = {
-  kg: [25, 20, 15, 10, 5, 2.5, 1.25],
-  lb: [45, 35, 25, 10, 5, 2.5],
-};
-
-/**
- * The plates for one side of the bar, heaviest first, and what's left over
- * when the plates can't make `perSide` exactly. Works in hundredths so 2.5
- * and 1.25 add up without float drift.
- */
-export function platesFor(
-  perSide: number,
-  unit: WeightUnit,
-): { plates: number[]; rest: number } {
-  let left = Math.round(perSide * 100);
-  const plates: number[] = [];
-  for (const p of PLATES[unit]) {
-    const c = Math.round(p * 100);
-    while (left >= c) {
-      plates.push(p);
-      left -= c;
-    }
-  }
-  return { plates, rest: left / 100 };
 }
 
 /** The most reps a set can have. */

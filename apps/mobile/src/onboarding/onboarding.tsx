@@ -44,6 +44,7 @@ import {
   serverLabel,
   signupCode,
 } from "@/friends/invite-link";
+import { forgetBars } from "@/iron/gym";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { askNotificationPermission } from "@/ui/rest-notification";
@@ -171,6 +172,7 @@ function Account({
             return { ok: false, message: null };
           await wipeLocalData(local.store, local.db);
           await forgetExerciseRests();
+          await forgetBars();
         }
         await setLocalDataOwner(owner);
       } catch {

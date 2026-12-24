@@ -74,6 +74,7 @@ On web, the app always runs on an in-memory `sql.js` SQLite database (data reset
   - `http://localhost:8081/leaderboards?preview=1` (Leaderboards)
   - `http://localhost:8081/settings?preview=idle` (Settings; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
   - `http://localhost:8081/settings/import-hevy?preview=1` (Hevy import)
+  - `http://localhost:8081/settings/gym?preview=1` (Bars and plates)
 - **Whole session:** start with `EXPO_PUBLIC_WEB_PREVIEW=1 pnpm --filter @lite/mobile web`.
 
 Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so a headless browser or Playwright script can capture both themes at `390x844` by toggling `colorScheme`. In development (`__DEV__`), you can also force a theme on any web URL (including onboarding without `?preview`) with `theme=light` or `theme=dark` in the query string (e.g. `?preview=1&theme=dark`); the override is read once on page load, so do a full reload to change it.

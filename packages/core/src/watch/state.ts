@@ -15,6 +15,11 @@ import type {
   WeightUnit,
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
+import {
+  DEFAULT_REST_PREFERENCES,
+  effectiveRestSecondsAfter,
+  type RestPreferences,
+} from "../rest-timer.ts";
 import type {
   StoredExerciseEntry,
   StoredWorkout,
@@ -28,11 +33,13 @@ import type {
   PlannedSetValues,
 } from "../workout/previous-performance.ts";
 import {
+  hasTwoSides,
   isAnySideLogged,
   isSetDone,
   isSplit,
   lastLoggedAt,
   loggedSides,
+  openSides,
   oppositeSide,
   readSide,
   type SideName,
@@ -98,18 +105,23 @@ function loggedLater(a: StoredWorkoutSet, b: StoredWorkoutSet | null): boolean {
   return a.id > b.id;
 }
 
+interface SideLog {
+  set: StoredWorkoutSet;
+  /** Epoch ms. */
+  at: number;
+  /** The set's other side was still to do then. */
+  sideOpen: boolean;
+}
+
 /**
- * When each side of an entry was last logged, for the rests that still run. Logging an even set or
+ * The last log of each side of an entry, for the rests that still run. Logging an even set or
  * another exercise ends both, so sides from before that don't count.
  */
 function restingSides(
   sets: readonly StoredWorkoutSet[],
   entryId: Uuid,
-): Record<SideName, number> {
-  const last = {
-    left: Number.NEGATIVE_INFINITY,
-    right: Number.NEGATIVE_INFINITY,
-  };
+): Record<SideName, SideLog | null> {
+  const last: Record<SideName, SideLog | null> = { left: null, right: null };
   let ended = Number.NEGATIVE_INFINITY;
   for (const set of sets) {
     if (!isAnySideLogged(set)) continue;
@@ -119,10 +131,16 @@ function restingSides(
     }
     for (const side of loggedSides(set)) {
       const at = timeOf(readSide(set, side)?.completedAt ?? null);
-      last[side] = Math.max(last[side], at);
+      if (at <= (last[side]?.at ?? Number.NEGATIVE_INFINITY)) continue;
+      const other = readSide(set, oppositeSide(side));
+      const sideOpen =
+        hasTwoSides(set) &&
+        (other?.completedAt == null || timeOf(other.completedAt) > at);
+      last[side] = { set, at, sideOpen };
     }
   }
-  const running = (at: number) => (at > ended ? at : Number.NEGATIVE_INFINITY);
+  const running = (log: SideLog | null) =>
+    log !== null && log.at > ended ? log : null;
   return { left: running(last.left), right: running(last.right) };
 }
 
@@ -141,9 +159,11 @@ export interface WorkoutWatchView {
  * - `setNumber` is the set's 1-based index among all sets of its entry, warm-ups included.
  *   `setCount` is the number of sets in the entry, done or not.
  * - A split set stays in `upcoming` while a side is open, with the side that's up next.
- * - `restEndsAt` is when the most recently logged set was logged, plus its entry's `restSeconds`.
- *   Null when nothing is done, the entry has no rest, or no set is left. When the next set is a
- *   side of the same entry, it's that side's own rest, and `otherRestEndsAt` is the other side's.
+ * - `restEndsAt` is when the most recently logged set was logged, plus its effective rest seconds
+ *   (entry's own rest, else remembered pick, else default; null when rests are off, while any set
+ *   in its drop group is still open, or after a warm-up group). Null when nothing is done, that
+ *   set has no rest, or no set is left. When the next set is a side of the same entry, it's that
+ *   side's own rest, and `otherRestEndsAt` is the other side's.
  * - `lastPr` is the most recently logged set with non-empty `prKinds`.
  * - `weightG`, `reps` and `durationS` are what a tap logs: the set's own values, filled by `plan`
  *   (one call for all upcoming sets). Without `plan`, the set's own values.
@@ -154,6 +174,7 @@ export async function buildWorkoutView(
   sets: readonly StoredWorkoutSet[],
   resolveName: ExerciseNameResolver,
   plan?: PlanCompletionsFn,
+  restPreferences: RestPreferences = DEFAULT_REST_PREFERENCES,
 ): Promise<WorkoutWatchView> {
   const sortedEntries = [...entries].sort(compareByPosition);
   const setsByEntry = new Map<Uuid, StoredWorkoutSet[]>();
@@ -177,6 +198,7 @@ export async function buildWorkoutView(
   for (const entry of sortedEntries) {
     entryById.set(entry.id, entry);
     const entrySets = (setsByEntry.get(entry.id) ?? []).sort(compareByPosition);
+    setsByEntry.set(entry.id, entrySets);
     const shown = sidesToShow(entrySets);
     for (let i = 0; i < entrySets.length; i++) {
       const set = entrySets[i] as StoredWorkoutSet;
@@ -210,7 +232,13 @@ export async function buildWorkoutView(
         durationS: set.durationS,
         durationFromPrevious: false,
         distanceM: set.distanceM,
-        restSeconds: entry.restSeconds,
+        restSeconds: effectiveRestSecondsAfter(
+          entry,
+          entrySets,
+          i,
+          restPreferences,
+          { assumePriorDone: true, sideOpen: openSides(set).length === 2 },
+        ),
         ...(side === null ? {} : { side }),
       });
       targets.push({
@@ -240,22 +268,39 @@ export async function buildWorkoutView(
   let restEndsAt: Timestamp | null = null;
   let otherRestEndsAt: Timestamp | null = null;
   const next = upcoming[0];
-  if (lastDone !== null && next !== undefined) {
-    const rest = entryById.get(lastDone.entryId)?.restSeconds ?? null;
-    const restFrom = (ms: number) =>
-      rest !== null && rest > 0 && Number.isFinite(ms)
-        ? new Date(ms + rest * 1000).toISOString()
-        : null;
+  const lastEntry =
+    lastDone === null ? undefined : entryById.get(lastDone.entryId);
+  if (lastDone !== null && lastEntry !== undefined && next !== undefined) {
+    const lastSets = setsByEntry.get(lastEntry.id) ?? [];
+    const restFrom = (log: SideLog | null): Timestamp | null => {
+      if (log === null || !Number.isFinite(log.at)) return null;
+      const rest = effectiveRestSecondsAfter(
+        lastEntry,
+        lastSets,
+        lastSets.indexOf(log.set),
+        restPreferences,
+        { sideOpen: log.sideOpen },
+      );
+      return rest === null
+        ? null
+        : new Date(log.at + rest * 1000).toISOString();
+    };
+    const latest = restFrom({
+      set: lastDone,
+      at: timeOf(lastLoggedAt(lastDone)),
+      sideOpen: openSides(lastDone).length > 0,
+    });
     if (
-      next.side !== undefined &&
-      next.entryId === lastDone.entryId &&
-      isSplit(lastDone)
+      next.side === undefined ||
+      next.entryId !== lastDone.entryId ||
+      !isSplit(lastDone)
     ) {
+      restEndsAt = latest;
+    } else if (latest !== null) {
+      // With no rest after the last log, a drop comes next, and that ends both.
       const resting = restingSides(sets, next.entryId);
       restEndsAt = restFrom(resting[next.side]);
       otherRestEndsAt = restFrom(resting[oppositeSide(next.side)]);
-    } else {
-      restEndsAt = restFrom(timeOf(lastLoggedAt(lastDone)));
     }
   }
 
@@ -306,6 +351,8 @@ export interface BuildWatchStateOptions {
   resolveExerciseName: ExerciseNameResolver;
   /** Fills `upcoming` weight, reps and time the way a tap would. Pass `SetActions.planCompletions`. */
   planCompletions?: PlanCompletionsFn;
+  /** Phone-local rest preferences (Settings -> Rest timer and per-exercise picks). */
+  restPreferences?: RestPreferences;
   sessionAcks: readonly WatchInboxEntry[];
   /** msgIds of applied commands whose result the relay hasn't sent yet. */
   unsent?: ReadonlySet<Uuid>;
@@ -356,6 +403,7 @@ export async function buildWatchState(
     sets,
     options.resolveExerciseName,
     options.planCompletions,
+    options.restPreferences,
   );
   return {
     v: WATCH_PROTOCOL_VERSION,
