@@ -116,6 +116,14 @@ describe("nextPart", () => {
     });
   });
 
+  it("offers the side that's next when a drop was logged before its set", () => {
+    const b = split("b");
+    const sets = [split("a", "1"), b, { ...even("d", "2"), type: "drop" }];
+    expect(nextPart(sets)).toEqual({ setId: "b", side: "right" });
+    // The deck shows the same side when you pick the set.
+    expect(sideToShow(sets, b)).toBe("right");
+  });
+
   it("goes to a drop once its set is done, also with an earlier set open", () => {
     const drop = { ...even("d"), type: "drop" };
     expect(nextPart([split("a"), split("b", "1", "2"), drop])).toEqual({

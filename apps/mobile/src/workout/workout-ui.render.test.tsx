@@ -4737,6 +4737,71 @@ describe("active workout", () => {
       expect(setStartAlarm).toHaveBeenCalledTimes(1);
     });
 
+    describe("with a planned time", () => {
+      beforeEach(() => {
+        const planned = net.server.workouts[1]?.entries[0]?.sets[1];
+        if (!planned) throw new Error("no set");
+        planned.durationS = 75;
+        mockRestNotification.setStartAlarm.mockClear();
+      });
+
+      it("shows it, vibrates once when the time gets there, and counts on", async () => {
+        const { setStartAlarm } = mockRestNotification;
+        await open();
+        const startsAt = Date.now() + 5_000;
+        await run(74);
+        expect(screen.getByText("of 1:15")).toBeTruthy();
+        expect(screen.getByLabelText("Last time 1 minute")).toBeTruthy();
+        expect(vibrate).toHaveBeenCalledTimes(1);
+        // For a phone that locks after the countdown.
+        expect(setStartAlarm.mock.calls).toEqual([
+          [startsAt],
+          [startsAt + 75_000],
+        ]);
+        await tick(1_000);
+        expect(vibrate).toHaveBeenCalledTimes(2);
+        await tick(30_000);
+        expect(vibrate).toHaveBeenCalledTimes(2);
+        expect(
+          screen.getByRole("timer", { name: "Time 1 minute 45 seconds" }),
+        ).toBeTruthy();
+        // The time from the stopwatch isn't a plan.
+        await press("Stop");
+        await waitFor(() => expect(stored()).toEqual({ s: 105, done: 0 }));
+        await press("Start again");
+        await tick(120_000);
+        expect(screen.queryByText(/^of /)).toBeNull();
+        expect(vibrate).toHaveBeenCalledTimes(3);
+        await press("Stop");
+        await waitFor(() => expect(stored()).toEqual({ s: 115, done: 0 }));
+        // A typed one is.
+        await press("Time 1 minute 55 seconds");
+        for (const key of ["2", "0", "Done"]) await press(key);
+        await waitFor(() => expect(stored()).toEqual({ s: 20, done: 0 }));
+        await run(20);
+        expect(screen.getByText("of 0:20")).toBeTruthy();
+        expect(vibrate).toHaveBeenCalledTimes(5);
+      });
+
+      it("leaves it to the alarm in the background, and stays quiet on the way back", async () => {
+        await open();
+        await run(10);
+        await appState("background");
+        jest.setSystemTime(Date.now() + 65_300);
+        await appState("active");
+        await tick(70_000);
+        expect(vibrate).toHaveBeenCalledTimes(1);
+      });
+
+      it("doesn't vibrate at it with Vibration off", async () => {
+        mockKvStore.set("restSettings", JSON.stringify({ vibration: false }));
+        await open();
+        await run(80);
+        expect(vibrate).toHaveBeenCalledTimes(1);
+        expect(mockRestNotification.setStartAlarm).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it("cancels the countdown without a time or a vibration", async () => {
       await open();
       await press("Start");

@@ -501,8 +501,12 @@ export function WorkoutScreen({
     (!stage.current || (await stage.current.save())) &&
     (!pad.current || pad.current.save());
 
-  // Sets timed since the screen opened. A time from a routine or typed in wasn't, so it offers Start and not "Start again".
-  const [timedSets, setTimedSets] = useState<ReadonlySet<Uuid>>(new Set());
+  // Sets timed since the screen opened, with that time. A time from a routine or typed in is a plan, so it offers Start and not "Start again".
+  const [timedSets, setTimedSets] = useState<ReadonlyMap<Uuid, number>>(
+    new Map(),
+  );
+  const wasTimed = (set: SetRow) =>
+    !!set.durationS && timedSets.get(set.id) === set.durationS;
   // The stop being saved, so a second tap waits for it instead of saving a later time.
   const stopping = useRef<Promise<boolean> | null>(null);
   /** Ends the stopwatch and keeps its time on the set, unlogged. A countdown leaves nothing to keep. False if the save failed, and then it runs on. */
@@ -517,7 +521,7 @@ export function WorkoutScreen({
         !(await write((tx) => app.actions.setTime(tx, setId, seconds)))
       )
         return false;
-      if (seconds > 0) setTimedSets((ids) => new Set(ids).add(setId));
+      if (seconds > 0) setTimedSets((ids) => new Map(ids).set(setId, seconds));
       setStopwatch(null);
       setFocus({ entryId: timingEntry.id, setId });
       return true;
@@ -527,9 +531,10 @@ export function WorkoutScreen({
     });
     return stopping.current;
   };
-  const startTiming = (setId: Uuid) => {
+  const startTiming = (set: SetRow) => {
     clearRests();
-    setStopwatch(startStopwatch(workoutId, setId, Date.now()));
+    const targetS = wasTimed(set) ? null : set.durationS || null;
+    setStopwatch(startStopwatch(workoutId, set.id, Date.now(), targetS));
   };
   /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
   const settleDeck = async () => (await stopTiming()) && (await savePad());
@@ -1318,9 +1323,9 @@ export function WorkoutScreen({
             }
             stopwatch={timing}
             justTicked={deckSet.id === justTicked}
-            timedBefore={timedSets.has(deckSet.id)}
+            timedBefore={wasTimed(deckSet)}
             write={write}
-            onStart={() => startTiming(deckSet.id)}
+            onStart={() => startTiming(deckSet)}
             onStop={() => void stopTiming()}
             onToggle={() => void toggle(deckEntry, deckSet, null)}
             onPadPhase={setPadPhase}
@@ -2963,6 +2968,7 @@ function TimedDeck(props: {
   const { app, set, hintS, lastS, write } = props;
   const running = useStopwatchState(props.stopwatch);
   const counting = running !== null && running.countdown !== null;
+  const targetS = props.stopwatch?.targetS ?? null;
   const done = set.completedAt !== null;
   const own = set.durationS || null;
   const stored = own ?? hintS;
@@ -3044,29 +3050,42 @@ function TimedDeck(props: {
               Get ready
             </Text>
           ) : (
-            lastS !== null && (
-              <View
-                accessible
-                accessibilityLabel={`Last time ${spokenTime(lastS)}${difference ? `, ${difference}` : ""}`}
-              >
-                <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
-                  Last time
-                </Text>
+            <>
+              {targetS !== null && (
                 <Text
                   role="small"
                   style={styles.lastTimeValue}
+                  accessibilityLabel={`Planned time ${spokenTime(targetS)}`}
                   numberOfLines={1}
                   adjustsFontSizeToFit
                 >
-                  {timeLabel(lastS)}
+                  of {timeLabel(targetS)}
                 </Text>
-                {difference && (
+              )}
+              {lastS !== null && (
+                <View
+                  accessible
+                  accessibilityLabel={`Last time ${spokenTime(lastS)}${difference ? `, ${difference}` : ""}`}
+                >
                   <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
-                    {difference}
+                    Last time
                   </Text>
-                )}
-              </View>
-            )
+                  <Text
+                    role="small"
+                    style={styles.lastTimeValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                  >
+                    {timeLabel(lastS)}
+                  </Text>
+                  {difference && (
+                    <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                      {difference}
+                    </Text>
+                  )}
+                </View>
+              )}
+            </>
           )}
         </View>
         <BigCheck
