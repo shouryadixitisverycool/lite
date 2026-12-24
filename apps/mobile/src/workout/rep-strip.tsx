@@ -1,9 +1,7 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
-  type GestureResponderEvent,
   I18nManager,
   PixelRatio,
-  Platform,
   ScrollView,
   type ScrollViewInstance,
   useWindowDimensions,
@@ -52,13 +50,11 @@ export function RepStrip(props: {
   // Offsets count from the left, also where the counts run from the right.
   const flip = (x: number) => (I18nManager.isRTL ? total - screen - x : x);
   const offsetOf = (first: number) => flip((first - 1) * step);
-  // Whole counts, because the pad can cover the strip in the middle of a flick.
-  const offsetNow = () => offsetOf(Math.round(place.current.first));
   // On its way to `place`, which stays the end of it if the pad opens before then.
   const going = useRef(false);
   const move = (animated: boolean) => {
     going.current = animated;
-    scroller.current?.scrollTo({ x: offsetNow(), animated });
+    scroller.current?.scrollTo({ x: offsetOf(place.current.first), animated });
   };
 
   const [near, setNear] = useState(() => place.current.first);
@@ -69,8 +65,10 @@ export function RepStrip(props: {
   const placed = useRef(0);
   // A pull takes the finger from the counts, so it's tracked on its own.
   const hand = useRef({ down: false, dragging: false });
-  const touch = (e: GestureResponderEvent) => {
-    hand.current.down = e.nativeEvent.touches.length > 0;
+  const touch = (down: boolean) => {
+    hand.current.down = down;
+    // A touch stops the strip where it is.
+    going.current = false;
   };
   // The counts tapped, until each shows up as the reps. Only those leave the
   // strip where it is, also one that just peeks in.
@@ -96,9 +94,9 @@ export function RepStrip(props: {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: only for the first frame, a later change would scroll it
   const start = useMemo(() => {
-    // iOS mirrors the strip where counts run from the right, and turns every offset round but this one.
-    const x = offsetNow();
-    return { x: Platform.OS === "ios" ? flip(x) : x, y: 0 };
+    // The pad can cover the strip in the middle of a flick, between two counts.
+    place.current.first = Math.round(place.current.first);
+    return { x: offsetOf(place.current.first), y: 0 };
   }, [step]);
   // Each on its own, because Android cuts an interval to whole pixels and drifts.
   const stops = useMemo(
@@ -124,9 +122,9 @@ export function RepStrip(props: {
       }}
       snapToOffsets={stops}
       decelerationRate="fast"
-      onTouchStart={touch}
-      onTouchEnd={touch}
-      onTouchCancel={touch}
+      onTouchStart={() => touch(true)}
+      onTouchEnd={() => touch(false)}
+      onTouchCancel={() => touch(false)}
       onScrollBeginDrag={() => {
         hand.current.dragging = true;
         going.current = false;

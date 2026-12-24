@@ -871,6 +871,10 @@ describe("active workout", () => {
       await press(/^Weight /);
       expect(strip().props.contentOffset).toEqual({ x: 24 * step, y: 0 });
       await laidOut();
+      scrollTo.mockClear();
+      // 29 is the last of the five in view.
+      await pull(29);
+      expect(scrollTo).not.toHaveBeenCalled();
       // On its way to a count another phone set.
       await pull(60);
       expect(scrollTo).toHaveBeenLastCalledWith({
@@ -881,6 +885,16 @@ describe("active workout", () => {
       await press(/^Weight /);
       await press(/^Weight /);
       expect(strip().props.contentOffset).toEqual({ x: 57 * step, y: 0 });
+      await laidOut();
+      // A finger stops it on the way, without a pull.
+      await pull(100);
+      await scrollToCount(80);
+      await fireEvent(strip(), "touchStart", { nativeEvent: {} });
+      await fireEvent(strip(), "touchEnd", { nativeEvent: {} });
+      await scrollToCount(81);
+      await press(/^Weight /);
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 80 * step, y: 0 });
     });
 
     it("never moves under a finger when another phone changes the reps", async () => {
