@@ -74,7 +74,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
 - The bars and the plates in the tray are the ones picked in Settings under "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
 - Seven plates fit in the tray side by side, or more on a wide screen. With more than fit, the tray slides sideways with the last one cut off, so you can see there's more. Dragging a plate up picks it up.
-- The set saves only its total, so the phone remembers which bar you picked for each exercise. Without a picked bar, or when that one is too heavy, you get the heaviest bar that makes the weight exactly with your plates. If none does, it's the heaviest that fits.
+- The set saves only its total, so the phone remembers which bar you picked for each exercise. Plates you load on a lighter bar without picking it, like in a warm-up, come back on that bar for that weight only. Without a picked bar, or when that one is too heavy, you get the heaviest bar that makes the weight exactly with your plates. If none does, it's the heaviest that fits.
 - Plates go on heaviest first. When your sizes make that fall short of the weight, or take two or more plates too many on a side, you get the fewest plates that make it.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.

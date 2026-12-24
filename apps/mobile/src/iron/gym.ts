@@ -9,7 +9,13 @@ import { type Kit, USUAL } from "./load";
 type PerUnit<T> = Record<WeightUnit, T>;
 /** Only the lists you changed, so the others follow the app. */
 type Changes = PerUnit<Partial<Kit>>;
-type Bars = PerUnit<Readonly<Record<Uuid, number>>>;
+type Bars = PerUnit<Readonly<Record<Uuid, ExerciseBars>>>;
+interface ExerciseBars {
+  /** The one you swapped to. */
+  picked?: number;
+  /** Bars you loaded without picking them, by the total they made. */
+  loaded?: Readonly<Record<number, number>>;
+}
 
 const KIT_KEY = "gym";
 const BARS_KEY = "exerciseBars";
@@ -27,11 +33,12 @@ let bars: Bars = { kg: {}, lb: {} };
 const listeners = new Set<() => void>();
 
 const show = (next: Changes) => {
+  const kit = (unit: WeightUnit) =>
+    next[unit] === changes[unit]
+      ? kits[unit]
+      : { ...USUAL[unit], ...next[unit] };
+  kits = { kg: kit("kg"), lb: kit("lb") };
   changes = next;
-  kits = {
-    kg: { ...USUAL.kg, ...next.kg },
-    lb: { ...USUAL.lb, ...next.lb },
-  };
   for (const listener of listeners) listener();
 };
 
@@ -95,20 +102,43 @@ export function setSize(
   return true;
 }
 
-/** The bar last picked for an exercise. Null before that. */
+/** The bar to put a total on for an exercise. Null when you never chose. */
 export const barFor = (
   exerciseId: Uuid | null,
   unit: WeightUnit,
-): number | null => (exerciseId ? bars[unit][exerciseId] : null) ?? null;
+  total: number,
+): number | null => {
+  const yours = exerciseId ? bars[unit][exerciseId] : null;
+  return yours?.loaded?.[total] ?? yours?.picked ?? null;
+};
 
-export function rememberBar(
+const saveBars = (exerciseId: Uuid, unit: WeightUnit, next: ExerciseBars) => {
+  bars = { ...bars, [unit]: { ...bars[unit], [exerciseId]: next } };
+  void save(BARS_KEY, bars);
+};
+
+/** You swapped to this bar, so it's for every weight of the exercise. */
+export function pickBar(
   exerciseId: Uuid | null,
   unit: WeightUnit,
   bar: number,
 ): void {
-  if (!exerciseId || bars[unit][exerciseId] === bar) return;
-  bars = { ...bars, [unit]: { ...bars[unit], [exerciseId]: bar } };
-  void save(BARS_KEY, bars);
+  if (exerciseId) saveBars(exerciseId, unit, { picked: bar });
+}
+
+/** You loaded a total on a bar you didn't pick, like the light one of a warm-up. Only that total comes back on it. */
+export function keepBar(
+  exerciseId: Uuid | null,
+  unit: WeightUnit,
+  total: number,
+  bar: number,
+): void {
+  if (!exerciseId) return;
+  const yours = bars[unit][exerciseId];
+  saveBars(exerciseId, unit, {
+    ...yours,
+    loaded: { ...yours?.loaded, [total]: bar },
+  });
 }
 
 /** For signing out or in to another account, which starts without them. The gym's bars and plates belong to the phone. */

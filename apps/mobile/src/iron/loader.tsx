@@ -4,7 +4,7 @@ import { gramsToUnit, type WeightUnit } from "@lite/core";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useColorScheme } from "@/ui/color-scheme";
 import { Haptic } from "@/ui/haptic";
-import { barFor, rememberBar, useKit } from "./gym";
+import { barFor, keepBar, pickBar, useKit } from "./gym";
 import {
   addPlate,
   type BarLoad,
@@ -106,12 +106,12 @@ export function useLoader(p: LoaderProps) {
     () => rigFor(equipment, unit, kind, kit),
     [equipment, unit, kind, kit],
   );
-  const picked = () => barFor(p.exerciseId, unit);
+  const picked = (total: number) => barFor(p.exerciseId, unit, total);
   const make = (grams: number): Loaded => {
     const total = gramsToUnit(grams, unit);
     const load =
       rig.kind === "bar"
-        ? loadBar(total, rig, picked())
+        ? loadBar(total, rig, picked(total))
         : { bar: total, plates: [], odd: 0 };
     return { load, keys: load.plates.map(newKey) };
   };
@@ -176,7 +176,12 @@ export function useLoader(p: LoaderProps) {
   shownId.current = p.id;
   // Our own save coming back, or a drag still going, leaves the bar alone.
   if (swapped || (moved && !unsaved.current && saving.current === 0)) {
-    const { exerciseId, rig: before } = seen.current;
+    const { id, exerciseId, rig: before } = seen.current;
+    // Your bars or plates changed before the last plate was saved. It stays on.
+    const now =
+      id === p.id && unsaved.current?.p.unit === unit
+        ? unsaved.current.grams
+        : p.grams;
     seen.current = {
       id: p.id,
       exerciseId: p.exerciseId,
@@ -192,11 +197,10 @@ export function useLoader(p: LoaderProps) {
     // Another exercise can have its own bar for it.
     if (
       before !== rig ||
-      gramsToUnit(p.grams, unit) !== total ||
-      (exerciseId !== p.exerciseId &&
-        make(p.grams).load.bar !== loaded.load.bar)
+      gramsToUnit(now, unit) !== total ||
+      (exerciseId !== p.exerciseId && make(now).load.bar !== loaded.load.bar)
     )
-      setLoaded(make(p.grams));
+      setLoaded(make(now));
   }
   // The deck can move on before the plates settle. They still count for the set they were for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
@@ -243,19 +247,20 @@ export function useLoader(p: LoaderProps) {
     return last !== null && to === last && from !== last;
   };
   /** Only the total is saved with the set, so a bar it wouldn't come back on is remembered. */
-  const keepBar = (load: BarLoad) => {
+  const remember = (load: BarLoad) => {
+    const total = barTotal(load, sides);
     if (
       rig.kind === "bar" &&
-      loadBar(barTotal(load, sides), rig, picked()).bar !== load.bar
+      loadBar(total, rig, picked(total)).bar !== load.bar
     )
-      rememberBar(p.exerciseId, unit, load.bar);
+      keepBar(p.exerciseId, unit, total, load.bar);
   };
   const put = (value: number, key = newKey()) => {
     const load = addPlate(loaded.load, value);
     const at = load.plates.lastIndexOf(value);
     const keys = [...loaded.keys];
     keys.splice(at, 0, key);
-    keepBar(load);
+    remember(load);
     change({ load, keys });
   };
   const take = (index: number) => {
@@ -263,7 +268,7 @@ export function useLoader(p: LoaderProps) {
     if (value === undefined) return;
     Haptic.tap();
     const load = removePlate(loaded.load, index);
-    keepBar(load);
+    remember(load);
     change({ load, keys: loaded.keys.filter((_, i) => i !== index) });
   };
   const set = (value: number, sliding = false) => {
@@ -295,7 +300,7 @@ export function useLoader(p: LoaderProps) {
     const next = total === 0 && loaded.load.bar > 0 ? i : i + 1;
     const bar = rig.bars[next % rig.bars.length] ?? 0;
     Haptic.tick();
-    rememberBar(p.exerciseId, unit, bar);
+    pickBar(p.exerciseId, unit, bar);
     change({ ...loaded, load: { ...loaded.load, bar, odd: 0 } });
   };
   const dark = useColorScheme() === "dark";
@@ -340,7 +345,7 @@ export function useLoader(p: LoaderProps) {
         shelf={shelf}
         tray={tray}
         stepPlates={(total, by) =>
-          rig.kind === "bar" ? stepBar(total, by, rig, picked()) : total
+          rig.kind === "bar" ? stepBar(total, by, rig, picked(total)) : total
         }
         layout={layout}
         newKey={newKey}

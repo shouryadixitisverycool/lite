@@ -302,12 +302,14 @@ export function Controls({
           else if (a === "decrement") nudge(-1);
         }}
       />
-      {rig.kind === "bar" && rig.bars.length > 1 && (
+      {rig.kind === "bar" && (
         <Pressable
           onPress={cycleBar}
-          accessibilityRole="button"
+          // With one bar it only says which.
+          disabled={rig.bars.length === 1}
+          accessibilityRole={rig.bars.length === 1 ? "text" : "button"}
           accessibilityLabel={`${loaded.load.bar} ${unit} bar`}
-          accessibilityHint="Swaps the bar"
+          {...(rig.bars.length > 1 && { accessibilityHint: "Swaps the bar" })}
           style={[styles.barTag, barNameSpan(rig, l, box)]}
         >
           <Text

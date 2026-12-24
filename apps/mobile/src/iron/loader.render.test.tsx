@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect, useRef } from "react";
 import { forgetBars, loadGym, setSize } from "./gym";
 import { type LoaderProps, useLoader } from "./loader";
+import { trayFit } from "./scene";
 import { stage } from "./stage";
 
 const mockKvStore = new Map<string, string>();
@@ -150,8 +151,44 @@ describe("loading a bar", () => {
     const first = await render(<Bar grams={10_000} />);
     await press("Add 5 kg each side");
     await first.unmount();
-    await render(<Bar grams={20_000} />);
+    const again = await render(<Bar grams={20_000} />);
     expect(button("10 kg bar")).toBeTruthy();
+    // Heavier sets are still on the usual bar.
+    await again.rerender(<Bar grams={60_000} id="next" />);
+    expect(button("20 kg bar")).toBeTruthy();
+  });
+
+  it("keeps the bar you picked after a warm-up it was too heavy for", async () => {
+    const view = await render(<Bar grams={60_000} />);
+    for (const bar of [20, 15, 10]) await press(`${bar} kg bar`);
+    await view.rerender(<Bar grams={15_000} id="warm-up" />);
+    await press("Add 5 kg each side");
+    expect(button("15 kg bar")).toBeTruthy();
+    await view.rerender(<Bar grams={60_000} id="next" />);
+    expect(button("20 kg bar")).toBeTruthy();
+    // The warm-up is as you left it.
+    await view.rerender(<Bar grams={25_000} id="warm-up" />);
+    expect(button("15 kg bar")).toBeTruthy();
+  });
+
+  it("keeps a plate that isn't saved yet when your plates change", async () => {
+    await render(<Bar />);
+    await press("Add 5 kg each side");
+    await act(async () => {
+      setSize("kg", "plates", 25, false);
+    });
+    expect(screen.getByLabelText("Weight").props.accessibilityValue.text).toBe(
+      "30 kg",
+    );
+  });
+
+  it("names your only bar, with nothing to swap", async () => {
+    await act(async () => {
+      for (const size of [20, 15]) setSize("kg", "barbell", size, false);
+    });
+    await render(<Bar />);
+    expect(screen.getByLabelText("10 kg bar")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "10 kg bar" })).toBeNull();
   });
 
   it("follows your bars and plates without touching the weight", async () => {
@@ -174,6 +211,71 @@ describe("loading a bar", () => {
     expect(onWeight).not.toHaveBeenCalled();
   });
 
+  it("slides a full tray sideways, and picks up the plate under the finger", async () => {
+    const onLive = jest.fn();
+    await act(async () => {
+      for (const size of [50, 2, 1, 0.5]) setSize("kg", "plates", size, true);
+    });
+    await render(<Bar onLive={onLive} />);
+    let list = button("Add 50 kg each side").parent;
+    while (list && list.type !== "RCTScrollView") list = list.parent;
+    if (!list) throw new Error("the tray doesn't slide");
+    let tray = list.parent;
+    while (tray && !tray.props.onMoveShouldSetResponder) tray = tray.parent;
+    const drag = tray?.props as Record<string, (e: unknown) => unknown>;
+    let at = 0;
+    const from = { x: 300, y: 270 };
+    let last = from;
+    const touch = (x: number, y: number) => {
+      at += 16;
+      const before = last;
+      last = { x, y };
+      return {
+        nativeEvent: { pageX: x, pageY: y, touches: [{}] },
+        touchHistory: {
+          touchBank: [
+            {
+              touchActive: true,
+              startPageX: from.x,
+              startPageY: from.y,
+              startTimeStamp: 0,
+              previousPageX: before.x,
+              previousPageY: before.y,
+              previousTimeStamp: at - 16,
+              currentPageX: x,
+              currentPageY: y,
+              currentTimeStamp: at,
+            },
+          ],
+          numberActiveTouches: 1,
+          indexOfSingleActiveTouch: 0,
+          mostRecentTimeStamp: at,
+        },
+      };
+    };
+    const { step } = trayFit(11, BOX);
+    await fireEvent.scroll(list, {
+      nativeEvent: { contentOffset: { x: step * 4, y: 0 } },
+    });
+    drag.onStartShouldSetResponderCapture?.(touch(300, 270));
+    const claims = (x: number, y: number) => {
+      const move = touch(x, y);
+      drag.onMoveShouldSetResponderCapture?.(move);
+      return drag.onMoveShouldSetResponder?.(move);
+    };
+    expect(claims(270, 265)).toBe(false);
+    expect(claims(298, 240)).toBe(true);
+    await act(async () => {
+      drag.onResponderGrant?.(touch(298, 230));
+      drag.onResponderMove?.(touch(290, 120));
+      drag.onResponderRelease?.(touch(290, 120));
+    });
+    const plate = [50, 25, 20, 15, 10, 5, 2.5, 2, 1.25, 1, 0.5][
+      Math.floor((298 - 16) / step + 4)
+    ] as number;
+    expect(onLive.mock.lastCall).toEqual([20_000 + plate * 2000]);
+  });
+
   it("keeps the last of each", () => {
     expect(setSize("kg", "ez", 10, false)).toBe(true);
     expect(setSize("kg", "ez", 7.5, false)).toBe(false);
@@ -184,7 +286,7 @@ describe("loading a bar", () => {
       "gym",
       '{"kg":{"plates":["x",-5,0],"barbell":7},"lb":null}',
     );
-    mockKvStore.set("exerciseBars", "nonsense");
+    mockKvStore.set("exerciseBars", '{"kg":{"curl":5},"lb":7}');
     await loadGym();
     await render(<Bar />);
     expect(plates()).toHaveLength(7);

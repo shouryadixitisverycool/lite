@@ -30,7 +30,7 @@ export function Barbell(props: {
   const { bar, plates, odd } = loadBar(
     props.weight,
     { bars: kit.barbell, plates: kit.plates },
-    barFor(props.exerciseId, unit),
+    barFor(props.exerciseId, unit, props.weight),
   );
   const rest = Math.max(0, odd / 2);
   // The usual bar goes without saying.
@@ -53,9 +53,8 @@ export function Barbell(props: {
     return <View style={styles.side}>{flip ? drawn.reverse() : drawn}</View>;
   };
   const label =
-    (plates.length === 0
-      ? "Empty bar"
-      : `${plates.join(", ")} a side${rest > 0 ? `, plus ${rest}` : ""}`) +
+    (plates.length === 0 ? "Empty bar" : `${plates.join(", ")} a side`) +
+    (rest > 0 ? `, plus ${rest}` : "") +
     (name ? `, ${name}` : "");
   return (
     <View
