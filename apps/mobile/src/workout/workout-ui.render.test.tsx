@@ -611,6 +611,34 @@ describe("active workout", () => {
     );
   });
 
+  it("counts an exercise's volume once or for both sides, from the sheet or by holding", async () => {
+    await open();
+    const sides = () =>
+      row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
+    const pill = (counts: string) =>
+      screen.findByRole("button", {
+        name: `${BENCH_NAME}, volume counts ${counts}`,
+      });
+
+    await fireEvent.press(await pill("once"));
+    const once = await screen.findByRole("radio", { name: /^Once, / });
+    expect(once.props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(
+      screen.getByRole("radio", {
+        name: /^Both sides, [\d.]+ × \d+ × 2 is [\d,]+ kg$/,
+      }),
+    );
+    expect(await pill("both sides")).toBeTruthy();
+    expect(sides()).toEqual({ sides: 2 });
+    // Picking closes the sheet.
+    expect(screen.queryByRole("radio", { name: /^Once, / })).toBeNull();
+
+    // A barbell's default is once, so going back leaves no override.
+    await fireEvent(await pill("both sides"), "longPress");
+    expect(await pill("once")).toBeTruthy();
+    expect(sides()).toEqual({ sides: null });
+  });
+
   it("changes a set's type from its badge and deletes a set", async () => {
     await open();
 

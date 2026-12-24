@@ -604,6 +604,40 @@ describe("home, history and progress", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
+  it("counts both sides in a finished workout, and shows the new volume and records", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    const sides = () =>
+      db()
+        .prepare("SELECT sides FROM exercise_entries WHERE id = ?")
+        .get(push.entries[0]?.id ?? "");
+
+    // 100 × 5 + 30 × 10.
+    expect(await screen.findByText("800")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${BENCH_NAME}, volume counts once` }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("radio", {
+        name: "Both sides, 100 × 5 × 2 is 1,000 kg",
+      }),
+    );
+    expect(await screen.findByText("1,300")).toBeTruthy();
+    expect(sides()).toEqual({ sides: 2 });
+    // The set itself still says what was lifted, and the record counts both sides.
+    expect(screen.getByText("100 kg × 5")).toBeTruthy();
+    expect(screen.getByLabelText(/^Set volume, 450 to 1,000 kg$/)).toBeTruthy();
+
+    await fireEvent(
+      screen.getByRole("button", {
+        name: `${BENCH_NAME}, volume counts both sides`,
+      }),
+      "longPress",
+    );
+    expect(await screen.findByText("800")).toBeTruthy();
+    expect(sides()).toEqual({ sides: null });
+  });
+
   it("edits a finished workout's title and notes, compares it with last time, and shows PRs and reactions", async () => {
     const { push } = seedHistory();
     await open(`/history/${push.id}`);
