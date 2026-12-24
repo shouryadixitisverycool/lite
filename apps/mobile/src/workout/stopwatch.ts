@@ -9,6 +9,8 @@ export interface Stopwatch {
   setId: Uuid;
   /** Epoch ms when the time starts, after the countdown. */
   startedAt: number;
+  /** Seconds the set was planned for, to vibrate at. Null without a plan. */
+  targetS: number | null;
 }
 
 /** Seconds to get into position before the time starts. */
@@ -21,7 +23,13 @@ export const startStopwatch = (
   workoutId: Uuid,
   setId: Uuid,
   nowMs: number,
-): Stopwatch => ({ workoutId, setId, startedAt: nowMs + COUNTDOWN_S * 1000 });
+  targetS: number | null,
+): Stopwatch => ({
+  workoutId,
+  setId,
+  startedAt: nowMs + COUNTDOWN_S * 1000,
+  targetS,
+});
 
 export interface StopwatchState {
   /** 5 to 1 while getting into position, null once the time runs. */

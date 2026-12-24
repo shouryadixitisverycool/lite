@@ -147,7 +147,8 @@ An exercise of kind `duration` logs one time per set. The kinds with a distance,
 
 - The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first". When the set has no time, a tick on the watch logs last time's time for that set, or is refused with `time_missing` when there is none.
 - Start counts 5, 4, 3, 2, 1 to get into position, vibrates once, then counts up from 0:00. The five seconds are never part of the time. During the countdown the button is Cancel. On Android it also vibrates if the phone locks during the countdown.
-- While it runs, the time counts in the deck, in the set's row, and in the in-progress bar on other screens. Stop fills in the time without logging the set. The check stops and logs in one tap. During the countdown and the first second there is no time yet, so the check does nothing.
+- While it runs, the time counts in the deck, in the set's row, and in the in-progress bar on other screens. A planned time shows beside it ("of 1:30"). Stop fills in the time without logging the set. The check stops and logs in one tap. During the countdown and the first second there is no time yet, so the check does nothing.
+- When the time reaches the planned one, the phone vibrates once more and the stopwatch counts on. The planned time is the set's own, from a routine or typed in, never the grey hint and never a time the stopwatch filled in. "Vibration" off in the rest timer's settings turns this one off, but not the one after the countdown. On Android it also vibrates with the phone locked, unless it locked during the countdown.
 - After Stop the deck adds the difference from last time ("12 s longer"), and "Start again" replaces the time. A countdown you cancel keeps the old one. A time that was typed or came from a routine offers Start instead. A logged set has no Start until you untick it.
 - Tapping the time opens the number pad in place of the button. Digits fill from the right, so 1, 1, 0 is 1:10. Done, Android's back, moving on and leaving work as they do for a weight. The longest time is 24 hours.
 - There is one stopwatch. Start ends a running rest, and logging the set starts the rest as usual. Moving to another set or exercise, adding a set, logging another set, or Finish stops it and keeps the time on its set, unlogged.
@@ -178,6 +179,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
+| Stopwatch reaches the set's planned time | The same 300 ms vibration. None with "Vibration" off |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
 | PR | Success |
 | An achievement's plate lands, right after Finish | One firm buzz, the same as a rest phase |

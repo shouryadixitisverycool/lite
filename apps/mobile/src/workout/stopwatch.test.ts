@@ -26,7 +26,7 @@ const T0 = Date.parse("2026-06-17T12:00:00.000Z");
 const HOUR = 3_600_000;
 
 describe("stopwatchState", () => {
-  const sw = startStopwatch("w1", "s1", T0);
+  const sw = startStopwatch("w1", "s1", T0, 90);
 
   it("counts 5, 4, 3, 2, 1 and never puts those seconds in the time", () => {
     const at = (ms: number) => stopwatchState(sw, T0 + ms);
@@ -106,7 +106,7 @@ describe("typing a time", () => {
 
 describe("saved stopwatch", () => {
   beforeEach(() => kv.clear());
-  const sw = startStopwatch("w1", "s1", T0);
+  const sw = startStopwatch("w1", "s1", T0, 90);
 
   it("gives back the start time however long the app was closed", async () => {
     await saveStopwatch(sw);
@@ -131,11 +131,17 @@ describe("saved stopwatch", () => {
     expect(await loadStopwatch(T0)).toBeNull();
   });
 
+  it("reads one from before planned times, without a plan", async () => {
+    kv.set("stopwatch", `{"workoutId":"w1","setId":"s1","startedAt":${T0}}`);
+    expect((await loadStopwatch(T0))?.targetS).toBeNull();
+  });
+
   it("keeps the shape the app stores", async () => {
     const expected: Stopwatch = {
       workoutId: "w1",
       setId: "s1",
       startedAt: T0 + 5000,
+      targetS: 90,
     };
     await saveStopwatch(sw);
     expect(JSON.parse(kv.get("stopwatch") ?? "")).toEqual(expected);

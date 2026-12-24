@@ -398,7 +398,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
           keepScreenOn={restSettings.keepScreenOn}
         />
       )}
-      <StopwatchStart stopwatch={stopwatch} />
+      <StopwatchAlerts
+        stopwatch={stopwatch}
+        targetHaptic={restSettings.vibration}
+      />
     </Context.Provider>
   );
 }
@@ -435,15 +438,33 @@ function useInFrontSince() {
  * Ticks through the countdown and vibrates once when it ends, on any screen. Android pauses the
  * timer in the background, so there the alarm vibrates and a late timer says nothing.
  * The tap on Start is the first second's haptic, so the ticks begin a second later.
+ * With `targetHaptic`, it vibrates once more when the time reaches the set's planned one.
  */
-function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
+function StopwatchAlerts({
+  stopwatch,
+  targetHaptic,
+}: {
+  stopwatch: Stopwatch | null;
+  targetHaptic: boolean;
+}) {
   const inFrontSince = useInFrontSince();
   useEffect(() => {
     if (!stopwatch) return;
-    if (stopwatch.startedAt <= Date.now()) return;
+    const { startedAt, targetS } = stopwatch;
     const ids: ReturnType<typeof setTimeout>[] = [];
+    const targetAt =
+      targetHaptic && targetS !== null ? startedAt + targetS * 1000 : 0;
+    const setTargetAlarm = () => {
+      if (targetAt > Date.now()) setStartAlarm(targetAt);
+    };
+    if (targetAt > Date.now())
+      ids.push(
+        setTimeout(() => {
+          if (targetAt >= inFrontSince.current) Haptic.start();
+        }, targetAt - Date.now()),
+      );
     for (let left = 0; left < COUNTDOWN_S; left++) {
-      const at = stopwatch.startedAt - left * 1000;
+      const at = startedAt - left * 1000;
       if (at <= Date.now()) break;
       ids.push(
         setTimeout(() => {
@@ -453,12 +474,17 @@ function StopwatchStart({ stopwatch }: { stopwatch: Stopwatch | null }) {
         }, at - Date.now()),
       );
     }
-    setStartAlarm(stopwatch.startedAt);
+    // shortcut: there is one alarm, so the target's is set once the start's went off. Locked during
+    // the countdown, JS is paused and never sets it. A second one needs a change in StartAlarm.kt.
+    if (startedAt > Date.now()) {
+      setStartAlarm(startedAt);
+      ids.push(setTimeout(setTargetAlarm, startedAt + 1000 - Date.now()));
+    } else setTargetAlarm();
     return () => {
       for (const id of ids) clearTimeout(id);
       cancelStartAlarm();
     };
-  }, [stopwatch, inFrontSince]);
+  }, [stopwatch, targetHaptic, inFrontSince]);
   return null;
 }
 
