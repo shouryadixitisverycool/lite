@@ -1378,6 +1378,24 @@ describe("active workout", () => {
       await isOpen(CURL_NAME, "Set 1 of 2");
     });
 
+    it("keeps a finished exercise open when you delete its logged sets", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      await press(`${PRESS_NAME}, 2 of 2 sets logged`);
+      for (const left of [1, 0]) {
+        await press(/^Set 1, 20 × 10/);
+        await press("Set 1, Normal");
+        await press("Delete set");
+        await pressAlert(alertSpy, "Delete");
+        await screen.findByText(new RegExp(` ${1 + left} of ${6 + left} sets`));
+        await act(() => jest.advanceTimersByTimeAsync(100));
+        expect(screen.getByRole("button", { name: PRESS_NAME })).toBeTruthy();
+      }
+    });
+
     it("keeps an exercise open when you untick its only logged set after coming back", async () => {
       await openMore();
       db().exec(`UPDATE sets SET completed_at = NULL WHERE id = '${SET_DONE}'`);
@@ -1392,18 +1410,38 @@ describe("active workout", () => {
     });
   });
 
-  it("keeps each set's check in place and 48 by 48 to the touch when you select it", async () => {
+  it("moves nothing in a set's row when you select it, and keeps the outline off the check", async () => {
     await open();
-    const check = () =>
-      StyleSheet.flatten(
-        screen.getByRole("checkbox", { name: "Set 1 done" }).props.style,
-      );
-    expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
-    const before = check();
-    expect(before).toMatchObject({ width: 48, height: 48 });
+    type Host = ReturnType<typeof screen.getByRole>;
+    const styleOf = (node: unknown) =>
+      StyleSheet.flatten((node as Host).props.style);
+    const parts = () => {
+      const check = screen.getByRole("checkbox", { name: "Set 1 done" });
+      let row = check.parent as Host;
+      while (styleOf(row)?.flexDirection !== "row") row = row.parent as Host;
+      return {
+        row: styleOf(row),
+        check: styleOf(check),
+        box: styleOf(check.children[0]),
+        first: styleOf(row.children[0]),
+      };
+    };
+    const { first: _, ...before } = parts();
+    expect(before.check).toMatchObject({ width: 48, height: 48 });
+    expect(before.box).toMatchObject({ width: 40, height: 40 });
     await press(/^Set 1, .* × /);
     await screen.findByLabelText("Set 1 of 3");
-    expect(check()).toEqual(before);
+    const { first: outline, ...after } = parts();
+    expect(after).toEqual(before);
+    expect(outline).toMatchObject({ position: "absolute", borderWidth: 2 });
+    // Clear space between the outline's inner edge and the box: right, then top and bottom.
+    const { row, check, box } = after;
+    const edge = outline.borderWidth;
+    expect(
+      row.paddingRight + (check.width - box.width) / 2 - (outline.right + edge),
+    ).toBe(4);
+    expect((row.height - box.height) / 2 - (outline.top + edge)).toBe(4);
+    expect((row.height - box.height) / 2 - (outline.bottom + edge)).toBe(4);
   });
 
   it("stays on the exercise you opened while a tick was still saving", async () => {

@@ -627,8 +627,16 @@ export function WorkoutScreen({
   });
 
   const deleteSet = (set: SetRow) => {
+    const others = (
+      view.entries.find((e) => e.sets.some((s) => s.id === set.id))?.sets ?? []
+    ).filter((s) => s.id !== set.id);
+    // Without this logged set the exercise is still a finished one you opened, so it stays open.
+    const next =
+      set.completedAt === null || others.some((s) => s.completedAt === null)
+        ? null
+        : (others.at(-1)?.id ?? set.id);
     const go = () => {
-      setFocus((f) => (f?.setId === set.id ? { ...f, setId: null } : f));
+      setFocus((f) => (f?.setId === set.id ? { ...f, setId: next } : f));
       void write((tx) => edits.deleteSet(tx, set.id));
     };
     if (set.completedAt === null) return go();
