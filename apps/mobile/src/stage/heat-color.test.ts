@@ -31,6 +31,23 @@ describe("the colour of a worked muscle", () => {
     expect(hidden).toEqual([]);
   });
 
+  it("shows on every coat whatever the wallpaper's accent is", () => {
+    const steps = ["00", "40", "80", "BF", "FF"];
+    const hidden: string[] = [];
+    for (const r of steps)
+      for (const g of steps)
+        for (const b of steps) {
+          const accent = `#${r}${g}${b}`;
+          for (const glow of [accent, "#101010", "#FFFFFF"]) {
+            const { hot, hotter } = roomOf({ accent, glow });
+            for (const body of bodies)
+              if (apart(heatOn(hot, hotter, body.rgb), body.rgb) < ENOUGH)
+                hidden.push(`${accent} with ${glow} on ${body.body}`);
+          }
+        }
+    expect(hidden).toEqual([]);
+  });
+
   it("stays the plain accent in Lite", () => {
     for (const p of Object.values(PALETTES.lite)) {
       const { hot, hotter } = roomOf(p);

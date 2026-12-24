@@ -172,6 +172,11 @@ describe("the two bottom bars", () => {
     expect(screen.getByRole("tab", { name: "Workout" })).toBeSelected();
     // 12 above, the 56 of the bar and 8 below, before it's measured.
     screen.getByText("room 76");
+    // Then as tall as it is, with the system's own bar and the in-progress card.
+    await fireEvent(screen.getByTestId("floating-bar"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 176 } },
+    });
+    screen.getByText("room 188");
 
     await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
     expect(screen.getByRole("tab", { name: "Friends" })).toBeSelected();

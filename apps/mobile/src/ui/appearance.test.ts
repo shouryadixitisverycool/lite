@@ -65,6 +65,18 @@ describe("the appearance", () => {
     expect(applyMode).not.toHaveBeenCalled();
   });
 
+  it("tells the system the chosen mode again when the app comes back, since Android can forget it", async () => {
+    const { changeAppearance } = await launch();
+    onAppState("active");
+    expect(applyMode).not.toHaveBeenCalled();
+    changeAppearance({ mode: "light" });
+    applyMode.mockClear();
+    onAppState("background");
+    expect(applyMode).not.toHaveBeenCalled();
+    onAppState("active");
+    expect(applyMode.mock.calls).toEqual([["light"]]);
+  });
+
   it("has the last choice as soon as the app loads", async () => {
     const first = await launch();
     first.changeAppearance({ dark: "iris" });

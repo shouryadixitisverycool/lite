@@ -42,7 +42,12 @@ export function materialPalette(m: MaterialColors, scheme: Scheme): Palette {
     primary: text,
     onPrimary: readable(background, [text], 7),
     muted: readable(m.onSurfaceVariant, grounds, 4.5),
-    faint: readable(m.outline, [background, surface], 2.5),
+    // Lite's own levels: numbers not logged yet, and less on a disabled button.
+    faint: readable(
+      readable(m.outline, [background, surface], 2.5),
+      [secondary],
+      2.15,
+    ),
     line: m.outlineVariant,
     accent,
     onAccent: readable(m.onPrimary, [accent], 4.5),

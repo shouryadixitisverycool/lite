@@ -54,6 +54,7 @@ export function FloatingBar({
         },
       ]}
       pointerEvents="box-none"
+      testID="floating-bar"
       onLayout={(e) => onRoom(ABOVE + e.nativeEvent.layout.height)}
     >
       {children}

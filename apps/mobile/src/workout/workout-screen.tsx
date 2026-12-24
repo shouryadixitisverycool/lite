@@ -58,6 +58,7 @@ import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
+import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -233,8 +234,10 @@ export function WorkoutScreen({
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
-  const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  // On a tab path the docked tab bar sits under the deck and keeps clear of the home indicator.
+  const docked = useAppearance().nav === "material";
+  const onTab = tabForPath(usePathname()) !== null;
+  const deckBottom = docked && onTab ? 0 : insets.bottom;
   const edits = workoutEdits(app);
   // The open exercise, and the set in it the user picked. Null until the first render.
   const [focus, setFocus] = useState<Focus>(null);

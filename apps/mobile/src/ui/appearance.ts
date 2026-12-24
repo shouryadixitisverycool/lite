@@ -47,9 +47,13 @@ function refreshSystem(): void {
 refreshSystem();
 // An app that never changed the mode tells the system nothing.
 if (state.mode !== "system") applyMode(state.mode);
-// The wallpaper can only change while another app is in front.
 AppState.addEventListener("change", (s) => {
-  if (s === "active") refreshSystem();
+  if (s !== "active") return;
+  // Android forgets it when it makes the activity again, after a new font size for one.
+  if (state.mode !== "system") applyMode(state.mode);
+  // The wallpaper changes while another app is in front, and Android can hand out its colours a moment after you're back.
+  refreshSystem();
+  setTimeout(refreshSystem, 1500);
 });
 
 /** Shows the choice at once, then saves it. Throws when it couldn't be saved, and the choice then lasts until a restart. */

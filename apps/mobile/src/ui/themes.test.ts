@@ -29,6 +29,8 @@ function pairs(p: Palette): [name: string, ratio: number, least: number][] {
     // Numbers not logged yet, which the hint says in `muted` too.
     ["faint on surface", contrast(p.faint, p.surface), 2.5],
     ["faint on background", contrast(p.faint, p.background), 2.4],
+    // Lite's own is 2.21: a set not logged yet in dark mode, and a button that can't be used.
+    ["faint on secondary", contrast(p.faint, p.secondary), 2.15],
     // Android draws selected text on a quarter of ink.
     [
       "selected text",
