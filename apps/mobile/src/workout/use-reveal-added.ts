@@ -77,9 +77,21 @@ export function useRevealAdded() {
       },
       scrollEventThrottle: 16,
       onLayout: (e: LayoutChangeEvent) => {
+        const before = height.current;
         height.current = e.nativeEvent.layout.height;
+        // The deck opens again after a rest. Its set stays in view, unless you had scrolled away from it.
+        const id = shown.current?.id;
+        const row = id && rows.current.get(id);
+        const y = Number(id && entryTop.current.get(id)) + (row ? row.y : 0);
+        if (
+          row &&
+          height.current < before &&
+          y >= offset.current &&
+          y + row.height <= offset.current + before
+        )
+          requestAnimationFrame(scrollToShown);
         // The rest bar that comes with a ticked set makes the list shorter just after.
-        settle();
+        else settle();
       },
     },
     onEntryLayout: (

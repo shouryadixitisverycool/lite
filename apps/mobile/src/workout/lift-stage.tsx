@@ -142,7 +142,7 @@ export function LiftStage({
     () => rigFor(on.equipment, unit, on.kind),
     [on.equipment, unit, on.kind],
   );
-  const figure = rig.kind === "body" || (view.figure && !parting);
+  const figure = rig.kind === "body" || (view.show === "figure" && !parting);
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
