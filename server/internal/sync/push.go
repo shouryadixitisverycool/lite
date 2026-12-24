@@ -62,6 +62,8 @@ type setState struct {
 	entryID     uuid.UUID
 	deleted     bool
 	completedAt *time.Time
+	// When the other side of a split set was logged.
+	otherCompletedAt *time.Time
 }
 
 type customExerciseState struct {
@@ -559,7 +561,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		steps = append(steps, stepEntries)
 	}
 	if len(setIDSet) > 0 {
-		b.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at FROM sets WHERE id = ANY($1)`, setToSlice(setIDSet))
+		b.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at, other_completed_at FROM sets WHERE id = ANY($1)`, setToSlice(setIDSet))
 		steps = append(steps, stepSets)
 	}
 	if len(customExIDSet) > 0 {
@@ -842,7 +844,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 			fSteps = append(fSteps, stepEntries)
 		}
 		if len(missingSets) > 0 {
-			fb.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at FROM sets WHERE id = ANY($1)`, setToSlice(missingSets))
+			fb.Queue(`SELECT id, owner_id, workout_id, entry_id, deleted, completed_at, other_completed_at FROM sets WHERE id = ANY($1)`, setToSlice(missingSets))
 			fSteps = append(fSteps, stepSets)
 		}
 		fbr := tx.SendBatch(ctx, fb)
@@ -909,7 +911,7 @@ func scanSetsState(br pgx.BatchResults, dst map[uuid.UUID]*setState) error {
 	}
 	for rows.Next() {
 		var s setState
-		if err := rows.Scan(&s.id, &s.ownerID, &s.workoutID, &s.entryID, &s.deleted, &s.completedAt); err != nil {
+		if err := rows.Scan(&s.id, &s.ownerID, &s.workoutID, &s.entryID, &s.deleted, &s.completedAt, &s.otherCompletedAt); err != nil {
 			rows.Close()
 			return err
 		}
@@ -1659,6 +1661,8 @@ func applySetUpsert(
 			workoutID:   parentWorkoutID,
 			entryID:     parentEntryID,
 			completedAt: completedAt,
+
+			otherCompletedAt: otherCompletedAt,
 		}
 		batch.Queue(
 			`INSERT INTO sets (id, owner_id, workout_id, entry_id, deleted, updated_at, position, type, weight_g, reps, duration_s, distance_m, rpe, completed_at, pr_kinds, side, other_weight_g, other_reps, other_completed_at)
@@ -1667,6 +1671,9 @@ func applySetUpsert(
 	} else {
 		if hasCompAt {
 			existing.completedAt = completedAt
+		}
+		if _, ok := op.fields["otherCompletedAt"]; ok {
+			existing.otherCompletedAt = otherCompletedAt
 		}
 		add("updated_at", now)
 		args = append(args, op.id)

@@ -96,6 +96,9 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 				return
 			}
 			at = *set.completedAt
+			if set.otherCompletedAt != nil && changesOtherSide(op) {
+				at = *set.otherCompletedAt
+			}
 		}
 		if w := state.workouts[set.workoutID]; w == nil || w.source != "app" {
 			return
@@ -125,6 +128,14 @@ func changesSet(op *parsedOp) bool {
 		}
 	}
 	return false
+}
+
+// changesOtherSide reports whether a set operation corrects the side that was
+// logged second. It then counts from that side's time, not the first one's.
+func changesOtherSide(op *parsedOp) bool {
+	_, weight := op.fields["otherWeightG"]
+	_, reps := op.fields["otherReps"]
+	return weight || reps
 }
 
 // timeField returns a timestamp the operation sets, and false if it leaves the
