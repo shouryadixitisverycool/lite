@@ -5,7 +5,13 @@ import {
   renderRouter,
   screen,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, StyleSheet, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Keyboard,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import AppearanceScreen from "@/app/settings/appearance";
 import { AppTabBar } from "@/ui/app-tab-bar";
 import { changeAppearance } from "@/ui/appearance";
@@ -172,11 +178,11 @@ describe("the two bottom bars", () => {
     expect(screen.getByRole("tab", { name: "Workout" })).toBeSelected();
     // 12 above, the 56 of the bar and 8 below, before it's measured.
     screen.getByText("room 76");
-    // Then as tall as it is, with the system's own bar and the in-progress card.
+    // Then as tall as it is, with the system's own bar.
     await fireEvent(screen.getByTestId("floating-bar"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 176 } },
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 88 } },
     });
-    screen.getByText("room 188");
+    screen.getByText("room 100");
 
     await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
     expect(screen.getByRole("tab", { name: "Friends" })).toBeSelected();
@@ -207,6 +213,35 @@ describe("the two bottom bars", () => {
       screen.getByTestId("workout-bar").props.style,
     );
     expect(bar.borderRadius).toBe(18);
+    // The card's 58 and the gap count before anything is measured.
+    screen.getByText("room 142");
+  });
+
+  it("keeps the rest time on screen while you type, docked above the keyboard", async () => {
+    const heard = new Map<string, () => void>();
+    const listen = jest
+      .spyOn(Keyboard, "addListener")
+      .mockImplementation((event, listener) => {
+        heard.set(event, listener as () => void);
+        return { remove: () => {} } as ReturnType<typeof Keyboard.addListener>;
+      });
+    await act(async () => changeAppearance({ nav: "one-ui" }));
+    mockWorkout = {
+      id: "w",
+      title: "Push A",
+      startedAt: new Date().toISOString(),
+      openSetIds: new Set(),
+    };
+    await open("/settings");
+    await act(async () => heard.get("keyboardDidShow")?.());
+    expect(screen.queryByTestId("floating-bar")).toBeNull();
+    const bar = StyleSheet.flatten(
+      screen.getByTestId("workout-bar").props.style,
+    );
+    expect(bar.borderRadius).toBeUndefined();
+    await act(async () => heard.get("keyboardDidHide")?.());
+    screen.getByTestId("floating-bar");
+    listen.mockRestore();
   });
 
   it("hides the tabs and docks the in-progress bar on other screens", async () => {

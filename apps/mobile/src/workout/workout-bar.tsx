@@ -27,7 +27,7 @@ import {
   useOpenWorkout,
   useStopwatchState,
 } from "./active-workout";
-import { FloatingBar, floatingRoom } from "./floating-bar";
+import { FloatingBar, floatingRoom, useKeyboardUp } from "./floating-bar";
 import { spokenTime, timeLabel } from "./stopwatch";
 
 /** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
@@ -50,7 +50,8 @@ export function useWindowBottomInset(): number {
  *
  * With the One UI choice, a tab screen fills the whole height instead. The
  * tabs and the in-progress bar float over it, and `TabRoom` tells it how much
- * they cover.
+ * they cover. With the keyboard up they'd cover the field you type in, so the
+ * tabs hide and the in-progress bar docks above the keyboard.
  */
 export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const styles = useStyles();
@@ -60,23 +61,33 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const show = !!workout && !NO_BAR.has(pathname);
   const oneUi = useAppearance().nav === "one-ui";
   const tab = tabForPath(pathname);
-  const floats = oneUi && tab !== null;
+  const keyboardUp = useKeyboardUp();
+  const floats = oneUi && tab !== null && !keyboardUp;
   const under = useBannerShown() ? 0 : insets.bottom;
-  const [measured, setMeasured] = useState<number | null>(null);
+  // The in-progress card makes it taller, so a height from before it came or went doesn't count.
+  const card = !!workout;
+  const [measured, setMeasured] = useState({ card, room: 0 });
+  const room =
+    measured.room > 0 && measured.card === card
+      ? measured.room
+      : floatingRoom(under, card);
   return (
     <WindowBottomInset.Provider value={insets.bottom}>
       <View style={styles.flex}>
         <SafeAreaInsetsContext.Provider
           value={show && !floats ? { ...insets, bottom: 0 } : insets}
         >
-          <TabRoom.Provider
-            value={oneUi ? (measured ?? floatingRoom(under)) : null}
-          >
+          {/* Kept off the tab screens too, so a list doesn't jump while its screen leaves. */}
+          <TabRoom.Provider value={oneUi ? room : null}>
             {children}
           </TabRoom.Provider>
         </SafeAreaInsetsContext.Provider>
         {floats && (
-          <FloatingBar active={tab} bottomInset={under} onRoom={setMeasured}>
+          <FloatingBar
+            active={tab}
+            bottomInset={under}
+            onRoom={(room) => setMeasured({ card, room })}
+          >
             {show && <WorkoutBar workout={workout} bottomInset={0} floating />}
           </FloatingBar>
         )}

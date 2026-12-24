@@ -52,7 +52,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
 
 - **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
-- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. The bar hides while the keyboard is up.
+- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks above the keyboard.
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it.
 

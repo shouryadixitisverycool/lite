@@ -14,9 +14,14 @@ const BELOW = 8;
 /** Between the last row of a list and the bar. */
 const ABOVE = 12;
 const HEIGHT = 56;
+const GAP = 8;
 
-/** The room a screen keeps for the bar before it's measured. */
-export const floatingRoom = (inset: number) => ABOVE + HEIGHT + BELOW + inset;
+/** The in-progress card, with its border. */
+const CARD = 58;
+
+/** The room a screen keeps for the bar before it's measured, with the in-progress card or without. */
+export const floatingRoom = (inset: number, card: boolean) =>
+  ABOVE + (card ? CARD + GAP : 0) + HEIGHT + BELOW + inset;
 
 /**
  * The One UI bar: the four tabs as icons on a pill that floats over the
@@ -40,9 +45,6 @@ export function FloatingBar({
   const { workout } = useActiveWorkout();
   const start = useStartWorkout();
   const openWorkout = useOpenWorkout();
-  const keyboardUp = useKeyboardUp();
-  // It would ride up on the keyboard and cover the field you type in.
-  if (keyboardUp) return null;
   return (
     <View
       style={[
@@ -102,7 +104,7 @@ export function FloatingBar({
   );
 }
 
-function useKeyboardUp(): boolean {
+export function useKeyboardUp(): boolean {
   const [up, setUp] = useState(false);
   useEffect(() => {
     const subs = [
@@ -121,7 +123,7 @@ const useStyles = themedStyles((c, dark) => {
     boxShadow: `0 4px 16px rgba(0,0,0,${dark ? 0.5 : 0.16})`,
   };
   return {
-    over: { position: "absolute", left: 0, right: 0, bottom: 0, gap: 8 },
+    over: { position: "absolute", left: 0, right: 0, bottom: 0, gap: GAP },
     row: { flexDirection: "row", justifyContent: "center", gap: 12 },
     pill: {
       flex: 1,
