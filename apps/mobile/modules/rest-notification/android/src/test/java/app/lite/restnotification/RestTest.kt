@@ -224,4 +224,12 @@ class RestTest {
     // The user's own is on too, and mutes system sounds.
     assertEquals(false, letsThrough(lite, calls or alarms))
   }
+
+  @Test
+  fun `the quiet ends an hour after lite was in front, or once lite is gone`() {
+    assertEquals(true, staysQuiet(runs = true, inFront = false, awayMs = QUIET_AWAY_MS - 1))
+    assertEquals(false, staysQuiet(runs = true, inFront = false, awayMs = QUIET_AWAY_MS))
+    assertEquals(true, staysQuiet(runs = true, inFront = true, awayMs = QUIET_AWAY_MS))
+    assertEquals(false, staysQuiet(runs = false, inFront = false, awayMs = 0))
+  }
 }

@@ -6025,6 +6025,62 @@ describe("active workout", () => {
       expect(screen.queryByRole("button", { name: "Start Zen" })).toBeNull();
     });
 
+    it("asks Android for Do Not Disturb once, after the first Start Zen", async () => {
+      const { quietAllowed, openQuietSettings, setQuiet } =
+        mockRestNotification;
+      quietAllowed.mockReturnValue(false);
+      openQuietSettings.mockClear();
+      try {
+        await open();
+        await press("Zen mode");
+        const quiet = { name: "Quiet other apps" };
+        expect(
+          screen.getByRole("switch", quiet).props.accessibilityState,
+        ).toMatchObject({ checked: true });
+        expect(screen.getByText(/pick Lite/)).toBeTruthy();
+        expect(openQuietSettings).not.toHaveBeenCalled();
+        await press("Start Zen");
+        await button("Leave Zen");
+        expect(openQuietSettings).toHaveBeenCalledTimes(1);
+        // Refused: Zen goes on, and doesn't ask again.
+        await press("Leave Zen");
+        await press("Zen mode");
+        await button("Leave Zen");
+        expect(openQuietSettings).toHaveBeenCalledTimes(1);
+
+        await act(async () => expoRouter.push("/settings"));
+        await fireEvent.press(
+          await screen.findByRole("button", { name: "Allow Do Not Disturb" }),
+        );
+        expect(openQuietSettings).toHaveBeenCalledTimes(2);
+        setQuiet.mockClear();
+        await fireEvent.press(
+          screen.getByRole("switch", { name: "Quiet other apps in Zen" }),
+        );
+        expect(saved()).toMatchObject({ quiet: false });
+        expect(setQuiet).toHaveBeenLastCalledWith(false);
+        expect(
+          screen.queryByRole("button", { name: "Allow Do Not Disturb" }),
+        ).toBeNull();
+      } finally {
+        quietAllowed.mockReturnValue(true);
+      }
+    });
+
+    it("hides Quiet other apps where the phone can't", async () => {
+      mockRestNotification.quietSupported.mockReturnValue(false);
+      try {
+        await open();
+        await press("Zen mode");
+        expect(screen.queryByText("Quiet other apps")).toBeNull();
+        await act(async () => expoRouter.push("/settings"));
+        await screen.findByRole("switch", { name: "Every workout in Zen" });
+        expect(screen.queryByText("Quiet other apps")).toBeNull();
+      } finally {
+        mockRestNotification.quietSupported.mockReturnValue(true);
+      }
+    });
+
     it("quiets other apps only while Zen shows, and not with the switch off", async () => {
       const { setQuiet } = mockRestNotification;
       const last = () => setQuiet.mock.lastCall?.[0];

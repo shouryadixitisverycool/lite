@@ -41,7 +41,8 @@ export function setStartAlarm(at: number): void;
 export function cancelStartAlarm(): void;
 /**
  * Quiets other apps with lite's own Do Not Disturb. Calls, alarms and lite's own alerts get through.
- * Does nothing until the user allowed it.
+ * Does nothing until the user allowed it. Call it again when the app comes to the front or leaves
+ * it: it ends by itself an hour after the last call away from the front.
  */
 export function setQuiet(on: boolean): void;
 /** Only Android 11 and later can. */

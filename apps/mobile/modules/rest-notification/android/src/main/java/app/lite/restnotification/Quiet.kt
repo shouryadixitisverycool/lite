@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.service.notification.Condition
 import android.service.notification.ZenPolicy
 import android.util.Log
@@ -22,21 +23,28 @@ private const val CHECK_MS = 5 * 60_000L
 /**
  * "Quiet other apps" (docs/UI.md, "Zen"): lite's own Do Not Disturb mode, next to the phone's own,
  * which it never changes. Android keeps a mode on after the app that turned it on is gone, also over
- * a restart, so while it's on an alarm checks that the app still runs, and ends it if not.
+ * a restart, so while it's on an alarm checks that the app still runs and was in front lately, and ends it if not.
  */
 internal object Quiet {
   /** The app that turned it on. Null in a process Android started for the alarm. */
   private var app: WeakReference<ReactContext>? = null
+
+  /** When lite was last in front, in ms since the phone started. */
+  private var frontAt = 0L
 
   /** Android 11: the first that tells which kinds of alert get through now. */
   val supported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
   fun allowed(context: Context) = manager(context).isNotificationPolicyAccessGranted
 
-  /** Does nothing without the user's permission. Turned off in Android's settings, it stays off. */
+  /**
+   * Does nothing without the user's permission. Turned off in Android's settings, it stays off.
+   * JS calls it again whenever lite comes to the front or leaves it.
+   */
   @Synchronized
   fun set(context: ReactContext, on: Boolean) {
     app = if (on) WeakReference(context) else null
+    frontAt = SystemClock.elapsedRealtime()
     // Zen works without it, so a phone that refuses must not stop Zen.
     runCatching { if (on && supported && allowed(context)) turnOn(context) else turnOff(context) }
       .onFailure { Log.w("lite", "Couldn't change Do Not Disturb", it) }
@@ -47,7 +55,10 @@ internal object Quiet {
     val react = app?.get()
     val runs = react != null && react.hasActiveReactInstance() &&
       react.lifecycleState != LifecycleState.BEFORE_CREATE
-    if (runs && isOn(context)) schedule(context, true) else turnOff(context)
+    val inFront = react?.lifecycleState == LifecycleState.RESUMED
+    val now = SystemClock.elapsedRealtime()
+    if (inFront) frontAt = now
+    if (isOn(context) && staysQuiet(runs, inFront, now - frontAt)) schedule(context, true) else turnOff(context)
   }
 
   /**

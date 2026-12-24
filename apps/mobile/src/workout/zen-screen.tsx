@@ -212,10 +212,9 @@ function ScreenOn() {
 function QuietPhone() {
   useEffect(() => {
     setQuiet(true);
-    // Back from Android's settings, where the user may have allowed it.
-    const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") setQuiet(true);
-    });
+    // Coming back turns it on again, after an hour away or once Android's settings allow it. Leaving
+    // starts that hour.
+    const sub = AppState.addEventListener("change", () => setQuiet(true));
     return () => {
       sub.remove();
       setQuiet(false);
