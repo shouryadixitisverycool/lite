@@ -6,7 +6,7 @@ import {
   lastTimeLabel,
   platesFor,
   progress,
-  repWindow,
+  repStart,
   setLabels,
   shownWeightG,
   timeHint,
@@ -167,20 +167,27 @@ describe("platesFor", () => {
   });
 });
 
-describe("repWindow", () => {
-  it("centres on the hint and never goes below 1", () => {
-    expect(repWindow(8, null)).toEqual([6, 7, 8, 9, 10]);
-    expect(repWindow(1, null)).toEqual([1, 2, 3, 4, 5]);
+describe("repStart", () => {
+  it("stays put while the count is in view", () => {
+    expect(repStart(6, null)).toBe(6);
+    expect(repStart(6, 6)).toBe(6);
+    expect(repStart(6, 10)).toBe(6);
+    // Stopped halfway between two counts.
+    expect(repStart(6.5, 8)).toBe(6.5);
   });
 
-  it("stops at the most reps a set can have", () => {
-    expect(repWindow(1000, null)).toEqual([996, 997, 998, 999, 1000]);
-    expect(repWindow(8, 999)).toEqual([996, 997, 998, 999, 1000]);
+  it("puts a count out of view in the middle", () => {
+    expect(repStart(6, 11)).toBe(9);
+    expect(repStart(6, 5)).toBe(3);
+    expect(repStart(6.5, 6)).toBe(4);
   });
 
-  it("stays put while the value is inside, and follows it outside", () => {
-    expect(repWindow(8, 10)).toEqual([6, 7, 8, 9, 10]);
-    expect(repWindow(8, 12)).toEqual([10, 11, 12, 13, 14]);
+  it("stops at 1 and the most reps", () => {
+    expect(repStart(-1, null)).toBe(1);
+    expect(repStart(6, 0)).toBe(1);
+    expect(repStart(6, 2)).toBe(1);
+    expect(repStart(6, 999)).toBe(996);
+    expect(repStart(998, 1000)).toBe(996);
   });
 });
 

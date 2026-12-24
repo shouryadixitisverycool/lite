@@ -757,38 +757,160 @@ describe("active workout", () => {
     });
   });
 
-  it("keeps the rep strip still under taps, and moves it for a number outside it", async () => {
-    await open();
-    // Rows have no last time and no reps, so the strip starts around 8.
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
-    );
-    await screen.findByRole("button", { name: "Reps –" });
-    const strip = () =>
-      screen
-        .getAllByRole("button", { name: /^\d+ reps$/ })
-        .map((b) => Number.parseInt(b.props.accessibilityLabel, 10));
-    expect(strip()).toEqual([6, 7, 8, 9, 10]);
-    await fireEvent.press(screen.getByRole("button", { name: "10 reps" }));
-    await waitFor(() =>
-      expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
-        reps: 10,
-      }),
-    );
-    expect(strip()).toEqual([6, 7, 8, 9, 10]);
+  describe("rep strip", () => {
+    // Jest's ScrollView has one mock `scrollTo` for every list.
+    const { scrollTo } = (
+      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+    ).prototype;
+    const strip = () => screen.getByTestId("rep-strip");
+    const reps = (n: number) =>
+      screen.queryByRole("button", { name: `${n} reps` });
+    const saved = (n: number) =>
+      waitFor(() =>
+        expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
+          reps: n,
+        }),
+      );
+    let step = 0;
+    const laidOut = (width = 1000 * step) =>
+      fireEvent(strip(), "contentSizeChange", width, 56);
+    const scrollToCount = (first: number) =>
+      fireEvent.scroll(strip(), {
+        nativeEvent: { contentOffset: { x: (first - 1) * step, y: 0 } },
+      });
+    const typeReps = async (now: string, ...keys: string[]) => {
+      await press(`Reps ${now}`);
+      for (const key of keys) await press(key);
+    };
 
-    // 12 on the pad is outside, so the strip follows it and then stays there.
-    await fireEvent.press(screen.getByRole("button", { name: "Reps 10" }));
-    for (const key of ["1", "2", "Done"])
-      await fireEvent.press(screen.getByRole("button", { name: key }));
-    await waitFor(() => expect(strip()).toEqual([10, 11, 12, 13, 14]));
-    await fireEvent.press(screen.getByRole("button", { name: "14 reps" }));
-    await waitFor(() =>
-      expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
-        reps: 14,
-      }),
-    );
-    expect(strip()).toEqual([10, 11, 12, 13, 14]);
+    /** Another phone sets the reps. */
+    const pull = async (n: number) => {
+      const more = active();
+      more.updatedAt = ago(0);
+      const changed = more.entries[1]?.sets[0];
+      if (changed) changed.reps = n;
+      net.server.next = [more];
+      await net.changed();
+      await screen.findByRole("button", { name: `Reps ${n}` });
+    };
+
+    /** The rows have no last time and no reps, so the strip opens on 6 to 10. */
+    const openRows = async () => {
+      await open();
+      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await screen.findByRole("button", { name: "Reps –" });
+      const { start } = StyleSheet.flatten(reps(7)?.props.style);
+      step = start - StyleSheet.flatten(reps(6)?.props.style).start;
+      expect(strip().props.contentOffset).toEqual({ x: 5 * step, y: 0 });
+      await laidOut();
+      scrollTo.mockClear();
+    };
+
+    it("scrolls to any count, and only a tap picks one, without moving it", async () => {
+      await openRows();
+      // 5 and 11 peek in at the edges. Far ones aren't drawn.
+      for (const n of [5, 6, 10, 11]) expect(reps(n)).toBeTruthy();
+      expect(reps(28)).toBeNull();
+      await press("10 reps");
+      await saved(10);
+      await scrollToCount(25);
+      expect(reps(10)).toBeNull();
+      // Android can round the width again, which moves nothing.
+      await laidOut(1000 * step + 0.4);
+      await act(() => jest.advanceTimersByTimeAsync(500));
+      await saved(10);
+      await press("28 reps");
+      await saved(28);
+      await press("30 reps");
+      await saved(30);
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it("stays still for two quick taps, also on a count at the edge", async () => {
+      await openRows();
+      const [ten, eleven] = [reps(10), reps(11)];
+      await act(async () => {
+        ten?.props.onClick({ stopPropagation() {} });
+        eleven?.props.onClick({ stopPropagation() {} });
+      });
+      await saved(11);
+      await screen.findByRole("button", { name: "Reps 11" });
+      expect(scrollTo).not.toHaveBeenCalled();
+    });
+
+    it("scrolls to a number from the pad that's out of view", async () => {
+      await openRows();
+      await typeReps("–", "1", "2", "Done");
+      await saved(12);
+      await screen.findByRole("button", { name: "Reps 12" });
+      // It has no size yet, back from under the pad.
+      expect(scrollTo).not.toHaveBeenCalled();
+      await laidOut();
+      expect(scrollTo.mock.lastCall?.[0]).toMatchObject({ x: 9 * step });
+      expect(reps(12)).toBeTruthy();
+    });
+
+    it("is where you left it after the pad closes without a new number", async () => {
+      await openRows();
+      await scrollToCount(25);
+      await press(/^Weight /);
+      expect(screen.queryByTestId("rep-strip")).toBeNull();
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 24 * step, y: 0 });
+      expect(reps(27)).toBeTruthy();
+    });
+
+    it("comes back on whole counts when the pad opens while it moves", async () => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(false);
+      await openRows();
+      // A flick, not at a stop yet.
+      await scrollToCount(24.6);
+      await press(/^Weight /);
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 24 * step, y: 0 });
+      await laidOut();
+      scrollTo.mockClear();
+      // 29 is the last of the five in view.
+      await pull(29);
+      expect(scrollTo).not.toHaveBeenCalled();
+      // On its way to a count another phone set.
+      await pull(60);
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: 57 * step,
+        animated: true,
+      });
+      await scrollToCount(40);
+      await press(/^Weight /);
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 57 * step, y: 0 });
+      await laidOut();
+      // A finger stops it on the way, without a pull.
+      await pull(100);
+      await scrollToCount(80);
+      await fireEvent(strip(), "touchStart", { nativeEvent: {} });
+      await fireEvent(strip(), "touchEnd", { nativeEvent: {} });
+      await scrollToCount(81);
+      await press(/^Weight /);
+      await press(/^Weight /);
+      expect(strip().props.contentOffset).toEqual({ x: 80 * step, y: 0 });
+    });
+
+    it("never moves under a finger when another phone changes the reps", async () => {
+      await openRows();
+      const fingers = (event: string, touches: unknown[]) =>
+        fireEvent(strip(), event, { nativeEvent: { touches } });
+      await fingers("touchStart", [{}]);
+      await pull(30);
+      await fingers("touchCancel", []);
+      await fireEvent(strip(), "scrollBeginDrag");
+      await pull(40);
+      expect(scrollTo).not.toHaveBeenCalled();
+      await fireEvent(strip(), "scrollEndDrag");
+      await pull(60);
+      expect(scrollTo.mock.lastCall?.[0]).toMatchObject({ x: 57 * step });
+    });
   });
 
   it.each(["This set done", "Set 2 done"])(

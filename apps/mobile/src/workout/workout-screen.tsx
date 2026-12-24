@@ -90,7 +90,7 @@ import {
   lastTimeLabel,
   MAX_REPS,
   progress,
-  repWindow,
+  repStart,
   setLabels,
   shownWeightG,
   timeHint,
@@ -98,6 +98,7 @@ import {
 } from "./logic";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
+import { RepStrip } from "./rep-strip";
 import { RestBar } from "./rest-bar";
 import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
@@ -1834,11 +1835,11 @@ function Deck(props: {
   const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
   const reps = set.reps ?? hint?.reps ?? null;
-  // The strip keeps its place while the reps are on it, so a tap never moves the numbers under a finger.
-  const [stripAt, setStripAt] = useState(hint?.reps ?? reps ?? 8);
-  const strip = repWindow(stripAt, reps);
-  const stripMiddle = strip[2] ?? stripAt;
-  if (stripMiddle !== stripAt) setStripAt(stripMiddle);
+  // The strip keeps its place here while the pad covers it.
+  const strip = useRef({
+    first: repStart((hint?.reps ?? reps ?? 8) - 2, reps),
+    reps,
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
   const stageG = useLiveWeight(set.id);
@@ -2029,25 +2030,7 @@ function Deck(props: {
               onCommit={(g) => void setWeight(g)}
             />
           ) : (
-            <View style={styles.repStrip}>
-              {strip.map((n) => (
-                <Pressable
-                  key={n}
-                  style={[styles.rep, n === reps && styles.repOn]}
-                  haptic="tick"
-                  onPress={() => void setReps(n)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: n === reps }}
-                  accessibilityLabel={`${n} reps`}
-                >
-                  <Text
-                    style={[styles.repText, n === reps && styles.repTextOn]}
-                  >
-                    {n}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            <RepStrip place={strip} reps={reps} onPick={setReps} />
           )}
         </View>
       )}
@@ -2433,16 +2416,4 @@ const useStyles = themedStyles((c, dark) => ({
   lastTimeValue: { color: c.text, fontWeight: "600" },
   editor: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16 },
   padWrap: { paddingTop: 8 },
-  repStrip: { flexDirection: "row", gap: 8 },
-  rep: {
-    flex: 1,
-    height: 56,
-    borderRadius: 8,
-    backgroundColor: c.secondary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  repOn: { backgroundColor: c.primary },
-  repText: { fontSize: 20, fontWeight: "600", color: c.muted },
-  repTextOn: { color: c.onPrimary },
 }));
