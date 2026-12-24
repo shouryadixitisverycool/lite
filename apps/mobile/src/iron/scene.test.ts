@@ -288,6 +288,22 @@ describe("the tray", () => {
       });
   });
 
+  it("draws every plate inside the tray, however few there are", () => {
+    for (const at of [...BOXES, { width: 800, height: 236 }])
+      for (let count = 1; count <= 7; count++) {
+        const rig: Rig = {
+          kind: "bar",
+          bars: [20],
+          plates: [25, 20, 15, 10, 5, 2.5, 1.25].slice(0, count),
+        };
+        for (const node of loadedNodes(rig, 20, { at }).nodes)
+          if (node.id.startsWith("tray-") && node.model.kind === "plate")
+            expect(
+              2 * node.model.spec.r * (node.size ?? 0),
+            ).toBeLessThanOrEqual(TRAY);
+      }
+  });
+
   it("slides when there are more than a finger can tell apart", () => {
     for (const at of BOXES) {
       const { step, slides } = trayFit(14, at);
