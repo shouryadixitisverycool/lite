@@ -114,12 +114,16 @@ interface SideLog {
   sideOpen: boolean;
 }
 
-/** Both sides of the set at `index` are done and a drop under it isn't. */
-function dropIsNext(sets: readonly StoredWorkoutSet[], index: number): boolean {
-  if (!isSetDone(sets[index] as StoredWorkoutSet)) return false;
+/** The first drop still to do under the set at `index`, once that set is done. */
+function dropToDo(
+  sets: readonly StoredWorkoutSet[],
+  index: number,
+): StoredWorkoutSet | null {
+  if (!isSetDone(sets[index] as StoredWorkoutSet)) return null;
   for (let i = index + 1; sets[i]?.type === "drop"; i++)
-    if (!isSetDone(sets[i] as StoredWorkoutSet)) return true;
-  return false;
+    if (!isSetDone(sets[i] as StoredWorkoutSet))
+      return sets[i] as StoredWorkoutSet;
+  return null;
 }
 
 /**
@@ -136,7 +140,7 @@ function restingSides(
   for (const set of sets) {
     if (!isAnySideLogged(set)) continue;
     const index = entrySets.indexOf(set);
-    if (index < 0 || !isSplit(set) || dropIsNext(entrySets, index)) {
+    if (index < 0 || !isSplit(set) || dropToDo(entrySets, index)) {
       ended = Math.max(ended, timeOf(lastLoggedAt(set)));
       continue;
     }
@@ -179,7 +183,8 @@ export interface WorkoutWatchView {
  * - `setNumber` is the set's 1-based index among all sets of its entry, warm-ups included.
  *   `setCount` is the number of sets in the entry, done or not.
  * - A split set stays in `upcoming` while a side is open, with the side that's up next. After a
- *   side, the one that follows it comes first (`nextPart`), as in the phone's deck.
+ *   side, what follows it comes first, as in the phone's deck: a drop under the set once both sides
+ *   are done, else `nextPart`.
  * - `restEndsAt` is when the most recently logged set was logged, plus its effective rest seconds
  *   (entry's own rest, else remembered pick, else default; null when rests are off, while any set
  *   in its drop group is still open, or after a warm-up group). Null when nothing is done, that
@@ -234,11 +239,13 @@ export async function buildWorkoutView(
   }
 
   if (lastDone !== null && isSplit(lastDone)) {
-    const next = nextPart(setsByEntry.get(lastDone.entryId) ?? []);
-    const at = open.findIndex((o) => o.set === next?.set);
-    if (next?.side && at >= 0) {
+    const lastSets = setsByEntry.get(lastDone.entryId) ?? [];
+    const drop = dropToDo(lastSets, lastSets.indexOf(lastDone));
+    const next = nextPart(lastSets);
+    const at = open.findIndex((o) => o.set === (drop ?? next?.set));
+    if (at >= 0) {
       const [first] = open.splice(at, 1) as [OpenSet];
-      open.unshift({ ...first, side: next.side });
+      open.unshift(drop ? first : { ...first, side: next?.side ?? null });
     }
   }
 
