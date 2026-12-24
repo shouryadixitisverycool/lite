@@ -126,7 +126,26 @@ services:
           echo "caddy: set LITE_DOMAIN in .env, e.g. LITE_DOMAIN=lite.example.com" >&2
           exit 1
         fi
-        exec caddy reverse-proxy --from "$$LITE_DOMAIN" --to server:8080
+        # Caddy logs the address of a request that fails, for example while the
+        # server restarts. A sign-up link has a one-time code in it, so the
+        # filter keeps that part out.
+        exec caddy run --adapter caddyfile --config - <<'EOF'
+        {
+          admin off
+          log default {
+            format filter {
+              wrap json
+              fields {
+                request>uri regexp (?i)/join(/|%2f).* /join/REDACTED
+                request>headers>Referer delete
+              }
+            }
+          }
+        }
+        {$$LITE_DOMAIN} {
+          reverse_proxy server:8080
+        }
+        EOF
     ports:
       - "80:80"
       - "443:443"

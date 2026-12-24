@@ -588,6 +588,7 @@ describe("createServerInvite", () => {
         status: 201,
         body: {
           code: "WXYZ-1234",
+          url: "https://lite.example.test/join/WXYZ-1234",
           expiresAt: "2026-12-28T00:00:00Z",
         },
       },
@@ -600,6 +601,7 @@ describe("createServerInvite", () => {
     expect(result).toEqual({
       ok: true,
       code: "WXYZ-1234",
+      url: "https://lite.example.test/join/WXYZ-1234",
       expiresAt: "2026-12-28T00:00:00Z",
     });
     expect(server.calls[0]).toEqual({

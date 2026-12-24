@@ -8,6 +8,7 @@ const SESSION_KEY = "session";
 const SPLASH_SEEN_KEY = "splashSeen";
 const PROFILE_PENDING_KEY = "profilePending";
 const LOCAL_DATA_OWNER_KEY = "localDataOwner";
+const USED_INVITE_KEY = "usedInvite";
 
 /** The saved session, or null. A keystore that can't decrypt it (say, after a backup restore) means signing in again. */
 export async function loadSession(): Promise<Session | null> {
@@ -54,3 +55,12 @@ export async function localDataOwner(): Promise<LocalDataOwner | null> {
 
 export const setLocalDataOwner = (owner: LocalDataOwner) =>
   Storage.setItem(LOCAL_DATA_OWNER_KEY, JSON.stringify(owner));
+
+/**
+ * The sign-up code this phone last made an account with. Android can hand the
+ * app its old link again when it restarts, and that one needs no answer.
+ */
+export const usedInvite = () => Storage.getItem(USED_INVITE_KEY);
+
+export const markInviteUsed = (code: string) =>
+  Storage.setItem(USED_INVITE_KEY, code);

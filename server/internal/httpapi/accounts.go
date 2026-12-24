@@ -60,6 +60,7 @@ func (a *API) accountRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /v1/devices", a.requireAuth(a.devices))
 	mux.Handle("DELETE /v1/devices/{id}", a.requireAuth(a.revokeDevice))
 	mux.Handle("POST /v1/server-invites", a.requireAuth(a.createInvite))
+	mux.HandleFunc("GET "+joinPrefix, a.joinPage)
 }
 
 // requireAuth checks the bearer token and puts the Principal in the request
@@ -235,7 +236,13 @@ func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"code": code, "expiresAt": exp.UTC()})
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"code": code,
+		// Apps share this link. A server without it (0.3.0 and older) has no
+		// /join page, so they share the server and the code as text instead.
+		"url":       accounts.JoinURL(a.requestOrigin(r), code),
+		"expiresAt": exp.UTC(),
+	})
 }
 
 // allow applies one limiter and writes 429 if the key is over its limit.
@@ -286,7 +293,7 @@ func (a *API) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case r.Context().Err() != nil:
 		// The client went away; nobody is reading the response.
 	default:
-		a.log.Error("request failed", "request_id", RequestID(r.Context()), "path", r.URL.Path, "err", err)
+		a.log.Error("request failed", "request_id", RequestID(r.Context()), "path", logPath(r), "err", err)
 		writeError(w, http.StatusInternalServerError, "internal", "Internal server error.")
 	}
 }

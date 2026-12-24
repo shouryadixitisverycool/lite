@@ -109,7 +109,7 @@ func (a *API) Handler() http.Handler {
 	if a.push != nil && a.accounts != nil {
 		a.pushRoutes(mux)
 	}
-	return withRequestID(withAccessLog(a.log, withGzip(withProtocol(a.minProto, a.maxProto, mux))))
+	return withRequestID(withAccessLog(a.log, withGzip(withProtocol(a.minProto, a.maxProto, withPrivateJoin(mux)))))
 }
 
 // healthz reports that the process is up and serving. It never touches the

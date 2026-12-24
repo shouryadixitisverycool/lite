@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -110,7 +111,7 @@ func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
 				log.Error("panic serving request",
 					"request_id", RequestID(r.Context()),
 					"method", r.Method,
-					"path", r.URL.Path,
+					"path", logPath(r),
 					"panic", p,
 					"stack", string(debug.Stack()))
 				if rec.status == 0 {
@@ -136,7 +137,7 @@ func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
 			log.LogAttrs(r.Context(), level, "request",
 				slog.String("request_id", RequestID(r.Context())),
 				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
+				slog.String("path", logPath(r)),
 				slog.Int("status", status),
 				slog.Int64("bytes", rec.bytes),
 				slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
@@ -146,6 +147,16 @@ func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
 
 		next.ServeHTTP(rec, r)
 	})
+}
+
+// joinSecret is the part of a sign-up link that must not reach a log. It
+// matches anywhere and in any case, so a mistyped link (//join/, /Join/) that
+// ends in a 404 or a redirect doesn't log its code either.
+var joinSecret = regexp.MustCompile(`(?is)/join/.+`)
+
+// logPath is the request path for logs. Log this, never r.URL.Path.
+func logPath(r *http.Request) string {
+	return joinSecret.ReplaceAllLiteralString(r.URL.Path, "/join/REDACTED")
 }
 
 func isProbe(path string) bool { return path == "/healthz" || path == "/readyz" }
