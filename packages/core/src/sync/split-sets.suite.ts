@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyPullPageInTx,
   createLocalWriter,
   EVEN_SET,
   type PullResponse,
@@ -632,6 +633,137 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       expect(
         await store.transaction((tx) => tx.getWorkout(workoutId)),
       ).toBeNull();
+      expect(store.getOutbox()).toEqual([]);
+    });
+  });
+
+  describe("a set whose first side an older app unticked", () => {
+    /** The left is open and the right is done, but the row still has the left first. */
+    async function unticked() {
+      const t = await setup(N);
+      await t.logBoth();
+      await t.sync();
+      const row = t.server.sets.get(t.id);
+      if (!row) throw new Error("expected the set on the server");
+      row.completedAt = null;
+      t.server.applied = [];
+      return t;
+    }
+    const settled = {
+      weightG: 18_000,
+      reps: 7,
+      completedAt: RIGHT,
+      side: "right",
+      otherWeightG: 20_000,
+      otherReps: 8,
+      otherCompletedAt: null,
+    };
+
+    it("puts the done side first and sends that, once", async () => {
+      const { server, store, sync, id } = await unticked();
+      await sync();
+      expect(await setOf(store, id)).toMatchObject(settled);
+      await sync();
+      expect(server.sets.get(id)).toMatchObject(settled);
+      expect(store.getOutbox()).toEqual([]);
+
+      const sent = server.applied.length;
+      const other = await phone(server);
+      await other.sync();
+      await sync();
+      expect(await setOf(other.store, id)).toMatchObject(settled);
+      expect(server.applied).toHaveLength(sent);
+    });
+
+    /** The server refuses the ops `refuses` picks and sends its copy along. The pull is offline. */
+    function refuse(server: FakeServer, refuses: (op: SyncOp) => boolean) {
+      const { push, pull } = server.transport;
+      const refused: SyncOp[] = [];
+      server.transport.push = async (request, options) => {
+        const ops = request.ops.filter((op) => !refuses(op));
+        const answer = await push({ ...request, ops }, options);
+        const page = await pull({ cursor: "c", limit: 100 }, N);
+        if (!answer.ok || !page.ok) throw new Error("expected answers");
+        const current = page.data.workouts[0] ?? null;
+        for (const op of request.ops.filter(refuses)) {
+          refused.push(op);
+          if (refused.length > 10) throw new Error("refused forever");
+          answer.data.results.push({
+            opId: op.opId,
+            status: "rejected",
+            code: "invalid",
+            message: "no",
+            current,
+          } as (typeof answer.data.results)[number]);
+        }
+        return answer;
+      };
+      server.transport.pull = async () =>
+        ({ ok: false, status: 0, error: "network" }) as never;
+      return refused;
+    }
+
+    it("is repaired from the copy that comes with a refused push", async () => {
+      const { server, store, sync, workoutId, id } = await unticked();
+      refuse(server, (op) => op.entity === "workout");
+      await store.transaction((tx) =>
+        writer.patchWorkout(tx, workoutId, { title: "Legs" }),
+      );
+      await sync().catch(() => {});
+      expect(await setOf(store, id)).toMatchObject(settled);
+      await sync().catch(() => {});
+      expect(server.sets.get(id)).toMatchObject(settled);
+      expect(store.getOutbox()).toEqual([]);
+    });
+
+    it("isn't repaired over and over when the server refuses that too", async () => {
+      const { server, store, sync, workoutId, id } = await unticked();
+      const refused = refuse(server, () => true);
+      await store.transaction((tx) =>
+        writer.patchWorkout(tx, workoutId, { title: "Legs" }),
+      );
+      for (let i = 0; i < 3; i++) await sync().catch(() => {});
+      expect(refused.map((op) => op.id)).toEqual([
+        workoutId,
+        ...refused.slice(1).map(() => id),
+      ]);
+      // The swap can take two ops, one for the fields older servers know.
+      expect(refused.length).toBeGreaterThan(1);
+      expect(refused.length).toBeLessThanOrEqual(3);
+      // The phone keeps the server's order, so a later edit lands on the right side.
+      expect(await setOf(store, id)).toMatchObject({
+        ...both,
+        completedAt: null,
+      });
+      expect(store.getOutbox()).toEqual([]);
+    });
+
+    it("swaps a friend's on this phone only", async () => {
+      const { server, id } = await unticked();
+      const friend: Uuid = "0193c8a1-0000-7000-8000-000000000002";
+      const pulled = await server.transport.pull(
+        { cursor: null, limit: 100 },
+        N,
+      );
+      if (!pulled.ok) throw new Error("expected a page");
+      const page: PullResponse = {
+        ...pulled.data,
+        owners: [
+          ...pulled.data.owners,
+          { userId: friend, self: false, displayName: "Ria", friendsSince: AT },
+        ],
+        workouts: pulled.data.workouts.map((w) => ({ ...w, ownerId: friend })),
+      };
+      const store = await harness.create();
+      await store.transaction((tx) =>
+        applyPullPageInTx(tx, page, {
+          wasNoCursor: true,
+          serverClockOffsetMs: 0,
+          nowMs: Date.parse(AT),
+          generateId: newId,
+        }),
+      );
+      expect(await setOf(store, id)).toMatchObject(settled);
       expect(store.getOutbox()).toEqual([]);
     });
   });

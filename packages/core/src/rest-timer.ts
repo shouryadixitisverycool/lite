@@ -1,4 +1,5 @@
 import type { Uuid } from "./protocol/types.ts";
+import { hasTwoSides, type SplitFields } from "./workout/split-sets.ts";
 
 // The rest timer from docs/UI.md, "Rest timer". It keeps wall-clock times, never a running
 // counter, so it stays right across backgrounding, and the watch gets `endsAt` as `restEndsAt`.
@@ -28,16 +29,18 @@ export const DEFAULT_REST_SECONDS = 90;
 
 /**
  * How long to rest after completing the set at `index` among an entry's set types, or null for
- * no rest: after a warm-up, or before a drop set (docs/UI.md, from Hevy and Flexify).
+ * no rest: after a warm-up, or before a drop set (docs/UI.md, from Hevy and Flexify). While the
+ * set has a side left to do (`sideOpen`), that side comes before the drop, so the logged one rests.
  */
 export function restSecondsAfter(
   setTypes: readonly string[],
   index: number,
   restSeconds: number | null,
   defaultSeconds = DEFAULT_REST_SECONDS,
+  sideOpen = false,
 ): number | null {
-  if (setTypes[index] === "warmup" || setTypes[index + 1] === "drop")
-    return null;
+  if (setTypes[index] === "warmup") return null;
+  if (setTypes[index + 1] === "drop" && !sideOpen) return null;
   return restSeconds === 0 ? null : (restSeconds ?? defaultSeconds);
 }
 
@@ -112,6 +115,16 @@ export function restForEntry(
     : null;
 }
 
+/** What the rest rules read of a set. One without `side` is even. */
+type RestSet = Pick<SplitFields, "completedAt"> &
+  Partial<Pick<SplitFields, "side" | "otherCompletedAt">> & { type: string };
+
+function isDone({ completedAt, side = null, otherCompletedAt }: RestSet) {
+  return (
+    completedAt !== null && (!hasTwoSides({ side }) || otherCompletedAt != null)
+  );
+}
+
 /**
  * How long to rest after completing the set at `index` of `entry`, using the phone's rest
  * preferences: the entry's own rest, else the remembered pick, else the default. A set and its
@@ -120,13 +133,16 @@ export function restForEntry(
  *
  * Pass `{ assumePriorDone: true }` when precomputing lookahead values for sets worked in order
  * (such as the watch's `upcoming` list), so earlier sets in the group count as done.
+ *
+ * Pass `{ sideOpen: true }` after one side of a split set while its other side is still to do.
+ * That side comes before the drops, so the logged one rests now.
  */
 export function effectiveRestSecondsAfter(
   entry: { exerciseId: Uuid; restSeconds: number | null },
-  sets: readonly { type: string; completedAt: string | null }[],
+  sets: readonly RestSet[],
   index: number,
   preferences: RestPreferences = DEFAULT_REST_PREFERENCES,
-  options?: { assumePriorDone?: boolean },
+  options?: { assumePriorDone?: boolean; sideOpen?: boolean },
 ): number | null {
   if (!preferences.on || index < 0 || index >= sets.length) return null;
   let groupStart = index;
@@ -136,15 +152,20 @@ export function effectiveRestSecondsAfter(
     groupEnd++;
   }
   if (sets[groupStart]?.type === "warmup") return null;
-  const start = options?.assumePriorDone ? index + 1 : groupStart;
-  for (let i = start; i <= groupEnd; i++) {
-    if (i !== index && sets[i]?.completedAt === null) return null;
+  const sideOpen = options?.sideOpen ?? false;
+  if (!sideOpen) {
+    const start = options?.assumePriorDone ? index + 1 : groupStart;
+    for (let i = start; i <= groupEnd; i++) {
+      const set = sets[i];
+      if (i !== index && set && !isDone(set)) return null;
+    }
   }
   const seconds = restSecondsAfter(
     sets.map((s) => s.type),
-    groupEnd,
+    sideOpen ? index : groupEnd,
     restForEntry(entry, preferences.exercises),
     preferences.defaultSeconds,
+    sideOpen,
   );
   return seconds !== null && Number.isFinite(seconds) && seconds > 0
     ? seconds

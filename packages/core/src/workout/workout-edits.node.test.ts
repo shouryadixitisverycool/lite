@@ -16,6 +16,7 @@ import {
   updateWorkoutMeta,
 } from "../index.ts";
 import { inspectSqliteStore } from "../sqlite/testing.ts";
+import { EVEN_SET } from "../sync/store.ts";
 
 const dbs: { db: DatabaseSync; store: SqliteSyncStore }[] = [];
 
@@ -1139,7 +1140,13 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
           new Map(
             queries.map((q) => [
               q.setId,
-              { weightG: 120_000, reps: 5, durationS: null },
+              {
+                ...EVEN_SET,
+                completedAt: null,
+                weightG: 120_000,
+                reps: 5,
+                durationS: null,
+              },
             ]),
           ),
       }),
@@ -1180,7 +1187,13 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
           new Map(
             queries.map((q) => [
               q.setId,
-              { weightG: 5_000, reps: 3, durationS: 65 },
+              {
+                ...EVEN_SET,
+                completedAt: null,
+                weightG: 5_000,
+                reps: 3,
+                durationS: 65,
+              },
             ]),
           ),
       }),

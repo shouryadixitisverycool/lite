@@ -1,5 +1,6 @@
 import { TRAINING_NOW_WINDOW_MS } from "../protocol/constants.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
+import { lastLoggedAt } from "../workout/split-sets.ts";
 import type {
   StoredExerciseEntry,
   StoredWorkout,
@@ -108,10 +109,10 @@ export function selectFriendActivity(
         entryById.set(entry.id, entry);
       }
 
-      const completedSets = active.sets.filter(
-        (s): s is StoredWorkoutSet & { completedAt: Timestamp } =>
-          s.completedAt !== null,
-      );
+      const completedSets = active.sets.flatMap((set) => {
+        const loggedAt = lastLoggedAt(set);
+        return loggedAt === null ? [] : [{ set, loggedAt }];
+      });
 
       if (completedSets.length === 0) {
         return {
@@ -124,11 +125,11 @@ export function selectFriendActivity(
       }
 
       completedSets.sort((a, b) =>
-        compareTimestampsDesc(a.completedAt, a.id, b.completedAt, b.id),
+        compareTimestampsDesc(a.loggedAt, a.set.id, b.loggedAt, b.set.id),
       );
-      const latestSet = completedSets[0];
-      const latestEntry = latestSet
-        ? entryById.get(latestSet.entryId)
+      const latest = completedSets[0];
+      const latestEntry = latest
+        ? entryById.get(latest.set.entryId)
         : undefined;
 
       return {
@@ -136,7 +137,7 @@ export function selectFriendActivity(
         workout: active.workout,
         completedSetCount: completedSets.length,
         currentExerciseId: latestEntry?.exerciseId ?? null,
-        latestCompletedAt: latestSet?.completedAt ?? null,
+        latestCompletedAt: latest?.loggedAt ?? null,
       };
     }
   }

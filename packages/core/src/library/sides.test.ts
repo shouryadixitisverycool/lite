@@ -8,11 +8,13 @@ import {
   resolveDefaultSides,
   resolveEffectiveSides,
   resolveExercise,
+  type Sides,
   type StoredCustomExercise,
   setVolumeG,
   type Uuid,
   uuidv5,
 } from "../index.ts";
+import { EVEN_SET } from "../sync/store.ts";
 
 const CUSTOM: Uuid = "0193c8a1-0000-7000-8000-000000000101";
 const UNKNOWN: Uuid = "0193c8a1-0000-7000-8000-000000000102";
@@ -131,11 +133,20 @@ describe("resolveEffectiveSides & setVolumeG", () => {
   });
 
   it("multiplies positive weight x reps and returns 0 for anything else", () => {
-    expect(setVolumeG({ weightG: 10_000, reps: 12 }, 2)).toBe(240_000);
-    expect(setVolumeG({ weightG: 10_000, reps: 12 }, 1)).toBe(120_000);
-    expect(setVolumeG({ weightG: null, reps: 12 }, 2)).toBe(0);
-    expect(setVolumeG({ weightG: 10_000, reps: null }, 2)).toBe(0);
-    expect(setVolumeG({ weightG: -10_000, reps: 12 }, 2)).toBe(0);
-    expect(setVolumeG({ weightG: 10_000, reps: 0 }, 2)).toBe(0);
+    const volumeG = (
+      weightG: number | null,
+      reps: number | null,
+      sides: Sides,
+    ) =>
+      setVolumeG(
+        { ...EVEN_SET, weightG, reps, completedAt: "2026-12-20T09:00:00.000Z" },
+        sides,
+      );
+    expect(volumeG(10_000, 12, 2)).toBe(240_000);
+    expect(volumeG(10_000, 12, 1)).toBe(120_000);
+    expect(volumeG(null, 12, 2)).toBe(0);
+    expect(volumeG(10_000, null, 2)).toBe(0);
+    expect(volumeG(-10_000, 12, 2)).toBe(0);
+    expect(volumeG(10_000, 0, 2)).toBe(0);
   });
 });

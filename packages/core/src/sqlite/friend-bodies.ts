@@ -3,6 +3,7 @@ import { TRAINING_NOW_WINDOW_MS } from "../protocol/constants.ts";
 import type { Uuid } from "../protocol/types.ts";
 import { selectFriendActivity } from "../sync/activity.ts";
 import type { StoredCustomExercise, StoredWorkoutSet } from "../sync/store.ts";
+import { lastLoggedAt } from "../workout/split-sets.ts";
 import type { SqlDatabase } from "./driver.ts";
 import {
   LOOKUP_CHUNK_SIZE,
@@ -11,6 +12,7 @@ import {
   readServerClockOffsetMs,
 } from "./friends-internal.ts";
 import { customExerciseCodec, selectSql } from "./rows.ts";
+import { LAST_LOGGED_MS_SQL } from "./volume.ts";
 
 const DAY_MS = 86_400_000;
 const DEFAULT_WORK_DAYS = 9;
@@ -123,7 +125,7 @@ export async function readFriendBodies(
       activity?.kind === "training_now" ? activity.currentExerciseId : null;
     const rows = await db.all<WorkRow>(
       `SELECT w.id AS workout_id, w.finished_at, e.exercise_id,
-              MAX(COALESCE(s.completed_at_ms, w.started_at_ms)) AS at,
+              MAX(${LAST_LOGGED_MS_SQL}) AS at,
               COUNT(*) AS sets
        FROM workouts w INDEXED BY workouts_owner_started
        JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
@@ -172,8 +174,9 @@ export async function readFriendBodies(
     let set: StoredWorkoutSet | null = null;
     let atMs = Number.NEGATIVE_INFINITY;
     for (const s of live.sets) {
-      if (s.completedAt === null || !entries.has(s.entryId)) continue;
-      const ms = Date.parse(s.completedAt);
+      const loggedAt = lastLoggedAt(s);
+      if (loggedAt === null || !entries.has(s.entryId)) continue;
+      const ms = Date.parse(loggedAt);
       if (set && !(ms > atMs || (ms === atMs && s.id > set.id))) continue;
       set = s;
       atMs = ms;
