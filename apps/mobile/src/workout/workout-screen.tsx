@@ -193,8 +193,10 @@ export function WorkoutScreen({
   // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
   const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
   const edits = workoutEdits(app);
-  // The exercise or set the user picked. Null follows the current set.
+  // The open exercise, and the set in it the user picked. Null until the first render.
   const [focus, setFocus] = useState<Focus>(null);
+  // The exercise you added last, once it had its chance to open.
+  const [seenNew, setSeenNew] = useState<string | null>(null);
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
   const { height: windowHeight, fontScale } = useWindowDimensions();
@@ -317,14 +319,25 @@ export function WorkoutScreen({
   useEffect(() => {
     if (orphaned) setStopwatch(null);
   }, [orphaned, setStopwatch]);
+  const isEmpty = (entryId: string) =>
+    view.entries.find((e) => e.id === entryId)?.sets.length === 0;
   // The set being timed holds the deck, also after a restart. Any other pick stops it first.
   const target = deckTarget(
     view.entries,
     timing && timingEntry
       ? { entryId: timingEntry.id, setId: timing.setId }
       : focus,
-    p.currentSetId,
   );
+  // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
+  if (target.entryId !== null && target.entryId !== focus?.entryId)
+    setFocus({ entryId: target.entryId, setId: null });
+  // One without sets makes way for the exercise you add.
+  const newEntry = view.entries.find(added.isNew);
+  if (newEntry && newEntry.id !== seenNew) {
+    setSeenNew(newEntry.id);
+    if (target.entryId && isEmpty(target.entryId))
+      setFocus({ entryId: newEntry.id, setId: null });
+  }
   const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
   const notSynced =
     trouble === "stopped" && view.unsynced > 0
@@ -478,8 +491,9 @@ export function WorkoutScreen({
     return write((tx) => edits.setSides(tx, entry.id, sides));
   };
 
-  const addExercise = () =>
+  const addExercise = () => {
     router.push({ pathname: "/exercises", params: { workoutId } });
+  };
 
   const removeEntry = (entry: EntryView) => {
     const go = () => void write((tx) => edits.removeEntry(tx, entry.id));
@@ -493,8 +507,8 @@ export function WorkoutScreen({
     }).then((ok) => ok && go());
   };
 
-  // Logs or unlogs a set. Logging starts its rest and may land a PR; from the deck it also moves the deck on.
-  async function toggle(entry: EntryView, set: SetRow, fromDeck: boolean) {
+  // Logs or unlogs a set. Logging starts its rest, may land a PR and moves the deck on.
+  async function toggle(entry: EntryView, set: SetRow) {
     // One write per set at a time, so a quick second tap neither undoes the
     // set nor restarts the rest timer.
     if (toggling.current.has(set.id)) return;
@@ -502,25 +516,35 @@ export function WorkoutScreen({
     try {
       // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
       if (stage.current && !(await stage.current.save())) return;
-      if (pad.current?.setId === set.id && !(await pad.current.save())) return;
-      const wasTiming = timing?.setId === set.id;
+      // Another set's number saves too, because the deck may move on from it.
+      if (pad.current && !(await pad.current.save())) return;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
-      if (wasTiming && stopwatchState(timing, Date.now()).seconds === 0) return;
+      if (
+        timing?.setId === set.id &&
+        stopwatchState(timing, Date.now()).seconds === 0
+      )
+        return;
       // Logging another set moves on too, and starts its rest. Unticking one doesn't.
       if (set.completedAt === null && !(await stopTiming())) return;
-      await toggleNow(entry, set, fromDeck || wasTiming);
+      await toggleNow(entry, set);
     } finally {
       toggling.current.delete(set.id);
     }
   }
 
-  async function toggleNow(entry: EntryView, set: SetRow, fromDeck: boolean) {
+  async function toggleNow(entry: EntryView, set: SetRow) {
     if (set.completedAt !== null) {
       const saved = await write((tx) => app.actions.uncompleteSet(tx, set.id));
       // Its rest goes with it. The rest after a later set stays.
       if (!saved) return;
       Haptic.tick();
       endRestOf(set.id);
+      // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
+      setFocus((f) =>
+        f && (f.setId || isEmpty(f.entryId))
+          ? f
+          : { entryId: entry.id, setId: null },
+      );
       return;
     }
     const out: { earned: PrKind[] | null } = { earned: null };
@@ -556,12 +580,13 @@ export function WorkoutScreen({
         seq: prSeq.current,
       });
     }
-    // Once the deck has moved on, it doesn't go back to what you picked before.
-    // What you picked while this saved stays.
+    // The deck moves on. What you picked while this saved stays, and so does
+    // another set of this exercise that you still have to log.
+    const waiting = entry.sets.some(
+      (s) => s.id === focus?.setId && s.id !== set.id && s.completedAt === null,
+    );
     setFocus((f) =>
-      f &&
-      (f === focus || f.setId === set.id) &&
-      (fromDeck || f.entryId !== entry.id)
+      f && (f === focus || f.setId === set.id) && !waiting
         ? { entryId: entry.id, setId: null }
         : f,
     );
@@ -633,8 +658,16 @@ export function WorkoutScreen({
   });
 
   const deleteSet = (set: SetRow) => {
+    const others = (
+      view.entries.find((e) => e.sets.some((s) => s.id === set.id))?.sets ?? []
+    ).filter((s) => s.id !== set.id);
+    // Without this logged set the exercise is still a finished one you opened, so it stays open.
+    const next =
+      set.completedAt === null || others.some((s) => s.completedAt === null)
+        ? null
+        : (others.at(-1)?.id ?? set.id);
     const go = () => {
-      setFocus((f) => (f?.setId === set.id ? { ...f, setId: null } : f));
+      setFocus((f) => (f?.setId === set.id ? { ...f, setId: next } : f));
       void write((tx) => edits.deleteSet(tx, set.id));
     };
     if (set.completedAt === null) return go();
@@ -876,7 +909,7 @@ export function WorkoutScreen({
                     setNoteFor((f) => (f?.entryId === entry.id ? null : f));
                 }}
                 onPick={(setId) => void pick({ entryId: entry.id, setId })}
-                onToggle={(set) => void toggle(entry, set, false)}
+                onToggle={(set) => void toggle(entry, set)}
                 onAddSet={async () => {
                   if (!(await settleDeck())) return;
                   Haptic.tap();
@@ -936,7 +969,7 @@ export function WorkoutScreen({
             write={write}
             onStart={() => startTiming(deckSet.id)}
             onStop={() => void stopTiming()}
-            onToggle={() => void toggle(deckEntry, deckSet, true)}
+            onToggle={() => void toggle(deckEntry, deckSet)}
             onPadPhase={setPadPhase}
           />
         )}
@@ -980,7 +1013,7 @@ export function WorkoutScreen({
             equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
             write={write}
             justTicked={deckSet.id === justTicked}
-            onToggle={() => void toggle(deckEntry, deckSet, true)}
+            onToggle={() => void toggle(deckEntry, deckSet)}
             onPadPhase={setPadPhase}
           />
         )}
@@ -1554,10 +1587,9 @@ function SetRowView(props: {
   const pr = done && set.prKinds.length > 0;
   const typeName = SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set";
   return (
-    <View
-      style={[styles.setRow, props.inDeck && styles.inDeck]}
-      onLayout={props.onLayout}
-    >
+    <View style={styles.setRow} onLayout={props.onLayout}>
+      {/* Over the row, so selecting a set moves nothing in it. */}
+      {props.inDeck && <View pointerEvents="none" style={styles.inDeck} />}
       <Pressable
         haptic="tap"
         onPress={props.onMenu}
@@ -1594,13 +1626,20 @@ function SetRowView(props: {
       </Pressable>
       <Pop when={done && props.justTicked}>
         <Pressable
-          style={[styles.check, done ? styles.checkDone : styles.checkTodo]}
+          style={styles.check}
           onPress={props.onToggle}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: done }}
           accessibilityLabel={`Set ${props.label} done`}
         >
-          <Icon name="check" color={done ? "onAccent" : "faint"} />
+          <View
+            style={[
+              styles.checkBox,
+              done ? styles.checkDone : styles.checkTodo,
+            ]}
+          >
+            <Icon name="check" color={done ? "onAccent" : "faint"} />
+          </View>
         </Pressable>
       </Pop>
     </View>
@@ -2262,17 +2301,23 @@ const useStyles = themedStyles((c, dark) => ({
     height: 52,
     flexDirection: "row",
     alignItems: "center",
-    paddingRight: 16,
+    // The check box ends 16 from the edge, like the rest of the list.
+    paddingLeft: 12,
+    paddingRight: 12,
   },
+  // 4 clear of the check box at the top, bottom and right, with corners that follow the box's.
   inDeck: {
-    marginHorizontal: 4,
-    paddingRight: 10,
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 10,
+    right: 10,
     borderWidth: 2,
     borderColor: c.primary,
-    borderRadius: 8,
+    borderRadius: 14,
   },
   setLabel: {
-    width: 40,
+    width: 48,
     alignSelf: "stretch",
     alignItems: "center",
     justifyContent: "center",
@@ -2287,9 +2332,16 @@ const useStyles = themedStyles((c, dark) => ({
   },
   value: { minWidth: 92 },
   faintValue: { color: c.faint, fontFamily: fonts.regular },
+  // What a finger can hit. The box inside is what you see.
   check: {
     width: 48,
     height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkBox: {
+    width: 40,
+    height: 40,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",

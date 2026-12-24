@@ -39,6 +39,7 @@ import {
   DeviceEventEmitter,
   Dimensions,
   ScrollView,
+  StyleSheet,
   Vibration,
 } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
@@ -583,7 +584,10 @@ describe("active workout", () => {
       ).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
     );
 
-    // A rest from the exercise's menu, remembered on the phone.
+    // The bench stays open where it went. A rest from the exercise's menu, remembered on the phone.
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+    );
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
@@ -888,6 +892,23 @@ describe("active workout", () => {
       );
     }
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+  });
+
+  it("saves the number on the pad when you tick another set in the list", async () => {
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Set 1, .* × / }),
+    );
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Weight / }),
+    );
+    for (const key of ["1", "0", "0"])
+      await fireEvent.press(screen.getByRole("button", { name: key }));
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByText(/ 2 of 4 sets/);
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_DONE)).toEqual({
+      weight_g: 100_000,
+    });
   });
 
   it("closes the number pad on Android's back and keeps the number, then leaves", async () => {
@@ -1358,6 +1379,163 @@ describe("active workout", () => {
     set.mockRestore();
   });
 
+  describe("with more exercises", () => {
+    const PRESS_NAME = "Dumbbell Shoulder Press";
+    const CURL_NAME = "EZ-Bar Curl";
+    const PRESS_1: Uuid = "0193c8a1-0000-7000-8000-0000000000c5";
+    const PRESS_2: Uuid = "0193c8a1-0000-7000-8000-0000000000c6";
+
+    /** The bench and the rows, then two sets each of shoulder press and curls. */
+    const openMore = async () => {
+      const extra = (position: number, name: string, ...ids: Uuid[]) => ({
+        id: `0193c8a1-0000-7000-8000-0000000000c${position}`,
+        exerciseId: exerciseId(name),
+        position,
+        supersetGroup: null,
+        restSeconds: null,
+        notes: null,
+        sets: ids.map((id, i) => set(id, i, 20, 10, null)),
+      });
+      net.server.workouts[1]?.entries.push(
+        extra(2, PRESS_NAME, PRESS_1, PRESS_2),
+        extra(
+          3,
+          CURL_NAME,
+          "0193c8a1-0000-7000-8000-0000000000c7",
+          "0193c8a1-0000-7000-8000-0000000000c8",
+        ),
+      );
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(/ 1 of 8 sets/);
+      // The bench and the rows stay unlogged above it.
+      await press(`${PRESS_NAME}, 0 of 2 sets logged`);
+      await screen.findByRole("button", { name: PRESS_NAME });
+    };
+    const tick = (name: string) =>
+      fireEvent.press(screen.getByRole("checkbox", { name }));
+    /** The open exercise's name is a button of its own. */
+    const isOpen = async (name: string, deck: string) => {
+      expect(await screen.findByRole("button", { name })).toBeTruthy();
+      expect(await screen.findByLabelText(deck)).toBeTruthy();
+    };
+
+    it("opens the exercise below a finished one, not the one you skipped, also after coming back", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      // Coming back forgets what you tapped, and goes on from the last logged set.
+      await press("Leave workout");
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      // Nothing is left below, so it's back to the first one with sets to log.
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(BENCH_NAME, "Set 2 of 3");
+    });
+
+    it("moves on after a tick in the list too, but not off a set you still have to log", async () => {
+      await openMore();
+      await press(/^Set 2, 20 × 10/);
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("Set 1 done");
+      await screen.findByText(/ 2 of 8 sets/);
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("Set 2 done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+    });
+
+    it("moves on from a logged set you were looking at", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await press(/^Set 1, 20 × 10/);
+      await isOpen(PRESS_NAME, "Set 1 of 2");
+      await tick("Set 2 done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+    });
+
+    it("keeps an exercise open that you move up", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      await press(`${CURL_NAME} options`);
+      await press(`Move ${CURL_NAME} up`);
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      await isOpen(CURL_NAME, "Set 1 of 2");
+    });
+
+    it("keeps a finished exercise open when you delete its logged sets", async () => {
+      await openMore();
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("This set done");
+      await isOpen(CURL_NAME, "Set 1 of 2");
+      await press(`${PRESS_NAME}, 2 of 2 sets logged`);
+      for (const left of [1, 0]) {
+        await press(/^Set 1, 20 × 10/);
+        await press("Set 1, Normal");
+        await press("Delete set");
+        await pressAlert(alertSpy, "Delete");
+        await screen.findByText(new RegExp(` ${1 + left} of ${6 + left} sets`));
+        await act(() => jest.advanceTimersByTimeAsync(100));
+        expect(screen.getByRole("button", { name: PRESS_NAME })).toBeTruthy();
+      }
+    });
+
+    it("keeps an exercise open when you untick its only logged set after coming back", async () => {
+      await openMore();
+      db().exec(`UPDATE sets SET completed_at = NULL WHERE id = '${SET_DONE}'`);
+      await tick("This set done");
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await press("Leave workout");
+      await fireEvent.press(await screen.findByTestId("workout-bar"));
+      await isOpen(PRESS_NAME, "Set 2 of 2");
+      await tick("Set 1 done");
+      await screen.findByText(/ 0 of 8 sets/);
+      await isOpen(PRESS_NAME, "Set 1 of 2");
+    });
+  });
+
+  it("moves nothing in a set's row when you select it, and keeps the outline off the check", async () => {
+    await open();
+    type Host = ReturnType<typeof screen.getByRole>;
+    const styleOf = (node: unknown) =>
+      StyleSheet.flatten((node as Host).props.style);
+    const parts = () => {
+      const check = screen.getByRole("checkbox", { name: "Set 1 done" });
+      let row = check.parent as Host;
+      while (styleOf(row)?.flexDirection !== "row") row = row.parent as Host;
+      return {
+        row: styleOf(row),
+        check: styleOf(check),
+        box: styleOf(check.children[0]),
+        first: styleOf(row.children[0]),
+      };
+    };
+    const { first: _, ...before } = parts();
+    expect(before.check).toMatchObject({ width: 48, height: 48 });
+    expect(before.box).toMatchObject({ width: 40, height: 40 });
+    await press(/^Set 1, .* × /);
+    await screen.findByLabelText("Set 1 of 3");
+    const { first: outline, ...after } = parts();
+    expect(after).toEqual(before);
+    expect(outline).toMatchObject({ position: "absolute", borderWidth: 2 });
+    // Clear space between the outline's inner edge and the box: right, then top and bottom.
+    const { row, check, box } = after;
+    const edge = outline.borderWidth;
+    expect(
+      row.paddingRight + (check.width - box.width) / 2 - (outline.right + edge),
+    ).toBe(4);
+    expect((row.height - box.height) / 2 - (outline.top + edge)).toBe(4);
+    expect((row.height - box.height) / 2 - (outline.bottom + edge)).toBe(4);
+  });
+
   it("stays on the exercise you opened while a tick was still saving", async () => {
     await open();
     await press(/^Set 1, .* × /);
@@ -1385,6 +1563,88 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Bent Over Barbell Row" }),
     ).toBeTruthy();
   });
+
+  it("stays on an exercise without sets you opened while an untick was still saving", async () => {
+    net.server.workouts[1]?.entries[1]?.sets.splice(0);
+    jest.useFakeTimers({ now: NOW });
+    await renderRouter("./src/app", { initialUrl: "/" });
+    await screen.findByText(/ 1 of 3 sets/);
+    let finishRead = () => {};
+    const read = readWorkout.readActiveWorkout;
+    jest
+      .spyOn(readWorkout, "readActiveWorkout")
+      .mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => {
+          finishRead = resolve;
+        });
+        return read(...args);
+      });
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
+    await press(/^Bent Over Barbell Row/);
+    await act(async () => finishRead());
+    await screen.findByText(/ 0 of 3 sets/);
+    expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
+  });
+
+  it.each([
+    ["the only one", 0],
+    ["below one with sets to log", 1],
+  ])(
+    "opens an exercise you add when the open one has no sets and is %s",
+    async (_, above) => {
+      net.server.workouts[1]?.entries.splice(0, 1 - above);
+      jest.useFakeTimers({ now: NOW });
+      await renderRouter("./src/app", { initialUrl: "/" });
+      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 sets/);
+      if (above) await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await screen.findByRole("button", { name: ROW_NAME });
+      await press("Set 1, Normal");
+      await press("Delete set");
+      await screen.findByText(above ? / 1 of 3 sets/ : / 0 of 0 sets/);
+      const add = async () => {
+        await press("Workout options");
+        await fireEvent.press(
+          screen.getAllByRole("button", { name: "Add exercise" })[0] as never,
+        );
+        return screen.findByLabelText("Search exercises");
+      };
+      // Coming back without one changes nothing, also when another phone adds one meanwhile.
+      await add();
+      const more = active();
+      more.updatedAt = ago(0);
+      more.entries.splice(0, 1 - above);
+      const own = more.entries[above];
+      if (!own) throw new Error("no row");
+      more.entries.push({
+        ...own,
+        id: "00000000-0000-7000-8000-00000000d001",
+        position: 5,
+        exerciseId: exerciseId("Pullups"),
+        sets: own.sets.map((s) => ({
+          ...s,
+          id: "00000000-0000-7000-8000-00000000d002",
+        })),
+      });
+      own.sets = [];
+      net.server.next = [more];
+      await net.changed();
+      await act(() => expoRouter.back());
+      expect(
+        await screen.findByRole("button", { name: /^Pullups, 0 of 1 sets/ }),
+      ).toBeTruthy();
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
+      await fireEvent.changeText(await add(), "barbell curl");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: /^Barbell Curl, / }),
+      );
+      expect(
+        await screen.findByRole("button", { name: "Barbell Curl" }),
+      ).toBeTruthy();
+      // It opens once. After that, your own tap holds.
+      await press(new RegExp(`^${ROW_NAME}, `));
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
+    },
+  );
 
   it("leaves the equipment where it is when you pick reps", async () => {
     const set = jest.spyOn(stage, "set");
@@ -2926,6 +3186,8 @@ describe("active workout", () => {
         set("0193c8a1-0000-7000-8000-0000000000f6", 2, null, null, null),
       ];
       await open();
+      // The last logged set is in the rows, so that's what's open.
+      await press("Side Bridge, 0 of 1 sets logged");
       expect(
         await screen.findByRole("button", { name: "Time 0 seconds" }),
       ).toBeTruthy();
