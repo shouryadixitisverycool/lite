@@ -11,10 +11,6 @@ import type {
   WorkoutPatch,
 } from "../protocol/types.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
-import {
-  readExerciseWorkoutsFrom,
-  readPriorExercisePrBests,
-} from "../sqlite/pr-history.ts";
 import type {
   LocalWriter,
   StoredCustomExercise,

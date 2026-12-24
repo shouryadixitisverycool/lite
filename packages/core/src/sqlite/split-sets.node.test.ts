@@ -757,10 +757,50 @@ describe("sets that stay even", () => {
           );
         expect(await kinds(w.setIds[0])).toEqual([]);
         expect(await kinds(single.setId)).toContain("volume");
+        const opsOf = async (id: Uuid | undefined) =>
+          (await store.transaction((tx) => tx.listOutbox())).filter(
+            (op) => op.rowId === id,
+          ).length;
+        const ops = await opsOf(w.setIds[0]);
         await remove(split.setId, w.workoutId, split.entryId);
         expect(await kinds(w.setIds[0])).toEqual([]);
+        // Another device must not see a record come and go.
+        expect(await opsOf(w.setIds[0])).toBe(ops);
         expect(await kinds(single.setId)).toEqual(["reps"]);
       }
+    });
+  });
+
+  it("leaves a later workout's records alone when an open split set goes", async () => {
+    await onBothStores(async (store, db) => {
+      const exerciseId = nextId();
+      await log(store, sam, 1, exerciseId, [[[20_000, 8]]], { sides: 1 });
+      // Split and joined again, so it's at x2 without a record for the turn.
+      const later = await log(
+        store,
+        sam,
+        3,
+        exerciseId,
+        [[[20_000, 8]], PLANNED],
+        { open: true, sides: 1 },
+      );
+      await choose(store, db, later.setIds[1], "both");
+      await choose(store, db, later.setIds[1], "even");
+      const earlier = await log(
+        store,
+        sam,
+        2,
+        exerciseId,
+        [[[20_000, 8]], { ...PLANNED, side: "left" }],
+        { sides: 1 },
+      );
+      await store.transaction((tx) =>
+        deleteSet(tx, sam, db, {
+          ownerId: SAM,
+          setId: earlier.setIds[1] as Uuid,
+        }),
+      );
+      expect((await setsOf(store, later.workoutId))[0]?.prKinds).toEqual([]);
     });
   });
 
