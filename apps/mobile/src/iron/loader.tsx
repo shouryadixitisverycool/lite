@@ -106,7 +106,8 @@ export function useLoader(p: LoaderProps) {
     () => rigFor(equipment, unit, kind, kit),
     [equipment, unit, kind, kit],
   );
-  const picked = (total: number) => barFor(p.exerciseId, unit, total);
+  const picked = (total: number) =>
+    rig.kind === "bar" ? barFor(p.exerciseId, unit, total, rig.bars) : null;
   const make = (grams: number): Loaded => {
     const total = gramsToUnit(grams, unit);
     const load =
@@ -127,7 +128,11 @@ export function useLoader(p: LoaderProps) {
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The weight on the bar that isn't saved yet, with the props of the set it's for.
-  const unsaved = useRef<{ grams: number; p: LoaderProps } | null>(null);
+  const unsaved = useRef<{
+    grams: number;
+    p: LoaderProps;
+    keep: () => void;
+  } | null>(null);
   const stored = useRef(p.grams);
   const saving = useRef(0);
   const lastSave = useRef(Promise.resolve(true));
@@ -146,6 +151,7 @@ export function useLoader(p: LoaderProps) {
       change.p.onLive(null);
       return lastSave.current;
     }
+    change.keep();
     if (here) stored.current = change.grams;
     saving.current++;
     lastSave.current = change.p.onWeight(change.grams).finally(() => {
@@ -177,22 +183,23 @@ export function useLoader(p: LoaderProps) {
   // Our own save coming back, or a drag still going, leaves the bar alone.
   if (swapped || (moved && !unsaved.current && saving.current === 0)) {
     const { id, exerciseId, rig: before } = seen.current;
-    // Your bars or plates changed before the last plate was saved. It stays on.
-    const now =
-      id === p.id && unsaved.current?.p.unit === unit
-        ? unsaved.current.grams
-        : p.grams;
+    // Your bars or plates changed before the last plate was saved. It stays on, and its save goes on.
+    const ours =
+      id === p.id && (unsaved.current !== null || saving.current > 0);
+    const now = ours ? (unsaved.current?.grams ?? stored.current) : p.grams;
     seen.current = {
       id: p.id,
       exerciseId: p.exerciseId,
       rig,
-      grams: p.grams,
+      grams: ours ? seen.current.grams : p.grams,
     };
     // Also one that was typed, which keeps its place on the shelf.
-    if (swapped || p.grams !== stored.current) setTyped((t) => [...t, p.grams]);
-    stored.current = p.grams;
-    // An earlier failed save is over, so it mustn't block the next tick.
-    lastSave.current = Promise.resolve(true);
+    if (swapped || now !== stored.current) setTyped((t) => [...t, now]);
+    if (!ours) {
+      stored.current = now;
+      // An earlier failed save is over, so it mustn't block the next tick.
+      lastSave.current = Promise.resolve(true);
+    }
     // The same load for the next set stays on the bar, as it would in the gym.
     // Another exercise can have its own bar for it.
     if (
@@ -228,6 +235,15 @@ export function useLoader(p: LoaderProps) {
     if (Date.now() - touchedMs.current < TOUCHED_MS) Haptic.click();
   });
 
+  /** Only the total is saved with the set, so a bar it wouldn't come back on is remembered with it. */
+  const remember = (load: BarLoad) => {
+    const total = barTotal(load, sides);
+    if (
+      rig.kind === "bar" &&
+      loadBar(total, rig, picked(total)).bar !== load.bar
+    )
+      keepBar(p.exerciseId, unit, total, load.bar);
+  };
   /** `draw` is false while a finger slides the shelf. The slider moves that, so only the number has to change. */
   const change = (next: Loaded, draw = true) => {
     touchedMs.current = Date.now();
@@ -239,28 +255,18 @@ export function useLoader(p: LoaderProps) {
       gramsToUnit(stored.current, unit) === to
         ? stored.current
         : toGrams(to, unit);
-    unsaved.current = { grams, p };
+    unsaved.current = { grams, p, keep: () => remember(next.load) };
     p.onLive(grams);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(flush, SETTLE_MS);
     const last = p.lastGrams === null ? null : gramsToUnit(p.lastGrams, unit);
     return last !== null && to === last && from !== last;
   };
-  /** Only the total is saved with the set, so a bar it wouldn't come back on is remembered. */
-  const remember = (load: BarLoad) => {
-    const total = barTotal(load, sides);
-    if (
-      rig.kind === "bar" &&
-      loadBar(total, rig, picked(total)).bar !== load.bar
-    )
-      keepBar(p.exerciseId, unit, total, load.bar);
-  };
   const put = (value: number, key = newKey()) => {
     const load = addPlate(loaded.load, value);
     const at = load.plates.lastIndexOf(value);
     const keys = [...loaded.keys];
     keys.splice(at, 0, key);
-    remember(load);
     change({ load, keys });
   };
   const take = (index: number) => {
@@ -268,7 +274,6 @@ export function useLoader(p: LoaderProps) {
     if (value === undefined) return;
     Haptic.tap();
     const load = removePlate(loaded.load, index);
-    remember(load);
     change({ load, keys: loaded.keys.filter((_, i) => i !== index) });
   };
   const set = (value: number, sliding = false) => {

@@ -182,6 +182,56 @@ describe("loading a bar", () => {
     );
   });
 
+  it("goes on saving a plate when your plates change meanwhile", async () => {
+    let save = (_: boolean) => {};
+    const onWeight = jest.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          save = resolve;
+        }),
+    );
+    const view = await render(<Bar onWeight={onWeight} />);
+    const weight = () =>
+      screen.getByLabelText("Weight").props.accessibilityValue.text;
+    await press("Add 5 kg each side");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(onWeight.mock.calls).toEqual([[30_000]]);
+    await act(async () => {
+      setSize("kg", "plates", 25, false);
+    });
+    expect(weight()).toBe("30 kg");
+    await view.rerender(<Bar onWeight={onWeight} grams={30_000} />);
+    await act(async () => save(true));
+    expect(weight()).toBe("30 kg");
+    // A change from elsewhere still shows.
+    await view.rerender(<Bar onWeight={onWeight} grams={40_000} />);
+    expect(weight()).toBe("40 kg");
+    expect(onWeight).toHaveBeenCalledTimes(1);
+  });
+
+  it("remembers a bar for the weight you saved, not for the ones on the way", async () => {
+    const view = await render(<Bar grams={10_000} />);
+    await press("Add 10 kg each side");
+    await press("Add 5 kg each side");
+    await view.rerender(<Bar grams={30_000} id="next" />);
+    expect(button("20 kg bar")).toBeTruthy();
+    await view.rerender(<Bar grams={40_000} id="set" />);
+    expect(button("10 kg bar")).toBeTruthy();
+  });
+
+  it("goes back to the bar you picked when you turn off a lighter one", async () => {
+    const view = await render(<Bar />);
+    await press("20 kg bar");
+    await view.rerender(<Bar grams={10_000} id="warm-up" />);
+    await press("Add 5 kg each side");
+    await view.rerender(<Bar id="next" />);
+    expect(button("10 kg bar")).toBeTruthy();
+    await act(async () => {
+      setSize("kg", "barbell", 10, false);
+    });
+    expect(button("15 kg bar")).toBeTruthy();
+  });
+
   it("names your only bar, with nothing to swap", async () => {
     await act(async () => {
       for (const size of [20, 15]) setSize("kg", "barbell", size, false);

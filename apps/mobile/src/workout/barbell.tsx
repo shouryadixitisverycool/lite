@@ -30,7 +30,7 @@ export function Barbell(props: {
   const { bar, plates, odd } = loadBar(
     props.weight,
     { bars: kit.barbell, plates: kit.plates },
-    barFor(props.exerciseId, unit, props.weight),
+    barFor(props.exerciseId, unit, props.weight, kit.barbell),
   );
   const rest = Math.max(0, odd / 2);
   // The usual bar goes without saying.

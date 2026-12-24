@@ -107,9 +107,12 @@ export const barFor = (
   exerciseId: Uuid | null,
   unit: WeightUnit,
   total: number,
+  /** The bars you have. One you turned off is skipped. */
+  have: readonly number[],
 ): number | null => {
   const yours = exerciseId ? bars[unit][exerciseId] : null;
-  return yours?.loaded?.[total] ?? yours?.picked ?? null;
+  const known = [yours?.loaded?.[total], yours?.picked];
+  return known.find((bar) => bar !== undefined && have.includes(bar)) ?? null;
 };
 
 const saveBars = (exerciseId: Uuid, unit: WeightUnit, next: ExerciseBars) => {
