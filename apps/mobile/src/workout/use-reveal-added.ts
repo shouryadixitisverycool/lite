@@ -24,6 +24,7 @@ export function revealSet(id: Uuid): Uuid {
  * `showSet` and each row's `onRowLayout`.
  */
 export function useRevealAdded() {
+  const deckAtMs = useRef(0);
   const ref = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
   const height = useRef(0);
@@ -59,6 +60,10 @@ export function useRevealAdded() {
       requestAnimationFrame(scrollToShown);
   };
   return {
+    /** The deck or its pad is about to open. */
+    deckGrows: useCallback(() => {
+      deckAtMs.current = Date.now();
+    }, []),
     /** You just added this exercise, or a set to it, on this phone. */
     isNew: (entry: { sets: readonly { id: Uuid }[] }) =>
       entry.sets.some((s) => s.id === wanted),
@@ -77,9 +82,23 @@ export function useRevealAdded() {
       },
       scrollEventThrottle: 16,
       onLayout: (e: LayoutChangeEvent) => {
+        const before = height.current;
         height.current = e.nativeEvent.layout.height;
+        // The deck or its pad opened. Its set stays in view, unless you had scrolled away from it.
+        // The keyboard makes the list shorter too, but then you're typing somewhere else.
+        const id = shown.current?.id;
+        const row = id && rows.current.get(id);
+        const y = Number(id && entryTop.current.get(id)) + (row ? row.y : 0);
+        if (
+          row &&
+          Date.now() - deckAtMs.current < 1000 &&
+          height.current < before &&
+          y >= offset.current &&
+          y + row.height <= offset.current + before
+        )
+          requestAnimationFrame(scrollToShown);
         // The rest bar that comes with a ticked set makes the list shorter just after.
-        settle();
+        else settle();
       },
     },
     onEntryLayout: (

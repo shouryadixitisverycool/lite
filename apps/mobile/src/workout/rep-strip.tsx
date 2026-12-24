@@ -35,6 +35,8 @@ export function RepStrip(props: {
   place: RefObject<StripPlace>;
   reps: number | null;
   onPick(reps: number): Promise<boolean>;
+  /** A finger started or stopped pulling the strip. */
+  onDrag(down: boolean): void;
 }) {
   const styles = useStyles();
   const { place, reps, onPick } = props;
@@ -128,9 +130,11 @@ export function RepStrip(props: {
       onScrollBeginDrag={() => {
         hand.current.dragging = true;
         going.current = false;
+        props.onDrag(true);
       }}
       onScrollEndDrag={() => {
         hand.current.dragging = false;
+        props.onDrag(false);
       }}
       onScroll={(e) => {
         if (placed.current !== step) return;

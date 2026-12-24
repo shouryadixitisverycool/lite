@@ -79,17 +79,23 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
   - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones. A finished workout of yours has it on every such lift, and a custom exercise's form has the same two cards for its default.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
-- For lifts with equipment, the 3D area shows the weight or you, never both (`src/workout/stage-view.ts`):
-  - You take the weight's place while you rest. The weight comes back when the rest is over.
-  - "Muscles", above the check, shows you at any other time, and then says "Weight". What you pick holds until a rest starts or ends, or you open another exercise.
-  - Your tap switches at once. A switch the app makes waits until the bar is in its rack and nobody has touched the weight for 4 seconds. It never happens under a finger or with the pad open. With a screen reader on, only your tap switches to you.
+- The deck shrinks while you rest, so the list gets most of the screen (`src/workout/stage-view.ts`):
+  - The 3D area and the rep counts close. One row stays above the rest strip, with the next set's numbers and the check. The flat deck shrinks the same way, and so does any rest, also one you start with a preset.
+  - The arrow in the row opens the whole deck to load the next set, and an arrow above the check closes it again. What you pick holds for that rest, also in another exercise or after you leave the workout and come back.
+  - Tapping a number in the row opens the pad under it. The row stays until the pad closes.
+  - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the rep counts or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
+  - With a screen reader on, only your tap closes it. You still make way for the weight when a rest starts.
+  - Timed sets have no 3D, so their deck stays as it is. After the workout's last set there's no next set, so the weight stays too.
+  - The labels beside the rest time don't grow with the system font, or they'd cut the time off.
+- For lifts with equipment, the 3D area shows the weight or you, never both:
+  - "Muscles", above the check, shows you outside a rest, and then says "Weight". What you pick holds until a rest starts, or you open another exercise.
   - There is no switch for an exercise without main muscles, for your own weight, or once every set is done. Those show the weight, or you for your own weight.
-- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. While you rest it stands still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
+- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. If you open the deck during a rest and it's your own weight, you stand still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
 - `moveFor` in `src/stage/moves.ts`, or `ownMoveFor` for your own weight, picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
-- Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are always there (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
+- Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What no plate covers is kept until you change the load.
@@ -106,7 +112,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
-- The first tap on a number selects it (the stepper for weight, the rep counts for reps). The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
+- The first tap on a number selects it (the stepper for weight, the rep counts for reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it, on a 20 kg (45 lb) bar.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
