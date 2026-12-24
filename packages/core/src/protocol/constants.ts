@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 5 as const;
+export const PROTOCOL_VERSION = 6 as const;
 /**
  * The oldest server this app syncs with. It speaks that server's version and
  * holds back ops the server doesn't know (docs/sync-protocol.md, "A server
@@ -13,7 +13,7 @@ export const PRIVATE_DEFAULT_PROTOCOL_VERSION = 5 as const;
 /** The version that added the `exerciseNote` entity. Older servers reject it. */
 export const EXERCISE_NOTES_PROTOCOL_VERSION = 5 as const;
 /** The version that added a set's left and right side, and `routine.rightSides`. */
-export const SPLIT_SETS_PROTOCOL_VERSION = 5 as const;
+export const SPLIT_SETS_PROTOCOL_VERSION = 6 as const;
 export const WATCH_PROTOCOL_VERSION = 1 as const;
 export const PROTOCOL_HEADER = "X-Lite-Protocol" as const;
 
