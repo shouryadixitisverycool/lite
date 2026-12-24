@@ -142,25 +142,26 @@ export function groupRoutines(data: {
 // ---- Editor draft -------------------------------------------------------
 
 /**
- * Which targets a set row asks for, by exercise kind. Timed kinds plan sets
- * by type only: their time is logged in the workout.
+ * Which targets a set row asks for, by exercise kind, in order. A distance,
+ * or a time beside a weight, can't be planned.
  */
-export function setFields(kind: string): { weight: boolean; reps: boolean } {
+export function setFields(kind: string): FillColumn[] {
   switch (kind) {
     case "repsOnly":
-      return { weight: false, reps: true };
+      return ["reps"];
     case "weightDuration":
-      return { weight: true, reps: false };
+      return ["weight"];
     case "duration":
+      return ["durationS"];
     case "distanceDuration":
-      return { weight: false, reps: false };
+      return [];
     default:
-      return { weight: true, reps: true };
+      return ["weight", "reps"];
   }
 }
 
 /** The columns the first set of a type fills in the later sets of that type. */
-export type FillColumn = "weight" | "reps";
+export type FillColumn = "weight" | "reps" | "durationS";
 
 /**
  * How a field relates to its lead, the first set of the same type.
@@ -172,15 +173,22 @@ export type FillColumn = "weight" | "reps";
  */
 export type FillState = "follows" | "filled" | "differs" | "typed";
 
-/** A planned set as the editor holds it: weight and reps as typed text. */
+const FOLLOWS: Record<FillColumn, FillState> = {
+  weight: "follows",
+  reps: "follows",
+  durationS: "follows",
+};
+
+/** A planned set as the editor holds it: weight and reps as typed text, time in seconds. */
 export interface DraftSet {
   key: string;
   type: string;
   /** In the user's unit. Empty means no target. */
   weight: string;
   reps: string;
-  /** Kept as they came, for routines saved by an importer or a newer app. */
+  /** Only kind `duration` has a field for it. Other kinds keep what an importer or a newer app saved. */
   durationS: number | null;
+  /** Kept as it came. */
   distanceM: number | null;
   /**
    * The stored grams and the text they loaded as. While the text is
@@ -260,7 +268,7 @@ export function draftFromRoutine(
             distanceM: s.distanceM,
             loadedWeight:
               s.weightG === null ? null : { text: weight, grams: s.weightG },
-            fill: { weight: "follows", reps: "follows" },
+            fill: FOLLOWS,
           };
         }),
       ),
@@ -282,7 +290,7 @@ export function newSet(
     durationS: previous && timingInRange(previous) ? previous.durationS : null,
     distanceM: previous && timingInRange(previous) ? previous.distanceM : null,
     loadedWeight: previous?.loadedWeight ?? null,
-    fill: { weight: "follows", reps: "follows" },
+    fill: FOLLOWS,
   };
 }
 
@@ -316,24 +324,33 @@ function linkSets(
     const link = (column: FillColumn): FillState => {
       const now = s.fill[column];
       if (now === "typed" || (now === "filled" && handedOn)) return now;
-      return s[column] === "" || s[column] === lead[column]
+      return s[column] === "" ||
+        s[column] === null ||
+        s[column] === lead[column]
         ? "follows"
         : "differs";
     };
-    return { ...s, fill: { weight: link("weight"), reps: link("reps") } };
+    return {
+      ...s,
+      fill: {
+        weight: link("weight"),
+        reps: link("reps"),
+        durationS: link("durationS"),
+      },
+    };
   });
 }
 
 /**
- * Types `text` into one field. In the first set of a type, it also fills that
+ * Types `value` into one field. In the first set of a type, it also fills that
  * column in the later sets of the type that still follow it, so a warm-up
  * never fills working sets. Clearing the field clears them too.
  */
-export function typeInSet(
+export function typeInSet<C extends FillColumn>(
   sets: readonly DraftSet[],
   key: string,
-  column: FillColumn,
-  text: string,
+  column: C,
+  value: DraftSet[C],
 ): DraftSet[] {
   const index = sets.findIndex((s) => s.key === key);
   const edited = sets[index];
@@ -341,23 +358,20 @@ export function typeInSet(
   const leads = leadOf(sets, index) === null;
   return sets.map((s) => {
     if (s === edited)
-      return { ...s, [column]: text, fill: { ...s.fill, [column]: "typed" } };
+      return { ...s, [column]: value, fill: { ...s.fill, [column]: "typed" } };
     const state = s.fill[column];
     if (!leads || s.type !== edited.type) return s;
     if (state !== "follows" && state !== "filled") return s;
-    const fill: DraftSet["fill"] = { ...s.fill, [column]: "filled" };
-    return column === "weight"
-      ? {
-          ...s,
-          weight: text,
-          // With the lead's stored grams if they're for this text, so both save the same weight.
-          loadedWeight:
-            edited.loadedWeight?.text === text
-              ? edited.loadedWeight
-              : s.loadedWeight,
-          fill,
-        }
-      : { ...s, reps: text, fill };
+    return {
+      ...s,
+      [column]: value,
+      // With the lead's stored grams if they're for this text, so both save the same weight.
+      loadedWeight:
+        column === "weight" && edited.loadedWeight?.text === value
+          ? edited.loadedWeight
+          : s.loadedWeight,
+      fill: { ...s.fill, [column]: "filled" },
+    };
   });
 }
 
@@ -391,7 +405,14 @@ export function addSet(
   };
   return [
     ...sets,
-    { ...added, fill: { weight: copied("weight"), reps: copied("reps") } },
+    {
+      ...added,
+      fill: {
+        weight: copied("weight"),
+        reps: copied("reps"),
+        durationS: copied("durationS"),
+      },
+    },
   ];
 }
 

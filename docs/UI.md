@@ -48,11 +48,12 @@ Orange (`accent` in `theme.tsx`) means training: work you did, how far along you
 
 ## Planning sets in a routine
 
-- Typing weight or reps in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
-- A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight and reps are tracked apart.
+- Typing a weight, reps or a time in the first set of a type fills that column in the later sets of the same type, on every keystroke. A warm-up never fills working sets. Turn set 1 into a warm-up and set 2 leads the working sets.
+- A field you typed in yourself is never overwritten, even if you made it equal or cleared it. Weight, reps and time are tracked apart.
 - A saved routine has no record of what was typed, so a field follows only if it's empty or equal to the first set of its type.
 - "Add set" adds a normal set with the last set's numbers, or after drops, the numbers of the set above them. After a normal set, it follows the first normal set if that one did, or if that one is the first. After any other type, it follows the first normal set only where it's empty or equal to it.
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
+- An exercise of kind `duration` has one field per set, Time. Digits fill from the right as in the workout, so 1, 1, 0 is 1:10, and the longest time is 24 hours. An empty one is fine. The kinds with a distance, or with weight and time, have no field for those.
 - The rule is `typeInSet`, `addSet`, `removeSet` and `changeSetType` in `apps/mobile/src/routines/logic.ts`.
 
 ## Editing a routine
