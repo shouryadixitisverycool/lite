@@ -30,6 +30,7 @@ import {
 } from "@/account/session-store";
 import { type ParsedSignupInvite, serverLabel } from "@/friends/invite-link";
 import { keepUnposted, loadUnposted } from "@/friends/unposted";
+import { forgetBars, loadGym } from "@/iron/gym";
 import { Onboarding } from "@/onboarding/onboarding";
 import { useOpenedInvite } from "@/onboarding/opened-invite";
 import { PushNative } from "@/push/native";
@@ -117,6 +118,7 @@ async function openAppStore(
     readWeightUnit(db, ownerId),
   );
   await loadUnposted(ownerId);
+  await loadGym();
   const sync = createPreviewSync
     ? createPreviewSync()
     : startSync({
@@ -222,12 +224,17 @@ export function AppStoreProvider({
       active = false;
     };
   }, []);
+  // True once someone signs out on purpose. An expired sign-in keeps their bars.
+  const leftOnPurpose = useRef(false);
   // Nobody is signed in, so no rest is left to alert for and no set to time.
   useEffect(() => {
     if (session !== null) return;
     hideRestNotification();
     saveRest(null).catch(() => {});
     saveStopwatch(null).catch(() => {});
+    // After the workout has closed, which can still save the bar of its last set.
+    if (leftOnPurpose.current) forgetBars().catch(() => {});
+    leftOnPurpose.current = false;
   }, [session]);
   // Set by the effect below once the store is open.
   const refreshUnit = useRef(async () => {});
@@ -252,6 +259,7 @@ export function AppStoreProvider({
         void push.signOut();
         signingOut.current = false;
         await clearSession().catch(() => {});
+        leftOnPurpose.current = true;
         setApp(null);
         setSession(null);
         // Only here: an expired sign-in keeps them. Last, so it goes behind every save of this account.
