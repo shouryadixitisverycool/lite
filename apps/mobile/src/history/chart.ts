@@ -50,22 +50,28 @@ export function metricValue(
         return point.bestDistanceM;
     }
   })();
-  return v !== null && Number.isFinite(v) && v > 0 ? v : null;
+  if (v === null || !Number.isFinite(v)) return null;
+  // Core gives a weight of 0 or less only for an assisted exercise: no help, or help.
+  return v > 0 || metric === "weight" ? v : null;
 }
 
 /**
  * The metrics worth a chip for these sessions, in a fixed order. A weighted
  * lift gets e1RM, weight and volume; reps only show when nothing heavier
- * does, so a bench press doesn't offer a reps chart.
+ * does, so a bench press doesn't offer a reps chart. With help the reps still
+ * tell something, and weight only does once some session had help.
  */
 export function availableMetrics(
   points: readonly ExerciseProgressPoint[],
 ): ProgressMetric[] {
   const has = (m: ProgressMetric) =>
     points.some((p) => metricValue(p, m) !== null);
-  const weighted = has("oneRm") || has("weight");
+  const some = (test: (g: number) => boolean) =>
+    points.some((p) => p.bestWeightG !== null && test(p.bestWeightG));
+  const weighted = some((g) => g > 0);
   return ORDER.filter((m) => {
     if (m === "reps" && weighted) return false;
+    if (m === "weight" && !some((g) => g !== 0)) return false;
     return has(m);
   });
 }
@@ -81,7 +87,7 @@ export function formatMetric(
       // Epley's decimals aren't real precision.
       return formatWeight(roundOneRm(value, unit) ?? value, unit);
     case "weight":
-      return formatWeight(value, unit);
+      return value === 0 ? "No help" : formatWeight(value, unit);
     case "volume":
       return volumeLabel(value, unit) ?? `0 ${unit}`;
     case "reps":
@@ -91,6 +97,17 @@ export function formatMetric(
     case "distance":
       return distanceLabel(value);
   }
+}
+
+/** `formatMetric` for the narrow axis, which has no room for the word "help". The headline has it. */
+export function axisLabel(
+  value: number,
+  metric: ProgressMetric,
+  unit: WeightUnit,
+): string {
+  return metric === "weight"
+    ? formatWeight(Math.abs(value), unit)
+    : formatMetric(value, metric, unit);
 }
 
 export interface PlotPoint {
@@ -144,8 +161,10 @@ export function layoutChart(
   const lo = Math.min(...values);
   const hi = Math.max(...values);
   const spread = hi - lo || Math.max(hi * 0.1, 1);
-  const min = Math.max(0, lo - spread * 0.12);
-  const max = hi + spread * 0.12;
+  const pad = spread * 0.12;
+  // Neither end passes 0: a weight doesn't turn into help, nor help into a weight.
+  const min = lo >= 0 ? Math.max(0, lo - pad) : lo - pad;
+  const max = hi <= 0 ? Math.min(0, hi + pad) : hi + pad;
   const t0 = valid[0]?.timeMs ?? 0;
   const t1 = valid.at(-1)?.timeMs ?? 0;
   const span = t1 - t0;
@@ -197,12 +216,28 @@ export function layoutChart(
   return { points, segments, min, max, bestIndex };
 }
 
-/** Change from the first to the last session in range, as a signed percentage. Null with under two values. */
+/** Change from the first to the last session in range, as a signed percentage. Null with under two values, or with help in them. */
 export function rangeChange(values: readonly (number | null)[]): number | null {
-  const shown = values.filter((v): v is number => v !== null && v > 0);
+  const shown = values.filter((v): v is number => v !== null);
+  if (shown.some((v) => v <= 0)) return null;
   const first = shown[0];
   const last = shown.at(-1);
   if (shown.length < 2 || first === undefined || last === undefined)
     return null;
   return ((last - first) / first) * 100;
+}
+
+/** How much less or more help the last session in range had than the first, "10 kg less help". Null without help in both. */
+export function helpChange(
+  values: readonly (number | null)[],
+  unit: WeightUnit,
+): { text: string; worse: boolean } | null {
+  const shown = values.filter((v): v is number => v !== null);
+  const first = shown[0];
+  const last = shown.at(-1);
+  if (first === undefined || last === undefined || first === last) return null;
+  if (first > 0 || last > 0) return null;
+  const worse = last < first;
+  const size = formatWeight(Math.abs(last - first), unit);
+  return { text: `${size} ${worse ? "more" : "less"} help`, worse };
 }

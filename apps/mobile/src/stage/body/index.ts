@@ -19,6 +19,7 @@ export { HAIR_PARTS } from "./hair-data";
 export { HEADS, type HeadShape } from "./heads";
 export {
   ANKLE,
+  archOf,
   BONE,
   BONES,
   POSE_KEYS,

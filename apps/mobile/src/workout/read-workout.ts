@@ -106,7 +106,7 @@ export async function readActiveWorkout(
     const lastTime = await readLastTime(db, ownerId, e.exerciseId, workout.id);
     const own = await db.all<{ weightG: number }>(
       `SELECT DISTINCT weight_g AS weightG FROM sets
-       WHERE weight_g > 0 AND entry_id IN (
+       WHERE weight_g != 0 AND entry_id IN (
          SELECT id FROM exercise_entries WHERE owner_id = ? AND exercise_id = ?)`,
       [ownerId, e.exerciseId],
     );

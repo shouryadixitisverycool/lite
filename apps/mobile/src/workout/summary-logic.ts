@@ -2,9 +2,11 @@
 import {
   type ExercisePrBests,
   emptyExercisePrBests,
+  formatWeight,
   gramsToUnit,
   mergeMetricsIntoBest,
   type PrKind,
+  repsRecord,
   type Sides,
   setPrMetrics,
   type WeightUnit,
@@ -76,9 +78,11 @@ const LABELS: Record<string, string> = {
 export function bestsOf(
   sets: readonly Parameters<typeof setPrMetrics>[0][],
   sides: Sides,
+  assisted: boolean,
 ): ExercisePrBests {
   const best = emptyExercisePrBests();
-  for (const set of sets) mergeMetricsIntoBest(best, setPrMetrics(set, sides));
+  for (const set of sets)
+    mergeMetricsIntoBest(best, setPrMetrics(set, sides, assisted));
   return best;
 }
 
@@ -110,12 +114,45 @@ export function recordRows(
     if (kind === "volume") return thousands(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
+  /** A weight of help beside one without: "20 help" and "no help". On its own the row's unit says it. */
+  const helped = (g: number | null): string | null =>
+    g === null
+      ? null
+      : g === 0
+        ? "no help"
+        : `${gramsToUnit(Math.abs(g), unit)}${g < 0 ? "\u00a0help" : ""}`;
+  const helpRow = (kind: PrKind): RecordRow | null => {
+    if (kind === "weight") {
+      const [was, now] = [before.weight, after.weight];
+      if (now === null || (now > 0 && (was ?? 0) >= 0)) return null;
+      const both = now < 0 && (was === null || was < 0);
+      return {
+        kind,
+        label: "Help",
+        before: both ? show(kind, was && Math.abs(was)) : helped(was),
+        after: (both ? show(kind, Math.abs(now)) : helped(now)) ?? "",
+        unit: now === 0 ? "" : both ? `${unit} help` : unit,
+      };
+    }
+    const record = kind === "reps" ? repsRecord(after, before) : null;
+    if (!record || record.weightG === 0) return null;
+    return {
+      kind,
+      label: `Reps, ${formatWeight(record.weightG, unit)}`,
+      before: String(record.before),
+      after: String(record.reps),
+      unit: "reps",
+    };
+  };
   const bothSides = before.hasSplitSet || after.hasSplitSet;
   const bestFor = (best: ExercisePrBests, kind: PrKind) =>
     kind === "volume" && bothSides ? best.bothSidesVolume : best[kind];
   return SHOWN.flatMap((kind) => {
+    if (!kinds.includes(kind)) return [];
+    const row = helpRow(kind);
+    if (row) return [row];
     const now = show(kind, bestFor(after, kind));
-    if (!kinds.includes(kind) || now === null) return [];
+    if (now === null) return [];
     return [
       {
         kind,

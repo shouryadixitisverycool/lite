@@ -99,6 +99,8 @@ import {
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
 import { saveFirstSplit, wasFirstSplit } from "./first-splits";
+import { MAX_HELP_G, signed, sizeAs } from "./help";
+import { HelpPill } from "./help-pill";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
 import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
 import {
@@ -163,6 +165,7 @@ import {
   timeDifference,
   timeLabel,
 } from "./stopwatch";
+import { type Help, useHelp } from "./use-help";
 import { revealSet, useRevealAdded } from "./use-reveal-added";
 import { openFocus } from "./zen-logic";
 import { ZenScreen } from "./zen-screen";
@@ -877,16 +880,33 @@ export function WorkoutScreen({
           lighterFor(liftExercise, app, kit),
         )
       : null;
+  const liftKey = liftNow
+    ? partKey({ setId: liftNow.id, side: liftSide })
+    : null;
+  const help = useHelp({
+    id: liftKey,
+    kind: liftExercise?.kind ?? null,
+    grams: liftNow?.weightG ?? liftHint?.weightG ?? null,
+    save: async (grams) => {
+      if (!deckSet) return false;
+      // Plates still settling would save over it.
+      if (stage.current && !(await stage.current.save())) return false;
+      return write((tx) =>
+        app.actions.setWeight(tx, deckSet.id, grams, target.side),
+      );
+    },
+  });
   const lift: Lift | null =
-    liftEntry && liftNow && !isTimed(liftExercise)
+    liftEntry && liftNow && liftKey && !isTimed(liftExercise)
       ? {
           entryId: liftEntry.id,
-          setId: partKey({ setId: liftNow.id, side: liftSide }),
+          setId: liftKey,
           done: liftNow.completedAt !== null,
           exerciseId: liftEntry.exerciseId,
           name: nameOf(liftEntry.exerciseId),
           equipment: liftExercise?.equipment ?? null,
           kind: liftExercise?.kind ?? null,
+          help: help?.on ?? null,
           grams: liftNow.weightG ?? liftHint?.weightG ?? 0,
           lastGrams: liftHint?.weightG ?? null,
           ownGrams: liftEntry.ownWeightsG,
@@ -1165,6 +1185,7 @@ export function WorkoutScreen({
           }
           stopwatch={timing}
           unit={app.weightUnit}
+          help={help}
           kit={kit}
           onLog={() => {
             if (deckEntry && deckSet)
@@ -1480,6 +1501,7 @@ export function WorkoutScreen({
             app={app}
             entry={deckEntry}
             set={onSide(deckSet, target.side)}
+            help={help}
             part={{ setId: deckSet.id, side: target.side }}
             sides={
               <SideSwitch
@@ -2250,6 +2272,8 @@ const lastText = (
   last: EntryView["lastTime"][number],
   timed: boolean,
   app: AppStore,
+  /** The set it's beside is help. */
+  besideHelp?: boolean,
 ) =>
   timed
     ? last.durationS
@@ -2258,7 +2282,7 @@ const lastText = (
     : partsOf(last)
         .map((side) => {
           const { weightG, reps } = onSide(last, side);
-          const value = valueText(weightG, reps, app);
+          const value = valueText(weightG, reps, app, besideHelp);
           return side ? `${SIDE_NAMES[side][0]}\u00a0${value}` : value;
         })
         .join(", ");
@@ -2504,6 +2528,8 @@ function SetValue(props: {
         set.reps ?? hint?.reps ?? null,
         app,
       );
+  // "help" is smaller than the numbers, so last time still fits beside them.
+  const [size, afterHelp] = value.split(HELP);
   const before = last && lastText(last, timed !== null, app);
   // A planned row whose hint equals last time would say it twice (spec call 13).
   const showLast =
@@ -2549,7 +2575,15 @@ function SetValue(props: {
       )}
       <View style={[styles.underline, props.marked && styles.underlined]}>
         <Text role="value" style={(!own || props.waits) && styles.faintValue}>
-          {value}
+          {afterHelp === undefined ? (
+            value
+          ) : (
+            <>
+              {size}
+              <Text role="small">{HELP}</Text>
+              {afterHelp}
+            </>
+          )}
         </Text>
       </View>
       {props.ticked && <Icon name="check" size="caret" />}
@@ -2560,19 +2594,37 @@ function SetValue(props: {
       )}
       {showLast && (
         <Text role="small" style={styles.lastBeside}>
-          {props.when} {before}
+          {props.when}{" "}
+          {last && lastText(last, timed !== null, app, afterHelp !== undefined)}
         </Text>
       )}
     </Pressable>
   );
 }
 
-/** "80 × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on one line. */
-function valueText(weightG: number | null, reps: number | null, app: AppStore) {
+/**
+ * "80 × 8" or "20 help × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on
+ * one line. Beside a set (`besideHelp`), only a weight of the other kind says which it is.
+ */
+function valueText(
+  weightG: number | null,
+  reps: number | null,
+  app: AppStore,
+  besideHelp?: boolean,
+) {
   const w =
-    weightG === null ? "–" : String(gramsToUnit(weightG, app.weightUnit));
-  return `${w}\u00a0×\u00a0${reps ?? "–"}`;
+    weightG === null
+      ? "–"
+      : String(gramsToUnit(Math.abs(weightG), app.weightUnit));
+  const help = (weightG ?? 0) < 0;
+  const word =
+    besideHelp === undefined
+      ? help && HELP
+      : weightG && help !== besideHelp && (help ? HELP : "\u00a0added");
+  return `${w}${word || ""}\u00a0×\u00a0${reps ?? "–"}`;
 }
+
+const HELP = "\u00a0help";
 
 /**
  * The deck's number pad: the draft, its save, and the handle the screen uses
@@ -2588,6 +2640,8 @@ function useDeckPad(o: {
   reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
   onPadPhase(phase: PadPhase): void;
+  /** What was typed can't be saved, or didn't save, so the stored number is back. */
+  onDrop?(): void;
 }) {
   const { onPadPhase } = o;
   const [pad, setPad] = useState<PadState | null>(null);
@@ -2611,7 +2665,8 @@ function useDeckPad(o: {
     const save = o.save(pad.draft);
     saving.current = save;
     setIsSaving(true);
-    void save.then(() => {
+    void save.then((saved) => {
+      if (!saved) o.onDrop?.();
       if (saving.current !== save) return;
       saving.current = null;
       setIsSaving(false);
@@ -2630,6 +2685,7 @@ function useDeckPad(o: {
   /** Saves a typed value that's valid and drops one that isn't: the way out of one that can't be saved. */
   const closePad = () => {
     if (typed && draftValid) void confirmPad();
+    else if (typed) o.onDrop?.();
     setPad(null);
   };
   // Back closes the pad first, like a tap on the value it edits.
@@ -2748,6 +2804,8 @@ function Deck(props: {
   entry: EntryView;
   /** The set, with the numbers and the time of the side in the deck. */
   set: SetRow;
+  /** Whether its weight is help. Null for an exercise nothing can help with. */
+  help: Help | null;
   part: Part;
   /** Switches sides, or splits the set. */
   sides: ReactNode;
@@ -2764,7 +2822,7 @@ function Deck(props: {
   onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
-  const { app, set, part, hint, write, in3D, view } = props;
+  const { app, set, help, part, hint, write, in3D, view } = props;
   const { letGo } = view;
   // The next set gets a deck of its own.
   useEffect(() => letGo, [letGo]);
@@ -2793,7 +2851,10 @@ function Deck(props: {
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const done = set.completedAt !== null;
-  const shownWeight = weightG === null ? null : gramsToUnit(weightG, unit);
+  /** Help shows its size, and the pill beside it says that it's help. */
+  const sizeG = weightG === null || !help ? weightG : Math.abs(weightG);
+  const shownWeight = sizeG === null ? null : gramsToUnit(sizeG, unit);
+  const asStored = (grams: number) => signed(grams, help?.on ?? false);
 
   const press = (f: Field) => {
     const start = f === "weight" ? shownWeight : reps;
@@ -2832,12 +2893,13 @@ function Deck(props: {
     valid: (text) =>
       text !== "." &&
       (field === "weight"
-        ? Number(text) <= gramsToUnit(MAX_GRAMS, unit)
+        ? Number(text) <= gramsToUnit(help?.on ? MAX_HELP_G : MAX_GRAMS, unit)
         : Number.isInteger(Number(text)) && Number(text) <= MAX_REPS),
     reachesLastTime: (text) =>
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
     onPadPhase: props.onPadPhase,
+    ...(help && { onDrop: help.reset }),
   });
 
   async function setWeight(grams: number) {
@@ -2855,7 +2917,7 @@ function Deck(props: {
 
   const typed = (text: string) =>
     typedWeight(
-      unitToGrams(Number(text), unit),
+      asStored(unitToGrams(Number(text), unit)),
       storedG,
       hint?.weightG ?? null,
       unit,
@@ -2874,6 +2936,8 @@ function Deck(props: {
         ? "–"
         : String(value);
 
+  const typing = pad !== null && !pad.fresh && field === "weight";
+  const helps = help?.on === true && (typing || shownWeight !== 0);
   // With both always editable, a number stands out only while you type it.
   const selected = direct && !pad ? null : field;
   const opener = (
@@ -2935,7 +2999,7 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("weight")}
           accessibilityRole="button"
-          accessibilityLabel={`${ofSide}Weight ${shown("weight", shownWeight)} ${unit}`}
+          accessibilityLabel={`${ofSide}Weight ${shown("weight", shownWeight)} ${unit}${helps ? HELP : ""}`}
           accessibilityHint={
             direct || field === "weight"
               ? "Opens the number pad"
@@ -2956,7 +3020,19 @@ function Deck(props: {
             {shown("weight", shownWeight)}
           </Text>
         </Pressable>
-        <Text style={[styles.unit, small && styles.unitSmall]}>{unit}</Text>
+        {help ? (
+          <View style={!small && styles.pill}>
+            <HelpPill
+              on={help.on}
+              none={!helps}
+              unit={unit}
+              // A number you're typing saves with it, on Done.
+              onFlip={() => help.flip(typing ? null : weightG)}
+            />
+          </View>
+        ) : (
+          <Text style={[styles.unit, small && styles.unitSmall]}>{unit}</Text>
+        )}
         <Text style={[styles.times, small && styles.timesSmall]}>×</Text>
         <Pressable
           feedback="dim"
@@ -3028,13 +3104,17 @@ function Deck(props: {
           {!in3D && field === "weight" ? (
             <NumberStepper
               key={stepper}
-              valueGrams={storedG ?? 0}
+              valueGrams={help ? Math.abs(storedG ?? 0) : (storedG ?? 0)}
               equipment={props.equipment}
               unit={unit}
-              lastTimeGrams={hint?.weightG ?? null}
-              onChange={setLive}
+              lastTimeGrams={
+                help
+                  ? sizeAs(hint?.weightG ?? null, help.on)
+                  : (hint?.weightG ?? null)
+              }
+              onChange={(g) => setLive(asStored(g))}
               onOpenPad={() => press("weight")}
-              onCommit={(g) => void setWeight(g)}
+              onCommit={(g) => void setWeight(asStored(g))}
             />
           ) : (
             <RepStrip
@@ -3472,6 +3552,7 @@ const useStyles = themedStyles((c, dark) => ({
   fieldOn: { borderColor: c.primary },
   readoutText: { lineHeight: 84 },
   unit: { fontSize: 18, color: c.muted, paddingBottom: 14 },
+  pill: { paddingBottom: 10 },
   times: { fontSize: 28, color: c.muted, paddingBottom: 22 },
   bigCheck: {
     width: 64,

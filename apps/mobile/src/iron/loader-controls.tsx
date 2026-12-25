@@ -56,6 +56,7 @@ export function Controls({
   cycleBar,
   origin,
   exact,
+  help,
 }: {
   rig: Rig;
   box: LoaderBox;
@@ -79,6 +80,8 @@ export function Controls({
   cycleBar: () => void;
   origin: RefObject<{ x: number; y: number }>;
   exact: string;
+  /** The weight is help. */
+  help: boolean;
 }) {
   const styles = useStyles();
   // Taken off screen mid-drag: a plate still in hand goes back to the tray, and the shelf stops at a weight.
@@ -296,7 +299,7 @@ export function Controls({
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Weight"
-        accessibilityValue={{ text: `${exact} ${unit}` }}
+        accessibilityValue={{ text: `${exact} ${unit}${help ? " help" : ""}` }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(e) => {
           const a = e.nativeEvent.actionName;
@@ -344,7 +347,11 @@ export function Controls({
       )}
       {(rig.kind === "pick" || rig.kind === "stack") && (
         <View style={styles.steps}>
-          <Step icon="remove" label="Lighter" onPress={() => nudge(-1)} />
+          <Step
+            icon="remove"
+            label={help ? "Less help" : "Lighter"}
+            onPress={() => nudge(-1)}
+          />
           {rig.kind === "stack" && (
             <Step
               text={`+${addOn}`}
@@ -356,7 +363,11 @@ export function Controls({
               }}
             />
           )}
-          <Step icon="add" label="Heavier" onPress={() => nudge(1)} />
+          <Step
+            icon="add"
+            label={help ? "More help" : "Heavier"}
+            onPress={() => nudge(1)}
+          />
         </View>
       )}
     </>

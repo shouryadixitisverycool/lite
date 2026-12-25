@@ -17,6 +17,7 @@ import {
   PROTOCOL_VERSION,
   type PullCustomExercise,
   type PullResponse,
+  type PullWorkout,
   type PushRequest,
   type PushResponse,
   searchExercises,
@@ -138,7 +139,10 @@ function installFakeServer() {
   sockets.length = 0;
   const unhandled: string[] = [];
   const pushed: PushRequest["ops"] = [];
-  const state = { customExercises: [] as PullCustomExercise[] };
+  const state = {
+    customExercises: [] as PullCustomExercise[],
+    workouts: [] as PullWorkout[],
+  };
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
   const json = (status: number, body: unknown) => ({
@@ -162,6 +166,13 @@ function installFakeServer() {
         pushed.push(...req.ops);
         // Applies patches to rows the server holds, so the next pull doesn't undo them.
         for (const op of req.ops) {
+          if (op.entity === "set" && "fields" in op)
+            for (const { entries } of state.workouts)
+              for (const { sets } of entries)
+                Object.assign(
+                  sets.find((x) => x.id === op.id) ?? {},
+                  op.fields,
+                );
           if (op.entity !== "customExercise" || !("fields" in op)) continue;
           state.customExercises = state.customExercises.map((row) =>
             row.id === op.id
@@ -187,7 +198,7 @@ function installFakeServer() {
             },
           ],
           profile: null,
-          workouts: [],
+          workouts: state.workouts,
           customExercises: state.customExercises,
           routines: [],
           routineFolders: [],
@@ -467,8 +478,8 @@ describe("exercise picker and custom exercises", () => {
     );
 
     // Kind is chosen once; equipment and muscles are chips.
-    await fireEvent.press(button("Bodyweight Reps"));
-    expect(selected("Bodyweight Reps")).toBe(true);
+    await fireEvent.press(button("What you log: Bodyweight"));
+    expect(selected("What you log: Bodyweight")).toBe(true);
     await fireEvent.press(button("Bodyweight"));
     await fireEvent.press(button("Primary muscles: Hamstrings"));
     await fireEvent.press(button("Secondary muscles: Glutes"));
@@ -763,5 +774,165 @@ describe("exercise picker and custom exercises", () => {
     expect(
       await findButton("Nordic curl, custom exercise, Hamstrings, Bodyweight"),
     ).toBeTruthy();
+  });
+
+  it("puts the bodyweight kinds under one chip, as three pictures", async () => {
+    await startWorkout();
+    await openPicker();
+    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Exercise name"),
+      "Machine dip",
+    );
+    const card = (name: string) => screen.getByRole("radio", { name });
+    expect(screen.queryByRole("radio", { name: "Help" })).toBeNull();
+    await fireEvent.press(button("What you log: Bodyweight"));
+    expect(card("Just you").props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(card("Help"));
+    expect(card("Help").props.accessibilityState.checked).toBe(true);
+    // The chip stays on, and a second tap keeps your card.
+    expect(selected("What you log: Bodyweight")).toBe(true);
+    await fireEvent.press(button("What you log: Bodyweight"));
+    expect(card("Help").props.accessibilityState.checked).toBe(true);
+    await fireEvent.press(button("Save"));
+    await waitFor(() =>
+      expect(customRows()).toEqual([
+        expect.objectContaining({
+          name: "Machine dip",
+          kind: "assistedBodyweight",
+        }),
+      ]),
+    );
+
+    // Saved, so the other cards are off.
+    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Details for Machine dip"));
+    await fireEvent.press(await findButton("Edit"));
+    await screen.findByLabelText("Exercise name");
+    expect(card("Help").props.accessibilityState).toMatchObject({
+      checked: true,
+      disabled: false,
+    });
+    expect(card("Added").props.accessibilityState.disabled).toBe(true);
+  });
+
+  describe("old help that was typed as added weight", () => {
+    const BAND_ID = libraryExerciseId("Band_Assisted_Pull-Up");
+    const setId = (n: number): Uuid =>
+      `0193c8a1-0000-7000-8000-0000000001${String(n).padStart(2, "0")}`;
+    const at = (daysAgo: number) =>
+      new Date(NOW - daysAgo * 24 * 3_600_000).toISOString();
+    const workout = (n: number, kg: number): PullWorkout => ({
+      id: `0193c8a1-0000-7000-8000-0000000002${String(n).padStart(2, "0")}`,
+      ownerId: USER_ID,
+      updatedAt: at(n),
+      title: "Pull",
+      notes: null,
+      startedAt: at(n),
+      finishedAt: at(n),
+      routineId: null,
+      source: "app",
+      private: false,
+      reactions: [],
+      comments: [],
+      entries: [
+        {
+          id: `0193c8a1-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`,
+          exerciseId: BAND_ID,
+          position: 0,
+          supersetGroup: null,
+          restSeconds: null,
+          notes: null,
+          sets: [
+            {
+              id: setId(n),
+              position: 0,
+              type: "normal",
+              weightG: kg * 1000,
+              reps: 8,
+              durationS: null,
+              distanceM: null,
+              rpe: null,
+              completedAt: at(n),
+              prKinds: [],
+            },
+          ],
+        },
+      ],
+    });
+    const weights = () =>
+      mockSqliteDb
+        ?.prepare("SELECT weight_g FROM sets ORDER BY id")
+        .all()
+        .map((r) => (r as { weight_g: number }).weight_g);
+    const openExercise = async (...kg: number[]) => {
+      jest.useFakeTimers({ now: NOW });
+      net.state.workouts = kg.map((w, i) => workout(i + 1, w));
+      const router = await renderRouter("./src/app", {
+        initialUrl: `/exercises/${BAND_ID}`,
+      });
+      await screen.findByText("Band Assisted Pull-Up");
+      await waitFor(() => expect(weights()).toHaveLength(kg.length));
+      await act(() => jest.advanceTimersByTimeAsync(1_500));
+      return router;
+    };
+    const box = (name: string) => screen.getByRole("checkbox", { name });
+    const OF_20 = "20 kg × 8, becomes 20 kg\u00a0help × 8";
+    const OF_30 = "30 kg × 8, becomes 30 kg\u00a0help × 8";
+
+    it("changes only the sets you tick, and undoes it", async () => {
+      const router = await openExercise(30, 20);
+      await fireEvent.press(await findButton("Check"));
+      await waitFor(() =>
+        expect(router.getPathname()).toBe("/exercises/old-help"),
+      );
+      await screen.findByRole("checkbox", { name: OF_20 });
+      // Nothing is ticked for you, so there's nothing to save yet.
+      for (const name of [OF_20, OF_30])
+        expect(box(name).props.accessibilityState.checked).toBe(false);
+      expect(screen.queryByRole("button", { name: /^Change/ })).toBeNull();
+
+      await fireEvent.press(box(OF_20));
+      await fireEvent.press(button("Change 1 set to help"));
+      await screen.findByText("1 set changed");
+      expect(weights()).toEqual([30_000, -20_000]);
+      expect(screen.queryByRole("checkbox", { name: OF_20 })).toBeNull();
+      expect(box(OF_30)).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(3_000));
+      expect(net.pushed).toContainEqual(
+        expect.objectContaining({
+          entity: "set",
+          id: setId(2),
+          fields: expect.objectContaining({ weightG: -20_000 }),
+        }),
+      );
+
+      await fireEvent.press(button("Undo"));
+      await screen.findByRole("checkbox", { name: OF_20 });
+      expect(weights()).toEqual([30_000, 20_000]);
+    });
+
+    it("asks no more once you close it, and keeps a way back", async () => {
+      const router = await openExercise(20);
+      await fireEvent.press(await findButton("Don't ask again"));
+      const back = await findButton("Check old sets for help");
+      expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
+      expect(weights()).toEqual([20_000]);
+      await fireEvent.press(back);
+      await waitFor(() =>
+        expect(router.getPathname()).toBe("/exercises/old-help"),
+      );
+      await act(() => expoRouter.back());
+      await findButton("Check old sets for help");
+      expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
+    });
+
+    it("offers nothing when every set is help already", async () => {
+      await openExercise(-20);
+      expect(screen.queryByRole("button", { name: /^Check/ })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Don't ask again" }),
+      ).toBeNull();
+    });
   });
 });

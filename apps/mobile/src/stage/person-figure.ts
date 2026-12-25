@@ -1,10 +1,12 @@
 // Someone doing a lift, or standing with the muscles they worked lit up.
 import { type ExerciseItem, gramsToUnit, type WeightUnit } from "@lite/core";
 import { loadBar, rigFor } from "../iron/load";
+import { isAssisted } from "../workout/help";
 import type { FigureLoad, FigureSpec, Heat } from "./engine";
 import { figureLoad } from "./figure-load";
 import { bestSide, heatForExercise, yawFor } from "./heat";
 import {
+  helpedMove,
   type MoveName,
   moveFor,
   ownMoveFor,
@@ -45,8 +47,12 @@ export function doingSet(
   unit: WeightUnit,
 ): PersonFigure {
   const rig = rigFor(exercise.equipment, unit, exercise.kind);
-  const move = rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise);
-  const grams = Math.max(0, set.weightG ?? 0);
+  const grams = set.weightG ?? 0;
+  const move = helpedMove(
+    rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise),
+    rig,
+    grams,
+  );
   const still = { ...standing(heatForExercise(exercise)), setId: set.id };
   if (move === "idle") return still;
   return {
@@ -56,7 +62,9 @@ export function doingSet(
     tool: toolFor(rig),
     load: figureLoad({
       plates:
-        rig.kind === "bar" ? loadBar(gramsToUnit(grams, unit), rig).plates : [],
+        rig.kind === "bar" && grams > 0
+          ? loadBar(gramsToUnit(grams, unit), rig).plates
+          : [],
       unit,
       ez: rig.kind === "bar" && rig.ez === true,
       grams,
@@ -67,7 +75,9 @@ export function doingSet(
 /** Showing how an exercise goes, with a light weight. */
 export function showing(exercise: Exercise, unit: WeightUnit): PersonFigure {
   const rig = rigFor(exercise.equipment, unit, exercise.kind);
-  const move = shownMoveFor(exercise, rig);
+  const grams = isAssisted(exercise.kind) ? -20_000 : 10_000;
+  const shown = shownMoveFor(exercise, rig);
+  const move = shown && helpedMove(shown, rig, grams);
   const still = standing(heatForExercise(exercise));
   if (!move || move === "idle") return still;
   return {
@@ -79,7 +89,7 @@ export function showing(exercise: Exercise, unit: WeightUnit): PersonFigure {
       plates: rig.kind === "bar" ? [unit === "kg" ? 10 : 25] : [],
       unit,
       ez: rig.kind === "bar" && rig.ez === true,
-      grams: 10_000,
+      grams,
     }),
   };
 }

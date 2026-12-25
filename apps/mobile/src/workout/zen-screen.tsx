@@ -3,6 +3,7 @@
 // place of itself.
 import {
   type ExerciseItem,
+  formatWeight,
   gramsToUnit,
   type RestDirection,
   type RestTimer,
@@ -46,6 +47,8 @@ import {
 } from "@/ui/stepper-controller";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
+import { signed, sizeAs } from "./help";
+import { helpWords } from "./help-pill";
 import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
 import { isDone, isLogged, partKey } from "./parts";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
@@ -56,6 +59,7 @@ import {
   stopwatchState,
   timeLabel,
 } from "./stopwatch";
+import type { Help } from "./use-help";
 import {
   canLogInZen,
   holdLevel,
@@ -76,6 +80,8 @@ const SETTLE_MS = 500;
 const PIECE_MS = 30_000;
 /** Text here is large already, so the phone's text size grows it only this much. */
 const GROWS = 1.3;
+/** How much of its size a weight keeps beside the help pill. */
+const BESIDE_PILL = 0.78;
 
 export interface ZenProps {
   view: WorkoutView;
@@ -93,6 +99,8 @@ export interface ZenProps {
   keepRinging: boolean;
   stopwatch: Stopwatch | null;
   unit: WeightUnit;
+  /** Whether the weight is help. Both copies of the screen show this one. */
+  help: Help | null;
   kit: Kit;
   onLog(): void;
   onUndo(): void;
@@ -618,7 +626,7 @@ function planText({ next, exercise, hint, hintS, unit }: ZenProps) {
   const reps = next.set.reps ?? hint?.reps ?? null;
   return (
     [
-      weightG !== null && `${gramsToUnit(weightG, unit)} ${unit}`,
+      weightG !== null && formatWeight(weightG, unit),
       reps !== null && `× ${reps}`,
     ]
       .filter(Boolean)
@@ -786,7 +794,7 @@ function Timed(props: FaceProps & { set: SetRow }) {
 
 function Lift(props: FaceProps & { set: SetRow; id: string }) {
   const u = useSize();
-  const { set, hint, unit, exercise, filled, editing, onEdit } = props;
+  const { set, hint, unit, help, exercise, filled, editing, onEdit } = props;
   const weightG = set.weightG ?? hint?.weightG ?? null;
   const reps = set.reps ?? hint?.reps ?? null;
   // Push-ups have no weight to show, so the reps are the big number.
@@ -808,12 +816,17 @@ function Lift(props: FaceProps & { set: SetRow; id: string }) {
       {!repsOnly && (
         <Amount
           {...field("weight")}
-          grams={weightG}
+          grams={weightG === null || !help ? weightG : Math.abs(weightG)}
           unit={unit}
+          help={help}
           equipment={exercise?.equipment ?? null}
-          lastTimeGrams={hint?.weightG ?? null}
+          lastTimeGrams={
+            help
+              ? sizeAs(hint?.weightG ?? null, help.on)
+              : (hint?.weightG ?? null)
+          }
           step={stepSizes(exercise?.equipment ?? null, unit).small}
-          onSave={props.onWeight}
+          onSave={(g) => props.onWeight(signed(g, help?.on ?? false))}
         />
       )}
       <Amount
@@ -836,6 +849,7 @@ function Amount(props: {
   name: "weight" | "reps";
   grams: number | null;
   unit: WeightUnit;
+  help?: Help | null;
   equipment: string | null;
   lastTimeGrams: number | null;
   step: number;
@@ -848,7 +862,7 @@ function Amount(props: {
 }) {
   const styles = useStyles();
   const u = useSize();
-  const { name, unit, step, filled } = props;
+  const { name, unit, help, step, filled } = props;
   const stored = props.grams ?? 0;
   const [grams, setGrams] = useState(stored);
   const latest = useRef(props);
@@ -878,8 +892,27 @@ function Amount(props: {
   const text = weight ? value : `× ${value}`;
   const size =
     props.size ??
-    numberSize(weight ? value.padStart(2, "0") : text, weight) * u;
+    numberSize(weight ? value.padStart(2, "0") : text, weight) *
+      u *
+      (help ? BESIDE_PILL : 1);
   const ink = filled && styles.onAccent;
+  const none = !empty && grams === 0;
+  const words = help && helpWords(help.on, none);
+  const solid = help?.on === true && !none;
+  const unitText = weight && (
+    <Text
+      maxFontSizeMultiplier={1}
+      style={[
+        styles.strong,
+        help
+          ? { fontSize: 7 * u }
+          : { fontSize: 7 * u, marginLeft: 2 * u, marginBottom: size * 0.1 },
+        ink,
+      ]}
+    >
+      {unit}
+    </Text>
+  );
   const button = (by: number) => (
     <Pressable
       onPressIn={() => {
@@ -910,38 +943,60 @@ function Amount(props: {
   );
   return (
     <View>
-      <Pressable
-        haptic="tick"
-        feedback="dim"
-        // Help is a weight below 0, and the steps stop at 0. The normal screen can change it.
-        disabled={grams < 0}
-        onPress={props.onEdit}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: props.editing }}
-        accessibilityLabel={
-          empty
-            ? `No ${name} yet`
-            : weight
-              ? `Weight ${value} ${unit}`
-              : `Reps ${value}`
-        }
-        accessibilityHint={`Shows minus and plus for the ${name}`}
-        style={styles.amount}
-      >
-        <BigNumber text={text} size={size} filled={filled} />
-        {weight && (
-          <Text
-            maxFontSizeMultiplier={1}
+      <View style={styles.amount}>
+        <Pressable
+          haptic="tick"
+          feedback="dim"
+          onPress={props.onEdit}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: props.editing }}
+          accessibilityLabel={
+            empty
+              ? `No ${name} yet`
+              : weight
+                ? `Weight ${value} ${unit}${solid ? " help" : ""}`
+                : `Reps ${value}`
+          }
+          accessibilityHint={`Shows minus and plus for the ${name}`}
+          style={[styles.amount, styles.shrinks]}
+        >
+          <BigNumber text={text} size={size} filled={filled} />
+          {!help && unitText}
+        </Pressable>
+        {help && words && (
+          <Pressable
+            onPress={() => help.flip(empty ? null : signed(grams, help.on))}
+            accessibilityRole="button"
+            accessibilityLabel={words.accessibilityLabel}
+            accessibilityHint={words.accessibilityHint}
             style={[
-              styles.strong,
-              { fontSize: 7 * u, marginLeft: 2 * u, marginBottom: size * 0.1 },
-              ink,
+              styles.help,
+              { gap: u, paddingLeft: 2 * u, paddingBottom: size * 0.08 },
             ]}
           >
-            {unit}
-          </Text>
+            <View
+              style={[
+                { borderRadius: 2 * u, paddingHorizontal: 2.2 * u },
+                filled ? styles.outlineOnAccent : styles.outline,
+                solid && (filled ? styles.helpOnAccent : styles.helpOn),
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1}
+                style={[
+                  styles.strong,
+                  { fontSize: 5 * u },
+                  solid ? (filled ? styles.accentText : styles.onPrimary) : ink,
+                ]}
+              >
+                {words.text}
+              </Text>
+            </View>
+            {unitText}
+          </Pressable>
         )}
-      </Pressable>
+      </View>
       {props.editing && (
         <View style={[styles.tools, { gap: 2.4 * u, marginVertical: 2 * u }]}>
           {button(-step)}
@@ -991,6 +1046,11 @@ const useStyles = themedStyles((c) => ({
   tool: { flex: 1 },
   outline: { borderWidth: 1.5, borderColor: c.line },
   outlineOnAccent: { borderWidth: 1.5, borderColor: c.onAccent },
+  help: { minWidth: 48, minHeight: 48, justifyContent: "flex-end" },
+  helpOn: { backgroundColor: c.primary, borderColor: c.primary },
+  helpOnAccent: { backgroundColor: c.onAccent },
+  onPrimary: { color: c.onPrimary },
+  shrinks: { flexShrink: 1 },
   amount: {
     flexDirection: "row",
     alignItems: "flex-end",

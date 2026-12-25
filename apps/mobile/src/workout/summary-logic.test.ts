@@ -66,6 +66,7 @@ describe("records", () => {
       bestsOf(
         [lift(80_000, 8), lift(85_000, 1), lift(null, 12), time(72), time(65)],
         1,
+        false,
       ),
     ).toEqual({
       weight: 85_000,
@@ -76,6 +77,7 @@ describe("records", () => {
       distance: null,
       bothSidesVolume: 1_280_000,
       hasSplitSet: false,
+      helpedReps: [],
     });
   });
 
@@ -87,7 +89,7 @@ describe("records", () => {
       otherReps: 10,
       otherCompletedAt: "2026-12-20T10:01:00.000Z",
     };
-    expect(bestsOf([split], 1)).toMatchObject({
+    expect(bestsOf([split], 1, false)).toMatchObject({
       weight: 20_000,
       reps: 10,
       volume: 335_000,
@@ -97,9 +99,9 @@ describe("records", () => {
 
   it("counts both sides in volume only", () => {
     const sets = [lift(20_000, 10)];
-    const one = bestsOf(sets, 1);
+    const one = bestsOf(sets, 1, false);
     expect(one.volume).toBe(200_000);
-    expect(bestsOf(sets, 2)).toEqual({ ...one, volume: 400_000 });
+    expect(bestsOf(sets, 2, false)).toEqual({ ...one, volume: 400_000 });
   });
 
   it("gives one before/after row per record kind, in core's order", () => {
@@ -108,7 +110,7 @@ describe("records", () => {
       weight: 77_500,
       oneRm: 77_500 * 38,
     };
-    const after = bestsOf([lift(80_000, 8)], 1);
+    const after = bestsOf([lift(80_000, 8)], 1, false);
     expect(recordRows(["oneRm", "weight"], before, after, "kg")).toEqual([
       {
         kind: "weight",
@@ -131,7 +133,7 @@ describe("records", () => {
   });
 
   it("compares both sides in a volume row once a split set is involved", () => {
-    const even = (weightG: number) => bestsOf([lift(weightG, 8)], 1);
+    const even = (weightG: number) => bestsOf([lift(weightG, 8)], 1, false);
     const split = (weightG: number) =>
       bestsOf(
         [
@@ -144,6 +146,7 @@ describe("records", () => {
           },
         ],
         1,
+        false,
       );
     const row = (before: typeof even, after: typeof even) =>
       recordRows(["volume"], before(20_000), after(22_000), "kg")[0];
@@ -154,7 +157,7 @@ describe("records", () => {
 
   it("shows a time record as clock times with no unit", () => {
     const before = { ...emptyExercisePrBests(), duration: 45 };
-    const after = bestsOf([time(72)], 1);
+    const after = bestsOf([time(72)], 1, false);
     expect(recordRows(["duration"], before, after, "kg")).toEqual([
       {
         kind: "duration",

@@ -530,8 +530,14 @@ describe("routines, folders and the tab bar", () => {
   });
 
   /** Opens the app with the seeded folders and routines already on the server. */
-  async function openRoutines({ seeded = true } = {}) {
-    if (seeded) Object.assign(net.state, seededRows());
+  async function openRoutines({
+    seeded = true,
+    rows = seededRows(),
+  }: {
+    seeded?: boolean;
+    rows?: ReturnType<typeof seededRows>;
+  } = {}) {
+    if (seeded) Object.assign(net.state, rows);
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
     await findButton("Start empty workout");
@@ -1088,6 +1094,29 @@ describe("routines, folders and the tab bar", () => {
       [55000, 5],
       [70000, 5],
     ]);
+  });
+
+  it("plans help with the pill, and saves it below 0", async () => {
+    const BAND = "Band Assisted Pull-Up";
+    const rows = seededRows();
+    const push = rows.routines.find((r) => r.name === "Push");
+    const planned = push?.exercises[0];
+    if (!planned) throw new Error("no exercise");
+    planned.exerciseId = exerciseId(BAND);
+    const router = await openRoutines({ rows });
+    await fireEvent.press(button(/^Push, /));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
+    const weight = (n: number) =>
+      screen.getByLabelText(`${BAND} set ${n} weight in kg`);
+    await screen.findByLabelText("Routine name");
+    // The plan it came with is added weight, and stays that until you switch it.
+    await fireEvent.press(button(`${BAND} set 1, Added weight`));
+    await fireEvent.changeText(weight(1), "20");
+    expect(weight(1).props.value).toBe("20");
+    expect(button(`${BAND} set 1, Help`)).toBeTruthy();
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(routineRow("Push").exercises[0]?.sets[0]?.weightG).toBe(-20_000);
   });
 
   it("splits planned sets into left and right, saves both sides and joins them again", async () => {

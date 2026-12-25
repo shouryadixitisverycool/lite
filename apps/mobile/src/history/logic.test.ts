@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   availableMetrics,
+  axisLabel,
   formatMetric,
+  helpChange,
   layoutChart,
   metricValue,
   rangeChange,
@@ -247,6 +249,40 @@ describe("progress chart", () => {
     const plank = [point(1, { bestDurationS: 90 })];
     expect(availableMetrics(plank)).toEqual(["duration"]);
     expect(metricValue(point(1, { totalVolumeG: 0 }), "volume")).toBeNull();
+  });
+
+  it("charts help below zero, and reps beside it", () => {
+    const helped = [
+      point(1, { bestWeightG: -30_000, bestReps: 8 }),
+      point(2, { bestWeightG: 0, bestReps: 5 }),
+    ];
+    expect(availableMetrics(helped)).toEqual(["weight", "reps"]);
+    expect(helped.map((p) => metricValue(p, "weight"))).toEqual([-30_000, 0]);
+    // Never any help: a flat line at 0 says nothing.
+    expect(
+      availableMetrics([point(1, { bestWeightG: 0, bestReps: 5 })]),
+    ).toEqual(["reps"]);
+    const layout = layoutChart(
+      [
+        { timeMs: 0, value: -30_000 },
+        { timeMs: 1, value: 0 },
+      ],
+      200,
+      100,
+    );
+    expect(layout.max).toBe(0);
+    expect(layout.min).toBeLessThan(-30_000);
+    expect(layout.bestIndex).toBe(1);
+    expect(rangeChange([-30_000, -20_000])).toBeNull();
+    expect(helpChange([-30_000, -20_000], "kg")).toEqual({
+      text: "10 kg less help",
+      worse: false,
+    });
+    expect(helpChange([-20_000, null, -30_000], "kg")?.worse).toBe(true);
+    expect(helpChange([-20_000, 5_000], "kg")).toBeNull();
+    expect(formatMetric(-20_000, "weight", "kg")).toBe("20 kg\u00a0help");
+    expect(formatMetric(0, "weight", "kg")).toBe("No help");
+    expect(axisLabel(-20_000, "weight", "kg")).toBe("20 kg");
   });
 
   it("formats each metric in the viewer's unit", () => {

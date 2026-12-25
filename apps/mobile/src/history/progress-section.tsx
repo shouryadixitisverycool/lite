@@ -1,7 +1,8 @@
-import type {
-  ExerciseProgressRange,
-  ExerciseProgressResult,
-  WeightUnit,
+import {
+  type ExerciseProgressRange,
+  type ExerciseProgressResult,
+  formatWeight,
+  type WeightUnit,
 } from "@lite/core";
 import { useState } from "react";
 import { View } from "react-native";
@@ -71,10 +72,14 @@ export function ExerciseProgress({
   const metrics = availableMetrics(points);
   const metric =
     picked !== null && metrics.includes(picked) ? picked : metrics[0];
-  const weighted = summary.bestOneRmG !== null || summary.bestWeightG !== null;
+  const best = summary.bestWeightG;
+  const weighted = summary.bestOneRmG !== null || (best !== null && best > 0);
+  const helped = !weighted && best !== null;
   // With a weight or a distance, a longer time isn't a better one.
   const bestTimeS =
-    !weighted && summary.bestDistanceM === null ? summary.bestDurationS : null;
+    !weighted && !helped && summary.bestDistanceM === null
+      ? summary.bestDurationS
+      : null;
   const cards = [
     ...(weighted
       ? [
@@ -84,7 +89,7 @@ export function ExerciseProgress({
           },
           {
             label: "Best weight",
-            value: weightOrDash(summary.bestWeightG, unit),
+            value: weightOrDash(best, unit),
           },
           {
             label: "Best set volume",
@@ -92,6 +97,14 @@ export function ExerciseProgress({
               summary.bestSetVolumeG !== null
                 ? compactVolume(summary.bestSetVolumeG, unit)
                 : "–",
+          },
+        ]
+      : []),
+    ...(helped
+      ? [
+          {
+            label: "Least help",
+            value: best < 0 ? formatWeight(-best, unit) : "None",
           },
         ]
       : []),

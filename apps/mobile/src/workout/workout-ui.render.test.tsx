@@ -2312,6 +2312,135 @@ describe("active workout", () => {
     expect(heavy()).toEqual({ weight_g: 15_000 });
   });
 
+  describe("help from a band or a machine", () => {
+    const BAND = "Band Assisted Pull-Up";
+    /** Today's open workout has three empty sets of an assisted lift. */
+    const openHelped = async (name = BAND) => {
+      const today = active();
+      const entry = today.entries[0];
+      if (!entry) throw new Error("no entry");
+      entry.exerciseId = exerciseId(name);
+      entry.sets = [SET_DONE, SET_HEAVY, SET_EMPTY].map((id, i) =>
+        set(id, i, null, null, null),
+      );
+      today.entries = [entry];
+      net.server.workouts = [today];
+      await open(/ 0 of 3 sets/);
+    };
+    const stored = (id: Uuid) =>
+      row(
+        "SELECT weight_g, reps, pr_kinds_json AS pr_kinds FROM sets WHERE id = ?",
+        id,
+      );
+    const type = async (field: RegExp, keys: string) => {
+      await press(field);
+      for (const key of [...keys, "Done"]) await press(key);
+    };
+    const log = async (kg: string, reps: string) => {
+      await type(/^Weight /, kg);
+      await type(/^Reps /, reps);
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "This set done" }),
+      );
+      await act(() => jest.advanceTimersByTimeAsync(1_000));
+    };
+
+    it("stores a typed 20 as help, so 30 after it is no record and 15 is", async () => {
+      await openHelped();
+      await log("20", "8");
+      await log("30", "8");
+      await log("15", "8");
+      expect([SET_DONE, SET_HEAVY, SET_EMPTY].map(stored)).toEqual([
+        { weight_g: -20_000, reps: 8, pr_kinds: "[]" },
+        { weight_g: -30_000, reps: 8, pr_kinds: "[]" },
+        { weight_g: -15_000, reps: 8, pr_kinds: '["weight"]' },
+      ]);
+    });
+
+    it("switches between help and added weight with the pill", async () => {
+      await openHelped();
+      await type(/^Weight /, "20");
+      expect(stored(SET_DONE)).toMatchObject({ weight_g: -20_000 });
+      const played = recordHaptics();
+      await press("Help");
+      await screen.findByRole("button", { name: "Added weight" });
+      await waitFor(() =>
+        expect(stored(SET_DONE)).toMatchObject({ weight_g: 20_000 }),
+      );
+      expect(played).toHaveLength(1);
+      await press("Added weight");
+      await waitFor(() =>
+        expect(stored(SET_DONE)).toMatchObject({ weight_g: -20_000 }),
+      );
+      await type(/^Weight /, "0");
+      expect(
+        await screen.findByRole("button", { name: "No help" }),
+      ).toBeTruthy();
+      expect(stored(SET_DONE)).toMatchObject({ weight_g: 0 });
+    });
+
+    it("has no pill on other lifts", async () => {
+      await open();
+      for (const name of ["Help", "No help", "Added weight"])
+        expect(screen.queryByRole("button", { name })).toBeNull();
+    });
+
+    it("says help once beside last time's, and added weight when that was different", async () => {
+      const before = lastWeek();
+      const past = before.entries[0];
+      if (!past) throw new Error("no entry");
+      past.exerciseId = exerciseId(BAND);
+      past.sets = past.sets.slice(0, 2);
+      Object.assign(past.sets[0] ?? {}, { weightG: -25_000, reps: 8 });
+      Object.assign(past.sets[1] ?? {}, { weightG: 25_000, reps: 8 });
+      const today = active();
+      const entry = today.entries[0];
+      if (!entry) throw new Error("no entry");
+      entry.exerciseId = exerciseId(BAND);
+      entry.sets = [
+        set(SET_DONE, 0, -20, 8, 5),
+        set(SET_HEAVY, 1, -20, 8, 4),
+        set(SET_EMPTY, 2, null, null, null),
+      ];
+      today.entries = [entry];
+      net.server.workouts = [before, today];
+      await open(/ 2 of 3 sets/);
+      expect(
+        screen.getByRole("button", {
+          name: /^Set 1, 20\u00a0help\u00a0×\u00a08/,
+        }),
+      ).toBeTruthy();
+      expect(screen.getByText(/^\w+ 25\u00a0×\u00a08$/)).toBeTruthy();
+      expect(
+        screen.getByText(/^\w+ 25\u00a0added\u00a0×\u00a08$/),
+      ).toBeTruthy();
+    });
+
+    it("keeps help in Zen", async () => {
+      mockKvStore.set("zen", JSON.stringify({ started: true }));
+      await openHelped();
+      await type(/^Weight /, "20");
+      await type(/^Reps /, "8");
+      await press("Zen mode");
+      await screen.findByRole("button", { name: "Leave Zen" });
+      expect(
+        screen.getByRole("button", { name: "Weight 20 kg help" }),
+      ).toBeTruthy();
+      await press("Help");
+      await waitFor(() =>
+        expect(stored(SET_DONE)).toMatchObject({ weight_g: 20_000 }),
+      );
+      await press("Added weight");
+      await waitFor(() =>
+        expect(stored(SET_DONE)).toMatchObject({ weight_g: -20_000 }),
+      );
+      await press("Done");
+      await waitFor(() =>
+        expect(stored(SET_DONE)).toMatchObject({ weight_g: -20_000, reps: 8 }),
+      );
+    });
+  });
+
   const inView = () =>
     screen.queryByRole("button", { name: "Show more controls" })
       ? "one row"

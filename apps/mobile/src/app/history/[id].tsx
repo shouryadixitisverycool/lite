@@ -334,7 +334,7 @@ export default function SelfWorkoutScreen() {
     const rows = recordRows(
       kinds,
       before,
-      { ...bestsOf(counted, e.effectiveSides), hasSplitSet },
+      { ...bestsOf(counted, e.effectiveSides, e.assisted), hasSplitSet },
       unit,
     );
     return rows.length > 0 ? [{ entry: e, rows }] : [];

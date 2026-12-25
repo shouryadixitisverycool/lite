@@ -2,6 +2,8 @@
 // doing what, and the stage springs from wherever things are now to that, so
 // moving between screens is the same bodies walking to new places. Every value
 // can be redirected halfway.
+
+import { bandPath } from "./band";
 import {
   BONE,
   BONES,
@@ -52,6 +54,8 @@ export interface FigureLoad {
   heavy: number;
   /** A kettlebell's. */
   color: string;
+  /** The colour of the band that helps. */
+  band?: string;
 }
 
 export interface FigureSpec {
@@ -981,7 +985,7 @@ export class StageEngine implements Layer {
     w: Mat4,
     rig: Rig,
     shadowAt: number | null,
-    { tool, load = LIGHT }: FigureSpec,
+    { tool, load = LIGHT, person }: FigureSpec,
   ) {
     const ink = this.colors.ink;
     const wall = this.colors.wall;
@@ -1137,7 +1141,11 @@ export class StageEngine implements Layer {
         for (const z of [-0.36, 0.36])
           box([x, h[1] / 2, z], [0.03, h[1], 0.03], steel);
       }
-    if (prop === "high") rod([0, 2.09, 0.03], 0.016, 1.3, steel);
+    if (prop === "high" || prop === "band")
+      rod([0, 2.09, 0.03], 0.016, 1.3, steel);
+    if (prop === "band")
+      for (const [a, b] of bandPath(rig, person.figure))
+        slant(a, b, 0.009, hex(load.band ?? "#1F8A4C"));
     if (prop === "dumbbells" || prop === "benchDumbbells")
       for (const [h, along] of [
         [handL, gripL],
