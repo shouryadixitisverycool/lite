@@ -1,16 +1,17 @@
 import type { Uuid } from "@lite/core";
 import type { AccountDevice, PushSettings, Session } from "@/account/client";
 import type { AppStore } from "@/data/app-store";
+import { DEMO } from "@/demo";
 import type { AccountApi } from "./account-api";
 
-// Dev-only stand-ins for the web preview (`?preview=1`, see apps/mobile/README.md),
+// Stand-ins for the web preview and the browser demo (`?preview=1`, see apps/mobile/README.md),
 // which has no server. They let Settings and the Hevy import render with data
 // for PR screenshots. `&settings=errors` also seeds sync errors.
 
 const PREVIEW_TOKEN = "web-preview-token";
 
 const isPreview = (session: Session) =>
-  __DEV__ && session.token === PREVIEW_TOKEN;
+  (__DEV__ || DEMO) && session.token === PREVIEW_TOKEN;
 
 const settingsMode = () =>
   typeof window === "undefined"

@@ -19,7 +19,7 @@ import {
 } from "react";
 import { Alert, AppState, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getPushSettings, type Session, setPushToken } from "@/account/client";
+import { type Session, setPushToken } from "@/account/client";
 import {
   clearSession,
   loadSession,
@@ -28,6 +28,7 @@ import {
   setLocalDataOwner,
   usedInvite,
 } from "@/account/session-store";
+import { DEMO } from "@/demo";
 import { type ParsedSignupInvite, serverLabel } from "@/friends/invite-link";
 import { keepUnposted, loadUnposted } from "@/friends/unposted";
 import { forgetBars, loadGym } from "@/iron/gym";
@@ -39,15 +40,18 @@ import {
   type PushRegistration,
 } from "@/push/registration";
 import { usePushRegistration } from "@/push/use-registration";
+import { accountApi } from "@/settings/account-api";
 import {
   cycleChangedRows,
   type SyncLoop,
   startSync,
   updateBanner,
 } from "@/sync/sync-loop";
+import { useAppearance } from "@/ui/appearance";
+import { NavigationBar } from "@/ui/navigation-bar";
 import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
 import { NO_RESTS, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
@@ -135,7 +139,7 @@ async function openAppStore(
   const push = createPushRegistration({
     native: PushNative,
     deviceId: session.deviceId,
-    getSettings: () => getPushSettings(auth),
+    getSettings: () => accountApi(session).getPushSettings(),
     sendToken: (pushToken) => setPushToken({ ...auth, pushToken }),
   });
   return {
@@ -153,6 +157,10 @@ async function openAppStore(
 }
 
 const AppStoreContext = createContext<AppStore | null>(null);
+const BannerShown = createContext(false);
+
+/** True while the sync banner sits under the screens, where it carries the bottom inset for anything floating over them. */
+export const useBannerShown = () => use(BannerShown);
 
 /**
  * Opens the local database and the saved session at launch. With no session it
@@ -341,6 +349,7 @@ export function AppStoreProvider({
   );
   if (error) return <Text>Couldn't open the database: {error}</Text>;
   if (!local || session === undefined) return null;
+  if (DEMO && !session) return null; // It has no sign-in.
   if (!session || resumeProfile)
     return (
       <Onboarding
@@ -357,7 +366,7 @@ export function AppStoreProvider({
   if (!value) return null;
   return (
     <AppStoreContext value={value}>
-      {children}
+      <BannerShown value={banner?.app === app}>{children}</BannerShown>
       {banner?.app === app && <SyncBanner text={banner.text} />}
       {footer}
     </AppStoreContext>
@@ -379,15 +388,19 @@ async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
 }
 
 function SyncBanner({ text }: { text: string }) {
+  const c = useColors();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  // Above the tab bar, the bar keeps clear of the home indicator instead.
-  const bottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  // Above the docked tab bar, that bar keeps clear of the home indicator instead.
+  const { nav } = useAppearance();
+  const docked = tabForPath(usePathname()) !== null && nav === "material";
+  const bottom = docked ? 0 : insets.bottom;
   return (
     <View
       style={[styles.banner, { paddingBottom: 12 + bottom }]}
       accessibilityRole="alert"
     >
+      <NavigationBar color={c.secondary} layer="sync banner" />
       <Text style={styles.bannerText}>{text}</Text>
     </View>
   );

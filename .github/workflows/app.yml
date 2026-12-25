@@ -1,7 +1,7 @@
 name: app
 
 # Lint, typecheck and tests for the pnpm workspace (apps/mobile and
-# packages/core). The three jobs run in parallel. The core speed budgets run
+# packages/core). The jobs run in parallel. The core speed budgets run
 # in bench.yml, only when packages/core changes.
 
 on:
@@ -78,20 +78,41 @@ jobs:
       - name: Test
         run: pnpm -r --parallel --if-present test
 
+  # Each shard runs a quarter of workout-ui's tests plus its share of the other
+  # files. apps/mobile/jest/shard.cjs decides which.
   render:
-    name: render tests
+    name: render tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      # Jest's transformed sources. Jest keys each one by content and by its
+      # whole config, so an old entry only costs time, but one from another
+      # config is useless. Pushes to main save a fresh entry; pull requests
+      # restore the newest and only save when nothing matched. Each shard has
+      # its own, because each transforms different test files.
+      - name: Restore Jest cache
+        id: jest-cache
+        uses: actions/cache/restore@v6
         with:
           path: apps/mobile/.jest-cache
-          key: jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}
-          restore-keys: jest-${{ runner.os }}-
+          key: jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('apps/mobile/jest.config.cjs') }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/mobile/src/**', 'packages/core/src/**') }}
+          restore-keys: |
+            jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('apps/mobile/jest.config.cjs') }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            jest-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('apps/mobile/jest.config.cjs') }}-
       - uses: ./.github/actions/pnpm-install
       - name: Render tests
-        run: pnpm test:render
         env:
-          # The workout screen's tests need more than Node's default 4 GB heap.
-          NODE_OPTIONS: --max-old-space-size=8192
+          SHARD: ${{ matrix.shard }}
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm --filter @lite/mobile exec jest --shard="$SHARD/4" --maxWorkers=3
+      - name: Save Jest cache
+        if: steps.jest-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.jest-cache.outputs.cache-matched-key == '')
+        uses: actions/cache/save@v6
+        with:
+          path: apps/mobile/.jest-cache
+          key: ${{ steps.jest-cache.outputs.cache-primary-key }}

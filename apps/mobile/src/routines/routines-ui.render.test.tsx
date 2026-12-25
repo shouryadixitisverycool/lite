@@ -38,12 +38,14 @@ import {
   type AppStateStatus,
   Dimensions,
   Keyboard,
+  ScrollView,
   StyleSheet,
   TextInput,
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
-import { scrollTo } from "react-native-reanimated";
+import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
+import { themeFaults } from "@/ui/theme-check";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -78,6 +80,10 @@ jest.mock("expo-sqlite", () => ({
 jest.mock("expo-sqlite/kv-store", () => ({
   __esModule: true,
   default: {
+    getItemSync: (key: string) => mockKvStore.get(key) ?? null,
+    setItemSync: (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    },
     getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
     setItem: jest.fn(async (key: string, value: string) => {
       mockKvStore.set(key, value);
@@ -98,6 +104,10 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(async (key: string) => {
     mockSecureStore.delete(key);
   }),
+}));
+
+jest.mock("@/ui/system-colors", () => ({
+  readSystemColors: () => require("@/ui/wallpaper-colors").WALLPAPER,
 }));
 
 jest.mock("expo-crypto", () => ({
@@ -1103,6 +1113,8 @@ describe("routines, folders and the tab bar", () => {
     expect(field(2, "left weight in kg").props.value).toBe("22.5");
     await fireEvent.changeText(field(2, "right weight in kg"), "20");
     await fireEvent.changeText(field(2, "right reps"), "9");
+    await fireEvent(field(2, "right reps"), "focus");
+    expect(await themeFaults()).toEqual([]);
     await save();
     expect(rightSides("Push")).toEqual([
       {
@@ -1360,6 +1372,21 @@ describe("routines, folders and the tab bar", () => {
   const moves = () =>
     net.pushed.filter((op) => op.entity === "routine" && op.kind !== "delete");
 
+  it("keeps drag sections and cards unflattened so Android doesn't cancel the touch at pick-up", async () => {
+    await openRoutines();
+    type Host = ReturnType<typeof screen.getByTestId>;
+    const section = screen.getByTestId(`section-${PPL}`);
+    const unfiled = screen.getByTestId("section-unfiled");
+    const outerCard = screen.getByTestId(`card-${PUSH}`);
+    const detector = outerCard.children[0] as Host;
+    const innerCard = detector.children[0] as Host;
+    expect(detector.props.handlerTags).toBeDefined();
+    expect(section.props.collapsable).toBe(false);
+    expect(unfiled.props.collapsable).toBe(false);
+    expect(outerCard.props.collapsable).toBe(false);
+    expect(innerCard.props.collapsable).toBe(false);
+  });
+
   it("drags a routine into a folder, and out to My routines", async () => {
     await openRoutines();
     await layOut();
@@ -1383,6 +1410,21 @@ describe("routines, folders and the tab bar", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  const spyScrollTo = () =>
+    jest
+      .spyOn(
+        ScrollView.prototype as unknown as {
+          scrollTo: (opts?: { y?: number; animated?: boolean }) => void;
+        },
+        "scrollTo",
+      )
+      .mockImplementation(() => {});
+  const scrollOffsets = (
+    spy: jest.SpiedFunction<
+      (opts?: { y?: number; animated?: boolean }) => void
+    >,
+  ) => spy.mock.calls.map((call) => call[0]?.y ?? 0);
+
   it("scrolls the list while the card is held near an edge", async () => {
     await openRoutines();
     await layOut();
@@ -1392,7 +1434,7 @@ describe("routines, folders and the tab bar", () => {
       358,
       1_000,
     );
-    const scrolled = jest.mocked(scrollTo);
+    const scrolled = spyScrollTo();
     const finger = await pickUpPush();
     await finger.to(300);
     scrolled.mockClear();
@@ -1401,12 +1443,12 @@ describe("routines, folders and the tab bar", () => {
     await finger.to(590);
     expect(screen.getByText("Move to My routines")).toBeTruthy();
     await frames(300);
-    const offsets = scrolled.mock.calls.map((call) => call[2]);
+    const offsets = scrollOffsets(scrolled);
     expect(offsets.length).toBeGreaterThan(3);
     expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
     // It stops at the end of the content.
     await frames(2_000);
-    expect(scrolled.mock.calls.at(-1)?.[2]).toBe(400);
+    expect(scrollOffsets(scrolled).at(-1)).toBe(400);
     // The target is what's under the finger now, before any scroll event says so.
     expect(screen.queryByText(/^Move to/)).toBeNull();
     // It stays right when the finger leaves the edge: 240 down is 640 in the content.
@@ -1418,6 +1460,38 @@ describe("routines, folders and the tab bar", () => {
     expect(scrolled).not.toHaveBeenCalled();
   });
 
+  it("treats the top of the One UI bar as the end of the list", async () => {
+    await openRoutines();
+    await act(async () => changeAppearance({ nav: "one-ui" }));
+    try {
+      await layOut();
+      await fireEvent(
+        screen.getByTestId("routine-list"),
+        "contentSizeChange",
+        358,
+        1_000,
+      );
+      const scrolled = spyScrollTo();
+      const finger = await pickUpPush();
+      scrolled.mockClear();
+      // The bar covers the last 76 of 600. Scrolling starts 88 above it.
+      await finger.to(430);
+      await frames(300);
+      expect(scrolled).not.toHaveBeenCalled();
+      await finger.to(480);
+      await frames(300);
+      expect(scrolled.mock.calls.length).toBeGreaterThan(3);
+      expect(screen.getByText(/^Move to/)).toBeTruthy();
+      // Behind the bar there's nowhere to drop.
+      await finger.to(560);
+      expect(screen.queryByText(/^Move to/)).toBeNull();
+      await finger.drop();
+      expect(moves()).toHaveLength(0);
+    } finally {
+      await act(async () => changeAppearance({ nav: "material" }));
+    }
+  });
+
   it("scrolls the next drag from where the list is, not where the last drag left it", async () => {
     await openRoutines();
     await layOut();
@@ -1427,14 +1501,14 @@ describe("routines, folders and the tab bar", () => {
       358,
       1_000,
     );
-    const scrolled = jest.mocked(scrollTo);
+    const scrolled = spyScrollTo();
     await fireEvent(screen.getByTestId("section-unfiled"), "layout", {
       nativeEvent: { layout: { x: 0, y: 500, width: 358, height: 500 } },
     });
     let finger = await pickUpPush();
     await finger.to(590);
     await frames(2_000);
-    expect(scrolled.mock.calls.at(-1)?.[2]).toBe(400);
+    expect(scrollOffsets(scrolled).at(-1)).toBe(400);
     await finger.drop();
     expect(routineRow("Push").folder_id).toBeNull();
 
@@ -1443,7 +1517,7 @@ describe("routines, folders and the tab bar", () => {
     scrolled.mockClear();
     finger = await pickUpPush();
     await finger.to(590);
-    expect(scrolled.mock.calls[0]?.[2]).toBeLessThan(50);
+    expect(scrollOffsets(scrolled)[0]).toBeLessThan(50);
     await finger.cancel();
   });
 

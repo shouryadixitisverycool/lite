@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { DEMO } from "@/demo";
 import {
   DevicesSection,
   ServerSection,
@@ -17,12 +18,14 @@ import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
 import { ZenSection } from "@/settings/zen-section";
+import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
-/** Profile, the rest timer, sync status and errors, the Hevy import, the server, devices and sign-out. */
+/** Profile, appearance, the rest timer, sync status and errors, the Hevy import, the server, devices and sign-out. */
 export default function SettingsScreen() {
   const styles = useStyles();
   const c = useColors();
+  const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
   // The workout header's "the server rejected a change" opens the refused list.
@@ -43,7 +46,10 @@ export default function SettingsScreen() {
   return (
     <ScrollView
       style={styles.flex}
-      contentContainerStyle={styles.screen}
+      contentContainerStyle={[
+        styles.screen,
+        room > 0 && { paddingBottom: room },
+      ]}
       keyboardShouldPersistTaps="handled"
     >
       <Stack.Screen options={{ title: "Settings" }} />
@@ -76,6 +82,13 @@ export default function SettingsScreen() {
             saved={diag.profile?.privateByDefault ?? false}
             onSaved={refresh}
           />
+          <Section title="Appearance">
+            <Row
+              title="Themes and navigation"
+              chevron
+              onPress={() => router.push("/settings/appearance")}
+            />
+          </Section>
           <RestSection />
           <ZenSection />
           <Section title="Gym">
@@ -85,12 +98,17 @@ export default function SettingsScreen() {
               onPress={() => router.push("/settings/gym")}
             />
           </Section>
-          <SyncSection
-            diag={diag}
-            refresh={refresh}
-            openErrors={errors === "1"}
-          />
-          <NotificationsSection />
+          {/* The demo has no server or account. */}
+          {!DEMO && (
+            <>
+              <SyncSection
+                diag={diag}
+                refresh={refresh}
+                openErrors={errors === "1"}
+              />
+              <NotificationsSection />
+            </>
+          )}
           <Section title="Data">
             <Row
               title="Import from Hevy (CSV)"
@@ -113,9 +131,13 @@ export default function SettingsScreen() {
               </>
             )}
           </Section>
-          <ServerSection />
-          <DevicesSection />
-          <SignOutSection pending={diag.pendingOutboxCount} />
+          {!DEMO && (
+            <>
+              <ServerSection />
+              <DevicesSection />
+              <SignOutSection pending={diag.pendingOutboxCount} />
+            </>
+          )}
         </>
       )}
     </ScrollView>

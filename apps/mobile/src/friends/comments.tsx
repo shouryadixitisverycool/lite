@@ -22,9 +22,10 @@ import { notify } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
 import { Avatar } from "./components";
 import { agoShort } from "./logic";
@@ -206,6 +207,7 @@ export function CommentBar({
   onPost: (id: Uuid) => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const insets = useSafeAreaInsets();
   const [text, setText] = useState("");
@@ -261,6 +263,7 @@ export function CommentBar({
         { paddingBottom: 10 + (keyboardUp ? 0 : insets.bottom) },
       ]}
     >
+      <ScreenNavigationBar color={c.surface} />
       {length >= COUNT_FROM && (
         <Text
           role="small"

@@ -7,6 +7,7 @@ import { stage as iron, type NodeSpec } from "@/iron/stage";
 import { useColorScheme } from "@/ui/color-scheme";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { useColors } from "@/ui/theme";
+import { isBodyBinaryLoaded } from "./body";
 import { Director } from "./director";
 import { people, type Scene } from "./engine";
 import { GlCanvas } from "./gl-canvas";
@@ -87,9 +88,10 @@ export function StageBox({
   const enter = useRef(true);
   const person = !!scene;
   // The 3D gets to the screen later than the labels do. When you and the weight
-  // take each other's place, a cover hides the old one until the new one is there.
+  // take each other's place, or on the first visit before body.bin finishes
+  // loading, a cover hides the canvas until the new frame is on screen.
   const [last, setLast] = useState(person);
-  const [covered, setCovered] = useState(false);
+  const [covered, setCovered] = useState(() => person && !isBodyBinaryLoaded());
   if (last !== person) {
     setLast(person);
     setCovered(true);

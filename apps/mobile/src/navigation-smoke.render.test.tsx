@@ -26,6 +26,7 @@ import {
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, Linking, TextInput } from "react-native";
 import { redirectSystemPath } from "@/app/+native-intent";
+import { PALETTES } from "@/ui/palettes";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -38,6 +39,8 @@ const mockRestNotification = {
   exactAlarmsOff: jest.fn(() => false),
   setQuiet: jest.fn(),
 };
+
+const mockPaint = jest.fn();
 
 let mockSqliteDb: DatabaseSync | null = null;
 
@@ -112,7 +115,9 @@ jest.mock("expo", () => {
     requireOptionalNativeModule: jest.fn((moduleName: string) =>
       moduleName === "RestNotification"
         ? mockRestNotification
-        : actual.requireOptionalNativeModule(moduleName),
+        : moduleName === "NavigationBar"
+          ? { paint: mockPaint }
+          : actual.requireOptionalNativeModule(moduleName),
     ),
   };
 });
@@ -328,6 +333,11 @@ describe("navigation render smoke test", () => {
       name: "Get started",
     });
     expect(screen.getByText("Log every set.")).toBeTruthy();
+    // The path is already a tab's, but there's no tab bar behind Android's buttons yet.
+    expect(mockPaint).toHaveBeenLastCalledWith(
+      PALETTES.lite.light.background,
+      true,
+    );
     await fireEvent.press(getStarted);
 
     // 2. Onboarding account creation form.

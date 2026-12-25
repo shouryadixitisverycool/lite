@@ -30,21 +30,33 @@ Every app in the research shows the same row: last time's values greyed out, and
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). Warm-ups compare with warm-ups, and working sets with working sets (`lastFor`). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1). The outline sits over the row, 4 clear of the set number's box and the check box, so selecting a set moves nothing. The check box is 40 and its touch area 48.
 - After a set, the deck goes to the first unlogged set of the same exercise. After an exercise's last set, it goes to the next exercise below with unlogged sets, and from the bottom back up to the first one you skipped. Reopening the workout goes on from the set you logged last. Tapping an exercise or a set opens that one, and a tap on a set holds until you log it. An open exercise stays open when you move it, untick or delete a logged set in it, or another phone logs a set elsewhere. With every set logged, the deck stays where it is (`deckTarget`).
-- A logged set's check is orange. See "Orange and ink" for what else is.
-- A logged set that set a record shows a PR mark: a small orange square with an up arrow. Only a logged set can carry it.
+- A logged set's check is the accent colour. See "Accent and ink" for what else is.
+- A logged set that set a record shows a PR mark: a small accent square with an up arrow. Only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
-## Orange and ink
+## Accent and ink
 
-Orange (`accent` in `theme.tsx`) means training: work you did, how far along you are, and the button that moves you on. `ink`, black in light mode and white in dark, means a choice or a control.
+The theme's `accent` (`palettes.ts`) means training: work you did, how far along you are, and the button that moves you on. In Lite, the default theme, it's orange. `ink`, near black in light mode and near white in dark, means a choice or a control. Each theme changes the colours and none of the jobs.
 
-- Orange: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the selected tab.
-- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, and the plates on the flat bar.
-- 3D equipment and people have their real colours: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. Buttons and text on top of it are still ink and orange.
-- Never make text or a thin icon orange. On the light background its contrast is about 2.6 to 1. Text and icons on orange use `onAccent`. The one exception is the large label on Zen's main button, orange on `onAccent`.
+- Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the docked bar's selected tab. The floating bar's button is accent too.
+- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
+- 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
+- Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - Errors stay red.
-- Two orange buttons never sit side by side. On Routines the cards' Start buttons are orange, so New routine is a secondary button.
+- Two accent buttons never sit side by side. On Routines the cards' Start buttons are accent, so New routine is a secondary button.
+- `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
+
+## Navigation bar
+
+Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
+
+- **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
+- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, as with Material.
+
+A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
+
+Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's deck and the accent in Zen. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
 ## Split sets
 
@@ -55,7 +67,7 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - Timed and distance sets and drops stay even.
 - Splitting the first set of a ×1 exercise makes it ×2 (`sidesAfterFirstSplit` in `core`). Joining the last one again brings ×1 back, unless you picked a count yourself in between.
 - A new set is split if the set before it is. An exercise starts split if you ended on a split set last time.
-- The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns orange once both sides are done, and then unticks the one you logged last.
+- The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check, in ink, is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns to the accent once both sides are done, and then unticks the one you logged last.
 - Tapping a side opens it in the deck. A screen reader has "Log the left side" or "Untick the left side" as an action on each.
 - A side's hint is the same side of the set above it or of last time (`hintOn`). After an even set, both sides take its numbers.
 - After one side, the deck goes to the other side's first open set (`nextPart` in `src/workout/parts.ts`). Once both sides are done, a drop under the set comes first, also after you leave the workout and come back. So you alternate, and the side you started with goes first in every set.
@@ -127,7 +139,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - For lifts with equipment, the 3D area shows the weight or you, never both:
   - "Muscles", above the check, shows you outside a rest, and then says "Weight". What you pick holds until a rest starts, or you open another exercise.
   - There is no switch for an exercise without main muscles, for your own weight, or once every set is done. Those show the weight, or you for your own weight.
-- Your figure repeats the exercise with the muscles it works in orange: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. If you open the deck during a rest and it's your own weight, you stand still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
+- Your figure repeats the exercise with the muscles it works in the accent colour: bright for the main ones, a hint for the ones that help. Their names are beside it. It holds what's loaded: the same plates in the same colours, the EZ bar, dumbbells or kettlebells. If you open the deck during a rest and it's your own weight, you stand still with empty hands, with the side that did the work towards you. It stops moving after two minutes without a touch, and holds one pose with "Remove animations" on.
 - `moveFor` in `src/stage/moves.ts`, or `ownMoveFor` for your own weight, picks the movement from the exercise's name and muscles. An exercise without its own gets the closest one. Timed sets show their timer, with no figure.
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
@@ -239,7 +251,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 The timer starts by itself when a set is done, and shows both in the workout list and on the lock screen.
 
-- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. The strip's bar fills with orange while you rest. Ready and over turn the whole strip orange with "Ready" or "Rest over", and the in-progress bar under the other screens turns orange with it.
+- Three phases, from LiftLog: resting, then ready, then over. One haptic at each change. The strip's bar fills with the accent while you rest. Ready and over turn the whole strip that colour with "Ready" or "Rest over", and the in-progress bar on the other screens turns with it.
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The phone computes the watch's `restEndsAt` from when the last set was logged and the exercise's effective rest (routine, remembered pick, or default, respecting "Start after each set"), and the watch schedules its own buzz. The watch doesn't hear about -15 s, +15 s, Skip or the notification's buttons; changing a rest setting mid-workout recalculates the watch's `restEndsAt` from the last logged set.
 - Adding a drop ends the rest its set started, and the rest starts once the set and all its drops are done. Unticking the set or any drop ends that rest, and so does turning the set below into a drop while anything in the two is open. A split set with one side still to do keeps that rest, because the other side comes before the drop.
@@ -301,9 +313,9 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## Achievements
 
-`core` has the rules ([achievements.md](achievements.md)). An achievement is a weight plate with its number on it. Orange plates are reached, and a grey one fills up around the rim.
+`core` has the rules ([achievements.md](achievements.md)). An achievement is a weight plate with its number on it. Accent plates are reached, and a grey one fills up around the rim.
 
-- Finishing a workout that reaches something shows an orange screen first. The plate drops in and lands with one buzz, anything else it reached sits below, and "See the workout" or Back goes on to the summary. With several, the big plate is the one furthest up its own steps.
+- Finishing a workout that reaches something shows a screen in the accent colour first. The plate drops in and lands with one buzz, anything else it reached sits below, and "See the workout" or Back goes on to the summary. With several, the big plate is the one furthest up its own steps.
 - That screen shows once. Opening the workout again, an import, a sync or the app being killed never brings it back. The plates stay on the workout, under "Reached today" right after Finish and "Reached here" later.
 - Finishing never depends on it. The workout is saved first, and the summary waits at most 0.6 seconds for the answer. If the read is slower, the summary shows and the plates join it when they arrive. If it fails, the summary is as it was.
 - With "Remove animations" on, the plate is in place from the start, still with the buzz.
@@ -353,7 +365,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
-- Someone training has an orange ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
+- Someone training has an accent ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
 - Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. "Have an invite?" is under both. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
@@ -399,7 +411,7 @@ The workout with everything else off the screen: one set at a time, read from th
   - It also ends an hour after lite was last in front, and starts again when you come back to Zen. That covers a forgotten workout, or one finished on the watch.
   - If Android ends lite, or lite crashes, an alarm ends it within 5 minutes, or about 9 while the phone sleeps. A restart of the phone ends it after the first unlock.
   - Force-stopping lite in Android's settings leaves it on, because Android then cancels the alarm. Opening lite ends it, or turning the mode off in the phone's quick settings.
-- **The screen is the rest strip.** All orange is your turn. Done clears it, and the orange rises from the bottom while you rest, up to the top when the rest is ready. A timed set with a planned time drains to empty at that time, and the clock counts on. The text is drawn in the colours of both sides and cut at the edge.
+- **The screen is the rest strip.** When the accent covers the screen, it's your turn. Done clears it, and the accent rises from the bottom while you rest, up to the top when the rest is ready. A timed set with a planned time drains to empty at that time, and the clock counts on. The text is drawn in the colours of both sides and cut at the edge. The status bar's icons turn black or white, whichever reads better on what's behind them, the accent or the background.
 - **Your turn.** The exercise and its lasting note, a mark for each set, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps.
 - **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With Keep ringing on, a "Stop ringing" button shows from Ready until you tap it or log the set.
 - **Timed sets.** Start, the five second countdown, the time "of 1:00", and Done.
@@ -407,7 +419,7 @@ The workout with everything else off the screen: one set at a time, read from th
 - **What waits.** The PR banner shows when you leave Zen, and achievements after Finish.
 - **Split sets.** "Left side" or "Right side" shows under the marks, and Done logs that side. The time is the rest of the side you do next. The other side's rest shows once it's that side's turn. "Undo last set" takes back the last side.
 - **What Zen can't log.** A distance, or a weight with a time. It names the exercise and has a button to the normal screen, with that set open.
-- **Remove animations.** The orange moves in tenths.
+- **Remove animations.** The accent moves in tenths.
 - **Screen readers.** They read one copy of the text, and the time isn't read out each second. The rest buttons stay until you tap again.
 - Numbers don't grow with Android's font size, because they fill the width already. Other text grows, and the middle shrinks to fit a short screen.
 
@@ -417,6 +429,7 @@ One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
 - **Privacy.** "Who can see your workouts": Friends or Only me, for new workouts (see "Private workouts"). It syncs to your other devices, and friends can't see it.
+- **Appearance.** "Themes and navigation" opens a screen with System, Light or Dark, the themes, and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. A new wallpaper shows the next time the app starts. On this phone only, and signing out keeps it.
 - **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
 - **Zen.** "Quiet other apps" (Android only), with "Allow" while Android doesn't allow it. "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
 - **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.

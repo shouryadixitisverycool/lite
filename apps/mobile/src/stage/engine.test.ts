@@ -1,9 +1,24 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const readAssetMock = vi.hoisted(() => vi.fn<() => Promise<Uint8Array>>());
+vi.mock("./body/body-binary-source", () => ({
+  readBodyBinaryAsset: () => readAssetMock(),
+}));
+
 import { POSE_KEYS } from "./body";
+import { seedBodyBinary } from "./body/body-binary";
 import { type Scene, StageEngine } from "./engine";
 import { moveOf } from "./moves";
 import { castCrew, type Room } from "./people";
 import { Renderer } from "./renderer";
+
+const REAL_BIN = new Uint8Array(
+  fs.readFileSync(
+    path.join(__dirname, "..", "..", "assets", "stage", "body.bin"),
+  ),
+);
 
 vi.mock("./renderer", () => ({
   Renderer: vi.fn(
@@ -61,6 +76,8 @@ const settle = (stage: StageEngine) => {
 beforeEach(() => {
   now = 1_000_000;
   vi.spyOn(Date, "now").mockImplementation(() => now);
+  seedBodyBinary(REAL_BIN);
+  readAssetMock.mockReset();
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -237,5 +254,101 @@ describe("the people on stage", () => {
     frame(stage);
     const { hrz } = moveOf("five").at(1);
     expect(inside(stage)?.pose[POSE_KEYS.indexOf("hrz")]).toBeCloseTo(hrz);
+  });
+
+  it("freezes springs and skips empty frames until body.bin finishes loading, then wakes", async () => {
+    seedBodyBinary(null);
+    let resolve!: (bytes: Uint8Array) => void;
+    readAssetMock.mockImplementationOnce(
+      () =>
+        new Promise<Uint8Array>((r) => {
+          resolve = r;
+        }),
+    );
+    const stage = new StageEngine();
+    const request = vi.fn();
+    stage.request = request;
+    const gl = {} as WebGL2RenderingContext;
+    stage.attach(gl);
+    stage.calm = true;
+    stage.setScene(scene({ move: "offer" }));
+    expect(stage.whole()).toBe(false);
+    expect(readAssetMock).toHaveBeenCalledTimes(1);
+    const rendererCallsBefore = vi.mocked(Renderer).mock.calls.length;
+    expect(frame(stage)).toEqual({ draw: false, again: false });
+    stage.paint();
+    expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore);
+
+    const requestsBefore = request.mock.calls.length;
+    resolve(REAL_BIN);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(stage.whole()).toBe(true);
+    expect(request.mock.calls.length).toBeGreaterThan(requestsBefore);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore + 1);
+  });
+
+  it("defers warm() until body.bin loads, then allows rehearse()", async () => {
+    seedBodyBinary(null);
+    let resolve!: (bytes: Uint8Array) => void;
+    readAssetMock.mockImplementationOnce(
+      () =>
+        new Promise<Uint8Array>((r) => {
+          resolve = r;
+        }),
+    );
+    const stage = new StageEngine();
+    const calls: string[] = [];
+    const gl = {
+      enable: () => calls.push("one pixel"),
+      scissor: () => {},
+      disable: () => calls.push("everything"),
+    } as unknown as WebGL2RenderingContext;
+    stage.attach(gl);
+    const rendererCallsBefore = vi.mocked(Renderer).mock.calls.length;
+    expect(stage.warm(person)).toBe(true);
+    expect(stage.whole()).toBe(false);
+    expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore);
+
+    resolve(REAL_BIN);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(stage.whole()).toBe(true);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore + 1);
+
+    stage.rehearse(person);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(calls).toEqual(["one pixel", "everything"]);
+  });
+
+  it("warns and stays safe when body.bin fails to load, then retries on the next scene", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    seedBodyBinary(null);
+    readAssetMock
+      .mockRejectedValueOnce(new Error("transient read error"))
+      .mockResolvedValueOnce(REAL_BIN);
+    const stage = new StageEngine();
+    const gl = {} as WebGL2RenderingContext;
+    stage.attach(gl);
+    stage.setScene(scene({}));
+    await new Promise((r) => setTimeout(r, 0));
+    // Fails softly without throwing or leaving stage-cover stuck.
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(stage.whole()).toBe(true);
+    const rendererCallsBefore = vi.mocked(Renderer).mock.calls.length;
+    expect(() => stage.paint()).not.toThrow();
+    expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore);
+
+    // Next scene retries cleanly without needing an app restart.
+    stage.setScene(scene({ move: "bench" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(readAssetMock).toHaveBeenCalledTimes(2);
+    expect(frame(stage).draw).toBe(true);
+    stage.paint();
+    expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore + 1);
+    stage.detach();
   });
 });

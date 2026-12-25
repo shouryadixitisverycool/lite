@@ -1,6 +1,15 @@
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { render, screen } from "@testing-library/react-native";
+import { themeFaults } from "@/ui/theme-check";
 import { SetValue } from "./set-value";
+
+jest.mock("expo-sqlite/kv-store", () => ({
+  __esModule: true,
+  default: { getItemSync: () => null, setItemSync: () => {} },
+}));
+jest.mock("@/ui/system-colors", () => ({
+  readSystemColors: () => require("@/ui/wallpaper-colors").WALLPAPER,
+}));
 
 const DONE = "2026-12-20T10:00:00.000Z";
 const set = {
@@ -36,5 +45,7 @@ describe("SetValue", () => {
         .getAllByLabelText(/^(Left|Right), /)
         .map((side) => side.props.accessibilityLabel),
     ).toEqual(["Left, 22.5 kg × 7", "Right, 20 kg × 8"]);
+    // Past workouts and friends' workouts both draw their sets with this.
+    expect(await themeFaults()).toEqual([]);
   });
 });

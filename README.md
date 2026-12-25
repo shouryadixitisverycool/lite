@@ -65,6 +65,8 @@ Update the server before updating the app. A newer app still syncs with an older
 
 ## Working on the code
 
+Run `./scripts/dev.sh` to install everything, start a local server and serve the web preview. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks to run and pull requests.
+
 | Folder | What lives here |
 |---|---|
 | [`apps/mobile`](apps/mobile) | Expo and React Native phone app |
@@ -75,6 +77,8 @@ Update the server before updating the app. A newer app still syncs with an older
 Start with [docs/sync-protocol.md](docs/sync-protocol.md) for the wire contract and [docs/UI.md](docs/UI.md) for how screens behave. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) keeps the early architecture draft from the start of the project, and [docs/push-notifications.md](docs/push-notifications.md) explains how Firebase alerts work.
 
 ### Server
+
+Skip this if you ran `./scripts/dev.sh`. It already made your `.env` and started the server.
 
 ```sh
 cp .env.example .env   # set POSTGRES_PASSWORD
@@ -114,3 +118,7 @@ Root workspace scripts:
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE).
+
+## Credits
+
+The Grove, Ocean, Ember and Iris themes start from the palettes of the same names in [T3 Code](https://github.com/pingdotgg/t3code), and the Appearance screen follows its layout. T3 Code is MIT licensed, Copyright (c) 2026 T3 Tools Inc. The full notice is in [palettes.ts](apps/mobile/src/ui/palettes.ts).

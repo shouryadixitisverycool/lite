@@ -87,6 +87,33 @@ function applyAppBuildGradle(contents) {
   return updated;
 }
 
+/**
+ * Copies the packed 3D mesh asset into Android's assets/ directory so AGP
+ * deflates it in the APK and expo/fetch reads it on demand via
+ * file:///android_asset/stage/body.bin without bloating index.android.bundle.
+ *
+ * @param {string} projectRoot
+ * @param {string} platformProjectRoot
+ */
+function copyStageMeshAsset(projectRoot, platformProjectRoot) {
+  const src = path.join(projectRoot, "assets", "stage", "body.bin");
+  if (!fs.existsSync(src)) {
+    throw new Error(
+      `withApkSizeOptimizations: missing 3D mesh asset at ${src}`,
+    );
+  }
+  const dstDir = path.join(
+    platformProjectRoot,
+    "app",
+    "src",
+    "main",
+    "assets",
+    "stage",
+  );
+  fs.mkdirSync(dstDir, { recursive: true });
+  fs.copyFileSync(src, path.join(dstDir, "body.bin"));
+}
+
 function withApkSizeOptimizations(config) {
   let next = withGradleProperties(config, (modConfig) => {
     modConfig.modResults = applyGradleProperties(modConfig.modResults);
@@ -118,6 +145,10 @@ function withApkSizeOptimizations(config) {
       );
       fs.mkdirSync(rawDir, { recursive: true });
       fs.writeFileSync(path.join(rawDir, "lite_keep.xml"), KEEP_XML);
+      copyStageMeshAsset(
+        modConfig.modRequest.projectRoot,
+        modConfig.modRequest.platformProjectRoot,
+      );
       return modConfig;
     },
   ]);
@@ -127,6 +158,7 @@ function withApkSizeOptimizations(config) {
 
 withApkSizeOptimizations.applyGradleProperties = applyGradleProperties;
 withApkSizeOptimizations.applyAppBuildGradle = applyAppBuildGradle;
+withApkSizeOptimizations.copyStageMeshAsset = copyStageMeshAsset;
 withApkSizeOptimizations.KEEP_XML = KEEP_XML;
 
 module.exports = withApkSizeOptimizations;

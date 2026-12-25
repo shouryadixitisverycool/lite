@@ -1,7 +1,10 @@
 import type { RoutineFolderView, RoutineSummary, Uuid } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import {
+  type ComponentProps,
+  type ComponentRef,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -9,24 +12,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { AppState, type LayoutChangeEvent, Platform, View } from "react-native";
+import {
+  Animated,
+  AppState,
+  Easing,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Platform,
+  type ScrollView,
+  View,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, {
-  type FrameInfo,
-  measure,
-  ReduceMotion,
-  type SharedValue,
-  scrollTo,
-  useAnimatedReaction,
-  useAnimatedRef,
-  useAnimatedScrollHandler,
-  useAnimatedStyle,
-  useDerivedValue,
-  useFrameCallback,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
-import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { Haptic } from "@/ui/haptic";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
@@ -45,9 +42,12 @@ import {
 /** How long a press takes to pick a card up. A tap on the card or on Start is shorter. */
 const PICK_UP_MS = 400;
 const PUT_BACK_MS = 200;
+/** Matches Reanimated's default `withTiming` curve. */
+const PUT_BACK_EASING = Easing.bezier(0.25, 0.1, 0.25, 1);
 /** How long a saved card waits for the list to show it in its new place. */
 const LAND_MS = 1_000;
 const WEB = Platform.OS === "web";
+const USE_NATIVE_DRIVER = !WEB;
 
 /** The card being dragged, and where it came from. */
 interface Held {
@@ -62,44 +62,73 @@ interface Held {
   homeY: number;
 }
 
+/** Native animated values owned by the currently lifted card. */
+interface ActiveCard {
+  id: Uuid;
+  section: SectionKey;
+  cardY: RefObject<number>;
+  dragY: Animated.Value;
+  startScrollY: Animated.Value;
+  lift: Animated.Value;
+}
+
+type ScrollViewNode = ComponentRef<typeof ScrollView>;
+type ViewNode = ComponentRef<typeof View>;
+
 export interface RoutineDrag {
   /** The card off the list, from pick-up until it lands. */
   lifted: { id: Uuid; section: SectionKey } | null;
+  /** True while a card is landing or animating back, blocking a second drag. */
+  locked: boolean;
+  /** Native-driven list scroll offset so edge-scrolling moves the card on the same UI frame. */
+  scrollY: Animated.Value;
+  /** Constant-output interpolation keeping `scrollY`'s native node alive while mounted. */
+  scrollAnchor: Animated.AnimatedInterpolation<number>;
   /** True for the moment after a drag in which the web still sends the card a click. */
   justDragged: () => boolean;
   /** Spread on the `Animated.ScrollView`. */
   scroll: {
     testID: string;
-    ref: ReturnType<typeof useAnimatedRef<Animated.ScrollView>>;
-    onScroll: ReturnType<typeof useAnimatedScrollHandler>;
+    ref: RefObject<ScrollViewNode | null>;
+    onScroll: ReturnType<typeof Animated.event>;
     onLayout: (e: LayoutChangeEvent) => void;
     onContentSizeChange: (width: number, height: number) => void;
   };
   setBox: (key: SectionKey, box: SectionBox | null) => void;
-  boxes: SharedValue<Record<SectionKey, SectionBox>>;
-  held: SharedValue<Held | null>;
-  /** True while the finger has the card, false once it's landing or going back. */
-  following: SharedValue<boolean>;
-  fingerY: SharedValue<number>;
-  scrollingTo: SharedValue<number | null>;
-  scrollY: SharedValue<number>;
-  /** `scrollY`, but ahead of the scroll events while edge scrolling. */
-  offset: SharedValue<number>;
-  /** 1 while the card is up. Runs to 0 as it goes back. */
-  lift: SharedValue<number>;
-  over: SharedValue<SectionKey | null>;
-  pickedUp: (id: Uuid, section: SectionKey) => void;
-  dropped: (id: Uuid, target: SectionKey | null) => void;
+  registerHighlight: (key: SectionKey, opacity: Animated.Value) => () => void;
+  subscribeOver: (listener: (over: SectionKey | null) => void) => () => void;
+  activateCard: (
+    card: ActiveCard,
+    absoluteY: number,
+    localY: number,
+    cardNode: ViewNode | null,
+  ) => void;
+  updateFinger: (id: Uuid, absoluteY: number) => void;
+  finalizeCard: (id: Uuid, canceled: boolean) => void;
+  onCardLayout: (id: Uuid, section: SectionKey) => void;
+  onCardUnmount: (id: Uuid, section: SectionKey) => void;
   /** What a section is called on screen. */
   nameOf: (key: SectionKey) => string | undefined;
   putBack: () => void;
 }
 
+function getWebElement(node: unknown): HTMLElement | null {
+  if (!node || typeof node !== "object") return null;
+  const scrollable = (
+    node as { getScrollableNode?: () => unknown }
+  ).getScrollableNode?.();
+  const candidate = scrollable ?? node;
+  return typeof (candidate as HTMLElement).getBoundingClientRect === "function"
+    ? (candidate as HTMLElement)
+    : null;
+}
+
 /**
- * Drag state for the Routines list. Positions live on the UI thread, so the
- * card keeps up with the finger while JS is busy. `move` returns whether it
- * saved. A drag ends with no write when the gesture is cancelled, the app or
- * the screen goes away, or a sync moves or deletes the routine.
+ * Drag state for the Routines list. Gesture `onUpdate` drives the card's
+ * `dragY` animated value and drop-target state while native `Animated.event`
+ * tracks list scroll on the UI thread. `move` returns whether it saved. A drag
+ * ends with no write when the gesture is cancelled, the app or the screen goes
+ * away, or a sync moves or deletes the routine.
  */
 export function useRoutineDrag(
   data:
@@ -109,130 +138,233 @@ export function useRoutineDrag(
       }
     | undefined,
   move: (routineId: Uuid, folderId: Uuid | null) => Promise<boolean>,
+  /** How much of the list's bottom the floating bar covers. */
+  covered = 0,
 ): RoutineDrag {
   const reduce = useReduceMotion() !== false;
-  const ref = useAnimatedRef<Animated.ScrollView>();
-  const scrollY = useSharedValue(0);
-  const onScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
-  });
-  const boxes = useSharedValue<Record<SectionKey, SectionBox>>({});
-  const viewportHeight = useSharedValue(0);
-  const contentHeight = useSharedValue(0);
-  const held = useSharedValue<Held | null>(null);
-  const following = useSharedValue(false);
-  const fingerY = useSharedValue(0);
-  const lift = useSharedValue(0);
+  const scrollRef = useRef<ScrollViewNode | null>(null);
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const scrollAnchor = useMemo(
+    () =>
+      scrollY.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 0],
+        extrapolate: "clamp",
+      }),
+    [scrollY],
+  );
+  const scrollYRef = useRef(0);
+  const boxesRef = useRef<Record<SectionKey, SectionBox>>({});
+  const viewportHeightRef = useRef(0);
+  const contentHeightRef = useRef(0);
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
+
+  const heldRef = useRef<Held | null>(null);
+  const activeCardRef = useRef<ActiveCard | null>(null);
+  const followingRef = useRef(false);
+  const fingerYRef = useRef(0);
+  const dragYRef = useRef(0);
   /** Where edge scrolling has got to. Scroll events lag, so adding to `scrollY` would stall. */
-  const scrollingTo = useSharedValue<number | null>(null);
+  const scrollingToRef = useRef<number | null>(null);
+  const overRef = useRef<SectionKey | null>(null);
+  const highlightsRef = useRef(new Map<SectionKey, Animated.Value>());
+  const overListenersRef = useRef(new Set<(over: SectionKey | null) => void>());
+  const rafRef = useRef<number | null>(null);
+  const lastFrameRef = useRef<number | null>(null);
+  const putBackAnimRef = useRef<Animated.CompositeAnimation | null>(null);
+
   const [lifted, setLifted] = useState<RoutineDrag["lifted"]>(null);
+  const [locked, setLocked] = useState(false);
+  const [saved, setSaved] = useState(false);
   const latest = useRef({ data, move, reduce });
   latest.current = { data, move, reduce };
   const draggedAt = useRef(Number.NEGATIVE_INFINITY);
+  const phase = useRef<"idle" | "dragging" | "landing">("idle");
+  const away = useRef(AppState.currentState === "background");
 
-  const known = useRef<Record<SectionKey, SectionBox>>({});
-  const setBox = useCallback(
-    (key: SectionKey, box: SectionBox | null) => {
-      const { [key]: _old, ...rest } = known.current;
-      known.current = box ? { ...rest, [key]: box } : rest;
-      boxes.value = known.current;
+  const setOver = useCallback((next: SectionKey | null, haptic: boolean) => {
+    const prev = overRef.current;
+    if (next === prev) return;
+    overRef.current = next;
+    if (prev !== null) highlightsRef.current.get(prev)?.setValue(0);
+    if (next !== null) highlightsRef.current.get(next)?.setValue(1);
+    if (haptic && next !== null) Haptic.tick();
+    for (const listener of overListenersRef.current) listener(next);
+  }, []);
+
+  const syncActivePosition = useCallback(
+    (haptic = true) => {
+      const h = heldRef.current;
+      const card = activeCardRef.current;
+      const offset = scrollingToRef.current ?? scrollYRef.current;
+      if (h && card) {
+        const homeY =
+          (boxesRef.current[h.section]?.y ?? 0) + card.cardY.current;
+        const nextDragY = fingerYRef.current - h.screenY + (h.homeY - homeY);
+        if (nextDragY !== dragYRef.current) {
+          dragYRef.current = nextDragY;
+          card.dragY.setValue(nextDragY);
+        }
+      }
+      if (!h || !followingRef.current) {
+        setOver(null, false);
+        return;
+      }
+      const visibleHeight = Math.max(
+        0,
+        viewportHeightRef.current - coveredRef.current,
+      );
+      const fingerInView =
+        h.contentY - h.scrollY + fingerYRef.current - h.screenY;
+      const key = sectionAt(
+        boxesRef.current,
+        fingerInView,
+        offset,
+        visibleHeight,
+      );
+      // Its own section isn't somewhere to go.
+      setOver(key === h.section ? null : key, haptic);
     },
-    [boxes],
+    [setOver],
   );
 
-  /** Where the list is, or is about to be. */
-  const offset = useDerivedValue(() => scrollingTo.value ?? scrollY.value);
-  /** The finger from the top of the visible list. */
-  const fingerInView = useDerivedValue(() => {
-    const h = held.value;
-    return h ? h.contentY - h.scrollY + fingerY.value - h.screenY : 0;
-  });
-  const over = useDerivedValue<SectionKey | null>(() => {
-    const h = held.value;
-    if (!h || !following.value) return null;
-    const key = sectionAt(
-      boxes.value,
-      fingerInView.value,
-      offset.value,
-      viewportHeight.value,
+  const stopEdgeScroll = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    lastFrameRef.current = null;
+  }, []);
+
+  const ensureEdgeScroll = useCallback(() => {
+    if (rafRef.current !== null) return;
+    const h = heldRef.current;
+    if (!followingRef.current || !h) return;
+    const visibleHeight = Math.max(
+      0,
+      viewportHeightRef.current - coveredRef.current,
     );
-    // Its own section isn't somewhere to go.
-    return key === h.section ? null : key;
-  });
-  const tick = useCallback(() => Haptic.tick(), []);
-  useAnimatedReaction(
-    () => over.value,
-    (now, before) => {
-      if (now !== null && now !== before) scheduleOnRN(tick);
-    },
-  );
+    const fingerInView =
+      h.contentY - h.scrollY + fingerYRef.current - h.screenY;
+    if (
+      edgeScrollSpeed(fingerInView, visibleHeight) === 0 &&
+      scrollingToRef.current === null
+    ) {
+      return;
+    }
 
-  // Memoised, because a new callback restarts the frame clock.
-  const onFrame = useCallback(
-    (frame: FrameInfo) => {
-      "worklet";
-      if (!following.value) return;
-      const speed = edgeScrollSpeed(fingerInView.value, viewportHeight.value);
+    const tick = (now: number) => {
+      rafRef.current = null;
+      const current = heldRef.current;
+      if (!followingRef.current || !current) {
+        lastFrameRef.current = null;
+        return;
+      }
+      const dt =
+        lastFrameRef.current === null
+          ? 0
+          : Math.max(0, Math.min(now - lastFrameRef.current, 100));
+      lastFrameRef.current = now;
+
+      const visible = Math.max(
+        0,
+        viewportHeightRef.current - coveredRef.current,
+      );
+      const inView =
+        current.contentY -
+        current.scrollY +
+        fingerYRef.current -
+        current.screenY;
+      const speed = edgeScrollSpeed(inView, visible);
       if (speed === 0) {
-        if (scrollingTo.value === null) return;
+        if (scrollingToRef.current === null) {
+          lastFrameRef.current = null;
+          return;
+        }
         // Keep the offset until the scroll events catch up with it, or the
         // target would slip back just as the finger leaves the edge.
         const end = clampScroll(
-          scrollingTo.value,
-          contentHeight.value,
-          viewportHeight.value,
+          scrollingToRef.current,
+          contentHeightRef.current,
+          viewportHeightRef.current,
         );
-        scrollingTo.value = Math.abs(scrollY.value - end) < 1 ? null : end;
-        return;
+        scrollingToRef.current =
+          Math.abs(scrollYRef.current - end) < 1 ? null : end;
+        syncActivePosition(true);
+        if (scrollingToRef.current === null) {
+          lastFrameRef.current = null;
+          return;
+        }
+      } else {
+        const step = (speed * dt) / 1000;
+        const next = clampScroll(
+          (scrollingToRef.current ?? scrollYRef.current) + step,
+          contentHeightRef.current,
+          viewportHeightRef.current,
+        );
+        if (next !== scrollingToRef.current) {
+          scrollingToRef.current = next;
+          scrollRef.current?.scrollTo({ y: next, animated: false });
+          syncActivePosition(true);
+        }
       }
-      const step = (speed * (frame.timeSincePreviousFrame ?? 0)) / 1000;
-      const next = clampScroll(
-        (scrollingTo.value ?? scrollY.value) + step,
-        contentHeight.value,
-        viewportHeight.value,
-      );
-      if (next === scrollingTo.value) return;
-      scrollingTo.value = next;
-      scrollTo(ref, 0, next, false);
-    },
-    [
-      following,
-      fingerInView,
-      viewportHeight,
-      contentHeight,
-      scrollingTo,
-      scrollY,
-      ref,
-    ],
-  );
-  const edgeScroll = useFrameCallback(onFrame, false);
+      if (followingRef.current && heldRef.current) {
+        rafRef.current = requestAnimationFrame(tick);
+      } else {
+        lastFrameRef.current = null;
+      }
+    };
+    rafRef.current = requestAnimationFrame(tick);
+  }, [syncActivePosition]);
 
-  /** True once a drop has saved, until the card is down. */
-  const [saved, setSaved] = useState(false);
-  const landed = useCallback(() => {
-    edgeScroll.setActive(false);
+  const finishDrag = useCallback(() => {
+    stopEdgeScroll();
+    followingRef.current = false;
+    heldRef.current = null;
+    activeCardRef.current = null;
+    scrollingToRef.current = null;
+    setOver(null, false);
+    setLocked(false);
     setLifted(null);
-  }, [edgeScroll]);
+  }, [stopEdgeScroll, setOver]);
 
   const putBack = useCallback(() => {
     draggedAt.current = Date.now();
+    followingRef.current = false;
+    stopEdgeScroll();
+    setOver(null, false);
+    if (heldRef.current === null) {
+      setLocked(false);
+      setLifted(null);
+      return;
+    }
+    const card = activeCardRef.current;
     const duration = latest.current.reduce ? 0 : PUT_BACK_MS;
-    scheduleOnUI(() => {
-      following.value = false;
-      if (held.value === null) return;
-      lift.value = withTiming(
-        0,
-        { duration, reduceMotion: ReduceMotion.Never },
-        () => {
-          held.value = null;
-          scrollingTo.value = null;
-          scheduleOnRN(landed);
-        },
-      );
+    if (putBackAnimRef.current) {
+      putBackAnimRef.current.stop();
+      putBackAnimRef.current = null;
+    }
+    if (duration === 0 || !card) {
+      card?.lift.setValue(0);
+      finishDrag();
+      return;
+    }
+    setLocked(true);
+    const anim = Animated.timing(card.lift, {
+      toValue: 0,
+      duration,
+      easing: PUT_BACK_EASING,
+      useNativeDriver: USE_NATIVE_DRIVER,
     });
-  }, [following, scrollingTo, held, lift, landed]);
+    putBackAnimRef.current = anim;
+    anim.start(() => {
+      if (putBackAnimRef.current !== anim) return;
+      putBackAnimRef.current = null;
+      finishDrag();
+    });
+  }, [stopEdgeScroll, setOver, finishDrag]);
 
-  const phase = useRef<"idle" | "dragging" | "landing">("idle");
   /** Ends a drag without a write. Does nothing if the card is already landing. */
   const cancel = useCallback(() => {
     if (phase.current !== "dragging") return;
@@ -240,17 +372,64 @@ export function useRoutineDrag(
     putBack();
   }, [putBack]);
 
-  const away = useRef(AppState.currentState === "background");
-  const pickedUp = useCallback(
-    (id: Uuid, section: SectionKey) => {
+  const activateCard = useCallback(
+    (
+      card: ActiveCard,
+      absoluteY: number,
+      localY: number,
+      cardNode: ViewNode | null,
+    ) => {
+      // One card at a time, not while landing, and not while the app is away.
+      if (heldRef.current !== null || away.current) return;
+      const sectionY = boxesRef.current[card.section]?.y ?? 0;
+      if (WEB) {
+        // The card may have moved since its last render. See `useBox`.
+        const listEl = getWebElement(scrollRef.current);
+        const cardEl = getWebElement(cardNode);
+        if (listEl && cardEl) {
+          card.cardY.current =
+            cardEl.getBoundingClientRect().top -
+            listEl.getBoundingClientRect().top +
+            scrollYRef.current -
+            sectionY;
+        }
+      }
+      const homeY = sectionY + card.cardY.current;
+      heldRef.current = {
+        id: card.id,
+        section: card.section,
+        screenY: absoluteY,
+        contentY: homeY + localY,
+        scrollY: scrollYRef.current,
+        homeY,
+      };
+      activeCardRef.current = card;
+      fingerYRef.current = absoluteY;
+      dragYRef.current = 0;
+      scrollingToRef.current = null;
+      followingRef.current = true;
       phase.current = "dragging";
-      // The app left the screen while the pick-up was on its way here.
-      if (away.current) return cancel();
+      // Set anchor values before lifting so translateY starts at exactly 0.
+      scrollY.setValue(scrollYRef.current);
+      card.dragY.setValue(0);
+      card.startScrollY.setValue(scrollYRef.current);
+      card.lift.setValue(1);
       Haptic.click();
-      setLifted({ id, section });
-      edgeScroll.setActive(true);
+      setLifted({ id: card.id, section: card.section });
+      syncActivePosition(false);
+      ensureEdgeScroll();
     },
-    [edgeScroll, cancel],
+    [scrollY, ensureEdgeScroll, syncActivePosition],
+  );
+
+  const updateFinger = useCallback(
+    (id: Uuid, absoluteY: number) => {
+      if (!followingRef.current || heldRef.current?.id !== id) return;
+      fingerYRef.current = absoluteY;
+      syncActivePosition(true);
+      ensureEdgeScroll();
+    },
+    [ensureEdgeScroll, syncActivePosition],
   );
 
   const dropped = useCallback(
@@ -262,6 +441,7 @@ export function useRoutineDrag(
         : { kind: "back" };
       if (drop.kind === "back") return cancel();
       phase.current = "landing";
+      setLocked(true);
       draggedAt.current = Date.now();
       // The card waits where it was dropped until the list shows it in its new place.
       void now.move(id, drop.folderId).then((ok) => {
@@ -276,15 +456,27 @@ export function useRoutineDrag(
     },
     [cancel, putBack],
   );
+
+  const finalizeCard = useCallback(
+    (id: Uuid, canceled: boolean) => {
+      if (!followingRef.current || heldRef.current?.id !== id) return;
+      const target = overRef.current;
+      followingRef.current = false;
+      stopEdgeScroll();
+      setOver(null, false);
+      if (canceled) cancel();
+      else dropped(id, target);
+    },
+    [stopEdgeScroll, setOver, cancel, dropped],
+  );
+
   useEffect(() => {
     if (!saved) return;
     const putDown = () => {
       phase.current = "idle";
-      held.value = null;
-      lift.value = 0;
-      scrollingTo.value = null;
+      activeCardRef.current?.lift.setValue(0);
       setSaved(false);
-      landed();
+      finishDrag();
     };
     if (
       !data ||
@@ -295,7 +487,7 @@ export function useRoutineDrag(
     // A newer read may still be on its way. If it fails, don't wait for good.
     const timer = setTimeout(putDown, LAND_MS);
     return () => clearTimeout(timer);
-  }, [saved, data, lifted, held, lift, scrollingTo, landed]);
+  }, [saved, data, lifted, finishDrag]);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (s) => {
@@ -310,6 +502,72 @@ export function useRoutineDrag(
     if (lifted && data && sectionOfRoutine(data, lifted.id) !== lifted.section)
       cancel();
   }, [data, lifted, cancel]);
+  useEffect(
+    () => () => {
+      stopEdgeScroll();
+      putBackAnimRef.current?.stop();
+      putBackAnimRef.current = null;
+    },
+    [stopEdgeScroll],
+  );
+
+  const setBox = useCallback(
+    (key: SectionKey, box: SectionBox | null) => {
+      const { [key]: _old, ...rest } = boxesRef.current;
+      boxesRef.current = box ? { ...rest, [key]: box } : rest;
+      if (heldRef.current) syncActivePosition(true);
+    },
+    [syncActivePosition],
+  );
+
+  const registerHighlight = useCallback(
+    (key: SectionKey, opacity: Animated.Value) => {
+      highlightsRef.current.set(key, opacity);
+      opacity.setValue(overRef.current === key ? 1 : 0);
+      return () => {
+        if (highlightsRef.current.get(key) === opacity)
+          highlightsRef.current.delete(key);
+      };
+    },
+    [],
+  );
+
+  const subscribeOver = useCallback(
+    (listener: (over: SectionKey | null) => void) => {
+      overListenersRef.current.add(listener);
+      listener(overRef.current);
+      return () => {
+        overListenersRef.current.delete(listener);
+      };
+    },
+    [],
+  );
+
+  const onCardLayout = useCallback(
+    (id: Uuid, section: SectionKey) => {
+      const h = heldRef.current;
+      if (h && h.id === id && h.section === section) syncActivePosition(true);
+    },
+    [syncActivePosition],
+  );
+
+  const onCardUnmount = useCallback(
+    (id: Uuid, section: SectionKey) => {
+      const active = activeCardRef.current;
+      if (!active || active.id !== id || active.section !== section) return;
+      activeCardRef.current = null;
+      if (putBackAnimRef.current) {
+        const anim = putBackAnimRef.current;
+        putBackAnimRef.current = null;
+        anim.stop();
+        finishDrag();
+      } else if (phase.current === "dragging") {
+        phase.current = "idle";
+        finishDrag();
+      }
+    },
+    [finishDrag],
+  );
 
   const nameOf = useCallback(
     (key: SectionKey) =>
@@ -322,40 +580,84 @@ export function useRoutineDrag(
     () => phase.current !== "idle" || Date.now() - draggedAt.current < 100,
     [],
   );
+
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+        useNativeDriver: USE_NATIVE_DRIVER,
+        listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+          scrollYRef.current = e.nativeEvent.contentOffset.y;
+          if (heldRef.current) syncActivePosition(true);
+        },
+      }),
+    [scrollY, syncActivePosition],
+  );
+
   const scroll = useMemo(
     () => ({
       testID: "routine-list",
-      ref,
+      ref: scrollRef,
       onScroll,
       onLayout: (e: LayoutChangeEvent) => {
-        viewportHeight.value = e.nativeEvent.layout.height;
+        viewportHeightRef.current = e.nativeEvent.layout.height;
+        ensureEdgeScroll();
       },
       onContentSizeChange: (_width: number, height: number) => {
-        contentHeight.value = height;
+        contentHeightRef.current = height;
       },
     }),
-    [ref, onScroll, viewportHeight, contentHeight],
+    [onScroll, ensureEdgeScroll],
   );
 
   return {
     lifted,
+    locked,
+    scrollY,
+    scrollAnchor,
     justDragged,
     scroll,
     setBox,
-    boxes,
-    held,
-    following,
-    fingerY,
-    scrollingTo,
-    scrollY,
-    offset,
-    lift,
-    over,
-    pickedUp,
-    dropped,
+    registerHighlight,
+    subscribeOver,
+    activateCard,
+    updateFinger,
+    finalizeCard,
+    onCardLayout,
+    onCardUnmount,
     nameOf,
     putBack: cancel,
   };
+}
+
+/**
+ * The list's `Animated.ScrollView` with a zero-size anchor child so `drag.scrollY`
+ * never drops its native node when all folders collapse or the list empties.
+ */
+export function DragScrollView({
+  drag,
+  children,
+  ...props
+}: Omit<
+  ComponentProps<typeof Animated.ScrollView>,
+  keyof RoutineDrag["scroll"]
+> & {
+  drag: RoutineDrag;
+  children?: ReactNode;
+}) {
+  const styles = useStyles();
+  return (
+    <Animated.ScrollView {...drag.scroll} {...props}>
+      {/* biome-ignore lint/complexity/noUselessFragments: keeps a single child element so AnimatedProps does not rebuild on array identity */}
+      <>
+        <Animated.View
+          pointerEvents="none"
+          collapsable={false}
+          style={[styles.scrollAnchor, { opacity: drag.scrollAnchor }]}
+        />
+        {children}
+      </>
+    </Animated.ScrollView>
+  );
 }
 
 /**
@@ -363,7 +665,7 @@ export function useRoutineDrag(
  * changes size but not when it moves, so there it also looks after each render.
  */
 function useBox(onBox: (box: SectionBox) => void) {
-  const ref = useAnimatedRef<Animated.View>();
+  const ref = useRef<ViewNode | null>(null);
   useLayoutEffect(() => {
     if (!WEB) return;
     const el = ref.current as unknown as HTMLElement | null;
@@ -387,25 +689,30 @@ export function DropSection({
   children: ReactNode;
 }) {
   const styles = useStyles();
-  const { setBox, over } = drag;
+  const { setBox, registerHighlight } = drag;
+  const highlight = useRef(new Animated.Value(0)).current;
   useEffect(() => () => setBox(section, null), [setBox, section]);
+  useEffect(
+    () => registerHighlight(section, highlight),
+    [registerHighlight, section, highlight],
+  );
   const box = useBox((b) => setBox(section, b));
-  const highlight = useAnimatedStyle(() => ({
-    opacity: over.value === section ? 1 : 0,
-  }));
   return (
-    <Animated.View
+    <View
       testID={`section-${section}`}
+      // A pick-up adds zIndex here. Without this, React Native would then move
+      // the children to a new native parent, and Android would cancel the touch.
+      collapsable={false}
       {...box}
       // The card draws over the sections below its own.
       style={[styles.section, drag.lifted?.section === section && styles.onTop]}
     >
       <Animated.View
         pointerEvents="none"
-        style={[styles.highlight, highlight]}
+        style={[styles.highlight, { opacity: highlight }]}
       />
       {children}
-    </Animated.View>
+    </View>
   );
 }
 
@@ -426,96 +733,117 @@ export function DraggableCard({
   const styles = useStyles();
   const reduce = useReduceMotion() !== false;
   const {
-    held,
-    following,
-    fingerY,
-    scrollingTo,
     scrollY,
-    offset,
-    lift,
-    over,
-    boxes,
-    pickedUp,
-    dropped,
-    putBack,
+    activateCard,
+    updateFinger,
+    finalizeCard,
+    onCardLayout,
+    onCardUnmount,
   } = drag;
-  const cardY = useSharedValue(0);
+  const cardY = useRef(0);
+  const dragY = useRef(new Animated.Value(0)).current;
+  const startScrollY = useRef(new Animated.Value(0)).current;
+  const lift = useRef(new Animated.Value(0)).current;
+
   const box = useBox((b) => {
-    cardY.value = b.y;
+    cardY.current = b.y;
+    onCardLayout(id, section);
   });
-  // Worklets copy every object they name, so they get these and not `drag`.
-  const listRef = drag.scroll.ref;
-  const cardRef = box.ref;
-  const pan = usePanGesture({
-    testID: `drag-${id}`,
-    enabled,
-    maxPointers: 1,
-    activateAfterLongPress: PICK_UP_MS,
-    // Only the long press picks a card up. By default a move of exactly the touch slop does too.
-    minDistance: 10_000,
-    onActivate: (e) => {
-      "worklet";
-      // One card at a time, and not while the last one is landing.
-      if (held.value !== null) return;
-      const sectionY = boxes.value[section]?.y ?? 0;
-      if (WEB) {
-        // The card may have moved since its last render. See `useBox`.
-        const list = measure(listRef);
-        const card = measure(cardRef);
-        if (list && card)
-          cardY.value = card.pageY - list.pageY + scrollY.value - sectionY;
-      }
-      const homeY = sectionY + cardY.value;
-      held.value = {
-        id,
-        section,
-        screenY: e.absoluteY,
-        contentY: homeY + e.y,
-        scrollY: scrollY.value,
-        homeY,
-      };
-      fingerY.value = e.absoluteY;
-      scrollingTo.value = null;
-      lift.value = 1;
-      following.value = true;
-      scheduleOnRN(pickedUp, id, section);
-    },
-    onUpdate: (e) => {
-      "worklet";
-      if (following.value && held.value?.id === id) fingerY.value = e.absoluteY;
-    },
-    onFinalize: (e) => {
-      "worklet";
-      if (!following.value || held.value?.id !== id) return;
-      const target = over.value;
-      following.value = false;
-      if (e.canceled) scheduleOnRN(putBack);
-      else scheduleOnRN(dropped, id, target);
-    },
+
+  useEffect(
+    () => () => onCardUnmount(id, section),
+    [onCardUnmount, id, section],
+  );
+
+  const latest = useRef({
+    id,
+    section,
+    activateCard,
+    updateFinger,
+    finalizeCard,
   });
-  const moved = useAnimatedStyle(() => {
-    const h = held.value;
-    // The section check keeps the card still once the list draws it in its new place.
-    if (!h || h.id !== id || h.section !== section)
-      return { transform: [{ translateY: 0 }, { scale: 1 }] };
-    // If the list shifts under the drag, the card stays with the finger.
-    const homeY = (boxes.value[section]?.y ?? 0) + cardY.value;
-    const y =
-      fingerY.value - h.screenY + offset.value - h.scrollY + h.homeY - homeY;
-    return {
-      transform: [
-        { translateY: y * lift.value },
-        { scale: reduce ? 1 : 1 + 0.03 * lift.value },
-      ],
-    };
-  });
+  latest.current = { id, section, activateCard, updateFinger, finalizeCard };
+
+  const panEnabled = enabled && !drag.locked;
+  const panConfig = useMemo(
+    () => ({
+      testID: `drag-${id}`,
+      enabled: panEnabled,
+      maxPointers: 1,
+      activateAfterLongPress: PICK_UP_MS,
+      // Only the long press picks a card up. By default a move of exactly the touch slop does too.
+      minDistance: 10_000,
+      onActivate: (e: { absoluteY: number; y: number }) => {
+        latest.current.activateCard(
+          {
+            id: latest.current.id,
+            section: latest.current.section,
+            cardY,
+            dragY,
+            startScrollY,
+            lift,
+          },
+          e.absoluteY,
+          e.y,
+          box.ref.current,
+        );
+      },
+      onUpdate: (e: { absoluteY: number }) => {
+        latest.current.updateFinger(latest.current.id, e.absoluteY);
+      },
+      onFinalize: (e: { canceled: boolean }) => {
+        latest.current.finalizeCard(latest.current.id, e.canceled);
+      },
+    }),
+    [id, panEnabled, dragY, startScrollY, lift, box.ref],
+  );
+  const pan = usePanGesture(panConfig);
+
+  const translateY = useMemo(
+    () => Animated.multiply(dragY, lift),
+    [dragY, lift],
+  );
+  // Only attached to the outer view while this card is lifted, so idle cards do
+  // zero work during normal list scrolling.
+  const scrollFollow = useMemo(
+    () => Animated.multiply(Animated.subtract(scrollY, startScrollY), lift),
+    [scrollY, startScrollY, lift],
+  );
+  const scale = useMemo(
+    () =>
+      lift.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 1.03],
+      }),
+    [lift],
+  );
+  const movedStyle = useMemo(
+    () => ({
+      transform: reduce ? [{ translateY }] : [{ translateY }, { scale }],
+    }),
+    [reduce, translateY, scale],
+  );
+  const scrollStyle = useMemo(
+    () => ({ transform: [{ translateY: scrollFollow }] }),
+    [scrollFollow],
+  );
+
   const up = drag.lifted?.id === id && drag.lifted.section === section;
   return (
     // On Android the detector is a view of its own, so the card's place in its
     // section and its order over the other cards belong to a view around it.
-    <Animated.View testID={`card-${id}`} {...box} style={up && styles.onTop}>
+    // Never flattened, for the same reason as the section.
+    <Animated.View
+      testID={`card-${id}`}
+      collapsable={false}
+      {...box}
+      style={[up && styles.onTop, up && scrollStyle]}
+    >
       <GestureDetector gesture={pan} touchAction="pan-y">
-        <Animated.View style={[styles.card, moved, up && styles.up]}>
+        <Animated.View
+          collapsable={false}
+          style={[styles.card, movedStyle, up && styles.up]}
+        >
           {children}
           {up && <TargetLabel drag={drag} />}
         </Animated.View>
@@ -527,14 +855,9 @@ export function DraggableCard({
 /** Names the section under the finger, because the card can cover a folded one whole. */
 function TargetLabel({ drag }: { drag: RoutineDrag }) {
   const styles = useStyles();
-  const { over, nameOf } = drag;
+  const { subscribeOver, nameOf } = drag;
   const [target, setTarget] = useState<SectionKey | null>(null);
-  useAnimatedReaction(
-    () => over.value,
-    (now, before) => {
-      if (now !== before) scheduleOnRN(setTarget, now);
-    },
-  );
+  useEffect(() => subscribeOver(setTarget), [subscribeOver]);
   const name = target === null ? undefined : nameOf(target);
   if (name === undefined) return null;
   return (
@@ -547,6 +870,7 @@ function TargetLabel({ drag }: { drag: RoutineDrag }) {
 }
 
 const useStyles = themedStyles((c) => ({
+  scrollAnchor: { position: "absolute", width: 0, height: 0 },
   section: { gap: 10 },
   onTop: { zIndex: 1 },
   highlight: {

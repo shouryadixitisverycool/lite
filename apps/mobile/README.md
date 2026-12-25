@@ -75,11 +75,24 @@ On web, the app always runs on an in-memory `sql.js` SQLite database (data reset
   - `http://localhost:8081/settings?preview=idle` (Settings; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
   - `http://localhost:8081/settings/import-hevy?preview=1` (Hevy import)
   - `http://localhost:8081/settings/gym?preview=1` (Bars and plates)
+  - `http://localhost:8081/settings/appearance?preview=idle` (Themes and navigation)
 - **Whole session:** start with `EXPO_PUBLIC_WEB_PREVIEW=1 pnpm --filter @lite/mobile web`.
 
 Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so a headless browser or Playwright script can capture both themes at `390x844` by toggling `colorScheme`. In development (`__DEV__`), you can also force a theme on any web URL (including onboarding without `?preview`) with `theme=light` or `theme=dark` in the query string (e.g. `?preview=1&theme=dark`); the override is read once on page load, so do a full reload to change it.
 
 Web preview is strictly for UI inspection and screenshots. Real server sync, native modules (haptics, lock-screen rest notifications, keystore, native SQLite), and interactive device testing still require the Android emulator or a physical device.
+
+## Browser demo
+
+A static copy of the web preview that anyone can open without an account. It has made-up friends and never calls a server. Workouts start over on reload. Settings such as the theme and rest times stay in that browser.
+
+```sh
+pnpm --filter @lite/mobile demo
+```
+
+The site lands in `apps/mobile/dist/demo`. `demo.config.json` holds the path it is served from: `/lite` for GitHub Pages, or an empty string for a domain of its own. [`tests/demo`](../../tests/demo/README.md) opens the built site and fails if it asks for anything outside it.
+
+To publish, start the `demo pages` workflow by hand from `main`. The repo's Pages source has to be "GitHub Actions" first.
 
 ## Icons
 
