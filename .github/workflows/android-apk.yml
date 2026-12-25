@@ -501,6 +501,8 @@ jobs:
         run: |
           set -euo pipefail
           started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          # Anything but a date would sort after every cache and select them all.
+          [[ "$started" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]]
           export started
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&per_page=100" --jq '
             .actions_caches[]
