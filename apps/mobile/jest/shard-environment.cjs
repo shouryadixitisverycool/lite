@@ -10,7 +10,8 @@ module.exports = class ShardEnvironment extends NativeEnvironment {
     this.splitShard = shard && isSplit(context.testPath) ? shard : null;
   }
 
-  handleTestEvent(event, state) {
+  async handleTestEvent(event, state) {
+    await super.handleTestEvent?.(event, state);
     // Every test is registered by now, and none has started.
     if (event.name !== "run_start" || !this.splitShard) return;
     let position = 0;
