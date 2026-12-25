@@ -1,7 +1,7 @@
 name: app
 
 # Lint, typecheck and tests for the pnpm workspace (apps/mobile and
-# packages/core). The three jobs run in parallel. The core speed budgets run
+# packages/core). The jobs run in parallel. The core speed budgets run
 # in bench.yml, only when packages/core changes.
 
 on:
@@ -78,20 +78,39 @@ jobs:
       - name: Test
         run: pnpm -r --parallel --if-present test
 
+  # Each shard runs a quarter of workout-ui's tests plus its share of the other
+  # files. apps/mobile/jest/shard.cjs decides which.
   render:
-    name: render tests
+    name: render tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      # Jest's transformed sources, keyed per file by content, so an old entry
+      # only costs time. Pushes to main save a fresh entry from one shard; pull
+      # requests only restore.
+      - name: Restore Jest cache
+        id: jest-cache
+        uses: actions/cache/restore@v6
         with:
           path: apps/mobile/.jest-cache
-          key: jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}
-          restore-keys: jest-${{ runner.os }}-
+          key: jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}-${{ hashFiles('apps/mobile/src/**', 'packages/core/src/**') }}
+          restore-keys: |
+            jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}-
+            jest-${{ runner.os }}-
       - uses: ./.github/actions/pnpm-install
       - name: Render tests
-        run: pnpm test:render
         env:
-          # The workout screen's tests need more than Node's default 4 GB heap.
-          NODE_OPTIONS: --max-old-space-size=8192
+          SHARD: ${{ matrix.shard }}
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: pnpm --filter @lite/mobile exec jest --shard="$SHARD/4" --maxWorkers=3
+      - name: Save Jest cache
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.jest-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: apps/mobile/.jest-cache
+          key: ${{ steps.jest-cache.outputs.cache-primary-key }}

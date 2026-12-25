@@ -13,4 +13,7 @@ module.exports = {
   testTimeout: 30_000,
   setupFilesAfterEnv: ["<rootDir>/jest.setup.cjs"],
   cacheDirectory: "<rootDir>/.jest-cache",
+  // CI splits the run with --shard. Without the flag these change nothing.
+  testEnvironment: "<rootDir>/jest/shard-environment.cjs",
+  testSequencer: "<rootDir>/jest/shard-sequencer.cjs",
 };
