@@ -10,7 +10,6 @@ import type {
 } from "../sync/store.ts";
 import { recomputeExercisePrs } from "./pr-detection.ts";
 import { createPrLoaders } from "./recount.ts";
-import { isAnySideLogged, liftsOf } from "./split-sets.ts";
 
 /** The most help a set can hold. */
 const MAX_HELP_G = 500_000;
@@ -20,11 +19,17 @@ const canBeHelp = (weightG: number | null): weightG is number =>
 
 type Weights = Pick<StoredWorkoutSet, "weightG" | "otherWeightG">;
 
-/** What changes when `set`'s added weight was help. A side with none stays as it is. */
-export function asHelp(set: Weights): Partial<Weights> {
+/** What changes when `set`'s added weight was help. A side with none, or not logged, stays as it is. */
+export function asHelp(
+  set: Weights & Pick<StoredWorkoutSet, "completedAt" | "otherCompletedAt">,
+): Partial<Weights> {
   return {
-    ...(canBeHelp(set.weightG) ? { weightG: -set.weightG } : {}),
-    ...(canBeHelp(set.otherWeightG) ? { otherWeightG: -set.otherWeightG } : {}),
+    ...(set.completedAt !== null && canBeHelp(set.weightG)
+      ? { weightG: -set.weightG }
+      : {}),
+    ...(set.otherCompletedAt !== null && canBeHelp(set.otherWeightG)
+      ? { otherWeightG: -set.otherWeightG }
+      : {}),
   };
 }
 
@@ -61,10 +66,7 @@ export async function readAddedWeightSets(
     );
     for (const row of rows) {
       const set = setCodec.decode(row);
-      if (
-        isAnySideLogged(set) &&
-        liftsOf(set).some((lift) => canBeHelp(lift.weightG))
-      )
+      if (Object.keys(asHelp(set)).length > 0)
         found.push({ startedAt: String(place.started_at), set });
     }
   }

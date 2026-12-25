@@ -25,7 +25,7 @@ export const helpFrom = (grams: number | null, before: boolean): boolean =>
 
 /**
  * A planned weight as it's typed in the routine editor, where help keeps a minus the person
- * never sees. A minus alone is no weight yet, with help picked.
+ * never sees. `before` holds while there's no weight.
  */
 export const plannedHelp = (text: string, before: boolean): boolean =>
   text.startsWith("-") || (Number(text.replace(",", ".")) > 0 ? false : before);

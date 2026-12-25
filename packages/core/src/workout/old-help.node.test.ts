@@ -202,6 +202,24 @@ describe("old help stored as added weight", () => {
     });
   });
 
+  it("leaves the planned weight of a side that wasn't logged", async () => {
+    const t = await setup();
+    const [id] = await t.log(1, [
+      {
+        weightG: 20_000,
+        side: "left",
+        otherWeightG: 5_000,
+        otherReps: 8,
+        otherCompletedAt: null,
+      },
+    ]);
+    await t.change([id as Uuid]);
+    expect(await t.get(id as Uuid)).toMatchObject({
+      weightG: -20_000,
+      otherWeightG: 5_000,
+    });
+  });
+
   it("won't undo a set you edited since, or touch another exercise's or person's", async () => {
     const t = await setup();
     const [a, b] = (await t.log(1, [

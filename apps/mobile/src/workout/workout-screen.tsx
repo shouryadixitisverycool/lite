@@ -2725,6 +2725,7 @@ function useDeckPad(o: {
     closePad,
     padHaptic,
     cantSave,
+    isSaving,
   };
 }
 
@@ -2892,6 +2893,7 @@ function Deck(props: {
     closePad,
     padHaptic,
     cantSave,
+    isSaving,
   } = useDeckPad({
     ref: props.ref,
     setId: set.id,
@@ -3038,7 +3040,10 @@ function Deck(props: {
               none={!helps}
               unit={unit}
               // A number you're typing saves with it, on Done.
-              onFlip={() => help.flip(typing ? null : weightG)}
+              onFlip={() => {
+                // The weight shown is still the one from before.
+                if (!isSaving) help.flip(typing ? null : weightG);
+              }}
             />
           </View>
         ) : (
