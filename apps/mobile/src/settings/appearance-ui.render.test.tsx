@@ -54,6 +54,7 @@ const saved = () => JSON.parse(mockKvStore.get("appearance") ?? "null");
 const radio = (name: string | RegExp) => screen.getByRole("radio", { name });
 
 beforeEach(async () => {
+  jest.restoreAllMocks();
   jest
     .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
     .mockResolvedValue(true);

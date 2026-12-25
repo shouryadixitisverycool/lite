@@ -36,10 +36,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pnpm-install
       # The budgets are wall-clock p95s, and on a shared runner one noisy run
-      # can cross them (or the idle-vs-auto checkpoint comparison, which sets
-      # two separate noisy runs against each other). Up to three whole runs,
-      # each on fresh temp stores: one passing run is enough, and a real
-      # regression fails all three. Every failed attempt leaves a warning.
+      # can cross them. Up to three whole runs, each on fresh temp stores: one
+      # passing run is enough, and a real regression fails all three. Every
+      # failed attempt leaves a warning.
       - name: Bench
         run: |
           set -o pipefail

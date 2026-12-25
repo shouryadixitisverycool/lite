@@ -2,8 +2,8 @@
 //
 // LITE_TEST_DATABASE_URL points at a Postgres role with CREATEDB, the same
 // variable the Go integration tests use. Each run creates a database named
-// lite_e2e_<random>, runs the server on a free loopback port, and drops the
-// database with FORCE on teardown.
+// lite_e2e_<random>, lets the OS pick a loopback port (127.0.0.1:0), and drops
+// the database with FORCE on teardown.
 //
 // LITE_E2E_SERVER_BIN skips `go build` and uses a binary you built already.
 // StackOptions.serverBin overrides both, to start on an older release.
@@ -14,7 +14,6 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createWriteStream, type WriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,23 +57,6 @@ export interface StackOptions {
   serverBin?: string;
 }
 
-async function freePort(): Promise<number> {
-  return new Promise((resolvePort, reject) => {
-    const srv = createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
-      const addr = srv.address();
-      if (addr === null || typeof addr === "string") {
-        reject(new Error("no port"));
-        return;
-      }
-      const { port } = addr;
-      srv.close(() => resolvePort(port));
-    });
-  });
-}
-
 async function buildServer(outDir: string): Promise<string> {
   const prebuilt = process.env.LITE_E2E_SERVER_BIN;
   if (prebuilt) {
@@ -99,6 +81,108 @@ function databaseUrlFor(base: string, name: string): string {
 
 function hasExited(child: ChildProcess): boolean {
   return child.exitCode !== null || child.signalCode !== null;
+}
+
+function parseListeningPort(line: string): number | null {
+  if (!/\bmsg=listening\b/.test(line)) return null;
+  const match = /\baddr="?[^"\s]*:(\d+)"?/.exec(line);
+  if (!match?.[1]) return null;
+  const port = Number(match[1]);
+  return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : null;
+}
+
+/**
+ * Waits until `proc` logs its own `msg=listening addr=...:<port>` line on
+ * stderr, so we never poll `/readyz` on another server's port and can let the
+ * OS assign an ephemeral loopback port (`127.0.0.1:0`) without a freePort race.
+ */
+async function waitForListening(
+  proc: ChildProcess,
+  spawnError: () => Error | null,
+  timeoutMs: number,
+): Promise<number> {
+  const err = spawnError();
+  if (err) {
+    throw new Error(`could not start lite-server: ${err.message}`);
+  }
+  const stderr = proc.stderr;
+  if (!stderr) {
+    throw new Error("lite-server stderr pipe is unavailable");
+  }
+  return new Promise<number>((resolvePort, rejectPort) => {
+    let settled = false;
+    let partial = "";
+    let stderrTail = "";
+
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stderr.off("data", onData);
+      proc.off("error", onError);
+      proc.off("close", onClose);
+      fn();
+    };
+
+    const inspectLine = (line: string): void => {
+      const bound = parseListeningPort(line);
+      if (bound !== null) {
+        finish(() => resolvePort(bound));
+      }
+    };
+
+    const onData = (chunk: Buffer): void => {
+      const text = chunk.toString("utf8");
+      stderrTail = (stderrTail + text).slice(-4096);
+      partial += text;
+      const lines = partial.split("\n");
+      partial = lines.pop() ?? "";
+      for (const line of lines) {
+        inspectLine(line);
+        if (settled) return;
+      }
+    };
+
+    const onError = (spawnErr: Error): void => {
+      finish(() =>
+        rejectPort(
+          new Error(`could not start lite-server: ${spawnErr.message}`),
+        ),
+      );
+    };
+
+    // `close` fires after both process exit and stdio stream drain, so
+    // `stderrTail` includes the final lines printed right before exit.
+    const onClose = (
+      code: number | null,
+      signal: NodeJS.Signals | null,
+    ): void => {
+      if (partial.length > 0) inspectLine(partial);
+      const tail = stderrTail.trim();
+      finish(() =>
+        rejectPort(
+          new Error(
+            `lite-server exited before listening (code ${code}, signal ${signal})${tail ? `\n${tail}` : ""}`,
+          ),
+        ),
+      );
+    };
+
+    const timer = setTimeout(() => {
+      const tail = stderrTail.trim();
+      finish(() =>
+        rejectPort(
+          new Error(
+            `lite-server did not log listening after ${timeoutMs}ms${tail ? `\n${tail}` : ""}`,
+          ),
+        ),
+      );
+    }, timeoutMs);
+
+    stderr.on("data", onData);
+    proc.on("error", onError);
+    proc.on("close", onClose);
+  });
 }
 
 async function waitForReady(
@@ -219,11 +303,9 @@ export async function startStack(
     let bin = options.serverBin
       ? resolve(options.serverBin)
       : await buildServer(workDir);
-    const port = await freePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
-      LITE_HTTP_ADDR: `127.0.0.1:${port}`,
+      LITE_HTTP_ADDR: "127.0.0.1:0",
       LITE_DATABASE_URL: databaseUrl,
       LITE_LOG_FORMAT: "text",
       LITE_LOG_LEVEL: "info",
@@ -251,7 +333,7 @@ export async function startStack(
     // A later write error shouldn't crash the run; the log is best effort.
     stream.on("error", () => {});
     const sink = stream;
-    const launch = async (): Promise<void> => {
+    const launch = async (): Promise<number> => {
       const proc = spawn(bin, [], { env, stdio: ["ignore", "pipe", "pipe"] });
       let spawnErr: Error | null = null;
       // Without a listener, a bad binary path crashes Node and skips stop().
@@ -261,9 +343,21 @@ export async function startStack(
       child = proc;
       proc.stdout?.pipe(sink, { end: false });
       proc.stderr?.pipe(sink, { end: false });
-      await waitForReady(baseUrl, proc, () => spawnErr, 30_000);
+      const started = Date.now();
+      const boundPort = await waitForListening(proc, () => spawnErr, 30_000);
+      const remaining = Math.max(1_000, 30_000 - (Date.now() - started));
+      await waitForReady(
+        `http://127.0.0.1:${boundPort}`,
+        proc,
+        () => spawnErr,
+        remaining,
+      );
+      return boundPort;
     };
-    await launch();
+    const port = await launch();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    // Pin the bound port so restart() and upgrade() keep the same baseUrl.
+    env.LITE_HTTP_ADDR = `127.0.0.1:${port}`;
 
     const conn = new pg.Client({ connectionString: databaseUrl });
     await conn.connect();

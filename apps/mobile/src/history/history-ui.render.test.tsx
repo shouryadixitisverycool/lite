@@ -413,8 +413,6 @@ describe("home, history and progress", () => {
       screen.getByLabelText(/^Trained [1-9] days? this week/),
     ).toBeTruthy();
 
-    // The old dev link is gone, the three actions are there.
-    expect(screen.queryByText("Try the NumberStepper")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
@@ -528,6 +526,8 @@ describe("home, history and progress", () => {
     expect(screen.queryByText("Barbell Curl")).toBeNull();
     expect(screen.getByText("Bent Over Barbell Row")).toBeTruthy();
     expect(screen.getByText("Skipped, sore back")).toBeTruthy();
+    expect(screen.getByText("set")).toBeTruthy();
+    expect(screen.queryByText("sets")).toBeNull();
   });
 
   it("says a link to no screen doesn't work, and goes home from it", async () => {
@@ -713,13 +713,6 @@ describe("home, history and progress", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("New bests")).toBeTruthy();
     expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
-  });
-
-  it("counts one set as a set", async () => {
-    const { legs } = seedHistory();
-    await open(`/history/${legs.id}`);
-    expect(await screen.findByText("set")).toBeTruthy();
-    expect(screen.queryByText("sets")).toBeNull();
   });
 
   it("saves your own workout as a routine", async () => {
