@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, fixes and docs are all welcome. For a new featu
 
 ## Set up
 
-You need Node 24 or later, pnpm and Docker. On macOS or Linux:
+You need Node 24 or later, pnpm 10 or later, and Docker. On macOS or Linux:
 
 ```sh
 git clone https://github.com/shouryadixitisverycool/lite.git
@@ -12,9 +12,9 @@ cd lite
 ./scripts/dev.sh
 ```
 
-The script tells you if a tool is missing. It starts the server and Postgres in Docker, prints a sign-up code, and serves the app at <http://localhost:8081/?preview=1>. You can run it again at any time. It keeps your `.env` and your database.
+The script tells you if a tool is missing. It starts the server and Postgres in Docker, prints a sign-up code, and serves the app at <http://localhost:8081>. You can run it again at any time. It keeps your `.env` and your database.
 
-We've only tested it on Linux. On Windows, run it inside WSL.
+We've run the whole script on Linux only, on arm64 and x86-64. If you try it on macOS or in WSL on Windows, tell us how it went.
 
 The web preview uses sample data and never talks to the server. To try the app against your server, [build it for Android](apps/mobile/README.md#android-debug-build). In the emulator the server is at `http://10.0.2.2:8080`.
 
@@ -43,24 +43,29 @@ pnpm --filter @lite/mobile exec jest routines-ui
 
 `pnpm format` fixes most lint errors.
 
-The server needs Go 1.27 and [golangci-lint](https://golangci-lint.run) v2. Its tests need a Postgres, which this script starts on port 5432:
+The server tests, and the sync tests that run the app's code against a real server, need Go 1.27 and a Postgres. Without `LITE_TEST_DATABASE_URL` they skip and still pass, so set it first:
 
 ```sh
-bash .github/scripts/ci-postgres.sh start fast
+bash .github/scripts/ci-postgres.sh start
 bash .github/scripts/ci-postgres.sh wait
 export LITE_TEST_DATABASE_URL='postgres://lite:lite@localhost:5432/lite?sslmode=disable'
-(cd server && go vet ./... && golangci-lint run ./... && go test -race ./...)
 ```
 
-If you changed the server or `packages/core`, also run the tests that sync the two with each other. They use the same Postgres:
+For the server, with [golangci-lint](https://golangci-lint.run) v2 installed:
+
+```sh
+(cd server && go mod tidy -diff && go vet ./... && golangci-lint run ./... && go test -race ./...)
+```
+
+For the server or `packages/core`, the sync tests:
 
 ```sh
 (cd tests/e2e && pnpm install --ignore-workspace && pnpm typecheck && pnpm test)
 ```
 
-Remove that Postgres with `docker rm -f lite-ci-postgres`.
+The sync tests include a speed check, so run them on their own. When you're done, or before you start that Postgres again, remove it with `docker rm -f lite-ci-postgres`.
 
-CI also has speed and network fault tests, which you can leave to it.
+CI also builds the Android app and the server image, tests against older servers, and runs more speed and network fault tests. You can leave those to CI.
 
 ## Open a pull request
 

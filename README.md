@@ -65,7 +65,7 @@ Update the server before updating the app. A newer app still syncs with an older
 
 ## Working on the code
 
-Run `./scripts/dev.sh` to install everything, start a local server and open the web preview. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks to run and pull requests.
+Run `./scripts/dev.sh` to install everything, start a local server and serve the web preview. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks to run and pull requests.
 
 | Folder | What lives here |
 |---|---|
