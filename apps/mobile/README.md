@@ -82,6 +82,18 @@ Color scheme follows the browser's `prefers-color-scheme` (`light` / `dark`), so
 
 Web preview is strictly for UI inspection and screenshots. Real server sync, native modules (haptics, lock-screen rest notifications, keystore, native SQLite), and interactive device testing still require the Android emulator or a physical device.
 
+## Browser demo
+
+A static copy of the web preview that anyone can open without an account. It has made-up friends, forgets everything on reload, and never calls a server.
+
+```sh
+pnpm --filter @lite/mobile demo
+```
+
+The site lands in `apps/mobile/dist/demo`. `demo.config.json` holds the path it is served from: `/lite` for GitHub Pages, or an empty string for a domain of its own. [`tests/demo`](../../tests/demo/README.md) opens the built site and fails if it asks for anything outside it.
+
+To publish, start the `demo pages` workflow by hand from `main`. The repo's Pages source has to be "GitHub Actions" first.
+
 ## Icons
 
 Every icon is a [Material Symbol](https://fonts.google.com/icons) drawn by `Icon` or `IconButton` in `src/ui/`. The app bundles only the ones it uses, in `assets/fonts/LiteSymbols.ttf`. To add one, put its name and code point in `src/ui/icon-glyphs.ts` and run `scripts/build-icon-font.py`. The script's first lines say how to set it up. A test fails if the list and the font differ.

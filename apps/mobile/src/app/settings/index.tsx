@@ -2,6 +2,7 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { DEMO } from "@/demo";
 import {
   DevicesSection,
   ServerSection,
@@ -97,12 +98,17 @@ export default function SettingsScreen() {
               onPress={() => router.push("/settings/gym")}
             />
           </Section>
-          <SyncSection
-            diag={diag}
-            refresh={refresh}
-            openErrors={errors === "1"}
-          />
-          <NotificationsSection />
+          {/* The demo has no server or account. */}
+          {!DEMO && (
+            <>
+              <SyncSection
+                diag={diag}
+                refresh={refresh}
+                openErrors={errors === "1"}
+              />
+              <NotificationsSection />
+            </>
+          )}
           <Section title="Data">
             <Row
               title="Import from Hevy (CSV)"
@@ -125,9 +131,13 @@ export default function SettingsScreen() {
               </>
             )}
           </Section>
-          <ServerSection />
-          <DevicesSection />
-          <SignOutSection pending={diag.pendingOutboxCount} />
+          {!DEMO && (
+            <>
+              <ServerSection />
+              <DevicesSection />
+              <SignOutSection pending={diag.pendingOutboxCount} />
+            </>
+          )}
         </>
       )}
     </ScrollView>

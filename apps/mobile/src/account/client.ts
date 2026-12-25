@@ -10,6 +10,7 @@ import {
   parseRetryAfterMs,
   type Uuid,
 } from "@lite/core";
+import { DEMO } from "../demo";
 import { sendVersioned } from "./protocol";
 
 export interface DeviceInfo {
@@ -397,6 +398,7 @@ async function request(
   url: string,
   init: { method: string; headers?: Record<string, string>; body?: string },
 ): Promise<Reply | undefined> {
+  if (DEMO) return undefined;
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),

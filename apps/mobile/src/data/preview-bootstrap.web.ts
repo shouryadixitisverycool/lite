@@ -9,6 +9,7 @@ import {
   type Weekday,
 } from "@lite/core";
 import type { Session } from "@/account/client";
+import { DEMO } from "@/demo";
 import { seedFakeFriends } from "@/friends/dev-seed";
 import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
@@ -25,6 +26,11 @@ const previewSetId = (n: number): Uuid =>
 type PreviewMode = "active" | "idle" | null;
 
 function readPreviewMode(): PreviewMode {
+  // The demo has nothing else to show, whatever the link says.
+  if (DEMO)
+    return new URLSearchParams(window.location.search).get("preview") === "idle"
+      ? "idle"
+      : "active";
   if (!__DEV__) return null;
   if (typeof window !== "undefined") {
     const param = new URLSearchParams(window.location.search)
@@ -340,7 +346,7 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
 }
 
 /**
- * Dev-only web preview bootstrap. Opt in with `?preview=1` (or `?preview=idle`)
+ * Web preview bootstrap, for development and the browser demo. In development, opt in with `?preview=1` (or `?preview=idle`)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
  * `&friends=none` leaves the friends out.
  */
@@ -352,7 +358,7 @@ export async function bootstrapWebPreview(
 
   const nowMs = Date.now();
   const session: Session = {
-    serverUrl: "https://preview.local",
+    serverUrl: DEMO ? "https://lite.example.com" : "https://preview.local",
     user: {
       id: PREVIEW_USER_ID,
       username: "you",

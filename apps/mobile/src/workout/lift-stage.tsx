@@ -21,6 +21,7 @@ import { me } from "@/stage/people";
 import { StageBox, warmUp } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
+import { fingersLeft } from "./fingers";
 import { FigureControls, useLiftScene } from "./lift-figure";
 import { RACK_MS, type StageView } from "./stage-view";
 
@@ -200,16 +201,8 @@ export function LiftStage({
 
   // The fingers that came down here. iOS also lists those on the rest of the screen.
   const fingers = useRef<readonly NativeTouchEvent["identifier"][]>([]);
-  const touched = (
-    { touches, changedTouches }: NativeTouchEvent,
-    down: boolean,
-  ) => {
-    const ours = down
-      ? [...fingers.current, ...changedTouches.map((t) => t.identifier)]
-      : fingers.current;
-    fingers.current = ours.filter((id) =>
-      touches.some((t) => t.identifier === id),
-    );
+  const touched = (event: NativeTouchEvent, down: boolean) => {
+    fingers.current = fingersLeft(fingers.current, event, down);
     view.touch(fingers.current.length > 0);
   };
 

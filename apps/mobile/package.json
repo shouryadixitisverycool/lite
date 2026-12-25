@@ -7,6 +7,7 @@
   "scripts": {
     "start": "expo start",
     "web": "expo start --web",
+    "demo": "node scripts/build-demo.mjs",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc -p . && tsc -p tsconfig.node-tests.json",
