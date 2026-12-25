@@ -794,4 +794,57 @@ func TestPushBulkAppliedOpsIdempotency(t *testing.T) {
 			t.Fatalf("mixReplay[%d] status=%s, want %s (%+v)", i, mixReplay.Results[i].Status, want, mixReplay.Results[i])
 		}
 	}
+
+	// 5. A custom exercise edit sends the row writes in an earlier batch than
+	// the applied_ops rows. Both kinds of op must still be recorded.
+	exID, w4 := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	exBatch := []RawOp{
+		mustRawOp(t, uuid.Must(uuid.NewV7()), EntityCustomExercise, exID, KindUpsert, map[string]any{"name": "Split squat", "kind": "weightReps"}),
+		mustRawOp(t, uuid.Must(uuid.NewV7()), EntityWorkout, w4, KindUpsert, map[string]any{"title": "W4", "startedAt": now.Format(time.RFC3339)}),
+		mustRawOp(t, uuid.Must(uuid.NewV7()), EntityWorkout, delWid, KindUpsert, map[string]any{"title": "Still deleted"}),
+	}
+	rec.reset()
+	exResp, err := svc.Push(ctx, alice, aliceDev, exBatch)
+	qs = rec.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countPrefix(qs, "INSERT INTO applied_ops"); n != 2 {
+		t.Fatalf("custom exercise push ran %d INSERT INTO applied_ops, want 2", n)
+	}
+	for i, want := range []string{"applied", "applied", "rejected"} {
+		if exResp.Results[i].Status != want {
+			t.Fatalf("custom exercise push[%d] status=%s, want %s (%+v)", i, exResp.Results[i].Status, want, exResp.Results[i])
+		}
+	}
+	for i, op := range exBatch {
+		var status string
+		var rev *int64
+		if err := pool.QueryRow(ctx, `SELECT status, rev FROM applied_ops WHERE user_id = $1 AND op_id = $2`, alice, op.OpID).Scan(&status, &rev); err != nil {
+			t.Fatal(err)
+		}
+		if status != exResp.Results[i].Status {
+			t.Fatalf("stored status[%d]=%s, want %s", i, status, exResp.Results[i].Status)
+		}
+		if status == "applied" && (rev == nil || *rev != exResp.Rev) {
+			t.Fatalf("stored rev[%d]=%v, want %d", i, rev, exResp.Rev)
+		}
+	}
+	rec.reset()
+	exReplay, err := svc.Push(ctx, alice, aliceDev, exBatch)
+	qs = rec.stop()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := countPrefix(qs, "INSERT INTO applied_ops"); n != 0 {
+		t.Fatalf("custom exercise replay ran %d INSERT INTO applied_ops, want 0", n)
+	}
+	if exReplay.Rev != exResp.Rev {
+		t.Fatalf("custom exercise replay rev=%d, want %d", exReplay.Rev, exResp.Rev)
+	}
+	for i, want := range []string{"duplicate", "duplicate", "rejected"} {
+		if exReplay.Results[i].Status != want {
+			t.Fatalf("custom exercise replay[%d] status=%s, want %s", i, exReplay.Results[i].Status, want)
+		}
+	}
 }
