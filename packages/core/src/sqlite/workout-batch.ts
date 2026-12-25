@@ -210,12 +210,13 @@ class OutboxBatch {
 /**
  * Runs `fn` with a transaction that has read `ids` ahead in a few statements,
  * and holds its workout, entry, set and new outbox writes in memory to send them
- * the same way. Each statement on a phone costs several native calls, so one per row is
- * what makes a large pull slow.
+ * the same way. Each statement on a phone costs several native calls, so one per
+ * row is what makes a large pull or import slow.
  *
  * Callers see the same rows in the same order as without the batch, as long as
  * `ids` covers every existing row they write. Any method the batch doesn't know
- * sends the held writes first, then ends the batch.
+ * sends the held writes first, then ends the batch. An op id the outbox already
+ * has fails when the held ops are sent, not at `appendOutbox`.
  */
 export async function withWorkoutBatch<T>(
   db: SqlDatabase,

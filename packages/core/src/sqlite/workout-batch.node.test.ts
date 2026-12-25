@@ -433,6 +433,13 @@ describe("workout rows in a batch", { timeout: 30_000 }, () => {
         false,
         false,
       ]);
+      // The failed transactions must not use up a seq.
+      await s.attempt((outer) =>
+        outer.withWorkoutRows(none, async (tx) => {
+          seen.push(await tx.appendOutbox(op(9)));
+        }),
+      );
+      expect(seen).toHaveLength(9);
       return { seen, dump: s.dump() };
     };
     expect(await run(true)).toEqual(await run(false));

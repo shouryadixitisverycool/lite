@@ -45,7 +45,6 @@ import {
   decodeOutboxRow,
   decodeSyncErrorRow,
   ENTITY_TABLES,
-  encodeOutboxAncestry,
   encodeOutboxOp,
   entryCodec,
   exerciseNoteCodec,
@@ -558,18 +557,8 @@ function createSqliteTx(
       const seq = Number(first.seq) - 1;
       count(
         await db.run(
-          "INSERT INTO outbox (seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          [
-            seq,
-            op.opId,
-            op.entity,
-            op.rowId,
-            op.kind,
-            op.fields ? JSON.stringify(op.fields) : null,
-            op.createdAt,
-            encodeOutboxAncestry(op),
-            op.minProtocol ?? 1,
-          ],
+          `INSERT INTO outbox (seq, ${OUTBOX_COLUMNS.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [seq, ...encodeOutboxOp(op)],
         ),
       );
       return { ...op, seq };

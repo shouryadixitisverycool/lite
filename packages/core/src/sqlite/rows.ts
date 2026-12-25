@@ -614,7 +614,7 @@ export function bulkUpsertSql(codec: TableCodec<unknown>): string {
   return `INSERT INTO ${codec.table} (${codec.columns.join(", ")}) SELECT ${values} FROM json_each(?) WHERE true ON CONFLICT(${key}) DO UPDATE SET ${updates}`;
 }
 
-/** The outbox columns `encodeOutboxOp` fills, in its order. SQLite picks `seq`. */
+/** The outbox columns `encodeOutboxOp` fills, in its order: all but `seq`. */
 export const OUTBOX_COLUMNS = [
   "op_id",
   "entity",
