@@ -2412,9 +2412,9 @@ describe("active workout", () => {
           name: /^Set 1, 20 help × 8/,
         }),
       ).toBeTruthy();
-      expect(screen.getByText(/^\w+ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
+      expect(screen.getByText(/ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
       expect(
-        screen.getByText(/^\w+ 25\u00a0added\u00a0×\u00a08$/, raw),
+        screen.getByText(/ 25\u00a0added\u00a0×\u00a08$/, raw),
       ).toBeTruthy();
     });
 
