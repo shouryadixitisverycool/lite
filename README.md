@@ -78,6 +78,8 @@ Start with [docs/sync-protocol.md](docs/sync-protocol.md) for the wire contract 
 
 ### Server
 
+Skip this if you ran `./scripts/dev.sh`. It already made your `.env` and started the server.
+
 ```sh
 cp .env.example .env   # set POSTGRES_PASSWORD
 docker compose up -d --build

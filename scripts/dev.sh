@@ -30,8 +30,11 @@ fi
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 if command -v pnpm >/dev/null; then
   pnpm=(pnpm)
-  pnpm_version=$(pnpm --version)
-  if [ "${pnpm_version%%.*}" -lt 10 ]; then
+  # pnpm can fail here when Node is missing or old, which is in the list already.
+  pnpm_version=$(pnpm --version 2>/dev/null) || pnpm_version=
+  if [ -z "$pnpm_version" ] && [ ${#missing[@]} -eq 0 ]; then
+    missing+=("A pnpm that runs. 'pnpm --version' failed: https://pnpm.io/installation")
+  elif [ -n "$pnpm_version" ] && [ "${pnpm_version%%.*}" -lt 10 ]; then
     missing+=("pnpm 10 or later, you have $pnpm_version: https://pnpm.io/installation")
   fi
 elif command -v corepack >/dev/null; then
@@ -56,11 +59,27 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 
 if [ -e .env ]; then
+  project=$(docker compose config | sed -n 's/^name: //p')
+  separate="set COMPOSE_PROJECT_NAME and LITE_PORT in .env to something else."
+else
+  project=${COMPOSE_PROJECT_NAME:-lite-dev}
+  separate="COMPOSE_PROJECT_NAME=lite-dev-2 LITE_PORT=8090 ./scripts/dev.sh"
+fi
+
+# Starting here would replace the containers of another clone, or of a server you host.
+folders=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
+  --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
+if [ -n "$folders" ] && [ "$folders" != "$(pwd -P)" ] && [ "$folders" != "$PWD" ]; then
+  die "Docker already has a lite server called $project, from another folder:" "$folders" \
+    "To run a separate one here: $separate" \
+    "To use its database here instead, copy its .env here, then stop it with: docker compose -p $project down"
+fi
+
+if [ -e .env ]; then
   say "Keeping your .env"
 else
   # Postgres sets its password when it first creates the database, so a new
   # password can't open a database that an earlier clone left behind.
-  project=${COMPOSE_PROJECT_NAME:-lite-dev}
   volume="${project}_pgdata"
   if docker volume inspect "$volume" >/dev/null 2>&1; then
     die "There is no .env here, but Docker already has a dev database, in the volume $volume." \
@@ -69,22 +88,13 @@ else
   fi
   say "Creating .env with a random database password"
   password=$(node -p 'crypto.randomBytes(24).toString("hex")')
-  # The project name keeps this apart from a lite server you host on the same
-  # computer, which is called "lite".
+  # The project name and image tag keep this apart from a lite server you host
+  # on the same computer, which uses "lite" and may use lite-server:dev.
   (umask 077 && {
     sed "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$password/" .env.example
-    printf '\n# Added by scripts/dev.sh.\nCOMPOSE_PROJECT_NAME=%s\n' "$project"
+    printf '\n# Added by scripts/dev.sh.\nCOMPOSE_PROJECT_NAME=%s\nLITE_VERSION=%s\n' "$project" "$project"
+    [ -z "${LITE_PORT:-}" ] || printf 'LITE_PORT=%s\n' "$LITE_PORT"
   } >.env)
-fi
-
-# An .env you wrote yourself may use the name of a server that runs from another folder.
-project=$(docker compose config | sed -n 's/^name: //p')
-folders=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
-  --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
-if [ -n "$folders" ] && [ "$folders" != "$(pwd -P)" ] && [ "$folders" != "$PWD" ]; then
-  die "Docker already has a lite server called $project, from another folder:" "$folders" \
-    "To run a separate one here, set COMPOSE_PROJECT_NAME and LITE_PORT in .env to something else." \
-    "If it's from another clone and you want to use its database, run docker compose down there first."
 fi
 
 say "Installing packages"
