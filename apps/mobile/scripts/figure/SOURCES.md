@@ -17,3 +17,15 @@ The muscle areas are drawn in `muscles.py`. The hair, hats, clothes and shoes ar
 made by `hair.py` and `mesh.py`. No other model is used.
 
 To rebuild, see `build.sh`.
+
+## Portrait study
+
+The separate [portrait scripts](portraits/README.md) start with the two bodies
+in `apps/mobile/assets/stage/body.bin` at `b2ad4ea1`. That file comes from the
+CC0 models above and the figure scripts in this repo.
+
+- SHA-256 of `body.bin`: `63629b3e5a0cd2e83880a4b30f30ea2c697fc681d11b5a504c1b1b86e2595546`
+
+The new head shapes, hair, hats and glasses are original work in this repo.
+The proof uses the repo's face shader and adds paint in `portraits/studio.glsl`.
+No other models, photos or textures went into the study.
