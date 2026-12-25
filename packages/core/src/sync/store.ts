@@ -295,19 +295,22 @@ export function createInitialSyncMetadata(): SyncMetadata {
   };
 }
 
-/**
- * Transactional storage handle. Every method runs inside one atomic transaction.
- * Backed by SQLite in apps/mobile and by MemorySyncStore in tests.
- */
 /** The rows a caller is about to work through. See `SyncStoreTx.withWorkoutRows`. */
 export interface WorkoutRowIds {
   /** Every entry and set of these workouts is included. */
   workoutIds: Uuid[];
-  /** Entries and sets that may not exist, or may sit in another workout. */
+  /**
+   * Entries and sets to write that may not exist, or may sit in another
+   * workout. Leaving out one that exists can change the order rows come back in.
+   */
   entryIds: Uuid[];
   setIds: Uuid[];
 }
 
+/**
+ * Transactional storage handle. Every method runs inside one atomic transaction.
+ * Backed by SQLite in apps/mobile and by MemorySyncStore in tests.
+ */
 export interface SyncStoreTx {
   /**
    * Runs `fn` with a transaction that may read these rows ahead and hold writes
