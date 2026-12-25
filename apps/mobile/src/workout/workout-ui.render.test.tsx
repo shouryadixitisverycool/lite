@@ -2419,7 +2419,8 @@ describe("active workout", () => {
       ).toBeTruthy();
       expect(screen.getByText(/, help(,|$)/)).toBeTruthy();
       expect(screen.getByText("20\u00a0×\u00a08", raw)).toBeTruthy();
-      expect(screen.getByText("+5\u00a0×\u00a08", raw)).toBeTruthy();
+      // The empty set plans to repeat it.
+      expect(screen.getAllByText("+5\u00a0×\u00a08", raw)).toHaveLength(2);
       expect(screen.getByText(/ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
       expect(screen.getByText(/ \+25\u00a0×\u00a08$/, raw)).toBeTruthy();
     });
