@@ -340,6 +340,17 @@ describe("workout rows in a batch", { timeout: 30_000 }, () => {
           const inEntry = await tx.listSetsByEntry(set.entryId);
           expect(inEntry.find((x) => x.id === set.id)?.reps).toBe(77);
 
+          // The batch hasn't loaded this workout, so SQLite answers.
+          const [other] = await tx.listSetsByWorkout(second.id);
+          if (!other) throw new Error("the seed needs a set");
+          await tx.upsertSet({ ...other, reps: 76 });
+          for (const list of [
+            await tx.listSetsByEntry(other.entryId),
+            await tx.listSetsByWorkout(second.id),
+          ]) {
+            expect(list.find((x) => x.id === other.id)?.reps).toBe(76);
+          }
+
           await tx.upsertSet({ ...set, reps: 78 });
           await tx.markRowSyncError("set", set.id, true);
           expect(await tx.getSet(set.id)).toMatchObject({
