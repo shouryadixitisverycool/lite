@@ -99,7 +99,7 @@ import {
 } from "./components";
 import { cleanNotes, workoutEdits } from "./edits";
 import { saveFirstSplit, wasFirstSplit } from "./first-splits";
-import { MAX_HELP_G, signed, sizeAs } from "./help";
+import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
 import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
@@ -2114,9 +2114,12 @@ function OpenEntry(props: {
   const lighter = lighterFor(props.exercise, props.app, kit);
   const labels = setLabels(entry.sets.map((s) => s.type));
   const timed = isTimed(props.exercise);
+  const assisted = isAssisted(props.exercise?.kind);
   const name = props.exercise?.name ?? "Unknown exercise";
   const subtitle = [
     props.exercise ? exerciseSubtitle(props.exercise) : "",
+    // Its rows show help as a plain number.
+    assisted ? "help" : "",
     props.rest !== null ? `rest ${restLabel(props.rest).toLowerCase()}` : "",
   ]
     .filter(Boolean)
@@ -2193,6 +2196,7 @@ function OpenEntry(props: {
           <SetRowView
             key={head.id}
             app={props.app}
+            assisted={assisted}
             siblings={entry.sets}
             members={group.flatMap((set, place) => {
               const i = first + place;
@@ -2272,8 +2276,9 @@ const lastText = (
   last: EntryView["lastTime"][number],
   timed: boolean,
   app: AppStore,
-  /** The set it's beside is help. */
-  besideHelp?: boolean,
+  assisted: boolean,
+  /** `spokenValue` for a screen reader. */
+  say = valueText,
 ) =>
   timed
     ? last.durationS
@@ -2282,7 +2287,7 @@ const lastText = (
     : partsOf(last)
         .map((side) => {
           const { weightG, reps } = onSide(last, side);
-          const value = valueText(weightG, reps, app, besideHelp);
+          const value = say(weightG, reps, app, assisted);
           return side ? `${SIDE_NAMES[side][0]}\u00a0${value}` : value;
         })
         .join(", ");
@@ -2294,6 +2299,8 @@ function SetRowView(props: {
   siblings: readonly SetRow[];
   /** The set, then its drops. */
   sets: readonly SetRow[];
+  /** A weight here can be help. */
+  assisted: boolean;
   /** The same, one for each side. */
   members: Member[];
   label: string;
@@ -2313,7 +2320,7 @@ function SetRowView(props: {
   onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
-  const { app, members, sets, label, last } = props;
+  const { app, members, sets, label, last, assisted } = props;
   const inDeck = members.findIndex((m) => partKey(m.part) === props.deck);
   const deckPart = members[inDeck]?.part;
   const open = sets.findIndex((s) => !isDone(s));
@@ -2333,10 +2340,12 @@ function SetRowView(props: {
   const nextSide = sideToShow(props.siblings, nextSet, deckSide);
   const typeName = SET_TYPE_LABELS[mySet.type as KnownSetType] ?? "Set";
   const timed = members[0]?.timed !== null;
-  const lastLine = last
-    .map((l) => lastText(l, timed, app))
-    .filter(Boolean)
-    .join(", ");
+  const lastTimes = (say?: typeof valueText) =>
+    last
+      .map((l) => lastText(l, timed, app, assisted, say))
+      .filter(Boolean)
+      .join(", ");
+  const lastLine = lastTimes();
   const sided = (s: { side: string | null }) => s.side !== null;
   // Drops and sides, now or last time, put last time on a line of its own.
   const withDrops = sets.length > 1 || last.length > 1;
@@ -2350,11 +2359,12 @@ function SetRowView(props: {
         set.weightG !== null ||
         set.reps !== null ||
         !last[0] ||
-        valueText(hint?.weightG ?? null, hint?.reps ?? null, app) !==
+        valueText(hint?.weightG ?? null, hint?.reps ?? null, app, assisted) !==
           valueText(
             onSide(last[0], part.side).weightG,
             onSide(last[0], part.side).reps,
             app,
+            assisted,
           ),
     );
   const showLine = ownLine && differs && lastLine !== "" && props.when !== null;
@@ -2397,6 +2407,7 @@ function SetRowView(props: {
             <SetValue
               key={partKey(m.part)}
               app={app}
+              assisted={assisted}
               member={m}
               name={spoken(m.place, m.part.side)}
               isDrop={m.place > 0}
@@ -2444,7 +2455,10 @@ function SetRowView(props: {
         </View>
         {showLine && (
           <View style={styles.lastLine}>
-            <Text role="small">
+            <Text
+              role="small"
+              accessibilityLabel={`${props.when} ${lastTimes(spokenValue)}`}
+            >
               {props.when} {lastLine}
             </Text>
           </View>
@@ -2486,6 +2500,7 @@ function SetRowView(props: {
 /** The weight and reps of a set, one side of it or a drop. A tap opens it in the deck, holding it opens its sheet. */
 function SetValue(props: {
   app: AppStore;
+  assisted: boolean;
   member: Member;
   name: string;
   isDrop: boolean;
@@ -2512,7 +2527,7 @@ function SetValue(props: {
   onMenu(): void;
 }) {
   const styles = useStyles();
-  const { app, last, onToggle } = props;
+  const { app, assisted, last, onToggle } = props;
   const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
   const weightG = useLiveWeight(partKey(part)) ?? set.weightG;
@@ -2521,16 +2536,15 @@ function SetValue(props: {
     ? running !== null || !!set.durationS
     : weightG !== null || set.reps !== null;
   const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
+  const shownG = weightG ?? hint?.weightG ?? null;
+  const reps = set.reps ?? hint?.reps ?? null;
   const value = timed
     ? timeLabel(seconds)
-    : valueText(
-        weightG ?? hint?.weightG ?? null,
-        set.reps ?? hint?.reps ?? null,
-        app,
-      );
-  // "help" is smaller than the numbers, so last time still fits beside them.
-  const [size, afterHelp] = value.split(HELP);
-  const before = last && lastText(last, timed !== null, app);
+    : valueText(shownG, reps, app, assisted);
+  const spoken = timed
+    ? spokenTime(seconds)
+    : spokenValue(shownG, reps, app, assisted);
+  const before = last && lastText(last, timed !== null, app, assisted);
   // A planned row whose hint equals last time would say it twice (spec call 13).
   const showLast =
     before !== null && props.when !== null && (done || own || before !== value);
@@ -2547,7 +2561,7 @@ function SetValue(props: {
       onPress={props.onPick}
       onLongPress={props.onMenu}
       accessibilityRole="button"
-      accessibilityLabel={`${props.name}, ${timed ? spokenTime(seconds) : value}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
+      accessibilityLabel={`${props.name}, ${spoken}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
       accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
       accessibilityActions={
         onToggle
@@ -2575,15 +2589,7 @@ function SetValue(props: {
       )}
       <View style={[styles.underline, props.marked && styles.underlined]}>
         <Text role="value" style={(!own || props.waits) && styles.faintValue}>
-          {afterHelp === undefined ? (
-            value
-          ) : (
-            <>
-              {size}
-              <Text role="small">{HELP}</Text>
-              {afterHelp}
-            </>
-          )}
+          {value}
         </Text>
       </View>
       {props.ticked && <Icon name="check" size="caret" />}
@@ -2594,8 +2600,7 @@ function SetValue(props: {
       )}
       {showLast && (
         <Text role="small" style={styles.lastBeside}>
-          {props.when}{" "}
-          {last && lastText(last, timed !== null, app, afterHelp !== undefined)}
+          {props.when} {before}
         </Text>
       )}
     </Pressable>
@@ -2603,28 +2608,29 @@ function SetValue(props: {
 }
 
 /**
- * "80 × 8" or "20 help × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on
- * one line. Beside a set (`besideHelp`), only a weight of the other kind says which it is.
+ * "80 × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on one line. On an
+ * assisted exercise the plain number is help, which its subtitle says, and "+5 × 8" is added weight.
  */
 function valueText(
   weightG: number | null,
   reps: number | null,
   app: AppStore,
-  besideHelp?: boolean,
+  assisted: boolean,
 ) {
-  const w =
+  const size =
     weightG === null
       ? "–"
-      : String(gramsToUnit(Math.abs(weightG), app.weightUnit));
-  const help = (weightG ?? 0) < 0;
-  const word =
-    besideHelp === undefined
-      ? help && HELP
-      : weightG && help !== besideHelp && (help ? HELP : "\u00a0added");
-  return `${w}${word || ""}\u00a0×\u00a0${reps ?? "–"}`;
+      : gramsToUnit(assisted ? Math.abs(weightG) : weightG, app.weightUnit);
+  const plus = assisted && (weightG ?? 0) > 0 ? "+" : "";
+  return `${plus}${size}\u00a0×\u00a0${reps ?? "–"}`;
 }
 
-const HELP = "\u00a0help";
+/** The same for a screen reader, which hears "35 kilograms of help × 8". */
+const spokenValue: typeof valueText = (weightG, reps, app, assisted) => {
+  if (!assisted || !weightG) return valueText(weightG, reps, app, assisted);
+  const size = gramsToUnit(Math.abs(weightG), app.weightUnit);
+  return `${spokenSize(size, app.weightUnit, weightG < 0)} × ${reps ?? "–"}`;
+};
 
 /**
  * The deck's number pad: the draft, its save, and the handle the screen uses
@@ -2999,7 +3005,7 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("weight")}
           accessibilityRole="button"
-          accessibilityLabel={`${ofSide}Weight ${shown("weight", shownWeight)} ${unit}${helps ? HELP : ""}`}
+          accessibilityLabel={`${ofSide}Weight ${helps ? spokenSize(shown("weight", shownWeight), unit, true) : `${shown("weight", shownWeight)} ${unit}`}`}
           accessibilityHint={
             direct || field === "weight"
               ? "Opens the number pad"

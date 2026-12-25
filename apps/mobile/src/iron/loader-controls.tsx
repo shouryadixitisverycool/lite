@@ -13,6 +13,7 @@ import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
+import { spokenSize } from "@/workout/help";
 import { type Rig, STACK } from "./load";
 import {
   barNameSpan,
@@ -299,7 +300,9 @@ export function Controls({
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Weight"
-        accessibilityValue={{ text: `${exact} ${unit}${help ? " help" : ""}` }}
+        accessibilityValue={{
+          text: help ? spokenSize(exact, unit, true) : `${exact} ${unit}`,
+        }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(e) => {
           const a = e.nativeEvent.actionName;

@@ -2385,7 +2385,7 @@ describe("active workout", () => {
         expect(screen.queryByRole("button", { name })).toBeNull();
     });
 
-    it("says help once beside last time's, and added weight when that was different", async () => {
+    it("says help once under the name, with a plain number for help and a plus for added weight", async () => {
       const before = lastWeek();
       const past = before.entries[0];
       if (!past) throw new Error("no entry");
@@ -2399,7 +2399,7 @@ describe("active workout", () => {
       entry.exerciseId = exerciseId(BAND);
       entry.sets = [
         set(SET_DONE, 0, -20, 8, 5),
-        set(SET_HEAVY, 1, -20, 8, 4),
+        set(SET_HEAVY, 1, 5, 8, 4),
         set(SET_EMPTY, 2, null, null, null),
       ];
       today.entries = [entry];
@@ -2409,13 +2409,19 @@ describe("active workout", () => {
       const raw = { normalizer: (text: string) => text };
       expect(
         screen.getByRole("button", {
-          name: /^Set 1, 20 help × 8/,
+          name: /^Set 1, 20 kilograms of help × 8/,
         }),
       ).toBeTruthy();
-      expect(screen.getByText(/ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
       expect(
-        screen.getByText(/ 25\u00a0added\u00a0×\u00a08$/, raw),
+        screen.getByRole("button", {
+          name: /^Set 2, 5 kilograms added × 8/,
+        }),
       ).toBeTruthy();
+      expect(screen.getByText(/, help(,|$)/)).toBeTruthy();
+      expect(screen.getByText("20\u00a0×\u00a08", raw)).toBeTruthy();
+      expect(screen.getByText("+5\u00a0×\u00a08", raw)).toBeTruthy();
+      expect(screen.getByText(/ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
+      expect(screen.getByText(/ \+25\u00a0×\u00a08$/, raw)).toBeTruthy();
     });
 
     it("keeps help in Zen", async () => {
@@ -2426,7 +2432,7 @@ describe("active workout", () => {
       await press("Zen mode");
       await screen.findByRole("button", { name: "Leave Zen" });
       expect(
-        screen.getByRole("button", { name: "Weight 20 kg help" }),
+        screen.getByRole("button", { name: "Weight 20 kilograms of help" }),
       ).toBeTruthy();
       await press("Help");
       await waitFor(() =>

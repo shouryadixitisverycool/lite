@@ -7,6 +7,7 @@ import {
   plannedText,
   signed,
   sizeAs,
+  spokenSize,
 } from "./help";
 
 describe("help kept as a weight below 0", () => {
@@ -23,6 +24,12 @@ describe("help kept as a weight below 0", () => {
     expect(Object.is(signed(0, true), 0)).toBe(true);
     // The server refuses more.
     expect(signed(600_000, true)).toBe(-MAX_HELP_G);
+  });
+
+  it("says in words what a row only shows", () => {
+    expect(spokenSize(35, "kg", true)).toBe("35 kilograms of help");
+    expect(spokenSize(7.5, "lb", true)).toBe("7.5 pounds of help");
+    expect(spokenSize(5, "kg", false)).toBe("5 kilograms added");
   });
 
   it("compares last time only when it's the same kind", () => {

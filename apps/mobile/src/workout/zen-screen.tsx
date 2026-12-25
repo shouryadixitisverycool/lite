@@ -47,7 +47,7 @@ import {
 } from "@/ui/stepper-controller";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import { signed, sizeAs } from "./help";
+import { signed, sizeAs, spokenSize } from "./help";
 import { helpWords } from "./help-pill";
 import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
 import { isDone, isLogged, partKey } from "./parts";
@@ -954,7 +954,7 @@ function Amount(props: {
             empty
               ? `No ${name} yet`
               : weight
-                ? `Weight ${value} ${unit}${solid ? " help" : ""}`
+                ? `Weight ${solid ? spokenSize(value, unit, true) : `${value} ${unit}`}`
                 : `Reps ${value}`
           }
           accessibilityHint={`Shows minus and plus for the ${name}`}

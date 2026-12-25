@@ -1,6 +1,6 @@
-// Help from a band or a machine is a weight below 0. People see its size and the word "help",
-// never a minus. Free of React Native, so vitest runs it in Node.
-import type { ExerciseKind } from "@lite/core";
+// Help from a band or a machine is a weight below 0. People see its size, never a minus.
+// Free of React Native, so vitest runs it in Node.
+import type { ExerciseKind, WeightUnit } from "@lite/core";
 
 /** The most help a set can hold (data-model.md, `weightG`). */
 export const MAX_HELP_G = 500_000;
@@ -35,3 +35,11 @@ export const plannedText = (text: string, help: boolean): string => {
   const size = text.replace(/^-+/, "");
   return help && size !== "" ? `-${size}` : size;
 };
+
+/** "35 kilograms of help" or "5 kilograms added", for a screen reader. */
+export const spokenSize = (
+  size: string | number,
+  unit: WeightUnit,
+  help: boolean,
+): string =>
+  `${size} ${unit === "kg" ? "kilograms" : "pounds"} ${help ? "of help" : "added"}`;

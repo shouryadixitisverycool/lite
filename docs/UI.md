@@ -171,7 +171,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - Nobody types a minus. On an assisted exercise the number is a size, and a pill beside it says "help" or "added". A tap switches it, with a tick, and the app stores help below 0. At 0 it says "no help".
 - The pill starts on help. It then follows the set, last time or the plan. It's in the deck, in Zen, on each side and drop, and in the routine editor. Its touch target is 48 dp.
-- Text says "20 kg help", never "-20 kg". In a set's row the word is small, and last time's weight beside it only has a word when it was the other kind.
+- In a workout, the open exercise says "help" once, under its name. Its rows and last time show help as a plain number, "35 × 10", and added weight with a plus, "+5 × 8". Everywhere else the text says "35 kg help", never "-35 kg". Screen readers hear "35 kilograms of help" in the rows, the deck and Zen.
 - On a weight stack the pin picks the help, and on the band shelf the band does.
 - In 3D, a pull-up with help has a band from the bar to your feet. Other moves don't draw one.
 - The chart goes up as help goes down, and never pads past 0.
