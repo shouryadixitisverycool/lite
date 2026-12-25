@@ -1104,7 +1104,11 @@ describe("active workout", () => {
     });
     net.server.workouts = [last, active()];
     await open();
-    expect(screen.getByText(/80 × 5, .*62\.5 × 7/)).toBeTruthy();
+    expect(
+      screen.getByText(/80\u00a0×\u00a05, .*62\.5\u00a0×\u00a07/, {
+        normalizer: (text) => text,
+      }),
+    ).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Set 1, Normal" }),
     );
@@ -1112,6 +1116,35 @@ describe("active workout", () => {
     expect(
       await screen.findByRole("button", { name: "Weight 62.5 kg" }),
     ).toBeTruthy();
+  });
+
+  it("keeps weight and reps together with non-breaking spaces in rows and last time", async () => {
+    const last = lastWeek();
+    const sidedSet = last.entries[0]?.sets[1];
+    if (!sidedSet) throw new Error("no second set");
+    sidedSet.side = "left";
+    sidedSet.weightG = 20_000;
+    sidedSet.reps = 8;
+    sidedSet.otherWeightG = 18_000;
+    sidedSet.otherReps = 7;
+    sidedSet.otherCompletedAt = sidedSet.completedAt;
+    net.server.workouts = [last, active()];
+    await open();
+    const raw = { normalizer: (text: string) => text };
+    expect(screen.getAllByText("90\u00a0×\u00a05", raw).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getByText(/ 80\u00a0×\u00a05$/, raw)).toBeTruthy();
+    expect(
+      screen.getByText(
+        / L\u00a020\u00a0×\u00a08, R\u00a018\u00a0×\u00a07$/,
+        raw,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Set 2, 90 × 5" }).props
+        .accessibilityLabel,
+    ).toBe("Set 2, 90\u00a0×\u00a05");
   });
 
   it("adds a drop to an older set from its sheet", async () => {

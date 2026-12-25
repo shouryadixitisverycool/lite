@@ -2259,7 +2259,7 @@ const lastText = (
         .map((side) => {
           const { weightG, reps } = onSide(last, side);
           const value = valueText(weightG, reps, app);
-          return side ? `${SIDE_NAMES[side][0]} ${value}` : value;
+          return side ? `${SIDE_NAMES[side][0]}\u00a0${value}` : value;
         })
         .join(", ");
 
@@ -2567,11 +2567,11 @@ function SetValue(props: {
   );
 }
 
-/** "80 × 8", with dashes for a field nobody filled. */
+/** "80 × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on one line. */
 function valueText(weightG: number | null, reps: number | null, app: AppStore) {
   const w =
     weightG === null ? "–" : String(gramsToUnit(weightG, app.weightUnit));
-  return `${w} × ${reps ?? "–"}`;
+  return `${w}\u00a0×\u00a0${reps ?? "–"}`;
 }
 
 /**
