@@ -228,18 +228,18 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
       # Metro transforms ~1,670 JS/TS modules on every APK build. Expo's
-      # BuildCacheStore reads from METRO_RESTORE and copies only used entries
-      # into METRO_OUTPUT, so the saved cache stays bounded. Tags skip it so
-      # releases transform every module fresh.
+      # BuildCacheStore reads from EXPO_METRO_CACHE_RESTORE_DIR and copies only
+      # used entries into EXPO_METRO_CACHE_OUTPUT_DIR, so the saved cache stays
+      # bounded. Tags skip it so releases transform every module fresh.
       - name: Restore Metro cache
         id: metro-cache
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/metro-cache
-          key: metro-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/metro.config.js', 'apps/mobile/app.json', 'apps/mobile/app.config.js') }}-${{ hashFiles('apps/mobile/src/**', 'apps/mobile/assets/**', 'packages/core/src/**', 'packages/core/library/**') }}
+          key: metro-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/metro.config.js', 'apps/mobile/app.json', 'apps/mobile/app.config.js', 'apps/mobile/tsconfig.json', 'apps/mobile/package.json') }}-${{ hashFiles('apps/mobile/src/**', 'apps/mobile/assets/**', 'packages/core/src/**', 'packages/core/library/**') }}
           restore-keys: |
-            metro-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/metro.config.js', 'apps/mobile/app.json', 'apps/mobile/app.config.js') }}-
+            metro-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/metro.config.js', 'apps/mobile/app.json', 'apps/mobile/app.config.js', 'apps/mobile/tsconfig.json', 'apps/mobile/package.json') }}-
             metro-${{ runner.os }}-
 
       - name: Prepare Metro cache directories
