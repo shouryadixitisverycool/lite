@@ -227,8 +227,16 @@ jobs:
       # Gradle never caches the native builds, so ccache keeps their compiled
       # objects. It looks each one up by the content of its sources, headers,
       # flags and compiler, so an old cache only costs time. Only main saves.
+      # Tags never restore or use it: a release compiles everything itself.
+      - name: Turn ccache off for releases
+        if: startsWith(github.ref, 'refs/tags/')
+        # React Native runs any ccache it finds, so skipping the setup below
+        # would not be enough if a runner image shipped one.
+        run: echo "CCACHE_DISABLE=1" >> "$GITHUB_ENV"
+
       - name: Restore ccache
         id: ccache
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ccache
@@ -238,6 +246,7 @@ jobs:
       # The build works without ccache, so a failed install must not stop it.
       - name: Set up ccache
         id: ccache-setup
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         continue-on-error: true
         run: |
           set -euo pipefail
