@@ -22,11 +22,21 @@ vec3 hair(vec3 c) {
         return c * (.81 + .38*g);
     }
     // Fine value variation under the locks. No texture atlas.
-    float along = az*101. + 4.*sin(q.y*.047+az*6.) + .03*q.y;
-    if (style == 6) along = atan(q.z, q.y)*114. + .12*q.x;
+    float along = atan(q.z,q.y)*115. + .12*q.x;
+    if (style==1 || style==4) {
+        float pitch = style==1 ? .611 : .908;
+        along = atan(q.x, dot(q.yz,vec2(sin(pitch),cos(pitch))))*128.;
+    } else if (style==7 || style==10) {
+        float swept = atan(q.z, q.y+30.)*97.;
+        float ends = az*121.+5.*sin(q.y*.042+az*3.);
+        along = mix(ends,swept,smoothstep(4.,92.,q.y));
+    } else if (style==9 || style==0) {
+        along = q.x*1.46 + .022*q.z;
+    } else if (style==8 || style==3) {
+        return c*(.82+.26*g+.12*grain(q*.29));
+    }
     float w = 1.-smoothstep(1., 4., fwidth(along));
-    float fleck = style == 3 || style == 8 ? .24 : .1;
-    return c*(1. + fleck*(g-.5) + w*(.047*sin(along) + .04*sin(along*2.53)));
+    return c*(1. + .11*(g-.5) + w*(.031*sin(along) + .025*sin(along*2.53)));
 }
 
 vec3 features(vec3 c, vec3 p) {
@@ -40,6 +50,8 @@ vec3 features(vec3 c, vec3 p) {
     vec3 color = paint(c, uv, dFdx(uv.xy), dFdy(uv.xy));
     if (!study) return color;
     float x = abs(p.x);
+    float nostril = length(vec2((x-8.7)*.56,p.y+48.-(x-9.)*.16));
+    color = mix(color,color*vec3(.43,.29,.26),.72*(1.-smoothstep(.7,2.1,nostril)));
     if (p.y < -40. && dot(uFace[11],vec4(1)) > 0.) {
         float jaw = smoothstep(32., 92., p.z);
         float fuzz = grain(p*1.4);
@@ -64,9 +76,9 @@ vec3 features(vec3 c, vec3 p) {
         iris = mix(iris, vec3(1), 1.-smoothstep(.95,1.65,length(eye-vec2(-.9-2.*sign(p.x),2.2))));
         color = mix(iris,color,smoothstep(.89,1.08,r));
     }
-    float cheek = exp(-dot((vec2(x,p.y)-vec2(45,-27))/vec2(23,18),
-                           (vec2(x,p.y)-vec2(45,-27))/vec2(23,18)));
-    color *= 1.+vec3(.045,-.04,-.035)*cheek;
+    // Only the optional marks channel adds blush.
+    float sclera = smoothstep(.68,.88,min(color.r,color.b));
+    color *= 1.-.12*sclera*edge;
     return color;
 }
 
@@ -85,12 +97,14 @@ void main(){
         c = vec3(.11,.095,.10);
     } else if (material==4){
         c = vec3(.24,.37,.47);
+    } else if (material==5){
+        c = vec3(.14,.16,.21);
     }
     vec3 l = normalize(vec3(-.52,.76,.64));
     float key = dot(n,l);
     float wrap = (.33+key)/1.33;
     float bounce = max(0., -n.y);
-    vec3 diffuse = vec3(.67,.64,.64)+.42*max(0.,wrap)+.06*bounce;
+    vec3 diffuse = vec3(.58,.56,.56)+.55*max(0.,wrap)+.04*bounce;
     float rim = pow(1.-abs(n.z),3.) * max(0.,dot(n,normalize(vec3(1.,.42,-.5))));
     float shine = pow(max(0., dot(n,normalize(l+vec3(0,0,1)))),18.);
     float jaw = (1.-smoothstep(-128.,-83.,rest.y))*(1.-smoothstep(1.,68.,rest.z));

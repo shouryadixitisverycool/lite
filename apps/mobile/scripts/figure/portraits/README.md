@@ -5,7 +5,7 @@ The input is the [packed figure on main](../SOURCES.md). No `.blend` file is nee
 
 ## Make the sheets
 
-Run from the repo root on Linux. The study used Blender 4.0.2 with NumPy, Python 3.12,
+Run from the repo root on Linux. The study used Blender 4.0.2 with NumPy, Node 24, Python 3.12,
 Mesa EGL with llvmpipe, and the DejaVu Sans fonts. The stage shader runs on the CPU.
 
 ```sh
@@ -17,9 +17,19 @@ blender -b -t 4 --disable-autoexec --python-exit-code 1 --python "$scripts/sculp
 "$out/env/bin/python" "$scripts/proof.py" "$out"
 ```
 
-Open `heads.png`, `hair-a.png`, `hair-b.png`, `reverse.png`, `mixed.png` and `small.png`
-in `$out`. Pass sheet names after the output folder to draw a subset, for example
-`heads mixed`. Use `cuts` for both hair sheets.
+Start with `pair.png`, `male.png` and `female.png` in `$out`. The other sheets are
+`heads.png`, `hair-a.png`, `hair-b.png`, `reverse.png`, `mixed.png`, `small.png` and
+`bends.png`. Pass sheet names after the output folder to draw a subset, for example
+`heads mixed`. Use `cuts` for both hair sheets and `portraits` for the first three.
+
+The optional `flat.png` shows a waist defect from an older draft. The flat figure
+isn't in this checkout. If you have the historical commit in [SOURCES.md](../SOURCES.md)
+and the Cairo system library, these commands read the old paths without switching branches:
+
+```sh
+"$out/env/bin/pip" install cairosvg
+"$out/env/bin/python" "$scripts/proof.py" "$out" flat
+```
 
 Both columns use one orthographic camera, the same light, depth shading and framing
 within a pair. These are offline renders. Main uses the shipped geometry, default
@@ -30,12 +40,14 @@ the portraits to approximate the two sizes, not the phone's antialiasing.
 
 ## What changes shape
 
-- `sculpt.py` changes each body's own vertices at the jaw, neck, chin, cheeks, sockets,
-  nose and lips. The crown stays common. The two heads keep the body triangles,
-  including the neck seam. Nose width, length and projection move vertices because a
-  painted nose would leave the profile unchanged.
+- `sculpt.py` changes the skull, ears, jaw, neck, chin, cheeks, sockets, nose and lips.
+  `asset.py` adds 4,410 triangles to each face. Neighbours share the new edge points.
+  Existing vertices keep their bone weights. Both copies of every muscle boundary
+  move together. Nose width, length and projection move vertices because a painted
+  nose would leave the profile unchanged.
 - `cuts.py` samples the scalp in Blender. It builds the hair and cloth once for both
-  bodies. The bob and long cuts use overlapping locks with different tip lengths.
+  bodies. `vault` then fits the hair to each skull, so the binary stores one copy.
+  The bob and long cuts use overlapping locks with different tip lengths.
   Each braid has two winding strands. The buzz uses a shallow shell and a painted fade.
 - `proof.py` generates glasses as geometry because you see the rims and the arms in
   profile. Both examples use 720 triangles per pair. Eyes and mouths use paint over
@@ -48,6 +60,8 @@ app asset. It has no matching TypeScript offsets. The count excludes the proof
 scripts, shader and procedural frames. The head count uses triangle centres at or
 above the head joint in the original male rest pose for both bodies.
 
-The sheets cover all cuts on both heads and six sample looks. They don't test
-every slider combination or moving lifts. The ponytail is at rest. Gravity and
-contact with shoulders, glasses and clothing in motion need a separate pose test.
+The sheets cover all cuts on both heads and six sample looks. `poses.mjs` uses the
+app's skeleton and two end poses. The hinge shows the ponytail still turning with
+the skull. The crunch shows the existing fold at the waist. Neither is fixed here.
+The sheets don't test every slider combination, collisions throughout a lift,
+animation speed or phone rendering.

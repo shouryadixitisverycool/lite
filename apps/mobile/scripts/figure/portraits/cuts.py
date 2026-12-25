@@ -156,21 +156,22 @@ class Cut(Pattern):
 
     def crop(self):
         self.cap_surface(4, 11)
-        for j, front in enumerate([-64, -33, -3, 24]):
-            for i in range(7):
-                side = (i - 3) * 12 + self.rng.uniform(-4, 4)
+        for j, front in enumerate([-64, -33, -3, 22]):
+            for i in range(5):
+                side = (i - 2) * 16 + self.rng.uniform(-3, 3)
                 start = front + self.rng.uniform(-5, 5)
-                sweep = 12 - 0.25 * side
-                end = start + 54 - abs(side) / 5 if j < 3 else 67 + (i % 3) * 4 - abs(side) / 8
+                sweep = 19 - 0.30 * side
+                end = start + 54 - abs(side) / 5 if j < 3 else 63 + 5 * sin(i * 1.7) - abs(side) / 8
                 self.lock(
                     [
                         self.s.at(lane(side + sweep * t, start + (end - start) * t), h)
                         for t, h in [(0, 4), (0.34, 18), (0.7, 21), (1, 8)]
                     ],
-                    17,
+                    22,
+                    10,
+                    10,
                     8,
-                    7,
-                    6,
+                    tip=0.52,
                     twist=0.38,
                 )
 
@@ -189,22 +190,22 @@ class Cut(Pattern):
                         (1, -32, 6),
                     ]
                 ]
-                self.lock(path, 18, 8, 10 if side == 1 else 6, 7, twist=0.32 * side)
+                self.lock(path, 18, 8, 15 if side == 1 else 10, 8, twist=0.32 * side)
 
     def tied(self, to):
         self.cap_surface(5, 3)
         for a in range(-168, 180, 24):
-            start = radial(a, self.s.edge(a) - 2)
+            start = radial(a, self.s.edge(a) - 3)
             self.lock(
                 [
                     self.s.at(start * (1 - t) + to * t, h)
-                    for t, h in [(0, 1), (0.28, 7), (0.55, 9), (0.82, 8), (1, 7)]
+                    for t, h in [(0, -4), (0.28, 7), (0.55, 9), (0.82, 8), (1, 7)]
                 ],
                 20,
                 5,
+                10,
                 7,
-                6,
-                root=0.38,
+                root=0.21,
                 tip=0.35,
             )
         return self.s.at(to, 14)
@@ -218,7 +219,7 @@ class Cut(Pattern):
             for t, r, h in [(0, 25, -19), (0.36, 34, -4), (0.68, 29, 14), (1, 5, 32)]:
                 a = i * pi / 3 + t * 2.6
                 path.append(c + d * h + r * (np.array([cos(a), 0, 0]) + lane(0, 55) * sin(a)))
-            self.lock(path, 14, 10, root=0.9, twist=0.8)
+            self.lock(path, 14, 10, steps=12, sides=8, root=0.9, twist=0.8)
 
     def tail(self):
         c = self.tied(lane(0, -52))
@@ -235,43 +236,53 @@ class Cut(Pattern):
             ]
             self.lock(path, 15, 13, 11, 6, twist=0.7)
 
-    def volume(self, big):
-        def lift(r, a, t, d):
-            return (r + 4 * sin(radians(a * 11) + 22 * t)) * ease(-0.04, 0.24, t)
+    def afro(self):
+        # One softly scalloped envelope, rolling from the temple to a
+        # sphere whose centre is higher and farther back than the skull.
+        centres = np.array(
+            [radial(i * 137.508, np.degrees(np.arccos(1 - 2 * (i + 0.5) / 178))) for i in range(178)]
+        )
 
-        self.cap_surface(30 if big else 9, 18 if big else 9, rows=10, profile=lift)
-        count = 96 if big else 86
-        for k in range(count):
-            d = radial(k * 137.508, np.degrees(np.arccos(1 - 1.55 * (k + 0.5) / count)))
-            edge = np.interp(abs(np.degrees(np.arctan2(d[0], d[2]))), ANGLES, EDGE)
-            if self.s.at(d)[1] < edge + 7:
-                continue
-            r = self.rng.uniform(18, 25) if big else self.rng.uniform(14, 21)
-            c = self.s.at(d, (30 + 17 * d[1] if big else 10 + 10 * d[1]) + self.rng.uniform(-4, 5))
-            if big:
-                self.oval(c, [r, r * 1.05, r], 4, 6, k)
-            else:
+        def radius(r, a, t, d):
+            offset = CENTRE - [0, 32, -30]
+            b = offset @ d
+            boundary = np.sqrt(b * b + 144**2 - offset @ offset) - b
+            radius = np.linalg.norm(self.s.at(d) - CENTRE)
+            ripples = 5.5 * np.exp(120 * ((centres @ d).max() - 1))
+            return 2 + (boundary - radius + ripples + self.rng.uniform(-1.8, 1.8)) * np.sqrt(
+                ease(-0.04, 0.32, t)
+            )
+
+        self.cap_surface(rows=22, n=80, profile=radius)
+
+    def curls(self):
+        self.cap_surface(11, 13, rows=10)
+        # Work in staggered rings starting on the actual hairline. Each
+        # curl returns into the volume at both ends.
+        for j, count in enumerate([20, 19, 16, 13, 9, 5, 1]):
+            for i in range(count):
+                a = (i + 0.5 * (j % 2)) * 360 / count - 180 + self.rng.uniform(-3, 3)
+                f = (self.s.edge(a) - 3) * (1 - j / 6) + self.rng.uniform(-3, 3)
+                d = radial(a, f)
+                r = self.rng.uniform(15, 20)
+                c = self.s.at(d, (9 if j == 0 else 16 + 6 * d[1]) + self.rng.uniform(-2, 2))
                 w = unit(np.cross(d, [0, 0, 1]))
                 h = np.cross(d, w)
-                self.lock(
-                    [
-                        c + 0.62 * r * (w * cos(a) + h * sin(a)) + d * r * 0.45 * sin(a * 0.5)
-                        for a in np.linspace(k, k + 5.3, 6)
-                    ],
-                    r * 0.70,
-                    r * 0.68,
-                    8,
-                    5,
-                    0.86,
-                    0.44,
-                )
+                phase = self.rng.uniform(-pi, pi)
+                path = [
+                    c
+                    + 0.66 * r * (w * cos(u + phase) + h * sin(u + phase))
+                    + d * r * (0.88 * sin(u * 0.55) - 0.5)
+                    for u in np.linspace(0, 5.7, 7)
+                ]
+                self.lock(path, r * 0.72, r * 0.72, 8, 5, 0.72, 0.57)
 
     def braids(self):
         self.cap_surface(4, 2)
         for side in range(-3, 4):
             path = [
-                self.s.at(lane(side * 17, f), min(6, i * 2))
-                for i, f in enumerate(np.linspace(53 - abs(side) * 4, -111, 12))
+                self.s.at(lane(side * 17, f), min(6, 2 + i * 2))
+                for i, f in enumerate(np.linspace(64 - abs(side), -111, 12))
             ]
             path += [path[-1] + [0, -27, -3], path[-1] + [-side * 4, -59, 3]]
             spine = smooth(path, 31)
@@ -286,10 +297,10 @@ class Cut(Pattern):
     def falling(self, long):
         self.cap_surface(8, 8)
         for side in (-1, 1):
-            for i in range(12):
-                t = i / 11
-                a = (54 + 126 * t) * side
-                f = 54 - 129 * t
+            for i in range(9):
+                t = i / 8
+                a = (51 + 128 * t) * side
+                f = 59 - 128 * t
                 start, ear = lane(side * 2 - 6, f), radial(a, 84)
                 path = [
                     self.s.at(start * (1 - s) + ear * s, h)
@@ -298,18 +309,15 @@ class Cut(Pattern):
                 p = path[-1]
                 outward = radial(a, 90)
                 drift = radial(a + 90, 90) * side
-                length = (192 if long else 110) + t * 25 + self.rng.uniform(-12, 12)
+                length = (182 if long else 110) + t * 21 + self.rng.uniform(-6, 6)
                 if i == 0:
-                    length *= 0.74
+                    length *= 0.83
                 for v, flare in [(0.27, 2), (0.58, -3), (0.84, 4 if long else -7), (1, -4 if long else -21)]:
                     wave = sin(7 * v + i * 0.76 + side)
                     path.append(
-                        p + [0, -v * length, 0] + outward * (flare + 6 * wave) + drift * (12 * wave + 9 * v)
+                        p + [0, -v * length, 0] + outward * (flare + 4 * wave) + drift * (7 * wave + 12 * v)
                     )
-                self.lock(path, 21, 11, 11, 6, root=0.5, tip=0.14 if long else 0.34, twist=side * 0.25)
-                if i % 2 == 0:
-                    ribbon = [p + unit(p - CENTRE + [0, -p[1] * 0.85, 0]) * 10 for p in path[1:-1]]
-                    self.lock(ribbon, 9, 5, 8, 5, root=0.2, twist=-side * 0.38)
+                self.lock(path, 26, 12, 18, 8, root=0.52, tip=0.43 if long else 0.64, twist=side * 0.18)
 
     def hat_style(self, cap):
         self.cap_surface(4, 0, rows=4)
@@ -327,10 +335,15 @@ class Cut(Pattern):
             rings = []
             for i, p in enumerate(grid[3, 20:41]):
                 t = (i - 10) / 10
-                extent = 73 * (1 - 0.94 * t * t) ** 0.52
+                extent = 73 * (1 - 0.999 * t * t) ** 0.68
                 rings.append(
                     [
-                        p + [t * s * 9, y - s * (12 + 12 * t * t), s * extent]
+                        p
+                        + [
+                            t * s * 6 * (1 - t * t),
+                            y * (1 - 0.8 * t * t) - s * extent * 0.24 - 5,
+                            s * extent - 4,
+                        ]
                         for s, y in [
                             (-0.12, 3),
                             (0.4, 3),
@@ -396,9 +409,7 @@ def make(scalp):
     surface = Scalp(scalp)
     for key in STYLES:
         cut = Cut(surface)
-        if key in ("curls", "afro"):
-            cut.volume(key == "afro")
-        elif key in ("bob", "long"):
+        if key in ("bob", "long"):
             cut.falling(key == "long")
         elif key in ("cap", "beanie"):
             cut.hat_style(key == "cap")

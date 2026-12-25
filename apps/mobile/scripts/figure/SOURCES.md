@@ -29,3 +29,9 @@ CC0 models above and the figure scripts in this repo.
 The new head shapes, hair, hats and glasses are original work in this repo.
 The proof uses the repo's face shader and adds paint in `portraits/studio.glsl`.
 No other models, photos or textures went into the study.
+
+The separate `flat.png` defect sheet draws this repo's old paths from
+`apps/mobile/src/stage/mini-paths.ts` at `a6bd0f117d8aebb2dd8f0203833d4cadfb76675a`.
+Those paths come from the same CC0 bodies and the repo's figure scripts.
+SHA-256: `3f7d81fd057a31fe3d875cb8a52dccf0d60f5f4af0544fada1e30cb89f976264`.
+They are not inputs to the new models.

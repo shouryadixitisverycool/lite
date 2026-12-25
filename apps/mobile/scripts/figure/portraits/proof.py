@@ -1,6 +1,10 @@
 """CPU contact sheets from the Blender meshes and the stage's face paint."""
 
+import hashlib
+import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,6 +18,8 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent
 ROOT = Path(sys.argv[1])
 BEFORE, HAIR = asset.read()
+REFINED, EDGES = asset.refine(BEFORE)
+ATTRS, _ = asset.attributes(EDGES)
 MODELS = np.load(ROOT / "models.npz")
 STYLES = list(HAIR)
 BG = "#ebe9e5"
@@ -139,27 +145,34 @@ def paint(female, study, eye, brow, mouth, beard, marks):
         thick = [v * 1.18 for v in thick]
         if not brow:
             curves[0] = [-1, 4, 5, -2] if female else [-2, 1, 4, -1]
-        if female and not eye:
-            up = [-2, 9, 9, 2.7]
-            width = 15
+        if not eye:
+            if female:
+                up = [-2, 10, 9.5, 2.7]
+                width = 16.4
+                low = [-2, -7.2, -6, 2.7]
+            else:
+                up = [-1, 6.3, 6.8, 1]
+                low = [-1, -5, -5, 1]
         if not mouth:
             line = [-0.5, -0.7, 1, 3.1]
-            dimensions[0] += 3
-            lips[3] = 0.92 if female else 0.64
+            dimensions[0] += 4 if female else 2
+            lips[3] = 0.72 if female else 0.56
+        if beard[1]:
+            dimensions[0] = min(dimensions[0], 19)
     return [
         (31, 0, width, rounding),
         up,
         low,
-        [0.6, 1.9 if study and female else 1.3, 2.6, 0.35],
-        [6.1 if study else 5.8, 0, 0.4, 0],
-        [33, 17, 15.5 if female else 16.5, 1],
+        [0.6, 1.45 if study and female else 1.3, 2.6, 0.35],
+        [6.6 if study and female else 5.8, 0, 0.4, 0],
+        [33, (19 if female else 15) if study else 17, 15.5 if female else 16.5, 1],
         curves[brow],
         [*thick, 0],
         [-73, *dimensions],
         line,
         lips,
         beard,
-        [*marks, 0.7, 0],
+        [*marks, 0 if study else 0.7, 0],
     ]
 
 
@@ -225,6 +238,24 @@ def draw(p, n, tri, material, rest=None):
     v.release()
 
 
+def posed(p, n, bones, side, head_only=False):
+    # The shader blends the same four matrices. The two halves exchange
+    # the 19 left/right bone pairs, keeping the five centre bones.
+    if head_only:
+        m = bones[3:4]
+    else:
+        ids = ATTRS[: len(p), :4].astype(int)
+        if side < 0:
+            ids = np.where(ids < 5, ids, np.where(ids < 24, ids + 19, ids - 19))
+        weights = ATTRS[: len(p), 4:8] / 255
+        m = np.einsum("ij,ijkl->ikl", weights, bones[ids])
+    rotation = m[:, :3, :3]
+    return (
+        np.einsum("ijk,ik->ij", rotation, p + asset.ORIGIN) + 1000 * m[:, :3, 3],
+        np.einsum("ijk,ik->ij", rotation, n),
+    )
+
+
 def portrait(
     female,
     study,
@@ -242,6 +273,8 @@ def portrait(
     marks=(0, 0),
     nose=(0, 0, 0),
     glasses=0,
+    pose=None,
+    centre=None,
 ):
     res = (size * 2, size * 2)
     color = CTX.texture(res, 4)
@@ -255,7 +288,7 @@ def portrait(
     a = np.radians(angle)
     s, c = np.sin(a), np.cos(a)
     MODEL["view"].write(np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]], "f4"))
-    MODEL["centre"] = (0, -12 if span > 315 else -3, -13)
+    MODEL["centre"] = centre or (0, -12 if span > 315 else -3, -13)
     MODEL["scale"] = 2 / span
     MODEL["tint"] = rgb(skin)
     MODEL["uIris"] = rgb(iris)
@@ -263,23 +296,30 @@ def portrait(
     MODEL["study"] = study
     MODEL["style"] = STYLES.index(style) if style in STYLES else -1
     MODEL["uFace"].write(np.array(paint(female, study, eye, brow, mouth, beard, marks), "f4"))
-    original, n, t = BEFORE[int(female)]
+    original, n, t = (REFINED if study else BEFORE)[int(female)]
     p = original
     if study:
         p, n = np.hsplit(MODELS[f"head{int(female)}"], 2)
     p = reshape(p, female, study, nose)
-    shirt = np.frombuffer(asset.V, "u1").reshape(24, -1)[19, t[:, 0]] == 2
+    zones = ATTRS[t[:, 0], 9]
     for side in [1, -1]:
         mirror = [side, 1, 1]
-        draw(p * mirror, n * mirror, t[~shirt], 0, original * mirror)
-        draw(p * mirror, n * mirror, t[shirt], 4)
+        pp, nn = p * mirror, n * mirror
+        if pose is not None:
+            pp, nn = posed(pp, nn, pose, side)
+        for zone, mat in [(0, 0), (1, 5), (2, 4)]:
+            draw(pp, nn, t[zones == zone], mat, original * mirror)
     if style != "bare":
         if study:
             p, n = np.hsplit(MODELS[style], 2)
+            p = asset.vault(p, female)
             t, hat = MODELS[style + "_tri"], int(MODELS[style + "_cloth"])
         else:
             p, n, t, hat = HAIR[style]
-        draw(p, n, t[: len(t) - hat], 1)
+        rest = p
+        if pose is not None:
+            p, n = posed(p, n, pose, 1, True)
+        draw(p, n, t[: len(t) - hat], 1, rest)
         draw(p, n, t[len(t) - hat :], 2)
     if glasses:
         draw(*spectacles(glasses, female, study), 3)
@@ -320,7 +360,7 @@ def sheet(title, columns, rows, cells, size, margin=158):
 
 
 def heads():
-    size = 344
+    size = 420
     page = sheet(
         "Head shape   /   no hair",
         ["Front", "Three-quarter", "Profile", "Back"],
@@ -332,6 +372,29 @@ def heads():
     page.save(ROOT / "heads.png")
 
 
+def portraits():
+    pair = Image.new("RGB", (1440, 780), BG)
+    for i, name in enumerate(("Male", "Female")):
+        face = portrait(i, True, size=720, span=290)
+        pair.paste(face, (720 * i, 60), face)
+        label(pair, 360 + i * 720, 42, name, 25, True, anchor="mm")
+        hero = portrait(
+            i,
+            True,
+            "bun" if i else "part",
+            -22 if i else 21,
+            960,
+            399 if i else 365,
+            skin="dca17c" if i else "ba805e",
+            hair="6a3725" if i else "352522",
+            iris="526a50" if i else "644227",
+        )
+        page = Image.new("RGB", hero.size, BG)
+        page.paste(hero, (0, 0), hero)
+        page.save(ROOT / (name.lower() + ".png"))
+    pair.save(ROOT / "pair.png")
+
+
 def cuts():
     for name, styles in (("hair-a", STYLES[:7]), ("hair-b", STYLES[7:])):
         size = 288
@@ -340,7 +403,7 @@ def cuts():
             key = styles[j]
             angle = {"tail": 79, "bun": 50, "part": -27, "braids": 54, "cap": 47}.get(key, 29)
             return portrait(
-                i >= 2, i % 2, key, angle, size, 392 if key in ("bun", "tail", "afro", "cap", "long") else 350
+                i >= 2, i % 2, key, angle, size, 424 if key in ("bun", "tail", "afro", "cap", "long") else 360
             )
 
         page = sheet(
@@ -448,7 +511,57 @@ def reverse():
     page.save(ROOT / "reverse.png")
 
 
+def bends():
+    poses = json.loads(subprocess.check_output(["node", HERE / "poses.mjs"]))
+
+    def cell(i, j):
+        move = "crunch" if j else "hinge"
+        pose = np.array(poses[move]).reshape(-1, 4, 4).transpose(0, 2, 1)
+        return portrait(
+            not j,
+            i,
+            "bare" if j else "tail",
+            72 if j else 90,
+            492,
+            595 if j else 525,
+            pose=pose,
+            centre=(0, 235, -55) if j else (0, 1155, 435),
+        )
+
+    sheet(
+        "Current motion   /   no physics change", ["Main", "Study"], ["Hip hinge", "Crunch"], cell, 492, 162
+    ).save(ROOT / "bends.png")
+
+
+def flat():
+    """Historical comparison only. This component isn't on main."""
+    import cairosvg
+
+    ref = "a6bd0f117d8aebb2dd8f0203833d4cadfb76675a:apps/mobile/src/stage/mini-paths.ts"
+    data = subprocess.check_output(["git", "show", ref], cwd=asset.APP)
+    assert (
+        hashlib.sha256(data).hexdigest() == "3f7d81fd057a31fe3d875cb8a52dccf0d60f5f4af0544fada1e30cb89f976264"
+    )
+    shapes = re.findall(r'(?:body|top|shorts):\s*"([^"]+)"', data.decode())
+
+    def cell(i, j):
+        paths = "".join(
+            f'<path d="{d}" fill="{fill}"/>'
+            for d, fill in zip(shapes[i * 3 : i * 3 + 3], ["#ecaf84", "#385c76", "#242835"])
+        )
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 29 32 32">{paths}</svg>'
+        import io
+
+        return Image.open(
+            io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), output_width=468, output_height=468))
+        )
+
+    sheet("Flat male waist   /   archived draft, not on main", ["Front", "Back"], [""], cell, 468, 24).save(
+        ROOT / "flat.png"
+    )
+
+
 if __name__ == "__main__":
-    tasks = {f.__name__: f for f in (heads, cuts, mixed, small, reverse)}
-    for task in sys.argv[2:] or tasks:
+    tasks = {f.__name__: f for f in (portraits, heads, cuts, mixed, small, reverse, bends, flat)}
+    for task in sys.argv[2:] or [key for key in tasks if key != "flat"]:
         tasks[task]()
