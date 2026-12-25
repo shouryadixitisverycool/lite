@@ -8,25 +8,34 @@ const GRADLE_BUILD_DEFAULTS = [
   ["reactNativeArchitectures", "arm64-v8a,x86_64"],
   // Run Kotlin compilation inside the Gradle JVM instead of spawning a second
   // compiler daemon JVM, cutting peak memory usage on 4 GB build environments.
+  // Override on the command line with -Pkotlin.compiler.execution.strategy=daemon if needed.
   ["kotlin.compiler.execution.strategy", "in-process"],
   // Enable Gradle's local build cache by default across local rebuilds.
   ["org.gradle.caching", "true"],
 ];
 
 /**
- * Sets or updates the Gradle build defaults idempotently.
+ * Sets or updates the Gradle build defaults idempotently, removing any
+ * duplicate occurrences of managed keys so no trailing entry can override them.
  *
  * @param {Array<{type: string, key?: string, value?: string}>} properties
  */
 function applyGradleBuildDefaults(properties) {
-  const next = properties.slice();
+  let next = properties.slice();
   for (const [key, value] of GRADLE_BUILD_DEFAULTS) {
-    const idx = next.findIndex(
-      (item) => item.type === "property" && item.key === key,
-    );
-    if (idx >= 0) {
-      next[idx] = { ...next[idx], value };
-    } else {
+    let updated = false;
+    next = next.reduce((acc, item) => {
+      if (item.type === "property" && item.key === key) {
+        if (!updated) {
+          acc.push({ ...item, value });
+          updated = true;
+        }
+        return acc;
+      }
+      acc.push(item);
+      return acc;
+    }, []);
+    if (!updated) {
       next.push({ type: "property", key, value });
     }
   }
