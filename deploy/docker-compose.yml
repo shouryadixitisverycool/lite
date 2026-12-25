@@ -136,7 +136,7 @@ services:
             format filter {
               wrap json
               fields {
-                request>uri regexp (?is)(/(?:join|i|invites))(/|%2f).* $${1}/REDACTED
+                request>uri regexp (?is)((?:/|%2f)(?:join|i|invites))(/|%2f).* $${1}/REDACTED
                 request>headers>Referer delete
               }
             }

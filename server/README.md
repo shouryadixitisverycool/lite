@@ -123,7 +123,7 @@ Errors look like `{"error": "<code>", "message": "<text for people>"}`. Apps swi
 
 Every response carries an `X-Request-ID` header. The server reuses the incoming one if it's up to 64 characters of `[A-Za-z0-9._-]`, so IDs from a reverse proxy show up in the logs.
 
-The server logs `/join/<code>` as `/join/REDACTED`, since the code is a secret until someone uses it. The bundled Caddy does the same. Another proxy in front may write the full path to its own access log.
+The server redacts sign-up and friend invite paths (`/join/...`, `/i/...`, `/v1/invites/...`) in its logs, since those codes and tokens are secrets until used. The bundled Caddy does the same. Another proxy in front may write the full path to its own access log.
 
 ## Configuration
 
