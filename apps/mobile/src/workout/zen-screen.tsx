@@ -36,6 +36,7 @@ import type { Kit } from "@/iron/load";
 import { inkOn } from "@/ui/color-math";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { NavigationBar } from "@/ui/navigation-bar";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { useScreenReader } from "@/ui/screen-reader";
@@ -152,6 +153,11 @@ export function ZenScreen(props: ZenProps) {
     inkOn(behindIcons ? c.accent : c.background) === "#000000"
       ? "dark"
       : "light";
+  // It rises from the bottom, so it's behind Android's own buttons from early in a rest.
+  const behindButtons =
+    full ||
+    (!screenReader &&
+      (stepped ?? levelAt(level, now)) * height > insets.bottom / 2);
   const focused = useIsFocused();
 
   const [tools, setTools] = useState(false);
@@ -198,6 +204,9 @@ export function ZenScreen(props: ZenProps) {
     >
       {/* A screen opened over this one, by a link for example, has its own background. */}
       {focused && <StatusBar style={icons} />}
+      {focused && (
+        <NavigationBar color={behindButtons ? c.accent : c.background} />
+      )}
       {keepScreenOn && <ScreenOn />}
       {!full && <Face {...face} filled={false} />}
       {/* The copy on top would take a finger that explores the screen, so a screen reader gets one. */}

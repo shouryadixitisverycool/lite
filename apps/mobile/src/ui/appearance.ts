@@ -52,7 +52,8 @@ AppState.addEventListener("change", (s) => {
   if (s !== "active") return;
   // Android forgets it when it makes the activity again, after a new font size for one.
   if (state.mode !== "system") applyMode(state.mode);
-  // The wallpaper changes while another app is in front, and Android can hand out its colours a moment after you're back.
+  // A new wallpaper usually shows only at the next start: Android 15 keeps giving a running app the old colours,
+  // until something like a switch to dark mode refreshes them. It can hand them out a moment after you're back.
   refreshSystem();
   clearTimeout(again);
   again = setTimeout(refreshSystem, 1500);

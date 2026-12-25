@@ -56,6 +56,8 @@ Workout, Routines, Friends and Settings have a bar at the bottom. Every other sc
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
 
+Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it: the docked bar's `surface`, or else the background, or the accent in Zen and on an achievement you just reached. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. The last one mounted counts. With gestures there's no strip.
+
 ## Split sets
 
 A split set has a left and a right side, each with its own weight, reps, check, time and rest. You do one side at a time, and either can go first. The words are "Split left and right" and "Join left and right" everywhere.
@@ -421,7 +423,7 @@ One scrolling screen of grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
 - **Privacy.** "Who can see your workouts": Friends or Only me, for new workouts (see "Private workouts"). It syncs to your other devices, and friends can't see it.
-- **Appearance.** "Themes and navigation" opens a screen with System, Light or Dark, the themes, and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. On this phone only, and signing out keeps it.
+- **Appearance.** "Themes and navigation" opens a screen with System, Light or Dark, the themes, and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. A new wallpaper shows the next time the app starts. On this phone only, and signing out keeps it.
 - **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
 - **Zen.** "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
 - **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.

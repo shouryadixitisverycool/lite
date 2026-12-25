@@ -52,6 +52,7 @@ import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import * as stageBox from "@/stage/stage-box";
 import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
+import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import * as readWorkout from "@/workout/read-workout";
@@ -111,6 +112,18 @@ jest.mock("@lite/core", () => {
       if (mockReachedGate) await mockReachedGate;
       return actual.readAchievementsEarnedByWorkout(...args);
     },
+  };
+});
+
+const mockPaint = jest.fn();
+jest.mock("expo", () => {
+  const actual = jest.requireActual<typeof import("expo")>("expo");
+  return {
+    ...actual,
+    requireOptionalNativeModule: (name: string) =>
+      name === "NavigationBar"
+        ? { paint: mockPaint }
+        : actual.requireOptionalNativeModule(name),
   };
 });
 
@@ -6535,6 +6548,58 @@ describe("active workout", () => {
         expect(icons()).toBe(near);
         await tick(5_000);
         expect(icons()).toBe("dark-content");
+      });
+    });
+
+    describe("Android's own buttons", () => {
+      const insets = jest.mocked(SafeArea.useSafeAreaInsets);
+      const none = { top: 0, bottom: 0, left: 0, right: 0 };
+      /** The strip's colour and whether the buttons are dark, as last sent to Android. */
+      const bar = () => mockPaint.mock.calls.at(-1);
+      const { lite, iris } = PALETTES;
+
+      // Half of it is 7.5% of the height, which the accent gets to in the first seven seconds of a rest.
+      beforeEach(() => {
+        const { height } = Dimensions.get("window");
+        insets.mockReturnValue({ ...none, bottom: height * 0.15 });
+      });
+      afterEach(async () => {
+        insets.mockReturnValue(none);
+        await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+      });
+
+      it("fit the accent, and the screen once you leave Zen", async () => {
+        await openZen();
+        expect(bar()).toEqual([lite.light.accent, true]);
+        await act(async () =>
+          changeAppearance({ mode: "light", light: "iris" }),
+        );
+        expect(bar()).toEqual([iris.light.accent, false]);
+        await press("Leave Zen");
+        expect(bar()).toEqual([iris.light.background, true]);
+      });
+
+      it("follow the accent up from the bottom in a rest", async () => {
+        await act(async () => changeAppearance({ mode: "dark" }));
+        await openZen();
+        await press("Done");
+        await button("Show the rest buttons");
+        expect(bar()).toEqual([lite.dark.background, false]);
+        await tick(15_000);
+        expect(bar()).toEqual([lite.dark.accent, true]);
+      });
+
+      it("fit the docked bar, and the screen without it, in the app's mode and not the phone's", async () => {
+        await open();
+        // The phone is in light mode.
+        await act(async () => changeAppearance({ mode: "dark" }));
+        expect(bar()).toEqual([lite.dark.background, false]);
+        await act(async () => expoRouter.back());
+        await waitFor(() => expect(bar()).toEqual([lite.dark.surface, false]));
+        await act(async () => changeAppearance({ nav: "one-ui" }));
+        expect(bar()).toEqual([lite.dark.background, false]);
+        await act(async () => changeAppearance({ mode: "light" }));
+        expect(bar()).toEqual([lite.light.background, true]);
       });
     });
 

@@ -43,6 +43,7 @@ import {
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { scrollTo } from "react-native-reanimated";
+import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
 import { themeFaults } from "@/ui/theme-check";
 
@@ -1427,6 +1428,38 @@ describe("routines, folders and the tab bar", () => {
     scrolled.mockClear();
     await frames(300);
     expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("treats the top of the One UI bar as the end of the list", async () => {
+    await openRoutines();
+    await act(async () => changeAppearance({ nav: "one-ui" }));
+    try {
+      await layOut();
+      await fireEvent(
+        screen.getByTestId("routine-list"),
+        "contentSizeChange",
+        358,
+        1_000,
+      );
+      const scrolled = jest.mocked(scrollTo);
+      const finger = await pickUpPush();
+      scrolled.mockClear();
+      // The bar covers the last 76 of 600. Scrolling starts 88 above it.
+      await finger.to(430);
+      await frames(300);
+      expect(scrolled).not.toHaveBeenCalled();
+      await finger.to(480);
+      await frames(300);
+      expect(scrolled.mock.calls.length).toBeGreaterThan(3);
+      expect(screen.getByText(/^Move to/)).toBeTruthy();
+      // Behind the bar there's nowhere to drop.
+      await finger.to(560);
+      expect(screen.queryByText(/^Move to/)).toBeNull();
+      await finger.drop();
+      expect(moves()).toHaveLength(0);
+    } finally {
+      await act(async () => changeAppearance({ nav: "material" }));
+    }
   });
 
   it("scrolls the next drag from where the list is, not where the last drag left it", async () => {

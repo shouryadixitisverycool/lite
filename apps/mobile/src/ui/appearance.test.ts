@@ -116,7 +116,8 @@ describe("the appearance", () => {
     expect(useAppearance().system).not.toBeNull();
   });
 
-  it("follows a new wallpaper when the app comes back, and keeps the palettes otherwise", async () => {
+  // The native read is a mock here. On Android 15 the real one keeps the old colours until the app restarts.
+  it("takes the wallpaper's new colours once Android hands them out, and keeps the palettes otherwise", async () => {
     wallpaper = "#335577";
     const { useAppearance } = await launch();
     const before = useAppearance().system;

@@ -1,14 +1,21 @@
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
+import {
+  DarkTheme,
+  DefaultTheme,
+  Stack,
+  ThemeProvider,
+  usePathname,
+} from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
 import { AppTabBar } from "@/ui/app-tab-bar";
-import { rereadSystemColors } from "@/ui/appearance";
+import { rereadSystemColors, useAppearance } from "@/ui/appearance";
 import { backIcon } from "@/ui/back-icon";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
-import { isTabRoute } from "@/ui/tab-paths";
+import { NavigationBar } from "@/ui/navigation-bar";
+import { isTabRoute, tabForPath } from "@/ui/tab-paths";
 import { fonts, useColors } from "@/ui/theme";
 import { ActiveWorkoutProvider } from "@/workout/active-workout";
 import { WorkoutBarFrame } from "@/workout/workout-bar";
@@ -45,6 +52,7 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={theme}>
       <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+      <SystemNavigationBar />
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
         {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
@@ -89,4 +97,12 @@ export default function RootLayout() {
       </View>
     </ThemeProvider>
   );
+}
+
+/** The docked tab bar runs on behind Android's own bar. Elsewhere that's the screen. */
+function SystemNavigationBar() {
+  const c = useColors();
+  const { nav } = useAppearance();
+  const docked = tabForPath(usePathname()) !== null && nav === "material";
+  return <NavigationBar color={docked ? c.surface : c.background} />;
 }
