@@ -90,18 +90,19 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
-      # Jest's transformed sources, keyed per file by content, so an old entry
-      # only costs time. Pushes to main save a fresh entry from one shard; pull
-      # requests only restore.
+      # Jest's transformed sources. Jest keys each one by content and by its
+      # whole config, so an old entry only costs time, but one from another
+      # config is useless. Pushes to main save a fresh entry; pull requests
+      # restore the newest and only save when nothing matched.
       - name: Restore Jest cache
         id: jest-cache
         uses: actions/cache/restore@v6
         with:
           path: apps/mobile/.jest-cache
-          key: jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}-${{ hashFiles('apps/mobile/src/**', 'packages/core/src/**') }}
+          key: jest-${{ runner.os }}-${{ hashFiles('apps/mobile/jest.config.cjs') }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/mobile/src/**', 'packages/core/src/**') }}
           restore-keys: |
-            jest-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/jest.config.cjs') }}-
-            jest-${{ runner.os }}-
+            jest-${{ runner.os }}-${{ hashFiles('apps/mobile/jest.config.cjs') }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            jest-${{ runner.os }}-${{ hashFiles('apps/mobile/jest.config.cjs') }}-
       - uses: ./.github/actions/pnpm-install
       - name: Render tests
         env:
@@ -109,7 +110,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm --filter @lite/mobile exec jest --shard="$SHARD/4" --maxWorkers=3
       - name: Save Jest cache
-        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.jest-cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 1 && steps.jest-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/main' || steps.jest-cache.outputs.cache-matched-key == '')
         uses: actions/cache/save@v6
         with:
           path: apps/mobile/.jest-cache
