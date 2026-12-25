@@ -13,6 +13,7 @@ import {
 } from "@lite/core";
 import type { Session } from "../account/client";
 import { sendVersioned } from "../account/protocol";
+import { DEMO } from "../demo";
 
 export type FriendsApiErrorKind =
   | "unauthorized"
@@ -38,8 +39,9 @@ export interface FriendsApiOptions {
   fetch?: FetchLike;
 }
 
-const UNREACHABLE_MESSAGE =
-  "Couldn't reach the server. Check your connection and try again.";
+const UNREACHABLE_MESSAGE = DEMO
+  ? "The demo has no server."
+  : "Couldn't reach the server. Check your connection and try again.";
 const INVITE_NOT_FOUND_MESSAGE =
   "That invite link wasn't found. Check the link and try again.";
 const NOT_FRIENDS_MESSAGE = "You aren't friends with this person.";
@@ -201,6 +203,7 @@ async function sendAt(
   method: "GET" | "POST" | "DELETE",
   path: string,
 ): Promise<Reply | undefined> {
+  if (DEMO) return undefined;
   const base = opts.session.serverUrl.trim().replace(/\/+$/, "");
   if (!SERVER_URL_RE.test(base)) return undefined;
   const fetchImpl = opts.fetch ?? (globalThis.fetch as unknown as FetchLike);

@@ -19,7 +19,7 @@ import {
 } from "react";
 import { Alert, AppState, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { getPushSettings, type Session, setPushToken } from "@/account/client";
+import { type Session, setPushToken } from "@/account/client";
 import {
   clearSession,
   loadSession,
@@ -28,6 +28,7 @@ import {
   setLocalDataOwner,
   usedInvite,
 } from "@/account/session-store";
+import { DEMO } from "@/demo";
 import { type ParsedSignupInvite, serverLabel } from "@/friends/invite-link";
 import { keepUnposted, loadUnposted } from "@/friends/unposted";
 import { forgetBars, loadGym } from "@/iron/gym";
@@ -39,6 +40,7 @@ import {
   type PushRegistration,
 } from "@/push/registration";
 import { usePushRegistration } from "@/push/use-registration";
+import { accountApi } from "@/settings/account-api";
 import {
   cycleChangedRows,
   type SyncLoop,
@@ -137,7 +139,7 @@ async function openAppStore(
   const push = createPushRegistration({
     native: PushNative,
     deviceId: session.deviceId,
-    getSettings: () => getPushSettings(auth),
+    getSettings: () => accountApi(session).getPushSettings(),
     sendToken: (pushToken) => setPushToken({ ...auth, pushToken }),
   });
   return {
@@ -347,6 +349,7 @@ export function AppStoreProvider({
   );
   if (error) return <Text>Couldn't open the database: {error}</Text>;
   if (!local || session === undefined) return null;
+  if (DEMO && !session) return null; // It has no sign-in.
   if (!session || resumeProfile)
     return (
       <Onboarding
