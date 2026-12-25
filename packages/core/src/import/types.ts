@@ -108,6 +108,18 @@ export interface HevyImportCounts {
   firstLiteWorkoutStartedAt: Timestamp | null;
 }
 
+/** An assisted exercise with added weight in the file. Hevy has no sign for help, so only the person knows. */
+export interface HevyMaybeHelp {
+  exerciseId: Uuid;
+  /** The raw `exercise_title`. */
+  title: string;
+  /** Its newest such set, as an example. One that needs the include switch only when they all do. */
+  weightG: number;
+  reps: number | null;
+  /** All its workouts are after the first lite one, so they need the include switch. */
+  onlyAfterFirstLiteWorkout: boolean;
+}
+
 export interface HevyImportResult {
   includedAfterFirstLiteWorkout: boolean;
   workoutsImported: number;

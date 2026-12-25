@@ -12,7 +12,9 @@ import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { PrMark } from "@/workout/pr-mark";
 import {
+  axisLabel,
   formatMetric,
+  helpChange,
   layoutChart,
   METRIC_LABELS,
   metricValue,
@@ -281,7 +283,17 @@ export function ProgressChart({
   const pick =
     valid.find((p) => points[p.index]?.workoutId === selected) ?? valid.at(-1);
   const pickPoint = pick ? points[pick.index] : undefined;
-  const change = rangeChange(series.map((s) => s.value));
+  const values = series.map((s) => s.value);
+  const percent = rangeChange(values);
+  const change =
+    percent !== null
+      ? {
+          text: signed(Math.round(percent), (n) => `${n}%`),
+          worse: percent < 0,
+        }
+      : metric === "weight"
+        ? helpChange(values, unit)
+        : null;
   const first = valid[0];
   const last = valid.at(-1);
   const bestIndex = layout.bestIndex;
@@ -311,10 +323,10 @@ export function ProgressChart({
           <View
             style={styles.changePill}
             accessible
-            accessibilityLabel={`${signed(Math.round(change), (n) => `${n}%`)} over this range`}
+            accessibilityLabel={`${change.text} over this range`}
           >
-            <Text style={[styles.changeText, change < 0 && styles.down]}>
-              {signed(Math.round(change), (n) => `${n}%`)}
+            <Text style={[styles.changeText, change.worse && styles.down]}>
+              {change.text}
             </Text>
           </View>
         )}
@@ -342,10 +354,10 @@ export function ProgressChart({
         {width > 0 && (
           <>
             <Text style={[styles.axis, styles.axisTop]}>
-              {formatMetric(Math.round(layout.max), metric, unit)}
+              {axisLabel(Math.round(layout.max), metric, unit, layout.min < 0)}
             </Text>
             <Text style={[styles.axis, styles.axisBottom]}>
-              {formatMetric(Math.max(0, Math.round(layout.min)), metric, unit)}
+              {axisLabel(Math.round(layout.min), metric, unit, layout.min < 0)}
             </Text>
           </>
         )}

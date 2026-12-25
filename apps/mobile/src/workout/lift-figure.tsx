@@ -7,7 +7,14 @@ import type { Rig } from "@/iron/load";
 import { people, type Scene } from "@/stage/engine";
 import { figureLoad } from "@/stage/figure-load";
 import { bestSide, heatForExercise, yawFor } from "@/stage/heat";
-import { isLow, moveFor, moveOf, ownMoveFor, toolFor } from "@/stage/moves";
+import {
+  helpedMove,
+  isLow,
+  moveFor,
+  moveOf,
+  ownMoveFor,
+  toolFor,
+} from "@/stage/moves";
 import { ME, me } from "@/stage/people";
 import { TurnArea } from "@/stage/turn-area";
 import { useRoom } from "@/stage/use-room";
@@ -44,7 +51,11 @@ export function useLiftScene({
   const { exerciseId, setId, name, kind, primaryMuscles, secondaryMuscles } =
     lift;
   const exercise = { name, primaryMuscles, kind: kind ?? "" };
-  const move = rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise);
+  const move = helpedMove(
+    rig.kind === "body" ? ownMoveFor(exercise) : moveFor(exercise),
+    rig,
+    grams,
+  );
   const load = useMemo(
     () =>
       figureLoad({

@@ -167,6 +167,17 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
+### Help from a band or a machine
+
+- Nobody types a minus. On an assisted exercise the number is a size, and a pill beside it says "help" or "added". A tap switches it, with a tick, and the app stores help below 0. At 0 it says "no help".
+- The pill starts on help. It then follows the set, last time or the plan. It's in the deck, in Zen, on each side and drop, and in the routine editor. Its touch target is 48 dp.
+- In a workout, the open exercise says "help" once, under its name. Its rows and last time show help as a plain number, "35 × 10", and added weight with a plus, "+5 × 8". Everywhere else the text says "35 kg help", never "-35 kg". Screen readers hear "35 kilograms of help" in the rows, the deck and Zen.
+- On a weight stack the pin picks the help, and on the band shelf the band does.
+- In 3D, a pull-up with help has a band from the bar to your feet. Other moves don't draw one.
+- The chart goes up as help goes down, and never pads past 0.
+- Old sets may say added weight where it was help. The exercise's page offers to check them, only when you have some. You tick the sets, see each one before and after, and can undo it until you leave. Nothing starts ticked, because the weight may really have been added. Closing the offer is final on that phone, and a button at the end of the page stays.
+- A custom exercise has one Bodyweight chip, with three pictures under it: just you, added, help.
+
 ## Notes on an exercise
 
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
@@ -267,7 +278,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - The remembered rests and the default stay on this phone, so other phones don't sync them. The watch gets them in the workout state the phone builds, and updates when you change a pick or the default during a workout.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest, and the watch gets no rest while it is off.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
-- -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total.
+- -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total. Beside the time the buttons are narrow, so it fits at full size on a phone 360 wide, up to "59:59". Two cases still shrink a little there: 10 minutes or more with an "L" or "R" in front in light mode, by up to 4%, and long times with a large system font.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
 - The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and alerts each time: two short vibrations, and a banner over other apps. That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead.
 - Settings has "Sound" (off, the phone's notification sound), "Vibration" (on), "Long vibration" (off, three one-second pulses in place of the two short ones) and "Keep ringing" (off). Keep ringing repeats the alert until you open the notification shade, come back to the app, press a button, or log a set. With Sound or Keep ringing on, the notification also alerts with the app in front, and there Keep ringing goes on until you do one of the others.
@@ -434,7 +445,7 @@ One scrolling screen of grouped cards, in this order:
 - **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
 - **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
 
-The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
+The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), say whether the weight on assisted exercises was help when there is any, watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
 
 ## Not building
 

@@ -116,6 +116,14 @@ PR flags are data, not something the server derives. That keeps PR logic in one 
 
 `kind` is one of `"weightReps"`, `"repsOnly"`, `"weightedBodyweight"`, `"assistedBodyweight"`, `"duration"`, `"weightDuration"`, `"distanceDuration"`. Library exercises use the same list. `core` owns what each kind means for PRs and volume.
 
+On an assisted exercise a weight below 0 is help from a band or a machine, so -20,000 is 20 kg of help and -15,000 is the harder set. Its records follow that one line:
+
+- Weight: less help than ever before, or more weight added.
+- Reps: more reps than any earlier set with the same or less help. There has to be such a set, and an earlier one with at least as much help. Otherwise 12 reps on a new, stronger band would be a record.
+- Help has no volume and no estimated max.
+
+Apps before December 2026 stored typed help as added weight. `core` can turn the sets you pick into help (`changeAddedToHelp`). Those are ordinary set edits.
+
 Custom exercises can't be deleted, only archived. Old workouts still point at them.
 
 ### Per-side lifts

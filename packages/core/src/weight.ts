@@ -21,9 +21,10 @@ export function unitToGrams(value: number, unit: WeightUnit): number {
   return Math.round(value * (unit === "lb" ? GRAMS_PER_LB : 1000));
 }
 
-/** "62.5 kg", "135 lb". */
+/** "62.5 kg", "135 lb", and "20 kg help" for help, which is stored below 0. */
 export function formatWeight(grams: number, unit: WeightUnit): string {
-  return `${gramsToUnit(grams, unit)} ${unit}`;
+  const size = `${gramsToUnit(Math.abs(grams), unit)} ${unit}`;
+  return grams < 0 ? `${size}\u00a0help` : size;
 }
 
 // shortcut: the pound steps (5 lb, 10 lb on machines) are a guess. Open question 2 in docs/UI.md; change them once someone checks real gyms.
