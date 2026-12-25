@@ -16,13 +16,15 @@ RUN go mod download
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH sh -eu -c ' \
       pkgs="net/http net/http/pprof crypto/tls database/sql html/template log/slog"; \
-      for mod in $(go list -m -f "{{if not (or .Main .Indirect)}}{{.Path}}{{end}}" all); do \
+      mods=$(go list -m -f "{{if not (or .Main .Indirect)}}{{.Path}}{{end}}" all); \
+      for mod in $mods; do \
         case "$mod" in \
-          github.com/jackc/pgx/v5) pkgs="$pkgs $mod/pgxpool" ;; \
-          golang.org/x/crypto)     pkgs="$pkgs $mod/argon2" ;; \
-          golang.org/x/oauth2)     pkgs="$pkgs $mod/jwt" ;; \
-          *) go list "$mod" >/dev/null 2>&1 && pkgs="$pkgs $mod" || true ;; \
+          github.com/jackc/pgx/v5) pkg="$mod/pgxpool" ;; \
+          golang.org/x/crypto)     pkg="$mod/argon2" ;; \
+          golang.org/x/oauth2)     pkg="$mod/jwt" ;; \
+          *)                       pkg="$mod" ;; \
         esac; \
+        go list "$pkg" >/dev/null 2>&1 && pkgs="$pkgs $pkg" || true; \
       done; \
       go build -trimpath $pkgs'
 
