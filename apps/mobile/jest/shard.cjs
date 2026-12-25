@@ -6,7 +6,9 @@
 const SPLIT_BY_TEST = ["src/workout/workout-ui.render.test.tsx"];
 
 const isSplit = (file) =>
-  SPLIT_BY_TEST.some((split) => file.replaceAll("\\", "/").endsWith(split));
+  SPLIT_BY_TEST.some((split) =>
+    file.replaceAll("\\", "/").endsWith(`/${split}`),
+  );
 
 /** Whether shard `shardIndex` (from 1) of `shardCount` runs the test at `position`. */
 const ownsTest = (position, { shardIndex, shardCount }) =>
