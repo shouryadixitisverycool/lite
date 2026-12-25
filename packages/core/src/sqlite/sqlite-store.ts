@@ -1,7 +1,6 @@
 import type { PullOwner, SyncEntity, Uuid } from "../protocol/types.ts";
 import {
   createInitialSyncMetadata,
-  type OutboxEntry,
   type StoredWorkoutSet,
   type SyncMetadata,
   type SyncStore,
@@ -46,11 +45,13 @@ import {
   decodeOutboxRow,
   decodeSyncErrorRow,
   ENTITY_TABLES,
-  encodeOutboxAncestry,
+  encodeOutboxOp,
   entryCodec,
   exerciseNoteCodec,
+  OUTBOX_COLUMNS,
   OWNED_TABLES,
   profileCodec,
+  queuedOp,
   reactionCodec,
   routineCodec,
   routineFolderCodec,
@@ -535,44 +536,14 @@ function createSqliteTx(
       if (duplicate) {
         throw new Error(`Duplicate outbox opId: ${op.opId}`);
       }
-      const fieldsJson = op.fields ? JSON.stringify(op.fields) : null;
+      const values = encodeOutboxOp(op);
       const result = count(
         await db.run(
-          "INSERT INTO outbox (op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-          [
-            op.opId,
-            op.entity,
-            op.rowId,
-            op.kind,
-            fieldsJson,
-            op.createdAt,
-            encodeOutboxAncestry(op),
-            op.minProtocol ?? 1,
-          ],
+          `INSERT INTO outbox (${OUTBOX_COLUMNS.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          values,
         ),
       );
-      const entry: OutboxEntry = {
-        seq: result.lastInsertRowId,
-        opId: op.opId,
-        entity: op.entity,
-        rowId: op.rowId,
-        kind: op.kind,
-        fields:
-          fieldsJson === null
-            ? null
-            : (JSON.parse(fieldsJson) as Record<string, unknown>),
-        createdAt: op.createdAt,
-        ...(op.parentWorkoutId !== undefined
-          ? { parentWorkoutId: op.parentWorkoutId }
-          : {}),
-        ...(op.parentEntryId !== undefined
-          ? { parentEntryId: op.parentEntryId }
-          : {}),
-        ...(op.minProtocol !== undefined
-          ? { minProtocol: op.minProtocol }
-          : {}),
-      };
-      return entry;
+      return queuedOp(op, values, result.lastInsertRowId);
     },
 
     async prependOutbox(op) {
@@ -586,18 +557,8 @@ function createSqliteTx(
       const seq = Number(first.seq) - 1;
       count(
         await db.run(
-          "INSERT INTO outbox (seq, op_id, entity, row_id, kind, fields_json, created_at, ancestry_json, min_protocol) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          [
-            seq,
-            op.opId,
-            op.entity,
-            op.rowId,
-            op.kind,
-            op.fields ? JSON.stringify(op.fields) : null,
-            op.createdAt,
-            encodeOutboxAncestry(op),
-            op.minProtocol ?? 1,
-          ],
+          `INSERT INTO outbox (seq, ${OUTBOX_COLUMNS.join(", ")}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [seq, ...encodeOutboxOp(op)],
         ),
       );
       return { ...op, seq };
