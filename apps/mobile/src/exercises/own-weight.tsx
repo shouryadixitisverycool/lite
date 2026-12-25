@@ -13,45 +13,55 @@ const OWN_KINDS = [
 export const isOwn = (kind: ExerciseKind): boolean =>
   OWN_KINDS.some(([own]) => own === kind);
 
+export type OwnKind = (typeof OWN_KINDS)[number][0];
+
 /** How a bodyweight exercise is loaded, as three pictures. */
 export function OwnWeightPicker({
   value,
-  fixed,
+  fixed = false,
+  label = "Bodyweight",
+  kinds,
   onChange,
 }: {
-  value: ExerciseKind;
+  /** Null while nothing is picked. */
+  value: ExerciseKind | null;
   /** The kind can't change after saving, so only the picked card stays on. */
-  fixed: boolean;
-  onChange: (kind: ExerciseKind) => void;
+  fixed?: boolean;
+  label?: string;
+  /** Only these cards. */
+  kinds?: readonly OwnKind[];
+  onChange: (kind: OwnKind) => void;
 }) {
   const styles = useStyles();
   return (
     <View
       style={styles.cards}
       accessibilityRole="radiogroup"
-      accessibilityLabel="Bodyweight"
+      accessibilityLabel={label}
     >
-      {OWN_KINDS.map(([kind, name]) => {
-        const on = kind === value;
-        const off = fixed && !on;
-        return (
-          <Pressable
-            key={kind}
-            haptic={fixed ? "none" : "tick"}
-            disabled={off}
-            onPress={() => {
-              if (!fixed) onChange(kind);
-            }}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: on, disabled: off }}
-            accessibilityLabel={name}
-            style={[styles.card, on && styles.cardOn, off && styles.off]}
-          >
-            <Picture kind={kind} on={on} />
-            <Text style={[styles.name, on && styles.nameOn]}>{name}</Text>
-          </Pressable>
-        );
-      })}
+      {OWN_KINDS.filter(([kind]) => kinds?.includes(kind) ?? true).map(
+        ([kind, name]) => {
+          const on = kind === value;
+          const off = fixed && !on;
+          return (
+            <Pressable
+              key={kind}
+              haptic={fixed ? "none" : "tick"}
+              disabled={off}
+              onPress={() => {
+                if (!fixed) onChange(kind);
+              }}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on, disabled: off }}
+              accessibilityLabel={name}
+              style={[styles.card, on && styles.cardOn, off && styles.off]}
+            >
+              <Picture kind={kind} on={on} />
+              <Text style={[styles.name, on && styles.nameOn]}>{name}</Text>
+            </Pressable>
+          );
+        },
+      )}
     </View>
   );
 }

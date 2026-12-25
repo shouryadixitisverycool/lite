@@ -1,3 +1,4 @@
+import { getLibraryExercise } from "../library/catalog.ts";
 import { createUuidv7Generator } from "../protocol/ids.ts";
 import type { ExerciseKind, PrKind, Uuid } from "../protocol/types.ts";
 import {
@@ -6,6 +7,7 @@ import {
   type SyncStore,
   type SyncStoreTx,
 } from "../sync/store.ts";
+import { canBeHelp } from "../workout/old-help.ts";
 import {
   customExerciseIdFor,
   customExerciseName,
@@ -20,6 +22,7 @@ import type {
   HevyImportCounts,
   HevyImportProgress,
   HevyImportResult,
+  HevyMaybeHelp,
   ImportedSetForPr,
   PrKindsUpdate,
 } from "./types.ts";
@@ -91,6 +94,8 @@ export interface HevyImportOptions {
 export interface HevyImportRunOptions {
   /** The import screen's switch. Default `false`. */
   includeAfterFirstLiteWorkout?: boolean;
+  /** The added weights in `maybeHelp` were help. Default `false`, as the file says. */
+  addedWasHelp?: boolean;
   onProgress?: (progress: HevyImportProgress) => void;
   /** Called after each committed transaction, e.g. to trigger a sync. */
   onChunkCommitted?: () => void;
@@ -98,6 +103,8 @@ export interface HevyImportRunOptions {
 
 export interface PreparedHevyImport {
   readonly counts: HevyImportCounts;
+  /** What to ask about before `run`, by title. Some may need the include switch. */
+  readonly maybeHelp: readonly HevyMaybeHelp[];
   readonly file: GroupedHevyFile;
   run(options?: HevyImportRunOptions): Promise<HevyImportResult>;
 }
@@ -205,6 +212,80 @@ function countClassifications(
   return counts;
 }
 
+/** The exercise a raw title becomes, before the store has a say in a custom one's kind. */
+function planExercise(
+  rawTitle: string,
+  file: GroupedHevyFile,
+  userId: Uuid,
+  mapExercise: HevyExerciseMapper,
+): { id: Uuid; customKind: ExerciseKind | null } {
+  const mapped = mapExercise(rawTitle);
+  if (mapped !== null) return { id: mapped, customKind: null };
+  return {
+    id: customExerciseIdFor(userId, rawTitle),
+    customKind: file.kindByExerciseTitle.get(rawTitle) ?? "weightReps",
+  };
+}
+
+const isAssisted = (exercise: {
+  id: Uuid;
+  customKind: ExerciseKind | null;
+}): boolean =>
+  (exercise.customKind ?? getLibraryExercise(exercise.id)?.kind) ===
+  "assistedBodyweight";
+
+async function readMaybeHelp(
+  tx: SyncStoreTx,
+  file: GroupedHevyFile,
+  local: LocalSnapshot,
+  userId: Uuid,
+  mapExercise: HevyExerciseMapper,
+): Promise<HevyMaybeHelp[]> {
+  const assisted = new Map<string, Uuid | null>();
+  const found = new Map<string, HevyMaybeHelp & { startedAtMs: number }>();
+  for (const w of file.workouts) {
+    const c = classify(w, local);
+    if (c !== "import" && c !== "afterFirstLiteWorkout") continue;
+    const startedAtMs = w.startedAtMs as number;
+    const afterFirstLite = c === "afterFirstLiteWorkout";
+    for (const e of w.entries) {
+      const title = e.rawExerciseTitle;
+      let exerciseId = assisted.get(title);
+      if (exerciseId === undefined) {
+        const planned = planExercise(title, file, userId, mapExercise);
+        if (planned.customKind !== null) {
+          const existing = await tx.getCustomExercise(planned.id);
+          if (existing) planned.customKind = existing.kind as ExerciseKind;
+        }
+        exerciseId = isAssisted(planned) ? planned.id : null;
+        assisted.set(title, exerciseId);
+      }
+      if (exerciseId === null) continue;
+      for (const s of e.sets) {
+        if (!canBeHelp(s.weightG)) continue;
+        const before = found.get(title);
+        const better =
+          !before ||
+          (before.onlyAfterFirstLiteWorkout === afterFirstLite
+            ? startedAtMs >= before.startedAtMs
+            : !afterFirstLite);
+        if (!better) continue;
+        found.set(title, {
+          exerciseId,
+          title,
+          weightG: s.weightG,
+          reps: s.reps,
+          startedAtMs,
+          onlyAfterFirstLiteWorkout: afterFirstLite,
+        });
+      }
+    }
+  }
+  return [...found.values()]
+    .sort((a, b) => (a.title < b.title ? -1 : a.title > b.title ? 1 : 0))
+    .map(({ startedAtMs: _, ...exercise }) => exercise);
+}
+
 function workoutRowCount(w: HevyWorkoutPlan): number {
   let n = 1 + w.entries.length;
   for (const e of w.entries) n += e.sets.length;
@@ -233,16 +314,24 @@ export async function prepareHevyImport(
     timeZone: options.timeZone,
     yieldToUi: options.yieldToUi ?? defaultYieldToUi,
   });
-  const counts = await store.transaction(async (tx) => {
+  const { counts, maybeHelp } = await store.transaction(async (tx) => {
     await assertReady(tx);
-    return countClassifications(
-      file,
-      await readLocalSnapshot(tx, userId, file),
-    );
+    const local = await readLocalSnapshot(tx, userId, file);
+    return {
+      counts: countClassifications(file, local),
+      maybeHelp: await readMaybeHelp(
+        tx,
+        file,
+        local,
+        userId,
+        options.mapExercise,
+      ),
+    };
   });
 
   return {
     counts,
+    maybeHelp,
     file,
     run: (runOptions = {}) => runImport(file, options, runOptions),
   };
@@ -277,6 +366,7 @@ async function runImport(
   );
   const yieldToUi = options.yieldToUi ?? defaultYieldToUi;
   const include = runOptions.includeAfterFirstLiteWorkout ?? false;
+  const addedWasHelp = runOptions.addedWasHelp ?? false;
 
   const result: HevyImportResult = {
     includedAfterFirstLiteWorkout: include,
@@ -331,15 +421,7 @@ async function runImport(
   const resolveExercise = (rawTitle: string) => {
     let resolved = exerciseIdByTitle.get(rawTitle);
     if (!resolved) {
-      const mapped = options.mapExercise(rawTitle);
-      resolved =
-        mapped !== null
-          ? { id: mapped, customKind: null }
-          : {
-              id: customExerciseIdFor(userId, rawTitle),
-              customKind:
-                file.kindByExerciseTitle.get(rawTitle) ?? "weightReps",
-            };
+      resolved = planExercise(rawTitle, file, userId, options.mapExercise);
       exerciseIdByTitle.set(rawTitle, resolved);
     }
     return resolved;
@@ -452,7 +534,10 @@ async function runImport(
             });
             r.entries += 1;
             r.ops += 1;
+            const help = addedWasHelp && isAssisted(ex);
             for (const s of e.sets) {
+              const weightG =
+                help && canBeHelp(s.weightG) ? -s.weightG : s.weightG;
               const prKinds = await options.computePrKinds(batch, {
                 setId: s.id,
                 workoutId,
@@ -462,7 +547,7 @@ async function runImport(
                 workoutStartedAt: startedAt,
                 completedAt: startedAt,
                 type: s.type,
-                weightG: s.weightG,
+                weightG,
                 reps: s.reps,
                 durationS: s.durationS,
                 distanceM: s.distanceM,
@@ -473,7 +558,7 @@ async function runImport(
                 entryId: e.id,
                 position: s.position,
                 type: s.type,
-                weightG: s.weightG,
+                weightG,
                 reps: s.reps,
                 durationS: s.durationS,
                 distanceM: s.distanceM,

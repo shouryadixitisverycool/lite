@@ -172,7 +172,6 @@ async function openStore(batched: boolean) {
       transaction: (fn) => store.transaction((tx) => fn(plain(tx))),
     } as SyncStore,
     generateId,
-    store,
     writer: createLocalWriter({
       ownerId: SELF,
       generateId,
