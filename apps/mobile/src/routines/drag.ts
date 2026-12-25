@@ -1,5 +1,5 @@
 // Pure rules for dragging a routine into a folder. Free of React Native so vitest runs them
-// in Node. The "worklet" ones also run on the UI thread, once per frame of a drag.
+// in Node.
 import type { RoutineFolderView, RoutineSummary, Uuid } from "@lite/core";
 
 /** A section of the list a card can be dropped on: a folder's id, or `UNFILED`. */
@@ -27,7 +27,6 @@ export function sectionAt(
   scrollY: number,
   viewportHeight: number,
 ): SectionKey | null {
-  "worklet";
   if (fingerY < 0 || fingerY > viewportHeight) return null;
   const y = fingerY + scrollY;
   for (const key in boxes) {
@@ -50,7 +49,6 @@ export function edgeScrollSpeed(
   fingerY: number,
   viewportHeight: number,
 ): number {
-  "worklet";
   // A short list, like in split screen, keeps a middle where nothing scrolls.
   const edge = Math.min(EDGE, viewportHeight / 4);
   if (edge <= 0) return 0;
@@ -67,7 +65,6 @@ export function clampScroll(
   contentHeight: number,
   viewportHeight: number,
 ): number {
-  "worklet";
   return Math.max(0, Math.min(y, contentHeight - viewportHeight));
 }
 

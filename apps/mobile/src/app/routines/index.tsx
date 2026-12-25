@@ -8,7 +8,6 @@ import { Stack, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import Animated from "react-native-reanimated";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
@@ -26,6 +25,7 @@ import { useRoutineList } from "@/routines/data";
 import { type SectionKey, UNFILED } from "@/routines/drag";
 import {
   DraggableCard,
+  DragScrollView,
   DropSection,
   useRoutineDrag,
 } from "@/routines/drag-list";
@@ -92,6 +92,10 @@ export default function RoutinesScreen() {
     [names],
   );
   const groups = useMemo(() => (data ? groupRoutines(data) : null), [data]);
+  const listContentStyle = useMemo(
+    () => [styles.screen, room > 0 && { paddingBottom: room }],
+    [styles.screen, room],
+  );
 
   const onRefresh = () => {
     Haptic.tick();
@@ -168,12 +172,9 @@ export default function RoutinesScreen() {
   return (
     <GestureHandlerRootView>
       {header}
-      <Animated.ScrollView
-        {...drag.scroll}
-        contentContainerStyle={[
-          styles.screen,
-          room > 0 && { paddingBottom: room },
-        ]}
+      <DragScrollView
+        drag={drag}
+        contentContainerStyle={listContentStyle}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -252,7 +253,7 @@ export default function RoutinesScreen() {
             )}
           </>
         )}
-      </Animated.ScrollView>
+      </DragScrollView>
       <Sheet visible={sheet !== null} onClose={close}>
         {shown && (
           <SheetContent

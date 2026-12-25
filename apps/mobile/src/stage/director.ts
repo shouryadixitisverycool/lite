@@ -71,8 +71,7 @@ export class Director {
     this.ahead = 0;
     this.slow = false;
     this.due = false;
-    if (this.resting) clearTimeout(this.resting);
-    this.resting = null;
+    this.stop();
     // The old view may never have shown them.
     for (const w of this.watchers) w.frame = 0;
     try {
@@ -85,6 +84,7 @@ export class Director {
     return () => {
       if (this.gl !== gl) return;
       this.gl = null;
+      this.stop();
       for (const l of this.layers) l.detach();
     };
   }
@@ -127,8 +127,21 @@ export class Director {
       if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.then();
   }
 
+  private stop() {
+    if (this.frame !== null) {
+      if (typeof cancelAnimationFrame === "function")
+        cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
+    if (this.resting !== null) {
+      clearTimeout(this.resting);
+      this.resting = null;
+    }
+  }
+
   private fail(error: unknown) {
     this.gl = null;
+    this.stop();
     for (const l of this.layers) l.detach();
     this.onError(error);
   }
