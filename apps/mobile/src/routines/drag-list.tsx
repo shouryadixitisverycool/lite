@@ -67,19 +67,9 @@ interface ActiveCard {
   id: Uuid;
   section: SectionKey;
   cardY: RefObject<number>;
-  fingerY: Animated.Value;
-  startScreenY: Animated.Value;
+  dragY: Animated.Value;
   startScrollY: Animated.Value;
-  layoutShift: Animated.Value;
   lift: Animated.Value;
-}
-
-interface AnimatedGestureEvent {
-  nativeEvent?: {
-    handlerData?: {
-      absoluteY?: number;
-    };
-  };
 }
 
 type ScrollViewNode = ComponentRef<typeof ScrollView>;
@@ -134,11 +124,11 @@ function getWebElement(node: unknown): HTMLElement | null {
 }
 
 /**
- * Drag state for the Routines list. Native `Animated.event` moves the card and
- * tracks list scroll on the UI thread while JS handles drop targets, haptics,
- * and edge scrolling. `move` returns whether it saved. A drag ends with no
- * write when the gesture is cancelled, the app or the screen goes away, or a
- * sync moves or deletes the routine.
+ * Drag state for the Routines list. Gesture `onUpdate` drives the card's
+ * `dragY` animated value and drop-target state while native `Animated.event`
+ * tracks list scroll on the UI thread. `move` returns whether it saved. A drag
+ * ends with no write when the gesture is cancelled, the app or the screen goes
+ * away, or a sync moves or deletes the routine.
  */
 export function useRoutineDrag(
   data:
@@ -174,6 +164,7 @@ export function useRoutineDrag(
   const activeCardRef = useRef<ActiveCard | null>(null);
   const followingRef = useRef(false);
   const fingerYRef = useRef(0);
+  const dragYRef = useRef(0);
   /** Where edge scrolling has got to. Scroll events lag, so adding to `scrollY` would stall. */
   const scrollingToRef = useRef<number | null>(null);
   const overRef = useRef<SectionKey | null>(null);
@@ -210,7 +201,11 @@ export function useRoutineDrag(
       if (h && card) {
         const homeY =
           (boxesRef.current[h.section]?.y ?? 0) + card.cardY.current;
-        card.layoutShift.setValue(h.homeY - homeY);
+        const nextDragY = fingerYRef.current - h.screenY + (h.homeY - homeY);
+        if (nextDragY !== dragYRef.current) {
+          dragYRef.current = nextDragY;
+          card.dragY.setValue(nextDragY);
+        }
       }
       if (!h || !followingRef.current) {
         setOver(null, false);
@@ -410,15 +405,14 @@ export function useRoutineDrag(
       };
       activeCardRef.current = card;
       fingerYRef.current = absoluteY;
+      dragYRef.current = 0;
       scrollingToRef.current = null;
       followingRef.current = true;
       phase.current = "dragging";
       // Set anchor values before lifting so translateY starts at exactly 0.
       scrollY.setValue(scrollYRef.current);
-      card.startScreenY.setValue(absoluteY);
-      card.fingerY.setValue(absoluteY);
+      card.dragY.setValue(0);
       card.startScrollY.setValue(scrollYRef.current);
-      card.layoutShift.setValue(0);
       card.lift.setValue(1);
       Haptic.click();
       setLifted({ id: card.id, section: card.section });
@@ -744,10 +738,8 @@ export function DraggableCard({
     onCardUnmount,
   } = drag;
   const cardY = useRef(0);
-  const fingerY = useRef(new Animated.Value(0)).current;
-  const startScreenY = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current;
   const startScrollY = useRef(new Animated.Value(0)).current;
-  const layoutShift = useRef(new Animated.Value(0)).current;
   const lift = useRef(new Animated.Value(0)).current;
 
   const box = useBox((b) => {
@@ -769,28 +761,11 @@ export function DraggableCard({
   });
   latest.current = { id, section, activateCard, updateFinger, finalizeCard };
 
-  const onUpdate = useMemo(
-    () =>
-      Animated.event(
-        [{ nativeEvent: { handlerData: { absoluteY: fingerY } } }],
-        {
-          useNativeDriver: USE_NATIVE_DRIVER,
-          listener: (e: AnimatedGestureEvent) => {
-            const y = e?.nativeEvent?.handlerData?.absoluteY;
-            if (typeof y === "number")
-              latest.current.updateFinger(latest.current.id, y);
-          },
-        },
-      ),
-    [fingerY],
-  );
-
   const panEnabled = enabled && !drag.locked;
   const panConfig = useMemo(
     () => ({
       testID: `drag-${id}`,
       enabled: panEnabled,
-      useAnimated: true as const,
       maxPointers: 1,
       activateAfterLongPress: PICK_UP_MS,
       // Only the long press picks a card up. By default a move of exactly the touch slop does too.
@@ -801,10 +776,8 @@ export function DraggableCard({
             id: latest.current.id,
             section: latest.current.section,
             cardY,
-            fingerY,
-            startScreenY,
+            dragY,
             startScrollY,
-            layoutShift,
             lift,
           },
           e.absoluteY,
@@ -812,33 +785,20 @@ export function DraggableCard({
           box.ref.current,
         );
       },
-      onUpdate: onUpdate as never,
+      onUpdate: (e: { absoluteY: number }) => {
+        latest.current.updateFinger(latest.current.id, e.absoluteY);
+      },
       onFinalize: (e: { canceled: boolean }) => {
         latest.current.finalizeCard(latest.current.id, e.canceled);
       },
     }),
-    [
-      id,
-      panEnabled,
-      fingerY,
-      startScreenY,
-      startScrollY,
-      layoutShift,
-      lift,
-      box.ref,
-      onUpdate,
-    ],
+    [id, panEnabled, dragY, startScrollY, lift, box.ref],
   );
   const pan = usePanGesture(panConfig);
 
-  // Keeps the `translateY` node stable so `fingerY` never detaches its native event driver.
   const translateY = useMemo(
-    () =>
-      Animated.multiply(
-        Animated.add(Animated.subtract(fingerY, startScreenY), layoutShift),
-        lift,
-      ),
-    [fingerY, startScreenY, layoutShift, lift],
+    () => Animated.multiply(dragY, lift),
+    [dragY, lift],
   );
   // Only attached to the outer view while this card is lifted, so idle cards do
   // zero work during normal list scrolling.
