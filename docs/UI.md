@@ -167,6 +167,17 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
+### Help from a band or a machine
+
+- Nobody types a minus. On an assisted exercise the number is a size, and a pill beside it says "help" or "added". A tap switches it, with a tick, and the app stores help below 0. At 0 it says "no help".
+- The pill starts on help. It then follows the set, last time or the plan. It's in the deck, in Zen, on each side and drop, and in the routine editor. Its touch target is 48 dp.
+- In a workout, the open exercise says "help" once, under its name. Its rows and last time show help as a plain number, "35 × 10", and added weight with a plus, "+5 × 8". Everywhere else the text says "35 kg help", never "-35 kg". Screen readers hear "35 kilograms of help" in the rows, the deck and Zen.
+- On a weight stack the pin picks the help, and on the band shelf the band does.
+- In 3D, a pull-up with help has a band from the bar to your feet. Other moves don't draw one.
+- The chart goes up as help goes down, and never pads past 0.
+- Old sets may say added weight where it was help. The exercise's page offers to check them, only when you have some. You tick the sets, see each one before and after, and can undo it until you leave. Nothing starts ticked, because the weight may really have been added. Closing the offer is final on that phone, and a button at the end of the page stays.
+- A custom exercise has one Bodyweight chip, with three pictures under it: just you, added, help.
+
 ## Notes on an exercise
 
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.

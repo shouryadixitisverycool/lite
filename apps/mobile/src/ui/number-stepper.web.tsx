@@ -45,7 +45,9 @@ export function NumberStepper(props: NumberStepperProps) {
       accessible
       accessibilityRole="adjustable"
       accessibilityLabel="Weight"
-      accessibilityValue={{ text: `${shown} ${UNIT_WORDS[unit]}` }}
+      accessibilityValue={{
+        text: `${shown} ${UNIT_WORDS[unit]}${props.help && shown ? " of help" : ""}`,
+      }}
     >
       {[-big, -small, 0, small, big].map((s) =>
         s === 0 ? (

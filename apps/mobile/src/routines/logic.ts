@@ -809,8 +809,9 @@ export function checkDraft(draft: RoutineDraft, unit: WeightUnit): DraftCheck {
           });
           return null;
         }
+        // Help of 0 is typed as -0.
         const grams =
-          loaded?.text === text ? loaded.grams : unitToGrams(w, unit);
+          loaded?.text === text ? loaded.grams : unitToGrams(w || 0, unit);
         if (grams > WEIGHT_MAX_G || grams < WEIGHT_MIN_G)
           problems.push({
             field: where(column),

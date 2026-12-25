@@ -5,6 +5,7 @@ import {
   clockTime,
   dialCentre,
   dialLaps,
+  earnedReps,
   minutesBetween,
   recordRows,
   thousands,
@@ -66,6 +67,7 @@ describe("records", () => {
       bestsOf(
         [lift(80_000, 8), lift(85_000, 1), lift(null, 12), time(72), time(65)],
         1,
+        false,
       ),
     ).toEqual({
       weight: 85_000,
@@ -76,6 +78,7 @@ describe("records", () => {
       distance: null,
       bothSidesVolume: 1_280_000,
       hasSplitSet: false,
+      helpedReps: [],
     });
   });
 
@@ -87,7 +90,7 @@ describe("records", () => {
       otherReps: 10,
       otherCompletedAt: "2026-12-20T10:01:00.000Z",
     };
-    expect(bestsOf([split], 1)).toMatchObject({
+    expect(bestsOf([split], 1, false)).toMatchObject({
       weight: 20_000,
       reps: 10,
       volume: 335_000,
@@ -97,9 +100,9 @@ describe("records", () => {
 
   it("counts both sides in volume only", () => {
     const sets = [lift(20_000, 10)];
-    const one = bestsOf(sets, 1);
+    const one = bestsOf(sets, 1, false);
     expect(one.volume).toBe(200_000);
-    expect(bestsOf(sets, 2)).toEqual({ ...one, volume: 400_000 });
+    expect(bestsOf(sets, 2, false)).toEqual({ ...one, volume: 400_000 });
   });
 
   it("gives one before/after row per record kind, in core's order", () => {
@@ -108,7 +111,7 @@ describe("records", () => {
       weight: 77_500,
       oneRm: 77_500 * 38,
     };
-    const after = bestsOf([lift(80_000, 8)], 1);
+    const after = bestsOf([lift(80_000, 8)], 1, false);
     expect(recordRows(["oneRm", "weight"], before, after, "kg")).toEqual([
       {
         kind: "weight",
@@ -131,7 +134,7 @@ describe("records", () => {
   });
 
   it("compares both sides in a volume row once a split set is involved", () => {
-    const even = (weightG: number) => bestsOf([lift(weightG, 8)], 1);
+    const even = (weightG: number) => bestsOf([lift(weightG, 8)], 1, false);
     const split = (weightG: number) =>
       bestsOf(
         [
@@ -144,6 +147,7 @@ describe("records", () => {
           },
         ],
         1,
+        false,
       );
     const row = (before: typeof even, after: typeof even) =>
       recordRows(["volume"], before(20_000), after(22_000), "kg")[0];
@@ -154,7 +158,7 @@ describe("records", () => {
 
   it("shows a time record as clock times with no unit", () => {
     const before = { ...emptyExercisePrBests(), duration: 45 };
-    const after = bestsOf([time(72)], 1);
+    const after = bestsOf([time(72)], 1, false);
     expect(recordRows(["duration"], before, after, "kg")).toEqual([
       {
         kind: "duration",
@@ -164,5 +168,102 @@ describe("records", () => {
         unit: "",
       },
     ]);
+  });
+
+  // Kilos and reps in the order they were logged, with help below 0. "reps" marks a reps record.
+  type Logged = [kg: number, reps: number, record?: "reps"];
+  const repsRow = (earlier: Logged[], today: Logged[]) => {
+    const logged = (sets: Logged[]) =>
+      sets.map(([kg, reps, record], i) => ({
+        ...lift(kg * 1000, reps),
+        completedAt: `2026-12-20T09:0${i}:00.000Z`,
+        prKinds: record ? [record] : [],
+      }));
+    const before = bestsOf(logged(earlier), 1, true);
+    // The list on the screen isn't always in the order they were logged.
+    const sets = logged(today).reverse();
+    return recordRows(
+      ["reps"],
+      before,
+      bestsOf(sets, 1, true),
+      "kg",
+      earnedReps(sets, before),
+    ).map((r) => [r.label, r.before, r.after]);
+  };
+
+  it("names the help of a reps record, and the old best before today", () => {
+    expect(
+      repsRow(
+        [[-20, 8]],
+        [
+          [-20, 9, "reps"],
+          [-20, 10, "reps"],
+        ],
+      ),
+    ).toEqual([["Reps, 20 kg\u00a0help", "8", "10"]]);
+  });
+
+  it("shows a reps record that beat a set from the same workout", () => {
+    expect(
+      repsRow(
+        [[-20, 8]],
+        [
+          [-30, 12],
+          [-30, 13, "reps"],
+        ],
+      ),
+    ).toEqual([["Reps, 30 kg\u00a0help", "12", "13"]]);
+    expect(
+      repsRow(
+        [],
+        [
+          [-20, 8],
+          [-20, 9, "reps"],
+        ],
+      ),
+    ).toEqual([["Reps, 20 kg\u00a0help", "8", "9"]]);
+  });
+
+  it("never shows a reps record as a drop", () => {
+    expect(
+      repsRow(
+        [[0, 10]],
+        [
+          [-20, 15],
+          [-20, 16, "reps"],
+          [0, 5],
+        ],
+      ),
+    ).toEqual([["Reps, 20 kg\u00a0help", "15", "16"]]);
+  });
+
+  it("beats a set from another entry of the exercise, and leaves that entry's records to it", () => {
+    const set = (minute: number, reps: number, ...prKinds: string[]) => ({
+      ...lift(-20_000, reps),
+      completedAt: `2026-12-20T09:0${minute}:00.000Z`,
+      prKinds,
+    });
+    const first = [set(1, 8), set(2, 9, "reps")];
+    const second = [set(3, 10, "reps")];
+    const all = [...first, ...second];
+    const none = emptyExercisePrBests();
+    expect(earnedReps(all, none, first)).toMatchObject({ before: 8, reps: 9 });
+    expect(earnedReps(all, none, second)).toMatchObject({
+      before: 9,
+      reps: 10,
+    });
+  });
+
+  it("shows the side with more reps when both had the same help", () => {
+    const before = bestsOf([lift(-20_000, 8)], 1, true);
+    const split = {
+      ...lift(-20_000, 9),
+      side: "left" as const,
+      otherWeightG: -20_000,
+      otherReps: 10,
+      otherCompletedAt: "2026-12-20T09:00:00.000Z",
+      prKinds: ["reps"],
+    };
+    expect(earnedReps([split], before)).toMatchObject({ before: 8, reps: 10 });
   });
 });

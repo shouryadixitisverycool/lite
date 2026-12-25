@@ -22,6 +22,7 @@ import { StageBox, warmUp } from "@/stage/stage-box";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
 import { fingersLeft } from "./fingers";
+import { signed, sizeAs } from "./help";
 import { FigureControls, useLiftScene } from "./lift-figure";
 import { RACK_MS, type StageView } from "./stage-view";
 
@@ -42,6 +43,8 @@ export interface Lift {
   equipment: string | null;
   /** How the exercise is logged. */
   kind: string | null;
+  /** The weight is help, which is stored below 0. Null for an exercise nothing can help with. */
+  help: boolean | null;
   grams: number;
   lastGrams: number | null;
   /** Every weight this person has used for the exercise. */
@@ -144,15 +147,24 @@ export function LiftStage({
     [on.equipment, unit, on.kind],
   );
   const figure = rig.kind === "body" || (view.show === "figure" && !parting);
+  // Equipment holds a size. Whether that helps or adds is the pill's.
+  const { help, ownGrams } = on;
+  const asStored = (grams: number) => signed(grams, help === true);
+  const ownSizes = useMemo(
+    () =>
+      help === null ? ownGrams : ownGrams.flatMap((g) => sizeAs(g, help) ?? []),
+    [ownGrams, help],
+  );
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
     equipment: on.equipment,
     kind: on.kind,
     unit,
-    grams: on.grams,
-    lastGrams: on.lastGrams,
-    ownGrams: on.ownGrams,
+    grams: help === null ? on.grams : Math.abs(on.grams),
+    lastGrams: help === null ? on.lastGrams : sizeAs(on.lastGrams, help),
+    ownGrams: ownSizes,
+    help: help === true,
     racked:
       parting !== null ||
       ((idle || restingEntryId === on.entryId) &&
@@ -161,10 +173,10 @@ export function LiftStage({
     origin,
     onLive: (grams) => {
       if (grams !== null) view.moved();
-      onLive(on.setId, grams);
+      onLive(on.setId, grams === null ? null : asStored(grams));
     },
     onWeight: async (grams) => {
-      const saved = await onWeight(on.setId, grams);
+      const saved = await onWeight(on.setId, asStored(grams));
       if (!saved) setTries((n) => n + 1);
       return saved;
     },
@@ -176,7 +188,7 @@ export function LiftStage({
     on: figure,
     rig,
     unit,
-    grams: loader.grams,
+    grams: asStored(loader.grams),
     plates: loader.plates,
     resting: idle || view.resting,
     ground: c.surface,

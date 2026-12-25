@@ -2,9 +2,13 @@
 import {
   type ExercisePrBests,
   emptyExercisePrBests,
+  formatWeight,
   gramsToUnit,
+  lastLoggedAt,
   mergeMetricsIntoBest,
   type PrKind,
+  type RepsRecord,
+  repsRecord,
   type Sides,
   setPrMetrics,
   type WeightUnit,
@@ -76,10 +80,44 @@ const LABELS: Record<string, string> = {
 export function bestsOf(
   sets: readonly Parameters<typeof setPrMetrics>[0][],
   sides: Sides,
+  assisted: boolean,
 ): ExercisePrBests {
   const best = emptyExercisePrBests();
-  for (const set of sets) mergeMetricsIntoBest(best, setPrMetrics(set, sides));
+  for (const set of sets)
+    mergeMetricsIntoBest(best, setPrMetrics(set, sides, assisted));
   return best;
+}
+
+type EarnedSet = Parameters<typeof setPrMetrics>[0] & {
+  prKinds: readonly string[];
+};
+
+/**
+ * The reps record that `own`, one entry of an assisted exercise, earned with the least help. The
+ * set it beat can be from the same workout, so this goes through `sets`, the exercise's logged
+ * sets from every entry, in the order they were logged.
+ */
+export function earnedReps(
+  sets: readonly EarnedSet[],
+  before: ExercisePrBests,
+  own: readonly EarnedSet[] = sets,
+): RepsRecord | null {
+  const best = { ...before };
+  const at = (set: EarnedSet) => Date.parse(lastLoggedAt(set) ?? "");
+  const earned: RepsRecord[] = [];
+  for (const set of [...sets].sort((a, b) => at(a) - at(b))) {
+    const metrics = setPrMetrics(set, 1, true);
+    const record =
+      own.includes(set) && set.prKinds.includes("reps")
+        ? repsRecord(metrics, best)
+        : null;
+    if (record) earned.push(record);
+    mergeMetricsIntoBest(best, metrics);
+  }
+  const least = Math.max(...earned.map((r) => r.weightG));
+  // Several with the same help are one row, from the first one's old best to the last one's reps.
+  const [first, ...more] = earned.filter((r) => r.weightG === least);
+  return first ? { ...first, reps: more.at(-1)?.reps ?? first.reps } : null;
 }
 
 export interface RecordRow {
@@ -94,13 +132,15 @@ export interface RecordRow {
 /**
  * One before/after row per record kind the workout's sets set (spec call 19).
  * Volume uses the measure core's detector compared, or a split set after an even
- * one on a x1 exercise would show twice the gain.
+ * one on a x1 exercise would show twice the gain. `earned` is an assisted
+ * exercise's `earnedReps`.
  */
 export function recordRows(
   kinds: readonly string[],
   before: ExercisePrBests,
   after: ExercisePrBests,
   unit: WeightUnit,
+  earned: RepsRecord | null = null,
 ): RecordRow[] {
   const show = (kind: PrKind, v: number | null): string | null => {
     if (v === null) return null;
@@ -110,12 +150,49 @@ export function recordRows(
     if (kind === "volume") return thousands(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
+  /** A weight of help beside one without: "20 help" and "no help". On its own the row's unit says it. */
+  const helped = (g: number | null): string | null =>
+    g === null
+      ? null
+      : g === 0
+        ? "no help"
+        : `${gramsToUnit(Math.abs(g), unit)}${g < 0 ? "\u00a0help" : ""}`;
+  const helpRow = (kind: PrKind): RecordRow | null => {
+    if (kind === "weight") {
+      const [was, now] = [before.weight, after.weight];
+      if (now === null || (now > 0 && (was ?? 0) >= 0)) return null;
+      const both = now < 0 && (was === null || was < 0);
+      return {
+        kind,
+        label: "Help",
+        before: both ? show(kind, was && Math.abs(was)) : helped(was),
+        after: (both ? show(kind, Math.abs(now)) : helped(now)) ?? "",
+        unit: now === 0 ? "" : both ? `${unit} help` : unit,
+      };
+    }
+    if (kind !== "reps" || !earned) return null;
+    return {
+      kind,
+      label:
+        earned.weightG < 0
+          ? `Reps, ${formatWeight(earned.weightG, unit)}`
+          : "Reps",
+      before: String(earned.before),
+      after: String(earned.reps),
+      unit: "reps",
+    };
+  };
   const bothSides = before.hasSplitSet || after.hasSplitSet;
   const bestFor = (best: ExercisePrBests, kind: PrKind) =>
     kind === "volume" && bothSides ? best.bothSidesVolume : best[kind];
   return SHOWN.flatMap((kind) => {
+    if (!kinds.includes(kind)) return [];
+    const row = helpRow(kind);
+    if (row) return [row];
+    // An old mark with no gain behind it.
+    if (kind === "reps" && (after.reps ?? 0) <= (before.reps ?? 0)) return [];
     const now = show(kind, bestFor(after, kind));
-    if (!kinds.includes(kind) || now === null) return [];
+    if (now === null) return [];
     return [
       {
         kind,

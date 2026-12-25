@@ -1,5 +1,6 @@
 // What a weight is as equipment. Pure, so vitest runs it in Node.
 import { gramsToUnit, unitToGrams, type WeightUnit } from "@lite/core";
+import { MAX_HELP_G } from "../workout/help";
 import { PLATES } from "./plates";
 
 /** What there is to load a bar with, each list heaviest first and never empty. */
@@ -295,7 +296,9 @@ export function nextLighter(
   // Help is negative, so more of it is lower. A number above 0 may be help typed without the
   // minus, and then any step could be the wrong way.
   if (kind === "assistedBodyweight")
-    return value > 0 ? null : unitToGrams(value - slab, unit);
+    return value > 0
+      ? null
+      : Math.max(-MAX_HELP_G, unitToGrams(value - slab, unit));
   if (value <= 0) return grams;
   const rig = rigFor(equipment, unit, kind, kit);
   const down = (by: number, least = 0) => Math.max(least, value - by);
