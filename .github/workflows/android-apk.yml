@@ -232,14 +232,19 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ccache
-          key: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/app.json') }}
+          key: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/app.json', 'apps/mobile/plugins/**') }}
           restore-keys: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-
 
+      # The build works without ccache, so a failed install must not stop it.
       - name: Set up ccache
+        id: ccache-setup
+        continue-on-error: true
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq ccache
+          # Count this build's hits only, not the restored totals.
+          CCACHE_DIR="$HOME/.cache/ccache" ccache --zero-stats
           {
             echo "CCACHE_DIR=$HOME/.cache/ccache"
             echo "CCACHE_MAXSIZE=500M"
@@ -253,8 +258,6 @@ jobs:
             echo "CMAKE_C_COMPILER_LAUNCHER=ccache"
             echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache"
           } >> "$GITHUB_ENV"
-          # Count this build's hits only, not the restored totals.
-          CCACHE_DIR="$HOME/.cache/ccache" ccache --zero-stats
 
       - name: Prepare signing keystore
         id: signing
@@ -318,18 +321,12 @@ jobs:
           -PreactNativeDevServerIp=localhost
 
       - name: Show ccache hits
+        if: steps.ccache-setup.outcome == 'success'
         run: ccache -s
 
       - name: Remove decoded keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
-
-      - name: Save ccache
-        if: github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ccache
-          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Stage and verify APK
         id: verify
@@ -442,6 +439,13 @@ jobs:
             echo "- Signing: \`$SIGNING_MODE\`"
             echo "- SHA-256: \`$apk_sha256\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save ccache
+        if: github.ref == 'refs/heads/main' && steps.ccache-setup.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
