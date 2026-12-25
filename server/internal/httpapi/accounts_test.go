@@ -562,3 +562,29 @@ func TestLastSeenUpdates(t *testing.T) {
 		t.Fatalf("last_seen_at not refreshed, %s old", age)
 	}
 }
+
+func TestCachedAuthRevokeAndLogoutImmediate(t *testing.T) {
+	e := newEnv(t)
+	reg := e.register(e.adminInvite(), "sam", "correct horse battery")
+	wantStatus(t, reg, http.StatusCreated, "")
+	tok1 := token(reg)
+	dev1 := reg.str("deviceId")
+
+	li := e.login("sam", "correct horse battery")
+	wantStatus(t, li, http.StatusOK, "")
+	tok2 := token(li)
+
+	// Warm the bearer token cache for both devices.
+	for range 2 {
+		wantStatus(t, e.call("GET", "/v1/me", tok1, nil), http.StatusOK, "")
+		wantStatus(t, e.call("GET", "/v1/me", tok2, nil), http.StatusOK, "")
+	}
+
+	// Revoking device 1 evicts its cached token immediately.
+	wantStatus(t, e.call("DELETE", "/v1/devices/"+dev1, tok2, nil), http.StatusNoContent, "")
+	wantStatus(t, e.call("GET", "/v1/me", tok1, nil), http.StatusUnauthorized, "unauthorized")
+
+	// Logging out device 2 evicts its cached token immediately.
+	wantStatus(t, e.call("POST", "/v1/logout", tok2, nil), http.StatusNoContent, "")
+	wantStatus(t, e.call("GET", "/v1/me", tok2, nil), http.StatusUnauthorized, "unauthorized")
+}

@@ -396,7 +396,7 @@ func (a *API) liveSocket(w http.ResponseWriter, r *http.Request) {
 
 	verify := func(ctx context.Context) (websocket.StatusCode, string) {
 		vctx, vcancel := context.WithTimeout(ctx, 5*time.Second)
-		_, verr := a.accounts.Authenticate(vctx, token)
+		_, verr := a.accounts.AuthenticateFresh(vctx, token)
 		vcancel()
 		switch {
 		case errors.Is(verr, accounts.ErrUnauthorized):

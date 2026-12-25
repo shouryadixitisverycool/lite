@@ -1731,3 +1731,36 @@ func TestFriendWholeRevFallbackAndPrivateRev(t *testing.T) {
 		t.Fatal("a private change moved the friend's cursor")
 	}
 }
+
+func TestLiveWebSocketVerifyBypassesAuthCache(t *testing.T) {
+	e := newSyncEnv(t)
+	_, devID, samTok := e.registerUser("sam")
+
+	// Warm the auth cache with a normal HTTP call.
+	wantStatus(t, e.call("GET", "/v1/me", samTok, nil), http.StatusOK, "")
+
+	// Delete the device row directly in SQL so the token remains cached in memory,
+	// simulating a race where initial Authenticate succeeds from cache right as the
+	// device disappears. /v1/live's post-registration verify() calls AuthenticateFresh
+	// and must close the socket with 4401.
+	if _, err := e.pool.Exec(context.Background(), `DELETE FROM devices WHERE id = $1`, devID); err != nil {
+		t.Fatal(err)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(e.srv.URL, "http") + "/v1/live"
+	hdr := http.Header{}
+	hdr.Set(ProtocolHeader, "1")
+	hdr.Set("Authorization", "Bearer "+samTok)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: hdr})
+	if err != nil {
+		t.Fatalf("dial ws: %v", err)
+	}
+	defer func() { _ = c.CloseNow() }()
+
+	_, _, err = c.Read(ctx)
+	if got := websocket.CloseStatus(err); got != 4401 {
+		t.Fatalf("close status = %d (err=%v), want 4401", got, err)
+	}
+}

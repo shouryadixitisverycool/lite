@@ -38,8 +38,12 @@ func wellFormedToken(t string) bool {
 	return true
 }
 
+func shaArray(s string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(s))
+}
+
 func sha(s string) []byte {
-	sum := sha256.Sum256([]byte(s))
+	sum := shaArray(s)
 	return sum[:]
 }
 

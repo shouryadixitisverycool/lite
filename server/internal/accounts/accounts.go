@@ -5,9 +5,11 @@ package accounts
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -47,6 +49,11 @@ const (
 	// lastSeenEvery limits how often Authenticate writes last_seen_at.
 	// Without it every sync request would be a write.
 	lastSeenEvery = 5 * time.Minute
+	// tokenCacheTTL limits how long Authenticate reuses a validated bearer
+	// token in memory before checking Postgres again.
+	tokenCacheTTL = 30 * time.Second
+	// maxCachedTokens bounds the in-memory bearer token cache.
+	maxCachedTokens = 10_000
 )
 
 // User is an account.
@@ -94,17 +101,37 @@ type Principal struct {
 	DeviceID uuid.UUID
 }
 
+type cachedToken struct {
+	principal Principal
+	lastSeen  time.Time
+	expiresAt time.Time
+}
+
 // Service holds account logic. It is safe for concurrent use.
 type Service struct {
 	pool      *pgxpool.Pool
 	hasher    *hasher
 	dummyHash string
+
+	cacheMu         sync.RWMutex
+	tokenCache      map[[sha256.Size]byte]cachedToken
+	revokeGen       uint64
+	cacheTTL        time.Duration
+	maxCachedTokens int
+	now             func() time.Time
 }
 
 // New returns a Service. It computes one throwaway hash up front, used to
 // make a login for an unknown username take as long as a wrong password.
 func New(ctx context.Context, pool *pgxpool.Pool) (*Service, error) {
-	s := &Service{pool: pool, hasher: newHasher()}
+	s := &Service{
+		pool:            pool,
+		hasher:          newHasher(),
+		tokenCache:      make(map[[sha256.Size]byte]cachedToken),
+		cacheTTL:        tokenCacheTTL,
+		maxCachedTokens: maxCachedTokens,
+		now:             time.Now,
+	}
 	h, err := s.hasher.hash(ctx, newToken())
 	if err != nil {
 		return nil, err
@@ -387,27 +414,113 @@ func createDevice(ctx context.Context, db execer, u User, dev DeviceInfo) (Sessi
 	return sess, nil
 }
 
-// Authenticate maps a bearer token to its user and device. It is one indexed
-// lookup, plus a write at most once per lastSeenEvery per device.
+// Authenticate maps a bearer token to its user and device. Valid lookups are
+// cached in memory by SHA-256 hash for tokenCacheTTL so request bursts avoid
+// hitting Postgres on every call. RevokeDevice invalidates cached tokens at
+// once.
 func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
 	if !wellFormedToken(token) {
 		return Principal{}, ErrUnauthorized
 	}
+	key := shaArray(token)
+	p, gen, ok := s.lookupCachedToken(key, s.now())
+	if ok {
+		return p, nil
+	}
+	p, lastSeen, err := s.authenticateDB(ctx, key)
+	if err != nil {
+		return Principal{}, err
+	}
+	s.storeCachedToken(key, p, lastSeen, s.now(), gen)
+	return p, nil
+}
+
+// AuthenticateFresh maps a bearer token to its user and device by querying
+// Postgres directly, bypassing the in-memory token cache.
+func (s *Service) AuthenticateFresh(ctx context.Context, token string) (Principal, error) {
+	if !wellFormedToken(token) {
+		return Principal{}, ErrUnauthorized
+	}
+	p, _, err := s.authenticateDB(ctx, shaArray(token))
+	if err != nil {
+		return Principal{}, err
+	}
+	return p, nil
+}
+
+func (s *Service) authenticateDB(ctx context.Context, key [sha256.Size]byte) (Principal, time.Time, error) {
 	var p Principal
 	var lastSeen time.Time
 	err := s.pool.QueryRow(ctx,
 		`SELECT id, user_id, last_seen_at FROM devices WHERE token_hash = $1`,
-		sha(token)).Scan(&p.DeviceID, &p.UserID, &lastSeen)
+		key[:]).Scan(&p.DeviceID, &p.UserID, &lastSeen)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Principal{}, ErrUnauthorized
+		return Principal{}, time.Time{}, ErrUnauthorized
 	} else if err != nil {
-		return Principal{}, err
+		return Principal{}, time.Time{}, err
 	}
-	if time.Since(lastSeen) > lastSeenEvery {
+	now := s.now()
+	if now.Sub(lastSeen) > lastSeenEvery {
 		// Best effort. A failed write here shouldn't fail the request.
-		_, _ = s.pool.Exec(ctx, `UPDATE devices SET last_seen_at = now() WHERE id = $1`, p.DeviceID)
+		if _, err := s.pool.Exec(ctx, `UPDATE devices SET last_seen_at = now() WHERE id = $1`, p.DeviceID); err == nil {
+			lastSeen = now
+		}
 	}
-	return p, nil
+	return p, lastSeen, nil
+}
+
+func (s *Service) lookupCachedToken(key [sha256.Size]byte, now time.Time) (Principal, uint64, bool) {
+	s.cacheMu.RLock()
+	defer s.cacheMu.RUnlock()
+	if entry, ok := s.tokenCache[key]; ok && now.Before(entry.expiresAt) && now.Sub(entry.lastSeen) <= lastSeenEvery {
+		return entry.principal, s.revokeGen, true
+	}
+	return Principal{}, s.revokeGen, false
+}
+
+func (s *Service) storeCachedToken(key [sha256.Size]byte, p Principal, lastSeen, now time.Time, gen uint64) {
+	if s.cacheTTL <= 0 || s.maxCachedTokens <= 0 {
+		return
+	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	// Skip caching if any device was revoked while the DB lookup was in flight,
+	// so a revoked token cannot populate the cache after deletion.
+	if s.revokeGen != gen {
+		return
+	}
+	if _, exists := s.tokenCache[key]; !exists && len(s.tokenCache) >= s.maxCachedTokens {
+		for k, e := range s.tokenCache {
+			if !now.Before(e.expiresAt) {
+				delete(s.tokenCache, k)
+			}
+		}
+		if len(s.tokenCache) >= s.maxCachedTokens {
+			target := s.maxCachedTokens - max(1, s.maxCachedTokens/10)
+			for k := range s.tokenCache {
+				delete(s.tokenCache, k)
+				if len(s.tokenCache) <= target {
+					break
+				}
+			}
+		}
+	}
+	s.tokenCache[key] = cachedToken{
+		principal: p,
+		lastSeen:  lastSeen,
+		expiresAt: now.Add(s.cacheTTL),
+	}
+}
+
+func (s *Service) evictRevokedToken(tokenHash []byte) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	s.revokeGen++
+	if len(tokenHash) == sha256.Size {
+		var key [sha256.Size]byte
+		copy(key[:], tokenHash)
+		delete(s.tokenCache, key)
+	}
 }
 
 // Me returns the user's account.
@@ -443,12 +556,12 @@ func (s *Service) Devices(ctx context.Context, userID uuid.UUID) ([]Device, erro
 // once, so if a phone is stolen, its owner can't know which codes the thief
 // made; revoking the phone is how they kill them.
 func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	var tokenHash []byte
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// Lock the device first. An invite insert holds a key-share lock on
 		// it until commit, so this waits for any CreateInvite in flight, and
 		// the delete below then sees its code.
-		var one int
-		err := tx.QueryRow(ctx, `SELECT 1 FROM devices WHERE id = $1 AND user_id = $2 FOR UPDATE`, deviceID, userID).Scan(&one)
+		err := tx.QueryRow(ctx, `SELECT token_hash FROM devices WHERE id = $1 AND user_id = $2 FOR UPDATE`, deviceID, userID).Scan(&tokenHash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		} else if err != nil {
@@ -464,6 +577,11 @@ func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID uuid.UUID) 
 		_, err = tx.Exec(ctx, `DELETE FROM devices WHERE id = $1`, deviceID)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	s.evictRevokedToken(tokenHash)
+	return nil
 }
 
 // CreateInvite makes a server invite code. by is nil for codes made with the
