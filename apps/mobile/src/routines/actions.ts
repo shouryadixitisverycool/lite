@@ -20,6 +20,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { Haptic } from "@/ui/haptic";
 import { useOpenWorkout } from "@/workout/active-workout";
+import { startOnce } from "@/workout/start-once";
 
 /** What's saving, so its button can show busy. One write at a time. */
 export interface Busy {
@@ -137,38 +138,39 @@ export function useRoutineActions(
   );
 
   const start = useCallback(
-    async (routine: { id: Uuid; name: string }) => {
-      const r = await write({ kind: "start", id: routine.id }, (tx) =>
-        startWorkoutFromRoutine(tx, app.writer, app.db, {
-          ownerId: app.ownerId,
-          routineId: routine.id,
-          workoutId: app.newId(),
-          startedAt: new Date().toISOString(),
-          nextId: app.newId,
-        }),
-      );
-      if (r === null || !mounted.current) return;
-      if (r.ok) {
-        Haptic.confirm();
-        // From elsewhere the workout takes this screen's place, so back and the summary's Done go home (spec call 88).
-        if (openStarted) await openStarted();
-        else router.replace("/workout");
-        return;
-      }
-      if (r.error instanceof ActiveWorkoutExistsError) {
-        Haptic.reject();
-        Alert.alert(
-          "You're already in a workout",
-          `Finish or discard it before starting ${routine.name}.`,
-          [
-            { text: "Not now", style: "cancel" },
-            { text: "Go to workout", onPress: openWorkout },
-          ],
+    (routine: { id: Uuid; name: string }) =>
+      startOnce(async () => {
+        const r = await write({ kind: "start", id: routine.id }, (tx) =>
+          startWorkoutFromRoutine(tx, app.writer, app.db, {
+            ownerId: app.ownerId,
+            routineId: routine.id,
+            workoutId: app.newId(),
+            startedAt: new Date().toISOString(),
+            nextId: app.newId,
+          }),
         );
-        return;
-      }
-      failed("Couldn't start the workout", r.error);
-    },
+        if (r === null || !mounted.current) return;
+        if (r.ok) {
+          Haptic.confirm();
+          // From elsewhere the workout takes this screen's place, so back and the summary's Done go home (spec call 88).
+          if (openStarted) await openStarted();
+          else router.replace("/workout");
+          return;
+        }
+        if (r.error instanceof ActiveWorkoutExistsError) {
+          Haptic.reject();
+          Alert.alert(
+            "You're already in a workout",
+            `Finish or discard it before starting ${routine.name}.`,
+            [
+              { text: "Not now", style: "cancel" },
+              { text: "Go to workout", onPress: openWorkout },
+            ],
+          );
+          return;
+        }
+        failed("Couldn't start the workout", r.error);
+      }),
     [app, router, openStarted, openWorkout, write, failed, mounted],
   );
 

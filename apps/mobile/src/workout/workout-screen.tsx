@@ -71,17 +71,19 @@ import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
+import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { tabForPath } from "@/ui/tab-paths";
-import { fonts, Text, themedStyles } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
@@ -275,13 +277,16 @@ export function WorkoutScreen({
   onLeave: () => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const kit = useKit(app.weightUnit);
   const router = useRouter();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  // On a tab path the tab bar sits under the deck and keeps clear of the home indicator.
-  const deckBottom = tabForPath(usePathname()) === null ? insets.bottom : 0;
+  // On a tab path the docked tab bar sits under the deck and keeps clear of the home indicator.
+  const docked = useAppearance().nav === "material";
+  const onTab = tabForPath(usePathname()) !== null;
+  const deckBottom = docked && onTab ? 0 : insets.bottom;
   const edits = workoutEdits(app);
   // The open exercise, and the set in it the user picked. Null until the first render.
   const [focus, renderFocus] = useState<Focus>(null);
@@ -1421,6 +1426,7 @@ export function WorkoutScreen({
         </ScrollView>
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
+        <ScreenNavigationBar color={c.surface} />
         {deckEntry && deckSet && deckTimed && (
           <TimedDeck
             key={deckSet.id}
@@ -2546,7 +2552,7 @@ function SetValue(props: {
           {value}
         </Text>
       </View>
-      {props.ticked && <Icon name="check" size="caret" color="accent" />}
+      {props.ticked && <Icon name="check" size="caret" />}
       {pr && (
         <View style={styles.record}>
           <PrMark />
@@ -3290,7 +3296,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // A logged set is orange, like all training (docs/UI.md, "Orange and ink").
+  // A logged set is accent, like all training (docs/UI.md, "Accent and ink").
   cellDone: { backgroundColor: c.accent },
   cellTodo: dark
     ? { backgroundColor: c.secondary }

@@ -22,7 +22,7 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
  * timer it shows the presets, so a rest is always one tap away. While resting
  * it shows the time, −15, +15 and Skip; tapping the time offers the presets.
  * The time is what's left, or with `direction` "up" the time since the set was
- * logged. Ready and over turn the strip solid orange.
+ * logged. Ready and over turn the strip solid accent.
  *
  * While both sides of a split set rest, the big time is the side you do next. The
  * other one is small, and tapping it swaps them. It can also rest alone, when
@@ -259,7 +259,7 @@ function SmallRest(props: {
   side: SideName;
   timer: RestTimer;
   direction: RestDirection;
-  /** It's on the orange strip. */
+  /** It's on the solid accent strip. */
   onAccent: boolean;
   onPress(): void;
 }) {

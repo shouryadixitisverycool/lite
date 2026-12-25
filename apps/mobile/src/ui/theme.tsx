@@ -4,7 +4,10 @@ import {
   StyleSheet,
   type TextStyle,
 } from "react-native";
+import { useAppearance } from "./appearance";
 import { useColorScheme } from "./color-scheme";
+import type { Palette } from "./palettes";
+import { paletteOf } from "./themes";
 import { roles, type TextRole, withFace } from "./type";
 
 export { fonts, type TextRole } from "./type";
@@ -13,50 +16,29 @@ export { fonts, type TextRole } from "./type";
 const selection = (ink: string) =>
   Platform.OS === "android" ? `${ink}40` : ink;
 
-// UI v1 colours, one job each. `secondary` is the spec's `raised`, `text` and `primary` are `ink`, `background` is `bg`.
-const light = {
-  background: "#F2F2F2",
-  surface: "#FFFFFF",
-  secondary: "#E4E4E4",
-  text: "#111111",
-  primary: "#111111",
-  selection: selection("#111111"),
-  onPrimary: "#F2F2F2",
-  muted: "#5F5F5F",
-  faint: "#9A9A9A",
-  line: "#D4D4D4",
-  // Training: work done, progress, and the button that moves you on (docs/UI.md). A fill, never text: 2.6:1 on `bg`.
-  accent: "#FF6B1A",
-  onAccent: "#111111",
-  // Error text only, never a fill.
-  error: "#B42318",
-};
+export type Colors = Palette & { selection: string };
 
-export type Colors = typeof light;
+/** One object per theme and mode, so a style sheet can be kept for each. */
+const colorsOf = new WeakMap<Palette, Colors>();
 
-const dark: Colors = {
-  background: "#000000",
-  surface: "#141414",
-  secondary: "#262626",
-  text: "#EFEFEF",
-  primary: "#EFEFEF",
-  selection: selection("#EFEFEF"),
-  onPrimary: "#000000",
-  muted: "#A3A3A3",
-  faint: "#626262",
-  line: "#2A2A2A",
-  accent: "#FF7A2E",
-  onAccent: "#000000",
-  error: "#FF8A80",
-};
+function toColors(palette: Palette): Colors {
+  const known = colorsOf.get(palette);
+  if (known) return known;
+  const colors = { ...palette, selection: selection(palette.text) };
+  colorsOf.set(palette, colors);
+  return colors;
+}
 
-/** The colours for the system's light or dark setting. */
+/** The chosen theme's colours for the current mode. */
 export function useColors(): Colors {
-  return useColorScheme() === "dark" ? dark : light;
+  const scheme = useColorScheme();
+  const appearance = useAppearance();
+  return toColors(paletteOf(appearance[scheme], scheme, appearance.system));
 }
 
 /**
- * Builds a style sheet for each mode once, and returns a hook that picks the current one.
+ * Returns a hook that gives the style sheet for the current theme and mode.
+ * It builds each sheet the first time something shows in it, and keeps it.
  * `dark` is there because dark controls are filled with `secondary` where light ones are outlined.
  */
 export function themedStyles<S extends Parameters<typeof StyleSheet.create>[0]>(
@@ -65,11 +47,17 @@ export function themedStyles<S extends Parameters<typeof StyleSheet.create>[0]>(
     dark: boolean,
   ) => S & Parameters<typeof StyleSheet.create>[0],
 ): () => Readonly<S> {
-  const sheets = {
-    light: StyleSheet.create(make(light, false)),
-    dark: StyleSheet.create(make(dark, true)),
+  // Light and dark never share a Colors, so it stands for the mode too.
+  const sheets = new WeakMap<Colors, Readonly<S>>();
+  return () => {
+    const dark = useColorScheme() === "dark";
+    const c = useColors();
+    const known = sheets.get(c);
+    if (known) return known;
+    const sheet = StyleSheet.create(make(c, dark));
+    sheets.set(c, sheet);
+    return sheet;
   };
-  return () => (useColorScheme() === "dark" ? sheets.dark : sheets.light);
 }
 
 /**

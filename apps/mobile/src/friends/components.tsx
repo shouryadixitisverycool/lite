@@ -9,7 +9,7 @@ import { type ReactionSummary, reactedLabel } from "./logic";
 
 export { Button } from "@/ui/button";
 
-/** The orange "training now" dot. A soft ring pulses around it unless reduce motion is on. */
+/** The accent "training now" dot. A soft ring pulses around it unless reduce motion is on. */
 export function LiveDot({ size = 10 }: { size?: number }) {
   const styles = useStyles();
   const reduce = useReduceMotion() !== false;
@@ -319,7 +319,7 @@ export function PrBadge({ children }: { children: string }) {
   );
 }
 
-/** A friend's initial in a radius 8 square, or yours in orange. */
+/** A friend's initial in a radius 8 square, or yours in the accent colour. */
 export function Avatar({
   name,
   size = 40,

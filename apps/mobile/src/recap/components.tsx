@@ -130,7 +130,7 @@ export function PersonBar({
 
 const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
-/** The month as a calendar, Monday first. Days you trained are orange. */
+/** The month as a calendar, Monday first. Days you trained are accent. */
 export function MonthCalendar({
   year,
   month,
@@ -191,7 +191,7 @@ export function MonthCalendar({
   );
 }
 
-/** The year as twelve months with their trained days. A month you trained in is orange and opens. */
+/** The year as twelve months with their trained days. A month you trained in is accent and opens. */
 export function YearMonths({
   trainedDays,
   names,
@@ -238,7 +238,7 @@ export function YearMonths({
   );
 }
 
-// `accent` is the app's orange. Every use of it on the recaps is here.
+// Every use of the accent on the recaps is here.
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1, minWidth: 0 },
   strong: { fontWeight: "600" },

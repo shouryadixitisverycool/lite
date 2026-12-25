@@ -80,6 +80,7 @@ import { currentMonth, groupTitle } from "@/recap/logic";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
+import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // "Training now" ends 3 hours after a friend's last activity, elapsed time
@@ -118,6 +119,7 @@ async function readAllNew(db: SqlDatabase, ownerId: Uuid) {
 export default function FriendsScreen() {
   const styles = useStyles();
   const c = useColors();
+  const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
   // Set by the invite screen after accepting, so the confirmation shows here.
@@ -260,7 +262,10 @@ export default function FriendsScreen() {
 
   return (
     <ScrollView
-      contentContainerStyle={styles.screen}
+      contentContainerStyle={[
+        styles.screen,
+        room > 0 && { paddingBottom: room },
+      ]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}

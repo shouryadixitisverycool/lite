@@ -1,11 +1,14 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
 import { View } from "react-native";
 import { AppStoreProvider } from "@/data/app-store";
 import { AppTabBar } from "@/ui/app-tab-bar";
+import { rereadSystemColors } from "@/ui/appearance";
 import { backIcon } from "@/ui/back-icon";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
 import { useAppFonts } from "@/ui/load-fonts";
+import { RootNavigationBar } from "@/ui/navigation-bar";
 import { isTabRoute } from "@/ui/tab-paths";
 import { fonts, useColors } from "@/ui/theme";
 import { ActiveWorkoutProvider } from "@/workout/active-workout";
@@ -17,8 +20,9 @@ export const unstable_settings = { anchor: "index" };
 export default function RootLayout() {
   const c = useColors();
   const fontsReady = useAppFonts();
-  const scheme = useColorScheme() === "dark" ? "dark" : "light";
+  const scheme = useColorScheme();
   useDocumentColorScheme(scheme, c.background);
+  useEffect(rereadSystemColors, []);
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
@@ -41,7 +45,8 @@ export default function RootLayout() {
   if (!fontsReady) return null;
   return (
     <ThemeProvider value={theme}>
-      <StatusBar style="auto" />
+      <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+      <RootNavigationBar color={c.background} />
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
         {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}

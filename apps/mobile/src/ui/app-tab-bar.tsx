@@ -1,13 +1,15 @@
 import { type Href, router, usePathname } from "expo-router";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAppearance } from "./appearance";
 import { Haptic } from "./haptic";
 import { Icon, type IconName } from "./icon";
+import { NavigationBar } from "./navigation-bar";
 import { Pressable } from "./pressable";
-import { TABS, type TabKey, tabForPath } from "./tab-paths";
-import { Text, themedStyles } from "./theme";
+import { TABS, type Tab, type TabKey, tabForPath } from "./tab-paths";
+import { Text, themedStyles, useColors } from "./theme";
 
-const ICONS: Record<TabKey, IconName> = {
+export const TAB_ICONS: Record<TabKey, IconName> = {
   workout: "fitness_center",
   routines: "format_list_bulleted",
   friends: "group",
@@ -15,26 +17,40 @@ const ICONS: Record<TabKey, IconName> = {
 };
 
 /**
- * The bottom bar for the four top-level screens. Rendered once under the root
- * Stack, it reads the path and hides itself on every other screen.
- *
- * Home stays at the bottom of the stack. From home (or the workout above it) a
+ * Goes to a tab from the `active` one. Home stays at the bottom of the stack. From home (or the workout above it) a
  * tab is pushed on top, between tabs the current one is replaced, and Workout
  * pops back to home, where the in-progress bar leads back to a running
  * workout. So back on a tab goes to the screen it was opened from.
+ */
+export function openTab(tab: Tab, active: TabKey): void {
+  if (tab.key === active) return;
+  Haptic.tick();
+  const href = tab.path as Href;
+  if (tab.key === "workout") router.dismissTo(href);
+  else if (active === "workout") router.push(href);
+  else router.replace(href);
+}
+
+/**
+ * The bottom bar for the four top-level screens. Rendered once under the root
+ * Stack, it reads the path and hides itself on every other screen. With the
+ * One UI choice, `FloatingBar` takes its place.
  */
 export function AppTabBar() {
   const pathname = usePathname();
   const active = tabForPath(pathname);
   const styles = useStyles();
+  const c = useColors();
   const { bottom } = useSafeAreaInsets();
+  const { nav } = useAppearance();
 
-  if (active === null) return null;
+  if (active === null || nav === "one-ui") return null;
   return (
     <View
       style={[styles.bar, { paddingBottom: bottom }]}
       accessibilityRole="tablist"
     >
+      <NavigationBar color={c.surface} layer="tab bar" />
       {TABS.map((tab) => {
         const selected = tab.key === active;
         return (
@@ -43,14 +59,7 @@ export function AppTabBar() {
             accessibilityRole="tab"
             accessibilityLabel={tab.label}
             accessibilityState={{ selected }}
-            onPress={() => {
-              if (selected) return;
-              Haptic.tick();
-              const href = tab.path as Href;
-              if (tab.key === "workout") router.dismissTo(href);
-              else if (active === "workout") router.push(href);
-              else router.replace(href);
-            }}
+            onPress={() => openTab(tab, active)}
             style={styles.tab}
           >
             {/* Android drops a view with no background, then builds it from the new background alone, without the radius. */}
@@ -59,7 +68,7 @@ export function AppTabBar() {
               style={[styles.pill, selected && styles.pillOn]}
             >
               <Icon
-                name={ICONS[tab.key]}
+                name={TAB_ICONS[tab.key]}
                 color={selected ? "onAccent" : "muted"}
               />
             </View>

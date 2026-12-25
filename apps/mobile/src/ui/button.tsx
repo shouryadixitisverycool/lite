@@ -4,7 +4,7 @@ import { Text, themedStyles, useColors } from "./theme";
 
 export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
 
-/** A button. Primary is the one orange button on a screen; `plain` and `danger` are text-only. */
+/** A button. Primary is the one accent button on a screen; `plain` and `danger` are text-only. */
 export function Button({
   label,
   onPress,

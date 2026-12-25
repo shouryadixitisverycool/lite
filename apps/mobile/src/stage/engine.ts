@@ -12,6 +12,7 @@ import {
   solveRig,
 } from "./body";
 import type { Layer } from "./director";
+import { heatOn } from "./heat-color";
 import {
   basis,
   clamp,
@@ -832,6 +833,7 @@ export class StageEngine implements Layer {
           figure: a.spec.person.figure,
           bones: a.bones,
           heat: a.glow,
+          hot: heatOn(colors.hot, colors.hotter, person.rgb),
           zones: person.zones,
           throat: throatOf(person),
           select: -1,
@@ -854,6 +856,7 @@ export class StageEngine implements Layer {
           figure: a.spec.person.figure,
           bones: a.bones,
           heat: a.glow,
+          hot: colors.hot,
           zones: a.spec.person.zones,
           throat: throatOf(a.spec.person),
           select: -1,

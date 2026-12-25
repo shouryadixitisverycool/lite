@@ -114,3 +114,7 @@ Root workspace scripts:
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 
 MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE).
+
+## Credits
+
+The Grove, Ocean, Ember and Iris themes start from the palettes of the same names in [T3 Code](https://github.com/pingdotgg/t3code), and the Appearance screen follows its layout. T3 Code is MIT licensed, Copyright (c) 2026 T3 Tools Inc. The full notice is in [palettes.ts](apps/mobile/src/ui/palettes.ts).

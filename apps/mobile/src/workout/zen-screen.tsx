@@ -12,6 +12,7 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { useKeepAwake } from "expo-keep-awake";
+import { useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
   type ReactNode,
@@ -32,8 +33,10 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { barFor } from "@/iron/gym";
 import type { Kit } from "@/iron/load";
+import { inkOn } from "@/ui/color-math";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { useScreenReader } from "@/ui/screen-reader";
@@ -41,7 +44,7 @@ import {
   createStepperController,
   type StepperController,
 } from "@/ui/stepper-controller";
-import { fonts, Text, themedStyles } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
 import { isDone, isLogged, partKey } from "./parts";
@@ -108,6 +111,8 @@ const keyOf = ({ set, side }: NonNullable<ZenProps["next"]>) =>
 
 export function ZenScreen(props: ZenProps) {
   const styles = useStyles();
+  const c = useColors();
+  const insets = useSafeAreaInsets();
   const { stopwatch, rest, next } = props;
   const { keepScreenOn } = useZen();
   const { height: windowHeight } = useWindowDimensions();
@@ -138,6 +143,22 @@ export function ZenScreen(props: ZenProps) {
     : resting && restLevel(resting);
   // With the accent over everything there is only one copy, and that's the one you use.
   const full = level === null || levelAt(level, now) >= 1;
+  const stepped = reduce && level ? steppedLevelAt(level, now) : null;
+  // The accent is behind the status bar's icons a little before it's all the way up.
+  const behindIcons =
+    full ||
+    (!screenReader &&
+      (1 - (stepped ?? levelAt(level, now))) * height < insets.top / 2);
+  const icons =
+    inkOn(behindIcons ? c.accent : c.background) === "#000000"
+      ? "dark"
+      : "light";
+  // It rises from the bottom, so it's behind Android's own buttons from early in a rest.
+  const behindButtons =
+    full ||
+    (!screenReader &&
+      (stepped ?? levelAt(level, now)) * height > insets.bottom / 2);
+  const focused = useIsFocused();
 
   const [tools, setTools] = useState(false);
   const hideTools = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -181,17 +202,14 @@ export function ZenScreen(props: ZenProps) {
       style={styles.screen}
       onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
     >
-      <StatusBar style={full ? "dark" : "auto"} />
+      {/* A screen opened over this one, by a link for example, has its own background. */}
+      {focused && <StatusBar style={icons} />}
+      <ScreenNavigationBar color={behindButtons ? c.accent : c.background} />
       {keepScreenOn && <ScreenOn />}
       {!full && <Face {...face} filled={false} />}
       {/* The copy on top would take a finger that explores the screen, so a screen reader gets one. */}
       {(full || !screenReader) && (
-        <Rising
-          level={level}
-          stepped={reduce && level ? steppedLevelAt(level, now) : null}
-          height={height}
-          hidden={!full}
-        >
+        <Rising level={level} stepped={stepped} height={height} hidden={!full}>
           <Face {...face} filled />
         </Rising>
       )}
@@ -223,7 +241,7 @@ function Rising(props: {
   const { level, stepped, height, hidden } = props;
   const value = useRef(new Animated.Value(1)).current;
   const { startsAt = 0, endsAt = 0, fills = true } = level ?? {};
-  // Before the frame shows, or the screen would flash orange after Done.
+  // Before the frame shows, or the screen would flash the accent after Done.
   useLayoutEffect(() => {
     if (stepped !== null) return value.setValue(stepped);
     const line = { startsAt, endsAt, fills };
@@ -941,7 +959,7 @@ const useStyles = themedStyles((c) => ({
   accent: { backgroundColor: c.accent },
   onAccent: { color: c.onAccent },
   onAccentFill: { backgroundColor: c.onAccent },
-  // Only on the filled button's `onAccent`, never on the background (docs/UI.md, "Orange and ink").
+  // Only on the filled button's `onAccent`, never on the background (docs/UI.md, "Accent and ink").
   accentText: { color: c.accent },
   strong: { fontWeight: "600" },
   number: { fontFamily: fonts.condensed },

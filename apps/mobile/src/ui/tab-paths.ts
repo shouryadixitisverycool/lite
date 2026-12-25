@@ -2,7 +2,7 @@
 
 export type TabKey = "workout" | "routines" | "friends" | "settings";
 
-interface Tab {
+export interface Tab {
   key: TabKey;
   label: string;
   path: string;

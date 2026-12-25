@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { Icon } from "@/ui/icon";
 import { themedStyles } from "@/ui/theme";
 
-/** A record: the logged set's orange with an up arrow (spec calls 12 and 21). */
+/** A record: the logged set's accent with an up arrow (spec calls 12 and 21). */
 export function PrMark() {
   const styles = useStyles();
   return (

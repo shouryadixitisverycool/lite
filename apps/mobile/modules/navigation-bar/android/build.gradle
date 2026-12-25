@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.lite'
+version = '0.1.0'
+
+expoModule {
+  v2 true
+}
+
+android {
+  namespace "app.lite.navigationbar"
+}
+
+dependencies {
+  // For the activity, and androidx.core with it. The app already ships both.
+  compileOnly 'com.facebook.react:react-android'
+}
