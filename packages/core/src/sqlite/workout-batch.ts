@@ -351,10 +351,11 @@ export async function withWorkoutBatch<T>(
     view[name] = (...args) => (open ? viaBatch(...args) : send(...args));
   }
 
-  const result = await fn(view as unknown as SyncStoreTx);
-  if (open) {
+  try {
+    const result = await fn(view as unknown as SyncStoreTx);
+    if (open) await flush();
+    return result;
+  } finally {
     open = false;
-    await flush();
   }
-  return result;
 }
