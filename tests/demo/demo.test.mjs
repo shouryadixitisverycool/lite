@@ -41,6 +41,8 @@ const ROUTES = [
   "/join/7KQ2M-XW9PD-0F3RT-HB8NC",
   "/sign-in",
   "/routines/edit",
+  "/exercises/edit",
+  "/achievements/workouts",
   "/dev/stage",
   "/dev/stepper",
   "/_sitemap",
@@ -110,12 +112,17 @@ const ready = (frame) =>
   frame.getByRole("link", { name: "Get the app" }).waitFor();
 
 async function noSignIn(page, route) {
+  // The bar shows before the app below it, and even when that can't open.
+  await page
+    .locator("body", { hasText: /Get the app\s*\S/ })
+    .waitFor({ state: "attached" });
   assert.equal(
     await page.locator('input[type="password"]').count(),
     0,
     `${route} asks for a password`,
   );
   const text = await page.locator("body").innerText();
+  assert.doesNotMatch(text, /couldn't open/i, route);
   assert.doesNotMatch(
     text,
     /sign in|sign out|create account|get started/i,
@@ -175,6 +182,24 @@ test("inviting, accepting and lifting stay on the page", async (t) => {
   await page.waitForTimeout(500);
   await page.touchscreen.tap(lift.x + lift.width / 2, lift.y + 90);
   await page.waitForTimeout(500);
+  assert.deepEqual(outside, []);
+  assert.deepEqual(crashes, []);
+});
+
+test("a workout, a friend's workout and an exercise stay on the page", async (t) => {
+  const { page, outside, crashes } = await open(t, NO_POLICY);
+  const steps = [
+    ["/history", /^Upper, .* sets/, /\/history\/.+/],
+    [`/friend/${JUN}`, /^Push, .* sets/, /\/friend-workout\/.+/],
+    ["/exercises", "Details for Barbell Squat", /\/exercises\/.+/],
+  ];
+  for (const [from, name, to] of steps) {
+    await page.goto(origin + basePath + from);
+    await page.getByRole("button", { name }).first().click();
+    await page.waitForURL(to);
+    await page.waitForTimeout(700);
+    await noSignIn(page, page.url());
+  }
   assert.deepEqual(outside, []);
   assert.deepEqual(crashes, []);
 });

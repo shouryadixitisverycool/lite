@@ -1,6 +1,6 @@
 # Browser demo test
 
-Opens the built browser demo in Chromium. It fails if any screen or link asks for something outside the demo's own site, reaches sign-in, or crashes. It sits outside the pnpm workspace, so normal pull request checks don't install a browser.
+Opens the built browser demo in Chromium. It goes through the app's screens and fails if one asks for something outside the demo's own site, reaches sign-in, or crashes. It sits outside the pnpm workspace, so normal pull request checks don't install a browser.
 
 From the repo root:
 
