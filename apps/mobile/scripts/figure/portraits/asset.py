@@ -87,8 +87,8 @@ def vault(points, female):
     forehead = ramp(12, 76) * np.clip((z + 2) / 82, 0, 1)
     rear = np.clip((-z - 5) / 70, 0, 1)
     if female:
-        q[:, 0] *= 1 - upper * (0.059 - 0.03 * ramp(32, 110))
-        q[:, 1] += 5 * ramp(0, 108) + 5 * rear * upper
+        q[:, 0] *= 1 - upper * (0.088 - 0.036 * ramp(42, 110))
+        q[:, 1] -= 8 * ramp(12, 108) - 2 * rear * upper
         q[:, 2] += 3 * forehead - 6 * rear * upper
     else:
         q[:, 0] *= 1 + upper * (0.023 + 0.035 * ramp(18, 90))
@@ -98,19 +98,30 @@ def vault(points, female):
 
 
 def refine(bodies):
-    """Split the edges around the eyes, lips and nose. Share each midpoint
-    with the adjoining triangle, including those on the edge of the patch."""
+    """Give long silhouette edges the same priority as eyes, lips and nose.
+    A shared midpoint on both faces of an edge prevents a T junction."""
     p, _, tri = bodies[0]
-    x, y, z = p.T
-    fine = (z > 64) & (x < 55) & (y > -92) & (y < 26)
+    pairs = np.stack((tri.ravel(), np.roll(tri, 1, axis=1).ravel()), axis=1)
+    pairs = np.unique(np.sort(pairs, axis=1), axis=0)
+    attrs = np.frombuffer(V, "u1").reshape(24, -1)[10:].T
+    eligible = (p[:, 1] > -105) & (attrs[:, 0] == 3) & (attrs[:, 6] == 0)
+    pairs = pairs[eligible[pairs].all(1)]
+    x, y, z = p[pairs].mean(1).T
+    detail = (z > 64) & (
+        ((x < 49) & (abs(y) < 16)) | ((x < 24) & (abs(y + 40) < 20)) | ((x < 29) & (abs(y + 73) < 12))
+    )
+    length = np.linalg.norm(p[pairs[:, 0]] - p[pairs[:, 1]], axis=1)
+    score = length * np.where(detail, 3.8, 1.0)
+    chosen = set(map(tuple, pairs[np.argsort(-score, kind="stable")[:1100]]))
     new = {}
     faces = []
     for a, b, c in tri:
         corners = [a, b, c]
         splits = []
         for i, j in ((a, b), (b, c), (c, a)):
-            if fine[i] and fine[j]:
-                splits.append(new.setdefault(tuple(sorted((i, j))), len(p) + len(new)))
+            edge = tuple(sorted((i, j)))
+            if edge in chosen:
+                splits.append(new.setdefault(edge, len(p) + len(new)))
             else:
                 splits.append(None)
         count = 3 - splits.count(None)
@@ -119,9 +130,12 @@ def refine(bodies):
         elif count == 3:
             u, v, w = splits
             faces.extend([(a, u, w), (u, b, v), (w, v, c), (u, v, w)])
+        elif count == 2:
+            k = splits.index(None)
+            a, b, c = corners[k:] + corners[:k]
+            u, v = splits[(k + 1) % 3], splits[(k + 2) % 3]
+            faces.extend([(a, b, u), (a, u, v), (v, u, c)])
         else:
-            # Both endpoints must be inside, so there can only be one.
-            assert count == 1
             k = next(i for i, s in enumerate(splits) if s is not None)
             a, b, c = corners[k:] + corners[:k]
             faces.extend([(a, splits[k], c), (splits[k], b, c)])
@@ -129,6 +143,14 @@ def refine(bodies):
     result = []
     for p, n, _ in bodies:
         mid = p[edges].mean(1)
+        # Follow the tangent planes at the ends instead of subdividing
+        # a straight chord. Bound the offset on sharply folded ear rims.
+        a, b = edges.T
+        chord = p[b] - p[a]
+
+        projection = (chord[:, None] * n[edges]).sum(2, keepdims=True) * n[edges]
+        mid += np.clip((projection[:, 1] - projection[:, 0]) / 8, -1.25, 1.25)
+        mid[(p[a, 0] == 0) & (p[b, 0] == 0), 0] = 0
         normal = n[edges].mean(1)
         normal /= np.linalg.norm(normal, axis=1, keepdims=True)
         result.append((np.vstack((p, mid)), np.vstack((n, normal)), np.array(faces)))

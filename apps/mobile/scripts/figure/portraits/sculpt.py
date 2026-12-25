@@ -40,7 +40,7 @@ def sculpt(body, female):
     cheek = pad(48, -23, 25, 19)
     if female:
         out[:, 0] *= (
-            1 - 0.103 * jaw - 0.165 * neck - 0.10 * pad(72, -61, 24, 29) + 0.012 * angle + 0.026 * cheek * face
+            1 - 0.064 * jaw - 0.166 * neck - 0.078 * pad(72, -61, 24, 29) + 0.009 * angle + 0.012 * cheek * face
         )
         out[:, 1] += 12 * ease(-149, -113, y) * ease(1, -115, y) * ease(-27, 45, z)
         relief = -4 * jaw + face * (3.4 * cheek - 2.5 * pad(0, 5, 19, 20))
@@ -111,6 +111,17 @@ def sculpt(body, female):
         delta = out - p
         out += 0.42 * fade[:, None] * (neighbors(delta) - delta)
         out[x == 0, 0] = 0
+    # Ease the earlobe into the side of the neck. Keep the helix and
+    # the corner under the chin outside the smoothing brush.
+    lobe = pad(78, -49, 13, 9) * np.exp(-(((z + 8) / 16) ** 2))
+    for _ in range(3):
+        out += 0.43 * lobe[:, None] * (neighbors(out) - out)
+    # Round the two profile turns across the jaw and upper neck without
+    # erasing the plane under the chin. The neck chart stays welded.
+    corner = pad(53, -99, 26, 29) * ease(-149, -110, y) * ease(85, 45, z)
+    for _ in range(3):
+        out += 0.32 * corner[:, None] * (neighbors(out) - out)
+        out[x == 0, 0] = 0
 
     # Avoid rolling already narrow triangles over at the ears and nostrils.
     def area(q):
@@ -136,6 +147,11 @@ def sculpt(body, female):
         np.add.at(correction, group[bad], grad * amount[:, None, None])
         out += correction[group]
     assert not flipped.any()
+    # No boundary other than the mirror seam is allowed across the crown.
+    top = out[:, 1] > 88
+    rim, uses = np.unique(np.sort(np.column_stack((src, dst)), axis=1), axis=0, return_counts=True)
+    border = rim[top[rim].all(1) & (uses == 1)]
+    assert np.all(out[border, 0] == 0) and np.all(area(out)[top[tri].all(1), 1] > 0)
     _, first = np.unique(p, axis=0, return_index=True)
     assert np.array_equal(out[first[group]], out)
     assert np.all(out[x == 0, 0] == 0)

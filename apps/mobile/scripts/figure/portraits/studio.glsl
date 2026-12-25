@@ -25,7 +25,10 @@ vec3 hair(vec3 c) {
     float along = atan(q.z,q.y)*115. + .12*q.x;
     if (style==1 || style==4) {
         float pitch = style==1 ? .611 : .908;
-        along = atan(q.x, dot(q.yz,vec2(sin(pitch),cos(pitch))))*128.;
+        // Longitude about the tie axis runs from the temples to the knot.
+        float turn = atan(q.x,dot(q.yz,vec2(sin(pitch),cos(pitch))));
+        along = 76.*turn + 4.*sin(11.*turn + q.y*.019)+1.8*cos(23.*turn);
+        return c*(1.+.08*(g-.5)+.009*sin(along));
     } else if (style==7 || style==10) {
         float swept = atan(q.z, q.y+30.)*97.;
         float ends = az*121.+5.*sin(q.y*.042+az*3.);
@@ -57,6 +60,10 @@ vec3 features(vec3 c, vec3 p) {
         float fuzz = grain(p*1.4);
         float bottom = smoothstep(-96.-22.*jaw,-84.-23.*jaw,p.y+fuzz*4.);
         color = mix(c, color, bottom);
+        if (uFace[11].y>0. && uFace[11].z==0.) {
+            float end = smoothstep(19.,26.,x)*(1.-smoothstep(27.,32.,x));
+            color = mix(color,mix(c,uHairInk,.35),end*smoothstep(-85.,-80.,p.y)*(1.-smoothstep(-74.,-69.,p.y)));
+        }
         float clear = smoothstep(29.,38., x) + smoothstep(11.,18., abs(p.y+73.));
         color *= 1.+.22*(fuzz-.5)*min(clear,1.)*bottom*(1.-smoothstep(-74.,-47.,p.y));
     }
@@ -84,7 +91,9 @@ vec3 features(vec3 c, vec3 p) {
 
 void main(){
     vec3 n = normalize(normal);
-    if (n.z < 0.) n = -n;
+    // A smoothed normal on a front triangle can point slightly past the
+    // silhouette. Flipping that normal darkens the very top of the skull.
+    if (material!=0 && n.z < 0.) n = -n;
     vec3 c = tint;
     if (material==0 && rest.z>5. && rest.y>-129. && rest.y<50.) {
         c = features(c, rest);

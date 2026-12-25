@@ -3,6 +3,15 @@
 This is a visual comparison. It doesn't replace the app's figure or add picker screens.
 The input is the [packed figure on main](../SOURCES.md). No `.blend` file is needed.
 
+Keep Blender 5.2 for `../build.sh`. A separate build from the verified CC0 bundle
+with the official Linux x64 Blender 5.2.6 under QEMU 10 produced 26,606 triangles
+per body, 16 more than main. The joint coordinates and hair table matched.
+Comparing positions, bone IDs, weights, muscle IDs and zones on both bodies
+found differences only in the shoes and soles. The 4.0.2 ARM source build
+produced 26,722 triangles and also changed vertices outside the shoes.
+Neither rebuild replaces the checked-in asset. This study uses the pinned
+asset so those differences don't enter the comparison.
+
 ## Make the sheets
 
 Run from the repo root on Linux. The study used Blender 4.0.2 with NumPy, Node 24, Python 3.12,
@@ -41,7 +50,8 @@ the portraits to approximate the two sizes, not the phone's antialiasing.
 ## What changes shape
 
 - `sculpt.py` changes the skull, ears, jaw, neck, chin, cheeks, sockets, nose and lips.
-  `asset.py` adds 4,410 triangles to each face. Neighbours share the new edge points.
+  `asset.py` adds 4,312 triangles to each head. Long edges at the crown and jaw
+  share that budget with the eyes, nose and lips. Neighbours share the new edge points.
   Existing vertices keep their bone weights. Both copies of every muscle boundary
   move together. Nose width, length and projection move vertices because a painted
   nose would leave the profile unchanged.

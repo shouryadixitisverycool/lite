@@ -58,7 +58,7 @@ void main() {
         float r = 1.+float(i)*.69;
         vec2 dir = vec2(cos(a),sin(a));
         float dz = (z-texture(depth, uv + r*dir/size).x)*720.;
-        occ += smoothstep(.25,2.,dz/r)*(1.-smoothstep(12.,48.,dz));
+        occ += smoothstep(.25,2.,dz/r)*(1.-smoothstep(12.,48.,dz))*(1.-smoothstep(4.,8.,dz/r));
     }
     frag = vec4(c.rgb*(1.-.84*occ/32.),c.a);
 }
@@ -382,7 +382,7 @@ def portraits():
             i,
             True,
             "bun" if i else "part",
-            -22 if i else 21,
+            -22 if i else -29,
             960,
             399 if i else 365,
             skin="dca17c" if i else "ba805e",
