@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
@@ -806,5 +808,255 @@ func TestBusyWorkerDoesNotBlockSync(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("RecordActivity blocked")
+	}
+}
+
+type testQueryTracer struct {
+	count      atomic.Int64
+	minDueSeen chan struct{}
+	failMinDue atomic.Bool
+	minDueErrs atomic.Int64
+}
+
+func (tr *testQueryTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	tr.count.Add(1)
+	if strings.Contains(data.SQL, "min(due_at)") {
+		if tr.failMinDue.Load() {
+			tr.minDueErrs.Add(1)
+			cctx, cancel := context.WithCancel(ctx)
+			cancel()
+			return cctx
+		}
+	}
+	return ctx
+}
+
+func (tr *testQueryTracer) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	if tr.minDueSeen != nil && data.Err == nil && strings.Contains(data.CommandTag.String(), "SELECT") {
+		select {
+		case tr.minDueSeen <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func openTracedTestPool(t *testing.T, tr pgx.QueryTracer) *pgxpool.Pool {
+	t.Helper()
+	ctx := context.Background()
+	log := slog.New(slog.DiscardHandler)
+	url := dbtest.NewDatabase(t)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.Tracer = tr
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err := db.Migrate(ctx, pool, log); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+func TestIdleRunAndEmptyQueue(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	minDueCh := make(chan struct{}, 16)
+	tr := &testQueryTracer{}
+	pool := openTracedTestPool(t, tr)
+
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	sender := &fakeSender{fail: map[string]error{}}
+	acc, err := accounts.New(ctx, pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(pool, slog.New(slog.DiscardHandler), Options{Sender: sender, Now: func() time.Time { return now }})
+	syncSvc := syncsvc.New(pool, syncsvc.Options{Activity: svc, Now: func() time.Time { return now }})
+	w := &world{t: t, pool: pool, acc: acc, sync: syncSvc, push: svc, sender: sender, now: now}
+	w.alice, w.bob, w.carol = w.user("alice"), w.user("bob"), w.user("carol")
+	w.befriend(w.alice, w.bob)
+	w.befriend(w.alice, w.carol)
+
+	// Empty queue: sendDue signals idle with no poll timer.
+	if wait, hasWait := svc.sendDue(ctx); hasWait || wait != 0 {
+		t.Fatalf("empty queue sendDue = (%s, %v), want (0, false)", wait, hasWait)
+	}
+
+	// Start Run and wait for the initial startup purge + sendDue pass to settle.
+	tr.minDueSeen = minDueCh
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { svc.Run(runCtx); close(done) }()
+
+	// Startup runs purge (DELETE), nextDue (SELECT), and min(due_at) (SELECT).
+	for range 2 {
+		select {
+		case <-minDueCh:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for startup sendDue")
+		}
+	}
+	// Let Run enter select.
+	time.Sleep(25 * time.Millisecond)
+	idleBefore := tr.count.Load()
+	time.Sleep(150 * time.Millisecond)
+	if got := tr.count.Load(); got != idleBefore {
+		t.Fatalf("Run executed %d DB queries while idle, want 0", got-idleBefore)
+	}
+
+	// Deliver a finished workout directly through RecordActivity and verify Run wakes up.
+	x, ops := w.start(w.alice, nil)
+	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0)), op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		sender.mu.Lock()
+		n := len(sender.sent)
+		sender.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("sent %d of 2 messages after waking from idle", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+	<-done
+}
+
+func TestSendDueHoldDuration(t *testing.T) {
+	w := newWorld(t)
+	x, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.after(2 * time.Minute)
+
+	// PR alerts are held for 5 minutes; sendDue must return the full hold, not clamp to 1m.
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.push.saveInbox()
+	wait, hasWait := w.push.sendDue(context.Background())
+	if !hasWait {
+		t.Fatal("expected hasWait=true for held PR alert")
+	}
+	if wait != 5*time.Minute {
+		t.Fatalf("wait = %s, want 5m", wait)
+	}
+}
+
+func TestSendDueMinDueErrorBacksOff(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tr := &testQueryTracer{}
+	pool := openTracedTestPool(t, tr)
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	svc := New(pool, slog.New(slog.DiscardHandler), Options{Sender: &fakeSender{}, Now: func() time.Time { return now }})
+
+	tr.failMinDue.Store(true)
+	wait, hasWait := svc.sendDue(ctx)
+	if tr.minDueErrs.Load() == 0 {
+		t.Fatal("expected SELECT min(due_at) error to be injected")
+	}
+	if !hasWait || wait != idlePoll {
+		t.Fatalf("sendDue on min(due_at) error = (%s, %v), want (%s, true)", wait, hasWait, idlePoll)
+	}
+}
+
+func TestSendDueEventsPerPassImmediateContinue(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	const total = eventsPerPass + 5
+	for i := range total {
+		x, ops := w.start(w.alice, fields{"title": fmt.Sprintf("Workout %d", i)})
+		w.do(w.alice, ops...)
+		_ = x
+	}
+	w.push.saveInbox()
+	w.now = w.now.Add(2 * time.Minute)
+
+	wait, hasWait := w.push.sendDue(ctx)
+	if !hasWait || wait != 0 {
+		t.Fatalf("first sendDue at eventsPerPass = (%s, %v), want (0, true)", wait, hasWait)
+	}
+	var remaining int
+	w.check(w.pool.QueryRow(ctx, `SELECT count(*) FROM push_events WHERE done_at IS NULL`).Scan(&remaining))
+	if remaining != total-eventsPerPass {
+		t.Fatalf("remaining pending events = %d, want %d", remaining, total-eventsPerPass)
+	}
+
+	wait, hasWait = w.push.sendDue(ctx)
+	if hasWait || wait != 0 {
+		t.Fatalf("second sendDue after draining = (%s, %v), want (0, false)", wait, hasWait)
+	}
+	w.check(w.pool.QueryRow(ctx, `SELECT count(*) FROM push_events WHERE done_at IS NULL`).Scan(&remaining))
+	if remaining != 0 {
+		t.Fatalf("remaining pending events after second pass = %d, want 0", remaining)
+	}
+}
+
+func TestZeroRecipientsSkipsRetryLater(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+
+	// Case 1: private workout has 0 eligible devices.
+	priv, ops := w.start(w.alice, fields{"private": true})
+	w.do(w.alice, ops...)
+	w.want("private workout", w.after(2*time.Minute))
+
+	var attempts int
+	var doneAt *time.Time
+	w.check(w.pool.QueryRow(ctx,
+		`SELECT attempts, done_at FROM push_events WHERE workout_id = $1 AND kind = 'friendStarted'`,
+		priv.id).Scan(&attempts, &doneAt))
+	if attempts != 0 {
+		t.Errorf("private workout attempts = %d, want 0", attempts)
+	}
+	if doneAt == nil {
+		t.Fatal("private workout done_at is nil, want set")
+	}
+
+	// Re-sharing the private workout later must remain silent because done_at was set.
+	w.do(w.alice, op("workout", priv.id, fields{"private": false}))
+	w.want("re-shared private workout", w.after(10*time.Minute))
+
+	// Case 2: all friends muted the category.
+	w.check(w.push.SetCategories(ctx, w.bob.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityStarted: false}))
+	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityStarted: false}))
+	muted, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.want("all-muted workout", w.after(2*time.Minute))
+
+	doneAt = nil
+	w.check(w.pool.QueryRow(ctx,
+		`SELECT attempts, done_at FROM push_events WHERE workout_id = $1 AND kind = 'friendStarted'`,
+		muted.id).Scan(&attempts, &doneAt))
+	if attempts != 0 {
+		t.Errorf("all-muted workout attempts = %d, want 0", attempts)
+	}
+	if doneAt == nil {
+		t.Fatal("all-muted workout done_at is nil, want set")
+	}
+
+	// Unmuting does not retroactively alert for the finished event.
+	w.check(w.push.SetCategories(ctx, w.bob.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityStarted: true}))
+	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityStarted: true}))
+	w.want("after unmuting", w.after(10*time.Minute))
+
+	// Sanity check: an event with recipients still increments attempts before sending.
+	pub, ops := w.start(w.alice, nil)
+	w.do(w.alice, ops...)
+	w.want("public workout", w.after(2*time.Minute), "bob friendStarted", "carol friendStarted")
+	doneAt = nil
+	w.check(w.pool.QueryRow(ctx,
+		`SELECT attempts, done_at FROM push_events WHERE workout_id = $1 AND kind = 'friendStarted'`,
+		pub.id).Scan(&attempts, &doneAt))
+	if attempts != 1 {
+		t.Errorf("public workout attempts = %d, want 1", attempts)
+	}
+	if doneAt == nil {
+		t.Fatal("public workout done_at is nil, want set")
 	}
 }

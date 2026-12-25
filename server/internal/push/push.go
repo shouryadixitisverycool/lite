@@ -86,6 +86,7 @@ const (
 	maxAttempts   = 5
 	firstRetry    = 30 * time.Second // doubles each time
 	idlePoll      = time.Minute
+	purgeInterval = 24 * time.Hour
 	sendsAtOnce   = 8
 	inboxSize     = 256
 	eventsPerPass = 50
@@ -241,30 +242,60 @@ func (s *Service) Run(ctx context.Context) {
 		return
 	}
 	defer s.saveInbox()
-	var lastPurge time.Time
+	if ctx.Err() != nil {
+		return
+	}
+	s.purge(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	purgeTicker := time.NewTicker(purgeInterval)
+	defer purgeTicker.Stop()
 	for {
-		wait := s.sendDue(ctx)
-		if s.now().Sub(lastPurge) > 24*time.Hour {
-			lastPurge = s.now()
-			s.purge(ctx)
+		wait, hasWait := s.sendDue(ctx)
+		if ctx.Err() != nil {
+			return
 		}
-		timer := time.NewTimer(wait)
+		if hasWait && wait == 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case list := <-s.inbox:
+				s.save(ctx, list)
+			default:
+			}
+			continue
+		}
+		var timer *time.Timer
+		var timerCh <-chan time.Time
+		if hasWait {
+			timer = time.NewTimer(wait)
+			timerCh = timer.C
+		}
+		stopTimer := func() {
+			if timer != nil {
+				timer.Stop()
+			}
+		}
 		select {
 		case <-ctx.Done():
-			timer.Stop()
+			stopTimer()
 			return
 		case list := <-s.inbox:
+			stopTimer()
 			s.save(ctx, list)
-		case <-timer.C:
+		case <-purgeTicker.C:
+			stopTimer()
+			s.purge(ctx)
+		case <-timerCh:
 		}
-		timer.Stop()
 	}
 }
 
 func (s *Service) purge(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
+	dbctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	if _, err := s.pool.Exec(ctx, `DELETE FROM push_events WHERE created_at < $1`, s.now().Add(-keepEvents)); err != nil {
+	if _, err := s.pool.Exec(dbctx, `DELETE FROM push_events WHERE created_at < $1`, s.now().Add(-keepEvents)); err != nil && ctx.Err() == nil {
 		s.log.Warn("push: purge failed", "err", err)
 	}
 }
@@ -325,11 +356,12 @@ type event struct {
 }
 
 // sendDue handles every alert whose time has come and returns how long to
-// sleep if nothing new arrives.
-func (s *Service) sendDue(ctx context.Context) time.Duration {
+// sleep if nothing new arrives. The second return value is false when the
+// queue is empty and Run can sleep until new activity arrives.
+func (s *Service) sendDue(ctx context.Context) (time.Duration, bool) {
 	for n := 0; ; n++ {
 		if n == eventsPerPass {
-			return 0 // let Run save what arrived meanwhile
+			return 0, true // let Run save what arrived meanwhile
 		}
 		// One at a time, because handling an alert can settle another one.
 		e, err := s.nextDue(ctx)
@@ -340,27 +372,33 @@ func (s *Service) sendDue(ctx context.Context) time.Duration {
 			if ctx.Err() == nil {
 				s.log.Warn("push: could not read alerts", "err", err)
 			}
-			return idlePoll
+			return idlePoll, true
 		}
 		if err := s.process(ctx, e); err != nil {
 			if ctx.Err() != nil {
-				return 0
+				return 0, false
 			}
 			s.log.Warn("push: alert failed", "kind", e.Kind, "err", err)
 			// Push it back, or a row that always fails would block the queue.
 			if err := s.retryLater(ctx, e, 0); err != nil {
-				return idlePoll // the database is in trouble
+				return idlePoll, true // the database is in trouble
 			}
 		}
 	}
 	dbctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
 	var next *time.Time
-	if err := s.pool.QueryRow(dbctx, `SELECT min(due_at) FROM push_events WHERE done_at IS NULL`).Scan(&next); err != nil || next == nil {
-		return idlePoll
+	if err := s.pool.QueryRow(dbctx, `SELECT min(due_at) FROM push_events WHERE done_at IS NULL`).Scan(&next); err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("push: could not check next alert", "err", err)
+		}
+		return idlePoll, true
+	}
+	if next == nil {
+		return 0, false
 	}
 	// At least a second, so a row we can't update doesn't spin the loop.
-	return min(max(next.Sub(s.now()), time.Second), idlePoll)
+	return max(next.Sub(s.now()), time.Second), true
 }
 
 func (s *Service) nextDue(ctx context.Context) (event, error) {
@@ -463,6 +501,11 @@ func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[device])
 }
 
+type pendingSend struct {
+	device device
+	data   map[string]string
+}
+
 func (s *Service) process(ctx context.Context, e event) error {
 	dbctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
@@ -482,12 +525,21 @@ func (s *Service) process(ctx context.Context, e event) error {
 	if err != nil {
 		return err
 	}
+	sends := make([]pendingSend, 0, len(devices))
+	for _, d := range devices {
+		if data := payload(e, d); data != nil {
+			sends = append(sends, pendingSend{device: d, data: data})
+		}
+	}
+	if len(sends) == 0 {
+		return s.finish(ctx, e)
+	}
 	// Count the attempt before sending. If the database can't be written, this
 	// fails and nothing is sent, instead of sending the same alert again and again.
 	if err := s.retryLater(ctx, e, 0); err != nil {
 		return err
 	}
-	retry, after := s.sendAll(ctx, e, devices)
+	retry, after := s.sendAll(ctx, e, sends)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -552,42 +604,40 @@ func (s *Service) takeOverPR(ctx context.Context, e event) (bool, error) {
 // event, and random IDs that mean nothing outside this server. The phone looks
 // up the names. Returns nil if this device doesn't want the alert.
 func payload(e event, d device) map[string]string {
+	wants := d.wants(e.Kind)
+	pr := e.WithPR && !d.HeardPR && d.wants(syncsvc.ActivityPR)
+	if !wants && !pr {
+		return nil
+	}
+	kind := e.Kind
+	if !wants {
+		kind = syncsvc.ActivityPR
+	}
 	data := map[string]string{
-		"k": string(e.Kind),
+		"k": string(kind),
 		"a": e.ActorID.String(),
 		"w": e.WorkoutID.String(),
 		// The phone drops messages for a session it no longer has, such as
 		// after an offline sign-out.
 		"d": d.ID.String(),
 	}
-	pr := e.WithPR && !d.HeardPR && d.wants(syncsvc.ActivityPR)
-	switch {
-	case d.wants(e.Kind) && pr:
+	if wants && pr {
 		data["pr"] = "1"
-	case d.wants(e.Kind):
-	case pr:
-		data["k"] = string(syncsvc.ActivityPR)
-	default:
-		return nil
 	}
 	return data
 }
 
-// sendAll sends e to each device and records the ones that are settled. It
-// reports whether any should be tried again, and the least time to wait.
-func (s *Service) sendAll(ctx context.Context, e event, devices []device) (retry bool, after time.Duration) {
+// sendAll sends e to each planned device and records the ones that are settled.
+// It reports whether any should be tried again, and the least time to wait.
+func (s *Service) sendAll(ctx context.Context, e event, sends []pendingSend) (retry bool, after time.Duration) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, sendsAtOnce)
-	for _, d := range devices {
-		data := payload(e, d)
-		if data == nil {
-			continue
-		}
+	for _, item := range sends {
 		slots <- struct{}{}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			err := s.sender.Send(ctx, Message{Token: d.Token, Data: data, TTL: rules[e.Kind].ttl})
+			err := s.sender.Send(ctx, Message{Token: item.device.Token, Data: item.data, TTL: rules[e.Kind].ttl})
 			if r, ok := errors.AsType[*RetryError](err); ok {
 				mu.Lock()
 				retry, after = true, max(after, r.After)
@@ -597,7 +647,7 @@ func (s *Service) sendAll(ctx context.Context, e event, devices []device) (retry
 				}
 				return
 			}
-			s.settle(ctx, e, d, err)
+			s.settle(ctx, e, item.device, err)
 		})
 	}
 	wg.Wait()
