@@ -18,6 +18,7 @@ import {
   type Uuid,
 } from "../index.ts";
 import { applyPullPageInTx } from "../sync/apply.ts";
+import { detectPrKinds, samePrKinds } from "../workout/pr-detection.ts";
 
 const SELF: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const FRIEND: Uuid = "0193c8a1-0000-7000-8000-000000000002";
@@ -171,6 +172,7 @@ async function openStore(batched: boolean) {
       transaction: (fn) => store.transaction((tx) => fn(plain(tx))),
     } as SyncStore,
     generateId,
+    store,
     writer: createLocalWriter({
       ownerId: SELF,
       generateId,
@@ -271,11 +273,18 @@ describe("workout rows in a batch", () => {
   it("stays the same past the row and workout limits of one statement", async () => {
     const r = seeded(11);
     const stores = [await openStore(true), await openStore(false)] as const;
-    // Pairs share a start, and leaving out the first workout puts one across
-    // each edge of the recompute's 100 workouts.
+    // Weights keep rising, but the second of a pair is lighter, so it only
+    // gets its records if it isn't compared with the first.
     const all = () =>
-      Array.from({ length: 210 }, (_, i) => randomWorkout(r, i + 1, 0));
-    const dropped = [5, 6, 150].map((n) => uuid("9000", n));
+      Array.from({ length: 210 }, (_, i) => {
+        const n = i + 5;
+        const workout = randomWorkout(r, n, 0);
+        for (const set of workout.entries.flatMap((e) => e.sets)) {
+          set.weightG = (n ^ 1) * 1_000;
+        }
+        return workout;
+      });
+    const dropped = [8, 10, 152].map((n) => uuid("9000", n));
     const pages = [
       page("c1", all()),
       page("c2", all()),
@@ -289,6 +298,8 @@ describe("workout rows in a batch", () => {
       },
       { ...page("c4", all()), reset: true },
     ];
+    // Your 100th and 101st, across the edge of the recompute's first read.
+    const pair = [154, 155].map((n) => uuid("9000", n));
     for (const next of pages) {
       for (const s of stores) {
         expect(await applyPage(s, next)).toBeNull();
@@ -296,6 +307,19 @@ describe("workout rows in a batch", () => {
           await s.attempt((tx) => recomputeAllPrs(tx, s.writer, SELF)),
         ).toBeNull();
       }
+      const wrong = await stores[0].store.transaction(async (tx) => {
+        const sets = await Promise.all(
+          pair.map((id) => tx.listSetsByWorkout(id)),
+        );
+        expect(sets.every((list) => list.length > 0)).toBe(true);
+        const checked = [];
+        for (const set of sets.flat()) {
+          const prKinds = await detectPrKinds(tx, set);
+          if (!samePrKinds(set.prKinds, prKinds)) checked.push(set.id);
+        }
+        return checked;
+      });
+      expect(wrong).toEqual([]);
       const [batched, plain] = stores.map((s) => s.dump());
       expect(batched).toEqual(plain);
       expect(batched?.sets?.length).toBeGreaterThan(1_000);
