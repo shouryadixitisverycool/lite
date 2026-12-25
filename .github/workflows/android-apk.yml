@@ -212,7 +212,9 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          # Only main's caches reach other branches, pull requests and tags.
+          # Copies saved elsewhere just push main's out of the 10 GB limit.
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
           cache-cleanup: on-success
 
       - name: Expo prebuild (Android)
@@ -275,7 +277,13 @@ jobs:
           ORG_GRADLE_PROJECT_LITE_RELEASE_STORE_PASSWORD: ${{ steps.signing.outputs.mode == 'release' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           ORG_GRADLE_PROJECT_LITE_RELEASE_KEY_ALIAS: ${{ steps.signing.outputs.mode == 'release' && secrets.ANDROID_KEY_ALIAS || '' }}
           ORG_GRADLE_PROJECT_LITE_RELEASE_KEY_PASSWORD: ${{ steps.signing.outputs.mode == 'release' && secrets.ANDROID_KEY_PASSWORD || '' }}
-        run: ./gradlew assembleRelease --build-cache -PreactNativeArchitectures=arm64-v8a
+        # React Native writes the build machine's IP into the app's resources as
+        # the dev server address. Release builds never use it, but a new IP on
+        # every runner stopped resources, lint and R8 from coming from the cache.
+        run: >-
+          ./gradlew assembleRelease --build-cache
+          -PreactNativeArchitectures=arm64-v8a
+          -PreactNativeDevServerIp=localhost
 
       - name: Remove decoded keystore
         if: always()
