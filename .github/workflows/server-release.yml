@@ -4,8 +4,9 @@ name: server-release
 #
 #   tag server-vX.Y.Z        -> X.Y.Z, X.Y, latest, plus a GitHub release
 #   tag server-vX.Y.Z-rc.N   -> X.Y.Z-rc.N, plus a GitHub prerelease
-#   push to main (server/)   -> build and check, then publish edge and
-#                               sha-<short sha>
+#   push to main (server/)   -> run check, then publish edge and
+#                               sha-<short sha> (publish itself builds both
+#                               arches with provenance and SBOM)
 #   pull request             -> the build job: the two-platform build with
 #                               push: false, and beside it the check job:
 #                               a smoke test of both compose files and a
@@ -15,7 +16,7 @@ name: server-release
 # dependencies, its startup/config/version/admin/db code, or the compose
 # files. server.yml builds lite-server for both release arches with
 # CGO_ENABLED=0 on every server pull request, and pushes to main run
-# both before publishing edge.
+# check before publish builds and pushes edge.
 #
 # Third-party actions are pinned by commit because the publish job can push
 # packages. Update a pin with: gh api repos/<owner>/<repo>/commits/<tag> --jq .sha
@@ -175,9 +176,12 @@ jobs:
           LITE_VERSION: 0.0.0-ci
         run: docker compose logs; docker compose down -v
 
-  # The two-platform build, beside the smoke test instead of before it.
+  # Pull-request check for the two-platform build, beside the smoke test.
+  # Pushes to main skip this job because publish builds both platforms itself
+  # after check passes. Pull requests read the GHA cache without writing to it,
+  # so only main and tag publishes update the shared BuildKit cache.
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -200,14 +204,13 @@ jobs:
             VERSION=0.0.0-ci
             COMMIT=${{ github.sha }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
 
   publish:
     needs: [check, build]
     if: >-
       !cancelled() &&
       github.event_name == 'push' &&
-      ((needs.check.result == 'success' && needs.build.result == 'success') ||
+      ((github.ref == 'refs/heads/main' && needs.check.result == 'success' && needs.build.result == 'skipped') ||
       (startsWith(github.ref, 'refs/tags/') && needs.check.result == 'skipped' && needs.build.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
