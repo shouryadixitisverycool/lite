@@ -149,14 +149,26 @@ func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-// joinSecret is the part of a sign-up link that must not reach a log. It
-// matches anywhere and in any case, so a mistyped link (//join/, /Join/) that
-// ends in a 404 or a redirect doesn't log its code either.
-var joinSecret = regexp.MustCompile(`(?is)/join/.+`)
+// Path patterns whose tail carries a one-time secret (a sign-up code or a
+// friend invite token). Each matches anywhere in the path and in any case, so
+// mistyped links (//join/, /I/, /v1/Invites/) that end in a 404 or a redirect
+// don't log the secret either.
+var (
+	joinSecret   = regexp.MustCompile(`(?is)/join/.+`)
+	inviteAccept = regexp.MustCompile(`(?is)/invites/.+/accept/?$`)
+	inviteSecret = regexp.MustCompile(`(?is)/invites/.+`)
+	shortInvite  = regexp.MustCompile(`(?is)/i/.+`)
+)
 
 // logPath is the request path for logs. Log this, never r.URL.Path.
 func logPath(r *http.Request) string {
-	return joinSecret.ReplaceAllLiteralString(r.URL.Path, "/join/REDACTED")
+	p := joinSecret.ReplaceAllLiteralString(r.URL.Path, "/join/REDACTED")
+	if inviteAccept.MatchString(p) {
+		p = inviteAccept.ReplaceAllLiteralString(p, "/invites/REDACTED/accept")
+	} else {
+		p = inviteSecret.ReplaceAllLiteralString(p, "/invites/REDACTED")
+	}
+	return shortInvite.ReplaceAllLiteralString(p, "/i/REDACTED")
 }
 
 func isProbe(path string) bool { return path == "/healthz" || path == "/readyz" }
