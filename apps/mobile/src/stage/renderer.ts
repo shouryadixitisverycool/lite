@@ -2,19 +2,18 @@
 // WebGL 2 program each. No 3D library: a figure is a single draw call.
 import {
   BONES,
-  bytes,
   corners,
   type FaceLook,
   type Figure,
   figureMesh,
-  HAIR_INDICES,
+  getBodyBinary,
   HAIR_PARTS,
-  HAIR_VERTICES,
   type HeadShape,
   NO_WARP,
   PAINT,
   STRIDE,
   unpack,
+  unpackVertices,
   WARP,
 } from "./body";
 import type { Mat4, Rgb, Vec3 } from "./math";
@@ -309,10 +308,13 @@ let hair: { at: Int16Array; index: Uint8Array } | null = null;
 
 /** Hair and a hat, already in their place on the modelled head. */
 function hairSoup(name: HeadShape): Soup {
-  hair ??= {
-    at: new Int16Array(bytes(HAIR_VERTICES).buffer),
-    index: bytes(HAIR_INDICES),
-  };
+  if (!hair) {
+    const bin = getBodyBinary();
+    hair = {
+      at: new Int16Array(unpackVertices(bin.hairVertices, 10, 5).buffer),
+      index: bin.hairIndices,
+    };
+  }
   const [first, count, from, indices, hat] = HAIR_PARTS[name];
   const { at, index } = hair;
   const data: number[] = [];

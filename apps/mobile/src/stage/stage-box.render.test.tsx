@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import {
   afterEach,
   beforeEach,
@@ -9,6 +11,7 @@ import {
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { View as mockView, Text } from "react-native";
 import { stage as iron, type NodeSpec } from "@/iron/stage";
+import { seedBodyBinary } from "./body/body-binary";
 import { people, type Scene } from "./engine";
 import { forgetGlFailure, useGlWorks } from "./gl-support";
 import { castCrew } from "./people";
@@ -88,6 +91,12 @@ const show = async (width = 360, height = 300) => {
 };
 const gl = () => screen.queryByTestId("gl", { includeHiddenElements: true });
 
+const REAL_BIN = new Uint8Array(
+  fs.readFileSync(
+    path.join(__dirname, "..", "..", "assets", "stage", "body.bin"),
+  ),
+);
+
 describe("StageBox", () => {
   beforeEach(() => {
     mockFocused = true;
@@ -96,6 +105,7 @@ describe("StageBox", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(async () => {
+    mockBroken = false;
     await act(async () => forgetGlFailure());
     jest.restoreAllMocks();
   });
@@ -251,5 +261,51 @@ describe("StageBox", () => {
     await render(<Screen />);
     await show();
     expect(screen.getByText("Flat bar")).toBeTruthy();
+  });
+
+  it("keeps the stage covered on first mount of a person screen until body.bin loads", async () => {
+    const cover = () =>
+      screen.queryByTestId("stage-cover", { includeHiddenElements: true });
+    const frame = () =>
+      act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    const land = () => act(async () => mockLand?.(5));
+    const originalFetch = globalThis.fetch;
+    let resolveFetch!: (res: {
+      ok: boolean;
+      arrayBuffer: () => Promise<ArrayBuffer>;
+    }) => void;
+    globalThis.fetch = jest.fn(
+      () =>
+        new Promise((r) => {
+          resolveFetch = r;
+        }),
+    ) as unknown as typeof globalThis.fetch;
+
+    try {
+      seedBodyBinary(null);
+      await render(<StageBox nodes={NODES} scene={someone()} testID="box" />);
+      await show();
+      expect(cover()).not.toBeNull();
+      await act(async () => mockCreate?.(anyGl()));
+      await frame();
+      await land();
+      // body.bin has not resolved yet, so the cover stays up.
+      expect(cover()).not.toBeNull();
+
+      await act(async () => {
+        resolveFetch({
+          ok: true,
+          arrayBuffer: async () => REAL_BIN.slice().buffer,
+        });
+        await new Promise((r) => setTimeout(r, 50));
+      });
+      await land();
+      expect(cover()).toBeNull();
+    } finally {
+      globalThis.fetch = originalFetch;
+      seedBodyBinary(REAL_BIN);
+    }
   });
 });

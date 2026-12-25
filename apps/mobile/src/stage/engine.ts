@@ -5,6 +5,8 @@
 import {
   BONE,
   BONES,
+  isBodyBinaryLoaded,
+  loadBodyBinary,
   POSE_KEYS,
   POSE_SIZE,
   type Pose,
@@ -242,6 +244,12 @@ export class StageEngine implements Layer {
   private drawn = false;
   /** Who to draw once out of sight. */
   private rehearsal: Person | null = null;
+  /** Warm-up waiting for `assets/stage/body.bin` to finish loading. */
+  private pendingWarm: Person | null = null;
+  private meshLoading = false;
+  private meshFailed = false;
+  private meshRetries = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private size = { width: 390, height: 844 };
   private last = 0;
   private lastDraw = 0;
@@ -281,11 +289,65 @@ export class StageEngine implements Layer {
     this.gl = gl;
     this.renderer = null;
     this.drawn = false;
+    this.pendingWarm = null;
+    this.resetMeshFailure();
     this.wake();
   }
   detach() {
     this.gl = null;
     this.renderer = null;
+    this.pendingWarm = null;
+    this.clearRetryTimer();
+  }
+  whole(): boolean {
+    if (isBodyBinaryLoaded() || this.meshFailed) return true;
+    return this.actors.size === 0 && this.pendingWarm === null;
+  }
+  private clearRetryTimer() {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+  private resetMeshFailure() {
+    this.meshFailed = false;
+    this.meshRetries = 0;
+    this.clearRetryTimer();
+  }
+  private ensureMesh(): boolean {
+    if (isBodyBinaryLoaded()) return true;
+    if (this.meshFailed) return false;
+    if (!this.meshLoading) {
+      this.meshLoading = true;
+      void loadBodyBinary().then(
+        () => {
+          this.meshLoading = false;
+          this.resetMeshFailure();
+          this.last = 0;
+          this.warming = true;
+          this.request();
+        },
+        (error) => {
+          console.warn("[stage] failed to load 3D body mesh:", error);
+          this.meshLoading = false;
+          this.meshFailed = true;
+          this.warming = true;
+          this.request();
+          if (this.meshRetries < 1 && this.gl && this.actors.size > 0) {
+            this.meshRetries++;
+            this.clearRetryTimer();
+            this.retryTimer = setTimeout(() => {
+              this.retryTimer = null;
+              if (!this.gl || this.actors.size === 0 || isBodyBinaryLoaded())
+                return;
+              this.meshFailed = false;
+              this.ensureMesh();
+            }, 1_000);
+          }
+        },
+      );
+    }
+    return false;
   }
   resize(width: number, height: number) {
     if (width < 1 || height < 1) return;
@@ -293,17 +355,30 @@ export class StageEngine implements Layer {
     if (this.scene) this.aim(this.scene, true);
     this.wake();
   }
+  private getRenderer(gl: WebGL2RenderingContext): Renderer | null {
+    if (!isBodyBinaryLoaded()) return null;
+    this.renderer ??= new Renderer(gl);
+    return this.renderer;
+  }
+
   /**
    * Gets ready for the first person ahead of time, for a moment when nothing
    * moves. The next frame takes the slow part to the GPU's thread. Once that's
    * done, `rehearse`. Broken 3D shows when someone is really drawn.
    * False when there's nothing left to do.
    */
-  warm({ figure }: Person): boolean {
+  warm(person: Person): boolean {
     if (!this.gl || this.drawn) return false;
+    if (!isBodyBinaryLoaded()) {
+      this.resetMeshFailure();
+      this.pendingWarm = person;
+      this.ensureMesh();
+      this.warming = true;
+      this.request();
+      return true;
+    }
     try {
-      this.renderer ??= new Renderer(this.gl);
-      this.renderer.prepare(figure);
+      this.getRenderer(this.gl)?.prepare(person.figure);
     } catch {}
     this.warming = true;
     this.request();
@@ -323,6 +398,8 @@ export class StageEngine implements Layer {
     this.scene = null;
     this.actors.clear();
     this.look = "";
+    this.pendingWarm = null;
+    this.clearRetryTimer();
     this.request();
   }
 
@@ -356,6 +433,13 @@ export class StageEngine implements Layer {
         a.leaving = true;
         a.scale.to = 0;
       }
+    if (scene.figures.length > 0) {
+      this.pendingWarm = null;
+      if (!isBodyBinaryLoaded()) {
+        this.resetMeshFailure();
+        this.ensureMesh();
+      }
+    }
     this.aim(scene, first);
     if (first) this.room = null;
     const look = lookOf(scene);
@@ -491,6 +575,7 @@ export class StageEngine implements Layer {
 
   /** Whoever stopped moving while you were away carries on. */
   resume() {
+    this.resetMeshFailure();
     this.wake();
   }
 
@@ -498,6 +583,10 @@ export class StageEngine implements Layer {
     const { warming } = this;
     this.warming = false;
     if (!this.awake || !this.scene) return { draw: warming, again: false };
+    // Hold actor springs and skip empty frames while body.bin is still loading.
+    if (this.actors.size > 0 && !isBodyBinaryLoaded() && !this.meshFailed) {
+      return { draw: false, again: false };
+    }
     const dt =
       this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.25);
     this.last = now;
@@ -737,7 +826,23 @@ export class StageEngine implements Layer {
     const { gl, rehearsal } = this;
     this.rehearsal = null;
     if (!gl) return;
-    if (this.actors.size > 0) return this.draw(gl, [...this.actors.values()]);
+    if (this.actors.size > 0) {
+      if (!this.ensureMesh()) return;
+      return this.draw(gl, [...this.actors.values()]);
+    }
+    if (this.pendingWarm) {
+      if (this.meshFailed) {
+        this.pendingWarm = null;
+        return;
+      }
+      if (!this.ensureMesh()) return;
+      const person = this.pendingWarm;
+      this.pendingWarm = null;
+      try {
+        this.getRenderer(gl)?.prepare(person.figure);
+      } catch {}
+      return;
+    }
     if (!rehearsal || !this.renderer) return;
     // One pixel in a corner, gone with the next frame.
     gl.enable(gl.SCISSOR_TEST);
@@ -752,14 +857,14 @@ export class StageEngine implements Layer {
   }
 
   private draw(gl: WebGL2RenderingContext, actors: readonly Actor[]) {
+    const r = this.getRenderer(gl);
+    if (!r) return;
     this.drawn = true;
     this.camera();
     const placed = actors.map((a) => ({
       a,
       w: this.solve(a),
     }));
-    this.renderer ??= new Renderer(gl);
-    const r = this.renderer;
     const { colors } = this;
     r.begin({
       vp: this.vp,

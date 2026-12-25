@@ -22,5 +22,15 @@ jest.mock("react-native-reanimated", () => ({
 }));
 require("react-native-reanimated");
 
+// Seed the 3D body mesh asset from disk so render tests don't need Android's AssetManager.
+const fs = require("node:fs");
+const path = require("node:path");
+const { seedBodyBinary } = require("./src/stage/body/body-binary");
+seedBodyBinary(
+  new Uint8Array(
+    fs.readFileSync(path.join(__dirname, "assets", "stage", "body.bin")),
+  ),
+);
+
 // Each test brings its own database, and the app keeps the first one it opens.
 beforeEach(() => require("@/data/local-db").forgetLocalDb());

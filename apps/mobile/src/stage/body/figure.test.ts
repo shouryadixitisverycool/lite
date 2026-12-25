@@ -1,11 +1,23 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import { MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { MOVES, type MoveName } from "../moves";
+import { getBodyBinary, seedBodyBinary, unpackVertices } from "./body-binary";
 import { FACE, type Figure, VERTEX_COUNT } from "./figure-data";
 import { anchorsOf, figureMesh, RIGHT, STRIDE } from "./figure-mesh";
 import { HAIR_PARTS } from "./hair-data";
 import { HEADS } from "./heads";
 import { BONES, type Pose, solveRig } from "./skeleton";
+
+seedBodyBinary(
+  new Uint8Array(
+    fs.readFileSync(
+      path.join(__dirname, "..", "..", "..", "assets", "stage", "body.bin"),
+    ),
+  ),
+);
 
 const FIGURES: Figure[] = ["male", "female"];
 const { vertices, indices, shadow } = figureMesh("male");
@@ -149,6 +161,39 @@ describe("the body", () => {
 
   it("has hair for every head", () => {
     expect(Object.keys(HAIR_PARTS).sort()).toEqual([...HEADS].sort());
+  });
+
+  it("unpacks assets/stage/body.bin with valid alignment, lengths, and bit-for-bit identical hashes", () => {
+    const sha = (data: Uint8Array) =>
+      crypto.createHash("sha256").update(data).digest("hex");
+    const bin = getBodyBinary();
+    const unpackedBody = unpackVertices(bin.vertices, STRIDE, 5);
+    const unpackedHair = unpackVertices(bin.hairVertices, 10, 5);
+
+    expect(unpackedBody.byteLength).toBe(VERTEX_COUNT * STRIDE);
+    expect(unpackedBody.byteOffset % 2).toBe(0);
+    expect(bin.change.byteLength).toBe(VERTEX_COUNT * 11);
+    expect(unpackedHair.byteLength % 10).toBe(0);
+    expect(unpackedHair.byteOffset % 2).toBe(0);
+    expect(vertices.byteOffset % 2).toBe(0);
+    expect(indices.byteOffset % 2).toBe(0);
+    expect(shadow.byteOffset % 2).toBe(0);
+
+    expect(sha(unpackedBody)).toBe(
+      "53c479ce476cfcc92a14a648df3022f3b7dc937f44cd5b2007c28b0407dff73f",
+    );
+    expect(sha(bin.change)).toBe(
+      "d52c62b3b15e886ba1088eb3568abe8a142e2d555fa0e6ba15606871f517f32a",
+    );
+    expect(sha(bin.indices)).toBe(
+      "d4c74ef740a05c3f3e724fc35dfc3a9a428c14a575d0095eb982921d47a2c373",
+    );
+    expect(sha(unpackedHair)).toBe(
+      "2d01a2b77972f121142d0209d2f99999e67335fe7689c41af60a44f529ed19b3",
+    );
+    expect(sha(bin.hairIndices)).toBe(
+      "ba391a2723e28b234bd361f5dfda4360b08eec268ebbe222337d7f7d55a9a855",
+    );
   });
 });
 

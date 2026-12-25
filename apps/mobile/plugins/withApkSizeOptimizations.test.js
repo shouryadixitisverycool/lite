@@ -1,9 +1,16 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import appConfig from "../app.json";
 import withApkSizeOptimizations from "./withApkSizeOptimizations.js";
 
-const { applyAppBuildGradle, applyGradleProperties, KEEP_XML } =
-  withApkSizeOptimizations;
+const {
+  applyAppBuildGradle,
+  applyGradleProperties,
+  copyStageMeshAsset,
+  KEEP_XML,
+} = withApkSizeOptimizations;
 
 const SAMPLE_BUILD_GRADLE = `
 android {
@@ -59,5 +66,33 @@ describe("withApkSizeOptimizations", () => {
     expect(KEEP_XML).toContain("@drawable/splashscreen_logo");
     expect(KEEP_XML).toContain("@drawable/assets_*");
     expect(KEEP_XML).toContain("@string/push_*");
+  });
+
+  it("copies assets/stage/body.bin into android assets directory", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lite-mesh-plugin-"));
+    try {
+      const projectRoot = path.join(tmp, "mobile");
+      const platformRoot = path.join(tmp, "android");
+      const srcDir = path.join(projectRoot, "assets", "stage");
+      fs.mkdirSync(srcDir, { recursive: true });
+      fs.writeFileSync(path.join(srcDir, "body.bin"), Buffer.from("LBM1test"));
+
+      copyStageMeshAsset(projectRoot, platformRoot);
+
+      const copied = fs.readFileSync(
+        path.join(
+          platformRoot,
+          "app",
+          "src",
+          "main",
+          "assets",
+          "stage",
+          "body.bin",
+        ),
+      );
+      expect(copied.toString("utf8")).toBe("LBM1test");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
