@@ -42,6 +42,7 @@
       "./plugins/withReleaseSigning",
       "./plugins/withGlKeepRules",
       "./plugins/withApkSizeOptimizations",
+      "./plugins/withGradleBuildDefaults",
       [
         "expo-font",
         {
