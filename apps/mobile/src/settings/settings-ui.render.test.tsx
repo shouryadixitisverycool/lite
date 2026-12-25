@@ -1162,6 +1162,43 @@ describe("settings and Hevy import", () => {
       ).toBeTruthy();
     });
 
+    it("asks once whether weight on assisted exercises was help", async () => {
+      await open("/settings/import-hevy");
+      await waitFor(() =>
+        expect(
+          sql("SELECT id FROM workouts WHERE id = ?", LITE_WORKOUT),
+        ).toHaveLength(1),
+      );
+      mockPicked = {
+        canceled: false,
+        name: "workouts.csv",
+        text: [
+          HEVY_CSV,
+          row("Pull", "2024-02-11 07:00", "Pull Up (Assisted)", 0, 20, 8),
+          row("Pull", "2024-07-02 07:00", "Chin Up (Assisted)", 0, 10, 5),
+        ].join("\n"),
+      };
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Choose CSV file" }),
+      );
+      expect(
+        await screen.findByLabelText("Pull Up (Assisted), 20 kg × 8"),
+      ).toBeTruthy();
+      // It's only in a workout this import skips.
+      expect(screen.queryByLabelText(/^Chin Up/)).toBeNull();
+
+      const go = () =>
+        screen.getByRole("button", { name: "Will import 3 workouts" });
+      expect(go().props.accessibilityState.disabled).toBe(true);
+      expect(screen.queryByRole("radio", { name: "Just you" })).toBeNull();
+      await fireEvent.press(screen.getByRole("radio", { name: "Help" }));
+      await fireEvent.press(go());
+      expect(await screen.findByText("Imported 3 workouts")).toBeTruthy();
+      expect(
+        sql("SELECT weight_g FROM sets WHERE weight_g IN (20000, -20000)"),
+      ).toEqual([{ weight_g: -20000 }]);
+    });
+
     it("moves on by itself when the first sync lands", async () => {
       net.server.failPulls = true;
       await open("/settings/import-hevy");

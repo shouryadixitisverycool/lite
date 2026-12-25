@@ -362,6 +362,30 @@ describe("groupHevyRows", () => {
     });
   });
 
+  it("reads help from the word assisted in a title", async () => {
+    const t = (exercise_title: string, o: Partial<HevyCsvRow> = {}) =>
+      hevyRow({ exercise_title, ...o });
+    const { kindByExerciseTitle } = await groupHevyRows(
+      [
+        t("Pull Up (Assisted)"),
+        t("Assisted Dip", { weight_kg: "" }),
+        t("Unassisted Dip"),
+        t("Assisted Stretch", {
+          weight_kg: "",
+          reps: "",
+          duration_seconds: "30",
+        }),
+      ],
+      UTC,
+    );
+    expect(Object.fromEntries(kindByExerciseTitle)).toEqual({
+      "Pull Up (Assisted)": "assistedBodyweight",
+      "Assisted Dip": "assistedBodyweight",
+      "Unassisted Dip": "weightReps",
+      "Assisted Stretch": "duration",
+    });
+  });
+
   it("takes the custom kind from the oldest workout, whatever the row order", async () => {
     const t = (start_time: string, o: Partial<HevyCsvRow>) =>
       hevyRow({

@@ -9,8 +9,9 @@ import {
 } from "@lite/core";
 import { useCallback, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
+import { closeOldHelp } from "@/exercises/old-help-offer";
 import { useMounted } from "./hooks";
-import { csvErrorMessage, deviceTimeZone } from "./logic";
+import { csvErrorMessage, deviceTimeZone, helpToAsk } from "./logic";
 
 export interface CsvFile {
   name: string;
@@ -96,7 +97,10 @@ export function useHevyImport() {
   );
 
   const run = useCallback(
-    async (includeAfterFirstLiteWorkout: boolean) => {
+    async (
+      includeAfterFirstLiteWorkout: boolean,
+      addedWasHelp: boolean | null,
+    ) => {
       if (busy.current || step.kind !== "preview") return;
       busy.current = true;
       const { prepared, file } = step;
@@ -116,6 +120,7 @@ export function useHevyImport() {
       try {
         const result = await prepared.run({
           includeAfterFirstLiteWorkout,
+          addedWasHelp: addedWasHelp ?? false,
           onProgress: (progress) => {
             if (mounted.current) setStep({ kind: "running", progress });
           },
@@ -123,6 +128,13 @@ export function useHevyImport() {
           onChunkCommitted: () => app.sync.trigger("local_write"),
         });
         app.sync.trigger("local_write");
+        // You've answered for these, so their own pages don't ask again.
+        if (addedWasHelp !== null)
+          await Promise.all(
+            helpToAsk(prepared.maybeHelp, includeAfterFirstLiteWorkout).map(
+              (e) => closeOldHelp(app.ownerId, e.exerciseId).catch(() => {}),
+            ),
+          );
         if (mounted.current) setStep({ kind: "done", result });
       } catch (e) {
         app.sync.trigger("local_write");

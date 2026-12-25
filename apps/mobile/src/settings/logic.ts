@@ -2,6 +2,7 @@ import type {
   HevyCsvFormatError,
   HevyImportCounts,
   HevyImportProgress,
+  HevyMaybeHelp,
   SyncBlockState,
   SyncDiagnostics,
   SyncEngineState,
@@ -213,6 +214,16 @@ export function importCount(
   return includeAfterFirstLiteWorkout
     ? counts.toImportIncludingAfterFirstLiteWorkout
     : counts.toImport;
+}
+
+/** The exercises to ask about: added weight that this import writes and that could be help. */
+export function helpToAsk(
+  maybeHelp: readonly HevyMaybeHelp[],
+  includeAfterFirstLiteWorkout: boolean,
+): readonly HevyMaybeHelp[] {
+  return maybeHelp.filter(
+    (e) => includeAfterFirstLiteWorkout || !e.onlyAfterFirstLiteWorkout,
+  );
 }
 
 /** The running import's headline. */

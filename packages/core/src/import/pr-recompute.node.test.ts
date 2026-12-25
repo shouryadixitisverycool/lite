@@ -5,7 +5,9 @@ import {
   createNodeSqliteDriver,
   createSqliteHevyPrRecompute,
   createSqlitePrDetector,
+  customExerciseIdFor,
   EVEN_SET,
+  type ExerciseKind,
   getLibraryExercise,
   HevyCsvFormatError,
   HevyImportNotReadyError,
@@ -210,6 +212,136 @@ describe("SQLite Hevy CSV import & PR recompute", () => {
 
     store.stopCheckpoints();
     raw.close();
+  });
+
+  describe("added weight on assisted exercises", () => {
+    const line = (day: string, exercise: string, kg: number, reps: number) =>
+      `Pull,${day} 09:00:00,${day} 10:00:00,,${exercise},,,0,normal,${kg},${reps},,,`;
+    const CSV = makeCsv([
+      line("2024-06-01", "Pull Up (Assisted)", 30, 8),
+      line("2024-06-08", "Pull Up (Assisted)", 20, 8),
+      line("2024-06-15", "Pull Up (Assisted)", 25, 8),
+      line("2024-06-02", "Pull Up (Band)", 15, 6),
+      line("2024-06-03", "Bench Press (Barbell)", 60, 5),
+      line("2025-02-01", "Chin Up (Assisted)", 10, 5),
+    ]);
+
+    async function open(existingKind?: ExerciseKind) {
+      const raw = new DatabaseSync(":memory:");
+      const db = createNodeSqliteDriver(raw);
+      const store = await SqliteSyncStore.open(db);
+      let seq = 0;
+      const generateId = (): Uuid =>
+        `0193c8a1-0000-7000-8000-${String(++seq).padStart(12, "0")}`;
+      const writer = createLocalWriter({ ownerId: SAM, generateId });
+      const custom = customExerciseIdFor(SAM, "Pull Up (Assisted)");
+      await store.transaction(async (tx) => {
+        await tx.setMetadata({ firstSyncDone: true });
+        await writer.createWorkout(tx, generateId(), {
+          title: "First in lite",
+          startedAt: "2025-01-01T10:00:00.000Z",
+          finishedAt: "2025-01-01T11:00:00.000Z",
+        });
+        if (existingKind)
+          await writer.createCustomExercise(tx, custom, {
+            name: "Pull Up (Assisted)",
+            kind: existingKind,
+          });
+      });
+      const preview = async () => {
+        const r = await previewHevyCsvImport(CSV, {
+          db,
+          store,
+          userId: SAM,
+          timeZone: "UTC",
+          yieldToUi: async () => {},
+        });
+        if (!r.ok) throw r.error;
+        return r.prepared;
+      };
+      const sets = () =>
+        db.all<{ weight_g: number; pr_kinds_json: string }>(
+          `SELECT s.weight_g, s.pr_kinds_json FROM sets s
+           JOIN workouts w ON w.id = s.workout_id ORDER BY w.started_at_ms`,
+        );
+      const close = () => {
+        store.stopCheckpoints();
+        raw.close();
+      };
+      return { store, writer, preview, sets, close };
+    }
+
+    it("names each exercise once, with its newest set", async () => {
+      const { preview, close } = await open();
+      const { maybeHelp } = await preview();
+      expect(
+        maybeHelp.map(({ exerciseId: _, ...exercise }) => exercise),
+      ).toEqual([
+        {
+          title: "Chin Up (Assisted)",
+          weightG: 10_000,
+          reps: 5,
+          onlyAfterFirstLiteWorkout: true,
+        },
+        {
+          title: "Pull Up (Assisted)",
+          weightG: 25_000,
+          reps: 8,
+          onlyAfterFirstLiteWorkout: false,
+        },
+        {
+          title: "Pull Up (Band)",
+          weightG: 15_000,
+          reps: 6,
+          onlyAfterFirstLiteWorkout: false,
+        },
+      ]);
+      close();
+    });
+
+    it("stores help below 0, so only less help is a record", async () => {
+      const { store, writer, preview, sets, close } = await open();
+      await (await preview()).run({ addedWasHelp: true });
+      expect(
+        (await sets()).map((s) => [s.weight_g, JSON.parse(s.pr_kinds_json)]),
+      ).toEqual([
+        [-30_000, []],
+        [-15_000, []],
+        [60_000, []],
+        [-20_000, ["weight"]],
+        [-25_000, []],
+      ]);
+      expect(
+        await store.transaction((tx) => recomputeAllPrs(tx, writer, SAM)),
+      ).toBe(0);
+      // Those workouts are here now, so there's nothing left to ask.
+      expect((await preview()).maybeHelp.map((e) => e.title)).toEqual([
+        "Chin Up (Assisted)",
+      ]);
+      close();
+    });
+
+    it("keeps the file's weights without that answer", async () => {
+      const { preview, sets, close } = await open();
+      await (await preview()).run();
+      expect((await sets()).map((s) => s.weight_g)).toEqual([
+        30_000, 15_000, 60_000, 20_000, 25_000,
+      ]);
+      close();
+    });
+
+    it("leaves an exercise that an older app imported as weight and reps", async () => {
+      const { preview, sets, close } = await open("weightReps");
+      const prepared = await preview();
+      expect(prepared.maybeHelp.map((e) => e.title)).not.toContain(
+        "Pull Up (Assisted)",
+      );
+      await prepared.run({ addedWasHelp: true });
+      expect((await sets()).map((s) => s.weight_g)).toEqual([
+        30_000, -15_000, 60_000, 20_000, 25_000,
+      ]);
+      close();
+    });
   });
 
   it("grants PRs to an app workout that previously had no baseline when older lighter Hevy history is imported", async () => {
