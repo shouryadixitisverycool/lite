@@ -129,3 +129,18 @@ export function kindFromRow(row: HevyCsvRow): ExerciseKind | null {
   if (duration) return "duration";
   return null;
 }
+
+/**
+ * The kind of the custom exercise for a raw title. Hevy's own assisted
+ * exercises say so in the name, like "Pull Up (Assisted)", so their weight can
+ * be help. Read from the title, so every export agrees.
+ */
+export function customKindFor(
+  rawExerciseTitle: string,
+  fromRows: ExerciseKind,
+): ExerciseKind {
+  const reps = fromRows === "weightReps" || fromRows === "repsOnly";
+  return reps && /(?<!\bnon[- ])\bassisted\b/i.test(rawExerciseTitle)
+    ? "assistedBodyweight"
+    : fromRows;
+}
