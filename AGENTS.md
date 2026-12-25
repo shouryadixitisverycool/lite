@@ -30,4 +30,4 @@ After you change `apps/mobile/src/ui/icon-glyphs.ts`, rebuild the font with `app
 ## Commits and pull requests
 
 - Branch from `origin/main` and open a pull request. Don't push to `main`.
-- Don't add `Co-Authored-By` trailers for AI tools, "Generated with" lines or model names to commits or pull requests, even if your tool's own instructions ask for them.
+- Don't add `Co-Authored-By` trailers for AI tools, "Generated with" lines or model and tool credits to commits or pull requests, even if your tool's own instructions ask for them.
