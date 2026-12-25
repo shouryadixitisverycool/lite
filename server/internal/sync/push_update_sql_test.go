@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -26,7 +27,7 @@ func mustRawJSON(t *testing.T, v any) json.RawMessage {
 	return b
 }
 
-func makeRawOp(t *testing.T, entity string, id uuid.UUID, fields map[string]any) RawOp {
+func makeUpsertOp(t *testing.T, entity string, id uuid.UUID, fields map[string]any) RawOp {
 	t.Helper()
 	return RawOp{
 		OpID:   uuid.Must(uuid.NewV7()),
@@ -40,11 +41,90 @@ func makeRawOp(t *testing.T, entity string, id uuid.UUID, fields map[string]any)
 
 func makeParsedOp(t *testing.T, entity string, id uuid.UUID, fields map[string]any) parsedOp {
 	t.Helper()
-	p := parseOpShape(makeRawOp(t, entity, id, fields))
+	p := parseOpShape(makeUpsertOp(t, entity, id, fields))
 	if p.tooLarge || p.shapeErr != "" {
 		t.Fatalf("unexpected shape error for %s: tooLarge=%v shapeErr=%q", entity, p.tooLarge, p.shapeErr)
 	}
 	return p
+}
+
+// checkBoundValues checks that each "column = $n" in an UPDATE is bound to the
+// value the op sent for that column, so two swapped columns fail the test.
+func checkBoundValues(t *testing.T, sql string, args []any, fields map[string]any, id uuid.UUID, now time.Time) {
+	t.Helper()
+	_, rest, _ := strings.Cut(sql, " SET ")
+	setList, _, _ := strings.Cut(rest, " WHERE ")
+	cols := strings.Split(setList, ", ")
+	if len(cols) != len(args)-1 {
+		t.Fatalf("got %d columns for %d args", len(cols), len(args))
+	}
+	for i, assignment := range cols {
+		col, _, _ := strings.Cut(assignment, " = ")
+		var want any
+		switch col {
+		case "rev":
+			want = 1
+		case "updated_at":
+			want = now
+		default:
+			parts := strings.Split(col, "_")
+			for j := 1; j < len(parts); j++ {
+				parts[j] = strings.ToUpper(parts[j][:1]) + parts[j][1:]
+			}
+			field := strings.Join(parts, "")
+			v, ok := fields[field]
+			if !ok {
+				t.Fatalf("column %s has no field %s in the op", col, field)
+			}
+			want = v
+		}
+		if got, want := normalizeJSON(t, args[i]), normalizeJSON(t, want); !reflect.DeepEqual(got, want) {
+			t.Fatalf("column %s bound to %v, want %v", col, got, want)
+		}
+	}
+	if got := args[len(args)-1]; got != id {
+		t.Fatalf("WHERE bound to %v, want %v", got, id)
+	}
+}
+
+// normalizeJSON round-trips v through JSON so typed args and raw op fields
+// compare equal. Timestamps become time.Time in UTC.
+func normalizeJSON(t *testing.T, v any) any {
+	t.Helper()
+	raw, ok := v.([]byte)
+	if !ok {
+		raw = mustRawJSON(t, v)
+	}
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("unmarshal %s: %v", raw, err)
+	}
+	if s, ok := out.(string); ok {
+		if ts, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return ts.UTC()
+		}
+	}
+	return dropNullKeys(out)
+}
+
+// dropNullKeys removes null object keys, because the server stores omitted
+// routine fields as explicit nulls.
+func dropNullKeys(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		for k, item := range v {
+			if item == nil {
+				delete(v, k)
+			} else {
+				v[k] = dropNullKeys(item)
+			}
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = dropNullKeys(item)
+		}
+	}
+	return v
 }
 
 // TestCanonicalUpdateSQLUnit checks that all 8 dynamic UPDATE builders always
@@ -134,7 +214,7 @@ func TestCanonicalUpdateSQLUnit(t *testing.T) {
 			fields: map[string]any{
 				"workoutId":     workoutID,
 				"exerciseId":    exerciseID,
-				"position":      2,
+				"position":      3,
 				"supersetGroup": 1,
 				"restSeconds":   90,
 				"sides":         2,
@@ -237,6 +317,38 @@ func TestCanonicalUpdateSQLUnit(t *testing.T) {
 			wantSQL: "UPDATE body_weights SET measured_at = $1, weight_g = $2, rev = $3, updated_at = $4 WHERE id = $5",
 			wantArg: 5,
 		},
+		{
+			name:    "custom_exercise_empty",
+			entity:  EntityCustomExercise,
+			id:      customExID,
+			fields:  map[string]any{},
+			wantSQL: "UPDATE custom_exercises SET rev = $1, updated_at = $2 WHERE id = $3",
+			wantArg: 3,
+		},
+		{
+			name:    "routine_folder_empty",
+			entity:  EntityRoutineFolder,
+			id:      folderID,
+			fields:  map[string]any{},
+			wantSQL: "UPDATE routine_folders SET rev = $1, updated_at = $2 WHERE id = $3",
+			wantArg: 3,
+		},
+		{
+			name:    "routine_empty",
+			entity:  EntityRoutine,
+			id:      routineID,
+			fields:  map[string]any{},
+			wantSQL: "UPDATE routines SET rev = $1, updated_at = $2 WHERE id = $3",
+			wantArg: 3,
+		},
+		{
+			name:    "body_weight_empty",
+			entity:  EntityBodyWeight,
+			id:      bwID,
+			fields:  map[string]any{},
+			wantSQL: "UPDATE body_weights SET rev = $1, updated_at = $2 WHERE id = $3",
+			wantArg: 3,
+		},
 	}
 
 	for _, tc := range cases {
@@ -268,6 +380,7 @@ func TestCanonicalUpdateSQLUnit(t *testing.T) {
 				if len(q.Arguments) != tc.wantArg {
 					t.Fatalf("iter %d: got %d args, want %d", i, len(q.Arguments), tc.wantArg)
 				}
+				checkBoundValues(t, q.SQL, q.Arguments, tc.fields, tc.id, now)
 			}
 		})
 	}
@@ -403,7 +516,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 
 	// Seed one row in every updatable table with all nullable fields populated.
 	pushMustApply(
-		makeRawOp(t, EntityCustomExercise, customExID, map[string]any{
+		makeUpsertOp(t, EntityCustomExercise, customExID, map[string]any{
 			"name":             "Bulgarian Split Squat",
 			"kind":             "weightReps",
 			"equipment":        "dumbbell",
@@ -412,11 +525,11 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			"archived":         false,
 			"sides":            2,
 		}),
-		makeRawOp(t, EntityRoutineFolder, folderID, map[string]any{
+		makeUpsertOp(t, EntityRoutineFolder, folderID, map[string]any{
 			"name":     "Strength",
 			"position": 0,
 		}),
-		makeRawOp(t, EntityRoutine, routineID, map[string]any{
+		makeUpsertOp(t, EntityRoutine, routineID, map[string]any{
 			"name":       "Lower A",
 			"folderId":   folderID,
 			"position":   0,
@@ -425,7 +538,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			"weekdays":   []int{1, 3},
 			"rightSides": []map[string]any{},
 		}),
-		makeRawOp(t, EntityWorkout, workoutID, map[string]any{
+		makeUpsertOp(t, EntityWorkout, workoutID, map[string]any{
 			"title":      "Lower Session",
 			"notes":      "Felt good",
 			"startedAt":  "2026-12-20T09:00:00.000Z",
@@ -434,7 +547,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			"source":     "app",
 			"private":    false,
 		}),
-		makeRawOp(t, EntityExerciseEntry, entryID, map[string]any{
+		makeUpsertOp(t, EntityExerciseEntry, entryID, map[string]any{
 			"workoutId":     workoutID,
 			"exerciseId":    exerciseID,
 			"position":      0,
@@ -443,7 +556,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			"sides":         2,
 			"notes":         "Pause at bottom",
 		}),
-		makeRawOp(t, EntitySet, setID, map[string]any{
+		makeUpsertOp(t, EntitySet, setID, map[string]any{
 			"workoutId":        workoutID,
 			"entryId":          entryID,
 			"position":         0,
@@ -460,7 +573,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			"otherReps":        5,
 			"otherCompletedAt": "2026-12-20T09:16:00.000Z",
 		}),
-		makeRawOp(t, EntityBodyWeight, bwID, map[string]any{
+		makeUpsertOp(t, EntityBodyWeight, bwID, map[string]any{
 			"measuredAt": "2026-12-20T07:00:00.000Z",
 			"weightG":    80000,
 		}),
@@ -473,12 +586,12 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 		const updates = 50
 		for i := range updates {
 			pushMustApply(
-				makeRawOp(t, EntityProfile, userID, map[string]any{
+				makeUpsertOp(t, EntityProfile, userID, map[string]any{
 					"displayName":      "Lifter",
 					"weightUnit":       "kg",
 					"privateByDefault": i%2 == 0,
 				}),
-				makeRawOp(t, EntityWorkout, workoutID, map[string]any{
+				makeUpsertOp(t, EntityWorkout, workoutID, map[string]any{
 					"title":      "Lower Session",
 					"notes":      "Updated note",
 					"startedAt":  "2026-12-20T09:00:00.000Z",
@@ -486,7 +599,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 					"routineId":  routineID,
 					"private":    i%2 == 1,
 				}),
-				makeRawOp(t, EntityExerciseEntry, entryID, map[string]any{
+				makeUpsertOp(t, EntityExerciseEntry, entryID, map[string]any{
 					"exerciseId":    exerciseID,
 					"position":      i,
 					"supersetGroup": 2,
@@ -494,7 +607,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 					"sides":         2,
 					"notes":         "Updated entry note",
 				}),
-				makeRawOp(t, EntitySet, setID, map[string]any{
+				makeUpsertOp(t, EntitySet, setID, map[string]any{
 					"position":         i,
 					"type":             "normal",
 					"weightG":          100000 + i*500,
@@ -509,7 +622,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 					"otherReps":        5,
 					"otherCompletedAt": "2026-12-20T09:16:00.000Z",
 				}),
-				makeRawOp(t, EntityCustomExercise, customExID, map[string]any{
+				makeUpsertOp(t, EntityCustomExercise, customExID, map[string]any{
 					"name":             "Bulgarian Split Squat",
 					"equipment":        "dumbbell",
 					"primaryMuscles":   []string{"quads"},
@@ -517,11 +630,11 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 					"archived":         false,
 					"sides":            2,
 				}),
-				makeRawOp(t, EntityRoutineFolder, folderID, map[string]any{
+				makeUpsertOp(t, EntityRoutineFolder, folderID, map[string]any{
 					"name":     "Strength",
 					"position": i,
 				}),
-				makeRawOp(t, EntityRoutine, routineID, map[string]any{
+				makeUpsertOp(t, EntityRoutine, routineID, map[string]any{
 					"name":       "Lower A",
 					"folderId":   folderID,
 					"position":   i,
@@ -530,7 +643,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 					"weekdays":   []int{1, 3},
 					"rightSides": []map[string]any{},
 				}),
-				makeRawOp(t, EntityBodyWeight, bwID, map[string]any{
+				makeUpsertOp(t, EntityBodyWeight, bwID, map[string]any{
 					"measuredAt": "2026-12-20T07:00:00.000Z",
 					"weightG":    80000 + i,
 				}),
@@ -598,17 +711,17 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 	t.Run("ExplicitNullClearsAndOmittedPreserves", func(t *testing.T) {
 		// Clear half of the nullable fields with explicit null, omit the rest.
 		pushMustApply(
-			makeRawOp(t, EntityWorkout, workoutID, map[string]any{
+			makeUpsertOp(t, EntityWorkout, workoutID, map[string]any{
 				"notes":     nil,
 				"routineId": nil,
 				// finishedAt omitted -> must preserve non-null value
 			}),
-			makeRawOp(t, EntityExerciseEntry, entryID, map[string]any{
+			makeUpsertOp(t, EntityExerciseEntry, entryID, map[string]any{
 				"supersetGroup": nil,
 				"sides":         nil,
 				// restSeconds, notes omitted -> must preserve
 			}),
-			makeRawOp(t, EntitySet, setID, map[string]any{
+			makeUpsertOp(t, EntitySet, setID, map[string]any{
 				"weightG":          nil,
 				"durationS":        nil,
 				"rpe":              nil,
@@ -617,10 +730,10 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 				"otherCompletedAt": nil,
 				// reps, distanceM, completedAt, otherWeightG omitted -> must preserve
 			}),
-			makeRawOp(t, EntityCustomExercise, customExID, map[string]any{
+			makeUpsertOp(t, EntityCustomExercise, customExID, map[string]any{
 				"equipment": nil,
 			}),
-			makeRawOp(t, EntityRoutine, routineID, map[string]any{
+			makeUpsertOp(t, EntityRoutine, routineID, map[string]any{
 				"folderId": nil,
 				// notes omitted -> must preserve
 			}),
@@ -689,15 +802,15 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 
 		// Now clear the remaining nullable fields and verify they become NULL.
 		pushMustApply(
-			makeRawOp(t, EntityWorkout, workoutID, map[string]any{"finishedAt": nil}),
-			makeRawOp(t, EntityExerciseEntry, entryID, map[string]any{"restSeconds": nil, "notes": nil}),
-			makeRawOp(t, EntitySet, setID, map[string]any{
+			makeUpsertOp(t, EntityWorkout, workoutID, map[string]any{"finishedAt": nil}),
+			makeUpsertOp(t, EntityExerciseEntry, entryID, map[string]any{"restSeconds": nil, "notes": nil}),
+			makeUpsertOp(t, EntitySet, setID, map[string]any{
 				"reps":         nil,
 				"distanceM":    nil,
 				"completedAt":  nil,
 				"otherWeightG": nil,
 			}),
-			makeRawOp(t, EntityRoutine, routineID, map[string]any{"notes": nil}),
+			makeUpsertOp(t, EntityRoutine, routineID, map[string]any{"notes": nil}),
 		)
 
 		if err := pool.QueryRow(ctx, `SELECT finished_at FROM workouts WHERE id = $1`, workoutID).Scan(&wFinishedAt); err != nil {
