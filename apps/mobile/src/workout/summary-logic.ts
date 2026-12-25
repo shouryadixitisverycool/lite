@@ -4,8 +4,10 @@ import {
   emptyExercisePrBests,
   formatWeight,
   gramsToUnit,
+  lastLoggedAt,
   mergeMetricsIntoBest,
   type PrKind,
+  type RepsRecord,
   repsRecord,
   type Sides,
   setPrMetrics,
@@ -86,6 +88,34 @@ export function bestsOf(
   return best;
 }
 
+/**
+ * The reps record an assisted exercise's sets earned, from the one with the least help. The set
+ * it beat can be from the same workout, so this goes through them in the order they were logged.
+ */
+export function earnedReps(
+  sets: readonly (Parameters<typeof setPrMetrics>[0] & {
+    prKinds: readonly string[];
+  })[],
+  before: ExercisePrBests,
+): RepsRecord | null {
+  const best = { ...before };
+  const at = (set: (typeof sets)[number]) =>
+    Date.parse(lastLoggedAt(set) ?? "");
+  const earned: RepsRecord[] = [];
+  for (const set of [...sets].sort((a, b) => at(a) - at(b))) {
+    const metrics = setPrMetrics(set, 1, true);
+    const record = set.prKinds.includes("reps")
+      ? repsRecord(metrics, best)
+      : null;
+    if (record) earned.push(record);
+    mergeMetricsIntoBest(best, metrics);
+  }
+  const least = Math.max(...earned.map((r) => r.weightG));
+  // Several with the same help are one row, from the first one's old best to the last one's reps.
+  const [first, ...more] = earned.filter((r) => r.weightG === least);
+  return first ? { ...first, reps: more.at(-1)?.reps ?? first.reps } : null;
+}
+
 export interface RecordRow {
   kind: PrKind;
   label: string;
@@ -98,13 +128,15 @@ export interface RecordRow {
 /**
  * One before/after row per record kind the workout's sets set (spec call 19).
  * Volume uses the measure core's detector compared, or a split set after an even
- * one on a x1 exercise would show twice the gain.
+ * one on a x1 exercise would show twice the gain. `earned` is an assisted
+ * exercise's `earnedReps`.
  */
 export function recordRows(
   kinds: readonly string[],
   before: ExercisePrBests,
   after: ExercisePrBests,
   unit: WeightUnit,
+  earned: RepsRecord | null = null,
 ): RecordRow[] {
   const show = (kind: PrKind, v: number | null): string | null => {
     if (v === null) return null;
@@ -134,13 +166,15 @@ export function recordRows(
         unit: now === 0 ? "" : both ? `${unit} help` : unit,
       };
     }
-    const record = kind === "reps" ? repsRecord(after, before) : null;
-    if (!record || record.weightG === 0) return null;
+    if (kind !== "reps" || !earned) return null;
     return {
       kind,
-      label: `Reps, ${formatWeight(record.weightG, unit)}`,
-      before: String(record.before),
-      after: String(record.reps),
+      label:
+        earned.weightG < 0
+          ? `Reps, ${formatWeight(earned.weightG, unit)}`
+          : "Reps",
+      before: String(earned.before),
+      after: String(earned.reps),
       unit: "reps",
     };
   };
@@ -151,6 +185,8 @@ export function recordRows(
     if (!kinds.includes(kind)) return [];
     const row = helpRow(kind);
     if (row) return [row];
+    // An old mark with no gain behind it.
+    if (kind === "reps" && (after.reps ?? 0) <= (before.reps ?? 0)) return [];
     const now = show(kind, bestFor(after, kind));
     if (now === null) return [];
     return [

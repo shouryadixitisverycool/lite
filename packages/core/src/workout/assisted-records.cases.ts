@@ -128,6 +128,13 @@ export const ASSISTED_RECORD_CASES: readonly RecordCase[] = [
       [{ lift: [-30, 13], right: [-10, 13], records: ["weight", "reps"] }],
     ],
   },
+  {
+    name: "the best reps with some help come from either side of any set",
+    workouts: [
+      [set(-20, 10), { lift: [-30, 6], right: [-20, 8], records: [] }],
+      [set(-30, 5), set(-20, 9)],
+    ],
+  },
 ];
 
 /** Exercises that aren't assisted keep the rules they had, whatever the sign. */

@@ -92,8 +92,19 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   const styles = useStyles();
   const columns = setFields(kind);
   const assisted = isAssisted(kind);
-  // Weights set to "added" before there's a number to go by.
+  // Weights that are "added" while there's no number to go by.
   const [added, setAdded] = useState(NO_IDS);
+  /** Notes which weights are added and which are help, so clearing one keeps it. */
+  const noted = () => {
+    const ids = new Set(added);
+    for (const s of exercise.sets)
+      for (const column of ["weight", "rightWeight"] as const) {
+        const id = `${s.key} ${column}`;
+        if (plannedHelp(s[column], !added.has(id))) ids.delete(id);
+        else ids.add(id);
+      }
+    return ids;
+  };
   const labels = setLabels(exercise.sets.map((s) => s.type));
   const changeSets = (sets: DraftSet[]) => onChange({ ...exercise, sets });
   const full = exercise.sets.length >= MAX_ROUTINE_SETS_PER_EXERCISE;
@@ -301,13 +312,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                                 ? plannedText(text, false)
                                 : text
                             }
-                            onChangeText={(typed) =>
-                              change(
-                                assisted && weight
-                                  ? plannedText(typed, help)
-                                  : typed,
-                              )
-                            }
+                            onChangeText={(typed) => {
+                              if (!assisted || !weight) return change(typed);
+                              setAdded(noted());
+                              change(plannedText(typed, help));
+                            }}
                             keyboardType={weight ? "decimal-pad" : "number-pad"}
                             maxLength={weight ? 8 : 4}
                             accessibilityLabel={
@@ -332,7 +341,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                                 of={which}
                                 onFlip={() => {
                                   Haptic.tick();
-                                  const ids = new Set(added);
+                                  const ids = noted();
                                   if (help) ids.add(id);
                                   else ids.delete(id);
                                   setAdded(ids);

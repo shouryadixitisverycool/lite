@@ -2943,7 +2943,12 @@ function Deck(props: {
         : String(value);
 
   const typing = pad !== null && !pad.fresh && field === "weight";
-  const helps = help?.on === true && (typing || shownWeight !== 0);
+  const helps =
+    help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;
+  const spokenWeight =
+    helps && (typing || shownWeight !== null)
+      ? spokenSize(shown("weight", shownWeight), unit, true)
+      : `${shown("weight", shownWeight)} ${unit}`;
   // With both always editable, a number stands out only while you type it.
   const selected = direct && !pad ? null : field;
   const opener = (
@@ -3005,7 +3010,7 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("weight")}
           accessibilityRole="button"
-          accessibilityLabel={`${ofSide}Weight ${helps ? spokenSize(shown("weight", shownWeight), unit, true) : `${shown("weight", shownWeight)} ${unit}`}`}
+          accessibilityLabel={`${ofSide}Weight ${spokenWeight}`}
           accessibilityHint={
             direct || field === "weight"
               ? "Opens the number pad"
@@ -3112,6 +3117,7 @@ function Deck(props: {
               key={stepper}
               valueGrams={help ? Math.abs(storedG ?? 0) : (storedG ?? 0)}
               equipment={props.equipment}
+              help={help?.on === true}
               unit={unit}
               lastTimeGrams={
                 help

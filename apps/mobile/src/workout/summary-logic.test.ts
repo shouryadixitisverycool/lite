@@ -5,6 +5,7 @@ import {
   clockTime,
   dialCentre,
   dialLaps,
+  earnedReps,
   minutesBetween,
   recordRows,
   thousands,
@@ -167,5 +168,72 @@ describe("records", () => {
         unit: "",
       },
     ]);
+  });
+
+  // Kilos and reps in the order they were logged, with help below 0. "reps" marks a reps record.
+  type Logged = [kg: number, reps: number, record?: "reps"];
+  const repsRow = (earlier: Logged[], today: Logged[]) => {
+    const logged = (sets: Logged[]) =>
+      sets.map(([kg, reps, record], i) => ({
+        ...lift(kg * 1000, reps),
+        completedAt: `2026-12-20T09:0${i}:00.000Z`,
+        prKinds: record ? [record] : [],
+      }));
+    const before = bestsOf(logged(earlier), 1, true);
+    // The list on the screen isn't always in the order they were logged.
+    const sets = logged(today).reverse();
+    return recordRows(
+      ["reps"],
+      before,
+      bestsOf(sets, 1, true),
+      "kg",
+      earnedReps(sets, before),
+    ).map((r) => [r.label, r.before, r.after]);
+  };
+
+  it("names the help of a reps record, and the old best before today", () => {
+    expect(
+      repsRow(
+        [[-20, 8]],
+        [
+          [-20, 9, "reps"],
+          [-20, 10, "reps"],
+        ],
+      ),
+    ).toEqual([["Reps, 20 kg\u00a0help", "8", "10"]]);
+  });
+
+  it("shows a reps record that beat a set from the same workout", () => {
+    expect(
+      repsRow(
+        [[-20, 8]],
+        [
+          [-30, 12],
+          [-30, 13, "reps"],
+        ],
+      ),
+    ).toEqual([["Reps, 30 kg\u00a0help", "12", "13"]]);
+    expect(
+      repsRow(
+        [],
+        [
+          [-20, 8],
+          [-20, 9, "reps"],
+        ],
+      ),
+    ).toEqual([["Reps, 20 kg\u00a0help", "8", "9"]]);
+  });
+
+  it("never shows a reps record as a drop", () => {
+    expect(
+      repsRow(
+        [[0, 10]],
+        [
+          [-20, 15],
+          [-20, 16, "reps"],
+          [0, 5],
+        ],
+      ),
+    ).toEqual([["Reps, 20 kg\u00a0help", "15", "16"]]);
   });
 });

@@ -160,7 +160,7 @@ export function layoutChart(
   const values = valid.map((p) => p.value);
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const spread = hi - lo || Math.max(hi * 0.1, 1);
+  const spread = hi - lo || Math.max(Math.abs(hi) * 0.1, 1);
   const pad = spread * 0.12;
   // Neither end passes 0: a weight doesn't turn into help, nor help into a weight.
   const min = lo >= 0 ? Math.max(0, lo - pad) : lo - pad;

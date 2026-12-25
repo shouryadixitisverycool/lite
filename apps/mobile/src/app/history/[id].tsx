@@ -82,6 +82,7 @@ import {
   bestsOf,
   dialCentre,
   dialLaps,
+  earnedReps,
   minutesBetween,
   recordRows,
   thousands,
@@ -336,6 +337,7 @@ export default function SelfWorkoutScreen() {
       before,
       { ...bestsOf(counted, e.effectiveSides, e.assisted), hasSplitSet },
       unit,
+      e.assisted ? earnedReps(counted, before) : null,
     );
     return rows.length > 0 ? [{ entry: e, rows }] : [];
   });

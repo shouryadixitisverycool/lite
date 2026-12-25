@@ -329,6 +329,14 @@ describe("progress chart", () => {
     expect(layoutChart([{ timeMs: 1, value: 1 }], 0, 100).points).toEqual([]);
   });
 
+  it("gives the same help every session as much room as the same weight", () => {
+    const range = (value: number) => {
+      const { min, max } = layoutChart([{ timeMs: 5, value }], 200, 100);
+      return max - min;
+    };
+    expect(range(-20_000)).toBeCloseTo(range(20_000));
+  });
+
   it("gives ties for best to the latest session", () => {
     const layout = layoutChart(
       [

@@ -1110,13 +1110,21 @@ describe("routines, folders and the tab bar", () => {
       screen.getByLabelText(`${BAND} set ${n} weight in kg`);
     await screen.findByLabelText("Routine name");
     // The plan it came with is added weight, and stays that until you switch it.
+    // Clearing it to type another keeps it added.
+    for (const typed of ["", "7"]) await fireEvent.changeText(weight(2), typed);
+    expect(button(`${BAND} set 2, Added weight`)).toBeTruthy();
     await fireEvent.press(button(`${BAND} set 1, Added weight`));
-    await fireEvent.changeText(weight(1), "20");
+    for (const typed of ["", "20"])
+      await fireEvent.changeText(weight(1), typed);
     expect(weight(1).props.value).toBe("20");
     expect(button(`${BAND} set 1, Help`)).toBeTruthy();
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(routineRow("Push").exercises[0]?.sets[0]?.weightG).toBe(-20_000);
+    expect(
+      routineRow("Push")
+        .exercises[0]?.sets.map((s) => s.weightG)
+        .slice(0, 2),
+    ).toEqual([-20_000, 7_000]);
   });
 
   it("splits planned sets into left and right, saves both sides and joins them again", async () => {

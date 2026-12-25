@@ -217,6 +217,8 @@ describe("the next weight down", () => {
     // Help is negative.
     expect(kg(-20, "machine", "assistedBodyweight")).toBe(-25);
     expect(kg(0, "machine", "assistedBodyweight")).toBe(-5);
+    // The most a set can hold.
+    expect(kg(-500, "machine", "assistedBodyweight")).toBe(-500);
     // Above 0 it could be help or added weight.
     expect(nextLighter(20_000, "machine", "kg", "assistedBodyweight")).toBe(
       null,

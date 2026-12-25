@@ -101,15 +101,18 @@ const priorSql = (before: string) =>
   `${SELECT_MAX_PROJECTION}${FROM_PRIOR_SETS}${before}
   AND ${ANY_SIDE_LOGGED_SQL}`;
 
-/** The most reps with each amount of help, from the first sides and then the others. */
+/** The most reps with each amount of help, from either side. */
 const helpedRepsSql = (before: string) => `
+SELECT weight_g, MAX(reps) AS reps FROM (
 SELECT s.weight_g AS weight_g, MAX(s.reps) AS reps${FROM_PRIOR_SETS}${before}
   AND s.completed_at IS NOT NULL AND s.weight_g < 0 AND s.reps > 0
 GROUP BY s.weight_g
 UNION ALL
 SELECT s.other_weight_g AS weight_g, MAX(s.other_reps) AS reps${FROM_PRIOR_SETS}${before}
   AND ${OTHER_SIDE_DONE_SQL} AND s.other_weight_g < 0 AND s.other_reps > 0
-GROUP BY s.other_weight_g`;
+GROUP BY s.other_weight_g
+)
+GROUP BY weight_g`;
 
 const PRIOR_BY_MS_SQL = priorSql(BEFORE_MS_SQL);
 const PRIOR_BY_FALLBACK_SQL = priorSql(BEFORE_FALLBACK_SQL);
