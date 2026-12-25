@@ -132,8 +132,8 @@ export function kindFromRow(row: HevyCsvRow): ExerciseKind | null {
 
 /**
  * The kind of the custom exercise for a raw title. Hevy's own assisted
- * exercises say so in the name, like "Pull Up (Assisted)", and their weight
- * is help. Read from the title, so every export agrees.
+ * exercises say so in the name, like "Pull Up (Assisted)", so their weight can
+ * be help. Read from the title, so every export agrees.
  */
 export function customKindFor(
   rawExerciseTitle: string,

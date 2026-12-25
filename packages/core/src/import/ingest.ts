@@ -8,7 +8,6 @@ import {
   type SyncStoreTx,
 } from "../sync/store.ts";
 import { canBeHelp } from "../workout/old-help.ts";
-import { customKindFor } from "./fields.ts";
 import {
   customExerciseIdFor,
   customExerciseName,
@@ -224,9 +223,7 @@ function planExercise(
   if (mapped !== null) return { id: mapped, customKind: null };
   return {
     id: customExerciseIdFor(userId, rawTitle),
-    customKind:
-      file.kindByExerciseTitle.get(rawTitle) ??
-      customKindFor(rawTitle, "weightReps"),
+    customKind: file.kindByExerciseTitle.get(rawTitle) ?? "weightReps",
   };
 }
 
@@ -250,6 +247,7 @@ async function readMaybeHelp(
     const c = classify(w, local);
     if (c !== "import" && c !== "afterFirstLiteWorkout") continue;
     const startedAtMs = w.startedAtMs as number;
+    const afterFirstLite = c === "afterFirstLiteWorkout";
     for (const e of w.entries) {
       const title = e.rawExerciseTitle;
       let exerciseId = assisted.get(title);
@@ -266,16 +264,19 @@ async function readMaybeHelp(
       for (const s of e.sets) {
         if (!canBeHelp(s.weightG)) continue;
         const before = found.get(title);
-        const newest = !before || startedAtMs >= before.startedAtMs;
+        const better =
+          !before ||
+          (before.onlyAfterFirstLiteWorkout === afterFirstLite
+            ? startedAtMs >= before.startedAtMs
+            : !afterFirstLite);
+        if (!better) continue;
         found.set(title, {
           exerciseId,
           title,
-          weightG: newest ? s.weightG : before.weightG,
-          reps: newest ? s.reps : before.reps,
-          startedAtMs: newest ? startedAtMs : before.startedAtMs,
-          onlyAfterFirstLiteWorkout:
-            c === "afterFirstLiteWorkout" &&
-            (before?.onlyAfterFirstLiteWorkout ?? true),
+          weightG: s.weightG,
+          reps: s.reps,
+          startedAtMs,
+          onlyAfterFirstLiteWorkout: afterFirstLite,
         });
       }
     }

@@ -224,6 +224,7 @@ describe("SQLite Hevy CSV import & PR recompute", () => {
       line("2024-06-02", "Pull Up (Band)", 15, 6),
       line("2024-06-03", "Bench Press (Barbell)", 60, 5),
       line("2025-02-01", "Chin Up (Assisted)", 10, 5),
+      line("2025-02-02", "Pull Up (Assisted)", 5, 5),
     ]);
 
     async function open(existingKind?: ExerciseKind) {
@@ -271,7 +272,7 @@ describe("SQLite Hevy CSV import & PR recompute", () => {
       return { store, writer, preview, sets, close };
     }
 
-    it("names each exercise once, with its newest set", async () => {
+    it("names each exercise once, with the newest set that needs no switch", async () => {
       const { preview, close } = await open();
       const { maybeHelp } = await preview();
       expect(
@@ -315,9 +316,9 @@ describe("SQLite Hevy CSV import & PR recompute", () => {
         await store.transaction((tx) => recomputeAllPrs(tx, writer, SAM)),
       ).toBe(0);
       // Those workouts are here now, so there's nothing left to ask.
-      expect((await preview()).maybeHelp.map((e) => e.title)).toEqual([
-        "Chin Up (Assisted)",
-      ]);
+      expect(
+        (await preview()).maybeHelp.filter((e) => !e.onlyAfterFirstLiteWorkout),
+      ).toEqual([]);
       close();
     });
 

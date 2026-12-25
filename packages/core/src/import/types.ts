@@ -113,7 +113,7 @@ export interface HevyMaybeHelp {
   exerciseId: Uuid;
   /** The raw `exercise_title`. */
   title: string;
-  /** Its newest such set, as an example. */
+  /** Its newest such set, as an example. One that needs the include switch only when they all do. */
   weightG: number;
   reps: number | null;
   /** All its workouts are after the first lite one, so they need the include switch. */

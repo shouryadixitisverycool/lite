@@ -128,8 +128,9 @@ export function useHevyImport() {
           onChunkCommitted: () => app.sync.trigger("local_write"),
         });
         app.sync.trigger("local_write");
-        // You've answered for these, so their own pages don't ask again.
-        if (addedWasHelp !== null)
+        // It really was added, so their own pages don't ask again. After help, only sets this
+        // import didn't write can still say added weight, and nobody has asked about those.
+        if (addedWasHelp === false)
           await Promise.all(
             helpToAsk(prepared.maybeHelp, includeAfterFirstLiteWorkout).map(
               (e) => closeOldHelp(app.ownerId, e.exerciseId).catch(() => {}),

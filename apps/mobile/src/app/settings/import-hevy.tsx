@@ -472,7 +472,12 @@ function PreviewStep({
           </Text>
           <Toggle
             value={include}
-            onValueChange={setInclude}
+            onValueChange={(on) => {
+              setInclude(on);
+              // The answer was only for the exercises you saw.
+              if (helpToAsk(maybeHelp, on).length > ask.length)
+                setWasHelp(null);
+            }}
             accessibilityLabel={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
           />
         </View>
@@ -504,9 +509,6 @@ function PreviewStep({
   );
 }
 
-/** How many exercises the help question names. */
-const NAMED = 3;
-
 /** Hevy writes help and added weight the same way, so only you know which it was. Asked once for the file. */
 function WasItHelp({
   exercises,
@@ -519,11 +521,10 @@ function WasItHelp({
 }) {
   const styles = useStyles();
   const { weightUnit } = useAppStore();
-  const more = exercises.length - NAMED;
   return (
     <Section title="Was the weight help?">
       <Block>
-        {exercises.slice(0, NAMED).map((e) => {
+        {exercises.map((e) => {
           const weight = formatWeight(e.weightG, weightUnit);
           const set = e.reps === null ? weight : `${weight} × ${e.reps}`;
           return (
@@ -538,7 +539,6 @@ function WasItHelp({
             </View>
           );
         })}
-        {more > 0 && <Text style={styles.body}>and {more} more</Text>}
         <OwnWeightPicker
           label="Was the weight help?"
           kinds={["weightedBodyweight", "assistedBodyweight"]}
