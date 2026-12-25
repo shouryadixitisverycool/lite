@@ -34,6 +34,8 @@ cd android
 ./gradlew assembleDebug
 ```
 
+Prebuild defaults to both 64-bit ABIs (`arm64-v8a,x86_64`), runs Kotlin compilation in-process to keep peak memory lower, and turns on Gradle's build cache. To build only one ABI, pass `-PreactNativeArchitectures=x86_64` (x86_64 emulator) or `-PreactNativeArchitectures=arm64-v8a` (64-bit phone or ARM64 emulator).
+
 The APK lands in `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 ### Windows

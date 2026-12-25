@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"math/bits"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type parsedOp struct {
@@ -219,6 +222,14 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 		rejectedIndices := make([]int, 0)
 		writeBatch := &pgx.Batch{}
 		touchedWorkouts := make(map[uuid.UUID]struct{})
+		appliedOpIDs := make([]uuid.UUID, 0, len(parsed))
+		var (
+			rejOpIDs           []uuid.UUID
+			rejCodes           []string
+			rejDeletedEntities []pgtype.Text
+			rejDeletedIDs      []pgtype.UUID
+			rejMessages        []string
+		)
 		newRev := state.counters[userID].rev
 		revBumped := false
 
@@ -262,9 +273,7 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 				anyApplied = true
 				activity.add(userID, op, state, now)
 				state.applied[op.raw.OpID] = appliedRecord{status: "applied"}
-				writeBatch.Queue(
-					`INSERT INTO applied_ops (user_id, op_id, status, rev) VALUES ($1, $2, 'applied', $3) ON CONFLICT (user_id, op_id) DO NOTHING`,
-					userID, op.raw.OpID, newRev)
+				appliedOpIDs = append(appliedOpIDs, op.raw.OpID)
 			} else {
 				state.applied[op.raw.OpID] = appliedRecord{
 					status:        "rejected",
@@ -274,15 +283,18 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 					message:       res.Message,
 				}
 				rejectedIndices = append(rejectedIndices, i)
-				var delEntity *string
-				if res.DeletedEntity != "" {
-					delEntity = &res.DeletedEntity
+				rejOpIDs = append(rejOpIDs, op.raw.OpID)
+				rejCodes = append(rejCodes, res.Code)
+				rejDeletedEntities = append(rejDeletedEntities, pgtype.Text{
+					String: res.DeletedEntity,
+					Valid:  res.DeletedEntity != "",
+				})
+				var delID pgtype.UUID
+				if res.DeletedID != nil {
+					delID = pgtype.UUID{Bytes: *res.DeletedID, Valid: true}
 				}
-				writeBatch.Queue(
-					`INSERT INTO applied_ops (user_id, op_id, status, code, deleted_entity, deleted_id, message, rev)
-					 VALUES ($1, $2, 'rejected', $3, $4, $5, $6, NULL)
-					 ON CONFLICT (user_id, op_id) DO NOTHING`,
-					userID, op.raw.OpID, res.Code, delEntity, res.DeletedID, res.Message)
+				rejDeletedIDs = append(rejDeletedIDs, delID)
+				rejMessages = append(rejMessages, res.Message)
 			}
 		}
 
@@ -302,6 +314,22 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 				}
 			}
 			stamped = state.stamp(userID, now, touchedWorkouts, sharedEdits, writeBatch)
+		}
+		if len(appliedOpIDs) > 0 {
+			writeBatch.Queue(
+				`INSERT INTO applied_ops (user_id, op_id, status, rev)
+				 SELECT $1, op_id, 'applied', $3 FROM unnest($2::uuid[]) AS op_id
+				 ON CONFLICT (user_id, op_id) DO NOTHING`,
+				userID, appliedOpIDs, newRev)
+		}
+		if len(rejOpIDs) > 0 {
+			writeBatch.Queue(
+				`INSERT INTO applied_ops (user_id, op_id, status, code, deleted_entity, deleted_id, message, rev)
+				 SELECT $1, op_id, 'rejected', code, deleted_entity, deleted_id, message, NULL
+				 FROM unnest($2::uuid[], $3::text[], $4::text[], $5::uuid[], $6::text[])
+				   AS t(op_id, code, deleted_entity, deleted_id, message)
+				 ON CONFLICT (user_id, op_id) DO NOTHING`,
+				userID, rejOpIDs, rejCodes, rejDeletedEntities, rejDeletedIDs, rejMessages)
 		}
 		if err := execBatch(ctx, tx, writeBatch); err != nil {
 			return err
@@ -1155,6 +1183,40 @@ func applySimpleDelete(
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
 
+// updateBuilder builds a dynamic UPDATE statement with deterministic column
+// order and no wasted allocations on INSERT paths.
+type updateBuilder struct {
+	sb   strings.Builder
+	args []any
+}
+
+func (b *updateBuilder) init(prefix string, capArgs int) {
+	b.sb.Grow(len(prefix) + capArgs*24 + 24)
+	b.sb.WriteString(prefix)
+	b.args = make([]any, 0, capArgs)
+}
+
+func (b *updateBuilder) set(col string, val any) {
+	if len(b.args) > 0 {
+		b.sb.WriteString(", ")
+	}
+	b.args = append(b.args, val)
+	b.sb.WriteString(col)
+	b.sb.WriteString(" = $")
+	var numBuf [20]byte
+	b.sb.Write(strconv.AppendInt(numBuf[:0], int64(len(b.args)), 10))
+}
+
+func (b *updateBuilder) finish(whereCol string, id any) (string, []any) {
+	b.args = append(b.args, id)
+	b.sb.WriteString(" WHERE ")
+	b.sb.WriteString(whereCol)
+	b.sb.WriteString(" = $")
+	var numBuf [20]byte
+	b.sb.Write(strconv.AppendInt(numBuf[:0], int64(len(b.args)), 10))
+	return b.sb.String(), b.args
+}
+
 func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) OpResult {
 	// Order 3: forbidden.
 	if op.id != userID {
@@ -1165,13 +1227,17 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		return reject(op.raw.OpID, "not_found", "profile does not exist")
 	}
 	// Order 6: validate fields.
-	var sets []string
-	var args []any
-	privateByDefault := state.privateByDefault
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
+	const (
+		fDisplayName uint16 = 1 << iota
+		fWeightUnit
+		fPrivateByDefault
+	)
+	var (
+		mask             uint16
+		displayName      string
+		weightUnit       string
+		privateByDefault = state.privateByDefault
+	)
 	for k, v := range op.fields {
 		switch k {
 		case "displayName":
@@ -1179,33 +1245,47 @@ func applyProfileUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "displayName must be 1 to 50 characters")
 			}
-			add("display_name", s)
+			displayName = s
+			mask |= fDisplayName
 		case "weightUnit":
 			s, ok := parseJSONString(v)
 			if !ok || !isValidWeightUnit(s) {
 				return reject(op.raw.OpID, "invalid", "weightUnit must be \"kg\" or \"lb\"")
 			}
-			add("weight_unit", s)
+			weightUnit = s
+			mask |= fWeightUnit
 		case "privateByDefault":
 			b, ok := parseBool(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "privateByDefault must be a boolean")
 			}
 			privateByDefault = b
-			add("private_by_default", b)
+			mask |= fPrivateByDefault
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
 	}
 	rev := takeRev()
-	add("rev", rev)
-	add("updated_at", now)
-	args = append(args, userID)
-	if _, ok := op.fields["displayName"]; ok {
+	if mask&fDisplayName != 0 {
 		state.displayNameSet = true
 	}
 	state.privateByDefault = privateByDefault
-	batch.Queue(fmt.Sprintf("UPDATE profiles SET %s WHERE user_id = $%d", strings.Join(sets, ", "), len(args)), args...)
+
+	var ub updateBuilder
+	ub.init("UPDATE profiles SET ", bits.OnesCount16(mask)+3)
+	if mask&fDisplayName != 0 {
+		ub.set("display_name", displayName)
+	}
+	if mask&fWeightUnit != 0 {
+		ub.set("weight_unit", weightUnit)
+	}
+	if mask&fPrivateByDefault != 0 {
+		ub.set("private_by_default", privateByDefault)
+	}
+	ub.set("rev", rev)
+	ub.set("updated_at", now)
+	sql, args := ub.finish("user_id", userID)
+	batch.Queue(sql, args...)
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
 
@@ -1230,7 +1310,16 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	}
 
 	// Order 6: validate fields.
+	const (
+		fTitle uint16 = 1 << iota
+		fNotes
+		fStartedAt
+		fFinishedAt
+		fRoutineID
+		fPrivate
+	)
 	var (
+		mask       uint16
 		title      string
 		notes      *string
 		startedAt  time.Time
@@ -1242,12 +1331,6 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	if exists {
 		private = existing.private
 	}
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
 
 	for k, v := range op.fields {
 		switch k {
@@ -1257,35 +1340,35 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "title must be 1 to 100 characters")
 			}
 			title = s
-			add("title", s)
+			mask |= fTitle
 		case "notes":
 			s, ok := parseNullableText(v, 0, 2000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "notes must be up to 2000 characters or null")
 			}
 			notes = s
-			add("notes", s)
+			mask |= fNotes
 		case "startedAt":
 			t, ok := parseTimestamp(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "startedAt must be an RFC 3339 timestamp")
 			}
 			startedAt = t
-			add("started_at", t)
+			mask |= fStartedAt
 		case "finishedAt":
 			t, ok := parseNullableTimestamp(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "finishedAt must be an RFC 3339 timestamp or null")
 			}
 			finishedAt = t
-			add("finished_at", t)
+			mask |= fFinishedAt
 		case "routineId":
 			u, ok := parseNullableUUID(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "routineId must be a UUID or null")
 			}
 			routineID = u
-			add("routine_id", u)
+			mask |= fRoutineID
 		case "source":
 			s, ok := parseJSONString(v)
 			if !ok || !isValidWorkoutSource(s) {
@@ -1301,14 +1384,14 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "private must be a boolean")
 			}
 			private = b
-			add("private", b)
+			mask |= fPrivate
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
 	}
 	// An older app, or a phone that hasn't heard of a new default, doesn't say
 	// who can see its workout. Imports are always as shared as they were.
-	if _, says := op.fields["private"]; !exists && !says && source == "app" {
+	if !exists && mask&fPrivate == 0 && source == "app" {
 		private = state.privateByDefault
 	}
 
@@ -1322,13 +1405,33 @@ func applyWorkoutUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 	} else {
 		existing.private = private
 		existing.changed = true
-		if _, ok := op.fields["finishedAt"]; ok {
+		if mask&fFinishedAt != 0 {
 			existing.finishedAt = finishedAt
 		}
-		add("rev", rev)
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE workouts SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE workouts SET ", bits.OnesCount16(mask)+3)
+		if mask&fTitle != 0 {
+			ub.set("title", title)
+		}
+		if mask&fNotes != 0 {
+			ub.set("notes", notes)
+		}
+		if mask&fStartedAt != 0 {
+			ub.set("started_at", startedAt)
+		}
+		if mask&fFinishedAt != 0 {
+			ub.set("finished_at", finishedAt)
+		}
+		if mask&fRoutineID != 0 {
+			ub.set("routine_id", routineID)
+		}
+		if mask&fPrivate != 0 {
+			ub.set("private", private)
+		}
+		ub.set("rev", rev)
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
@@ -1388,7 +1491,16 @@ func applyEntryUpsert(
 	}
 
 	// Order 6: validate fields.
+	const (
+		fExerciseID uint16 = 1 << iota
+		fPosition
+		fSupersetGroup
+		fRestSeconds
+		fSides
+		fNotes
+	)
 	var (
+		mask          uint16
 		exerciseID    uuid.UUID
 		position      int32
 		supersetGroup *int32
@@ -1396,12 +1508,6 @@ func applyEntryUpsert(
 		sides         *int32
 		notes         *string
 	)
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
 
 	for k, v := range op.fields {
 		switch k {
@@ -1416,42 +1522,42 @@ func applyEntryUpsert(
 				return reject(op.raw.OpID, "invalid", "exerciseId must be a UUID")
 			}
 			exerciseID = u
-			add("exercise_id", u)
+			mask |= fExerciseID
 		case "position":
 			n, ok := parseInt32(v, 0, math.MaxInt32)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "position must be a non-negative integer")
 			}
 			position = n
-			add("position", n)
+			mask |= fPosition
 		case "supersetGroup":
 			n, ok := parseNullableInt32(v, math.MinInt32, math.MaxInt32)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "supersetGroup must be an integer or null")
 			}
 			supersetGroup = n
-			add("superset_group", n)
+			mask |= fSupersetGroup
 		case "restSeconds":
 			n, ok := parseNullableInt32(v, 0, 3600)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "restSeconds must be 0 to 3600 or null")
 			}
 			restSeconds = n
-			add("rest_seconds", n)
+			mask |= fRestSeconds
 		case "sides":
 			n, ok := parseNullableInt32(v, 1, 2)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "sides must be 1, 2 or null")
 			}
 			sides = n
-			add("sides", n)
+			mask |= fSides
 		case "notes":
 			s, ok := parseNullableText(v, 0, 2000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "notes must be up to 2000 characters or null")
 			}
 			notes = s
-			add("notes", s)
+			mask |= fNotes
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1465,9 +1571,29 @@ func applyEntryUpsert(
 			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10)`,
 			op.id, userID, parentWorkoutID, now, exerciseID, position, supersetGroup, restSeconds, sides, notes)
 	} else {
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE exercise_entries SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE exercise_entries SET ", bits.OnesCount16(mask)+2)
+		if mask&fExerciseID != 0 {
+			ub.set("exercise_id", exerciseID)
+		}
+		if mask&fPosition != 0 {
+			ub.set("position", position)
+		}
+		if mask&fSupersetGroup != 0 {
+			ub.set("superset_group", supersetGroup)
+		}
+		if mask&fRestSeconds != 0 {
+			ub.set("rest_seconds", restSeconds)
+		}
+		if mask&fSides != 0 {
+			ub.set("sides", sides)
+		}
+		if mask&fNotes != 0 {
+			ub.set("notes", notes)
+		}
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	touchedWorkouts[parentWorkoutID] = struct{}{}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
@@ -1562,7 +1688,23 @@ func applySetUpsert(
 		}
 	}
 
+	const (
+		fPosition uint16 = 1 << iota
+		fType
+		fWeightG
+		fReps
+		fDurationS
+		fDistanceM
+		fRPE
+		fCompletedAt
+		fPRKinds
+		fSide
+		fOtherWeightG
+		fOtherReps
+		fOtherCompletedAt
+	)
 	var (
+		mask        uint16
 		position    int32
 		setType     = "normal"
 		weightG     *int32
@@ -1571,7 +1713,6 @@ func applySetUpsert(
 		distanceM   *int32
 		rpe         *float64
 		completedAt *time.Time
-		hasCompAt   bool
 		prKinds     = []string{}
 
 		side             *string
@@ -1579,12 +1720,6 @@ func applySetUpsert(
 		otherReps        *int32
 		otherCompletedAt *time.Time
 	)
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
 
 	for k, v := range op.fields {
 		switch k {
@@ -1602,92 +1737,91 @@ func applySetUpsert(
 				return reject(op.raw.OpID, "invalid", "position must be a non-negative integer")
 			}
 			position = n
-			add("position", n)
+			mask |= fPosition
 		case "type":
 			s, ok := parseJSONString(v)
 			if !ok || !isValidSetType(s) {
 				return reject(op.raw.OpID, "invalid", "type must be normal, warmup, drop, or failure")
 			}
 			setType = s
-			add("type", s)
+			mask |= fType
 		case "weightG":
 			n, ok := parseNullableInt32(v, -500_000, 1_000_000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "weightG must be -500000 to 1000000 or null")
 			}
 			weightG = n
-			add("weight_g", n)
+			mask |= fWeightG
 		case "reps":
 			n, ok := parseNullableInt32(v, 0, 1000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "reps must be 0 to 1000 or null")
 			}
 			reps = n
-			add("reps", n)
+			mask |= fReps
 		case "durationS":
 			n, ok := parseNullableInt32(v, 0, 86_400)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "durationS must be 0 to 86400 or null")
 			}
 			durationS = n
-			add("duration_s", n)
+			mask |= fDurationS
 		case "distanceM":
 			n, ok := parseNullableInt32(v, 0, 1_000_000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "distanceM must be 0 to 1000000 or null")
 			}
 			distanceM = n
-			add("distance_m", n)
+			mask |= fDistanceM
 		case "rpe":
 			f, ok := parseNullableRPE(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "rpe must be 1 to 10 in steps of 0.5 or null")
 			}
 			rpe = f
-			add("rpe", f)
+			mask |= fRPE
 		case "completedAt":
 			t, ok := parseNullableTimestamp(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "completedAt must be an RFC 3339 timestamp or null")
 			}
 			completedAt = t
-			hasCompAt = true
-			add("completed_at", t)
+			mask |= fCompletedAt
 		case "prKinds":
 			arr, ok := parsePRKinds(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "prKinds must be an array of valid PR kinds")
 			}
 			prKinds = arr
-			add("pr_kinds", arr)
+			mask |= fPRKinds
 		case "side":
 			s, ok := parseNullableSide(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "side must be left, right, leftOnly, rightOnly or null")
 			}
 			side = s
-			add("side", s)
+			mask |= fSide
 		case "otherWeightG":
 			n, ok := parseNullableInt32(v, -500_000, 1_000_000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "otherWeightG must be -500000 to 1000000 or null")
 			}
 			otherWeightG = n
-			add("other_weight_g", n)
+			mask |= fOtherWeightG
 		case "otherReps":
 			n, ok := parseNullableInt32(v, 0, 1000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "otherReps must be 0 to 1000 or null")
 			}
 			otherReps = n
-			add("other_reps", n)
+			mask |= fOtherReps
 		case "otherCompletedAt":
 			t, ok := parseNullableTimestamp(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "otherCompletedAt must be an RFC 3339 timestamp or null")
 			}
 			otherCompletedAt = t
-			add("other_completed_at", t)
+			mask |= fOtherCompletedAt
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1708,15 +1842,56 @@ func applySetUpsert(
 			 VALUES ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 			op.id, userID, parentWorkoutID, parentEntryID, now, position, setType, weightG, reps, durationS, distanceM, rpe, completedAt, prKinds, side, otherWeightG, otherReps, otherCompletedAt)
 	} else {
-		if hasCompAt {
+		if mask&fCompletedAt != 0 {
 			existing.completedAt = completedAt
 		}
-		if _, ok := op.fields["otherCompletedAt"]; ok {
+		if mask&fOtherCompletedAt != 0 {
 			existing.otherCompletedAt = otherCompletedAt
 		}
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE sets SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE sets SET ", bits.OnesCount16(mask)+2)
+		if mask&fPosition != 0 {
+			ub.set("position", position)
+		}
+		if mask&fType != 0 {
+			ub.set("type", setType)
+		}
+		if mask&fWeightG != 0 {
+			ub.set("weight_g", weightG)
+		}
+		if mask&fReps != 0 {
+			ub.set("reps", reps)
+		}
+		if mask&fDurationS != 0 {
+			ub.set("duration_s", durationS)
+		}
+		if mask&fDistanceM != 0 {
+			ub.set("distance_m", distanceM)
+		}
+		if mask&fRPE != 0 {
+			ub.set("rpe", rpe)
+		}
+		if mask&fCompletedAt != 0 {
+			ub.set("completed_at", completedAt)
+		}
+		if mask&fPRKinds != 0 {
+			ub.set("pr_kinds", prKinds)
+		}
+		if mask&fSide != 0 {
+			ub.set("side", side)
+		}
+		if mask&fOtherWeightG != 0 {
+			ub.set("other_weight_g", otherWeightG)
+		}
+		if mask&fOtherReps != 0 {
+			ub.set("other_reps", otherReps)
+		}
+		if mask&fOtherCompletedAt != 0 {
+			ub.set("other_completed_at", otherCompletedAt)
+		}
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	touchedWorkouts[parentWorkoutID] = struct{}{}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
@@ -1738,7 +1913,16 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 		}
 	}
 
+	const (
+		fName uint16 = 1 << iota
+		fEquipment
+		fPrimaryMuscles
+		fSecondaryMuscles
+		fArchived
+		fSides
+	)
 	var (
+		mask             uint16
 		name             string
 		kind             string
 		equipment        *string
@@ -1747,12 +1931,6 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 		archived         bool
 		sides            = int32(1)
 	)
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
 
 	for k, v := range op.fields {
 		switch k {
@@ -1762,7 +1940,7 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 				return reject(op.raw.OpID, "invalid", "name must be 1 to 100 characters")
 			}
 			name = s
-			add("name", s)
+			mask |= fName
 		case "kind":
 			s, ok := parseJSONString(v)
 			if !ok || !isValidExerciseKind(s) {
@@ -1778,35 +1956,35 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 				return reject(op.raw.OpID, "invalid", "equipment must be 1 to 100 characters or null")
 			}
 			equipment = s
-			add("equipment", s)
+			mask |= fEquipment
 		case "primaryMuscles":
 			arr, ok := parseMuscles(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "primaryMuscles must be an array of muscle names")
 			}
 			primaryMuscles = arr
-			add("primary_muscles", arr)
+			mask |= fPrimaryMuscles
 		case "secondaryMuscles":
 			arr, ok := parseMuscles(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "secondaryMuscles must be an array of muscle names")
 			}
 			secondaryMuscles = arr
-			add("secondary_muscles", arr)
+			mask |= fSecondaryMuscles
 		case "archived":
 			b, ok := parseBool(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "archived must be a boolean")
 			}
 			archived = b
-			add("archived", b)
+			mask |= fArchived
 		case "sides":
 			n, ok := parseInt32(v, 1, 2)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "sides must be 1 or 2")
 			}
 			sides = n
-			add("sides", n)
+			mask |= fSides
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1823,10 +2001,30 @@ func applyCustomExerciseUpsert(userID uuid.UUID, op *parsedOp, state *pushState,
 			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			op.id, userID, rev, now, name, kind, equipment, primaryMuscles, secondaryMuscles, archived, sides)
 	} else {
-		add("rev", rev)
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE custom_exercises SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE custom_exercises SET ", bits.OnesCount16(mask)+3)
+		if mask&fName != 0 {
+			ub.set("name", name)
+		}
+		if mask&fEquipment != 0 {
+			ub.set("equipment", equipment)
+		}
+		if mask&fPrimaryMuscles != 0 {
+			ub.set("primary_muscles", primaryMuscles)
+		}
+		if mask&fSecondaryMuscles != 0 {
+			ub.set("secondary_muscles", secondaryMuscles)
+		}
+		if mask&fArchived != 0 {
+			ub.set("archived", archived)
+		}
+		if mask&fSides != 0 {
+			ub.set("sides", sides)
+		}
+		ub.set("rev", rev)
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
@@ -1847,14 +2045,15 @@ func applyRoutineFolderUpsert(userID uuid.UUID, op *parsedOp, state *pushState, 
 		}
 	}
 
-	var name string
-	var position int32
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
+	const (
+		fName uint16 = 1 << iota
+		fPosition
+	)
+	var (
+		mask     uint16
+		name     string
+		position int32
+	)
 
 	for k, v := range op.fields {
 		switch k {
@@ -1864,14 +2063,14 @@ func applyRoutineFolderUpsert(userID uuid.UUID, op *parsedOp, state *pushState, 
 				return reject(op.raw.OpID, "invalid", "name must be 1 to 100 characters")
 			}
 			name = s
-			add("name", s)
+			mask |= fName
 		case "position":
 			n, ok := parseInt32(v, 0, math.MaxInt32)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "position must be a non-negative integer")
 			}
 			position = n
-			add("position", n)
+			mask |= fPosition
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1885,10 +2084,18 @@ func applyRoutineFolderUpsert(userID uuid.UUID, op *parsedOp, state *pushState, 
 			 VALUES ($1, $2, $3, false, $4, $5, $6)`,
 			op.id, userID, rev, now, name, position)
 	} else {
-		add("rev", rev)
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE routine_folders SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE routine_folders SET ", bits.OnesCount16(mask)+3)
+		if mask&fName != 0 {
+			ub.set("name", name)
+		}
+		if mask&fPosition != 0 {
+			ub.set("position", position)
+		}
+		ub.set("rev", rev)
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
@@ -1909,7 +2116,17 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		}
 	}
 
+	const (
+		fName uint16 = 1 << iota
+		fFolderID
+		fPosition
+		fNotes
+		fExercises
+		fWeekdays
+		fRightSides
+	)
 	var (
+		mask      uint16
 		name      string
 		folderID  *uuid.UUID
 		position  int32
@@ -1918,12 +2135,6 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 		weekdays  = []int32{}
 		right     = []byte("[]")
 	)
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
 
 	for k, v := range op.fields {
 		switch k {
@@ -1933,28 +2144,28 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "name must be 1 to 100 characters")
 			}
 			name = s
-			add("name", s)
+			mask |= fName
 		case "folderId":
 			u, ok := parseNullableUUID(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "folderId must be a UUID or null")
 			}
 			folderID = u
-			add("folder_id", u)
+			mask |= fFolderID
 		case "position":
 			n, ok := parseInt32(v, 0, math.MaxInt32)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "position must be a non-negative integer")
 			}
 			position = n
-			add("position", n)
+			mask |= fPosition
 		case "notes":
 			s, ok := parseNullableText(v, 0, 2000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "notes must be up to 2000 characters or null")
 			}
 			notes = s
-			add("notes", s)
+			mask |= fNotes
 		case "exercises":
 			parsedEx, err := parseRoutineExercises(v)
 			if err != nil {
@@ -1965,14 +2176,14 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "invalid exercises")
 			}
 			exercises = enc
-			add("exercises", enc)
+			mask |= fExercises
 		case "weekdays":
 			days, ok := parseWeekdays(v)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "weekdays must be different integers from 1 (Monday) to 7 (Sunday)")
 			}
 			weekdays = days
-			add("weekdays", days)
+			mask |= fWeekdays
 		case "rightSides":
 			items, err := parseRightSides(v)
 			if err != nil {
@@ -1983,7 +2194,7 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 				return reject(op.raw.OpID, "invalid", "invalid rightSides")
 			}
 			right = enc
-			add("right_sides", enc)
+			mask |= fRightSides
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -1997,10 +2208,33 @@ func applyRoutineUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRe
 			 VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			op.id, userID, rev, now, name, folderID, position, notes, exercises, weekdays, right)
 	} else {
-		add("rev", rev)
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE routines SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE routines SET ", bits.OnesCount16(mask)+3)
+		if mask&fName != 0 {
+			ub.set("name", name)
+		}
+		if mask&fFolderID != 0 {
+			ub.set("folder_id", folderID)
+		}
+		if mask&fPosition != 0 {
+			ub.set("position", position)
+		}
+		if mask&fNotes != 0 {
+			ub.set("notes", notes)
+		}
+		if mask&fExercises != 0 {
+			ub.set("exercises", exercises)
+		}
+		if mask&fWeekdays != 0 {
+			ub.set("weekdays", weekdays)
+		}
+		if mask&fRightSides != 0 {
+			ub.set("right_sides", right)
+		}
+		ub.set("rev", rev)
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
@@ -2021,14 +2255,15 @@ func applyBodyWeightUpsert(userID uuid.UUID, op *parsedOp, state *pushState, tak
 		}
 	}
 
-	var measuredAt time.Time
-	var weightG int32
-	var sets []string
-	var args []any
-	add := func(col string, val any) {
-		args = append(args, val)
-		sets = append(sets, fmt.Sprintf("%s = $%d", col, len(args)))
-	}
+	const (
+		fMeasuredAt uint16 = 1 << iota
+		fWeightG
+	)
+	var (
+		mask       uint16
+		measuredAt time.Time
+		weightG    int32
+	)
 
 	for k, v := range op.fields {
 		switch k {
@@ -2038,14 +2273,14 @@ func applyBodyWeightUpsert(userID uuid.UUID, op *parsedOp, state *pushState, tak
 				return reject(op.raw.OpID, "invalid", "measuredAt must be an RFC 3339 timestamp")
 			}
 			measuredAt = t
-			add("measured_at", t)
+			mask |= fMeasuredAt
 		case "weightG":
 			n, ok := parseInt32(v, 1, 500_000)
 			if !ok {
 				return reject(op.raw.OpID, "invalid", "weightG must be 1 to 500000")
 			}
 			weightG = n
-			add("weight_g", n)
+			mask |= fWeightG
 		default:
 			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
 		}
@@ -2059,10 +2294,18 @@ func applyBodyWeightUpsert(userID uuid.UUID, op *parsedOp, state *pushState, tak
 			 VALUES ($1, $2, $3, false, $4, $5, $6)`,
 			op.id, userID, rev, now, measuredAt, weightG)
 	} else {
-		add("rev", rev)
-		add("updated_at", now)
-		args = append(args, op.id)
-		batch.Queue(fmt.Sprintf("UPDATE body_weights SET %s WHERE id = $%d", strings.Join(sets, ", "), len(args)), args...)
+		var ub updateBuilder
+		ub.init("UPDATE body_weights SET ", bits.OnesCount16(mask)+3)
+		if mask&fMeasuredAt != 0 {
+			ub.set("measured_at", measuredAt)
+		}
+		if mask&fWeightG != 0 {
+			ub.set("weight_g", weightG)
+		}
+		ub.set("rev", rev)
+		ub.set("updated_at", now)
+		sql, args := ub.finish("id", op.id)
+		batch.Queue(sql, args...)
 	}
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
