@@ -227,7 +227,7 @@ jobs:
       # Gradle never caches the native builds, so ccache keeps their compiled
       # objects. It looks each one up by the content of its sources, headers,
       # flags and compiler, so an old cache only costs time. Only main saves.
-      # Tags never restore or use it: a release compiles everything itself.
+      # Tags never restore or use it: a release compiles all of its C++ itself.
       - name: Restore ccache
         id: ccache
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -237,11 +237,12 @@ jobs:
           key: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/app.json', 'apps/mobile/plugins/**') }}
           restore-keys: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-
 
-      # The build works without ccache, so a failed install must not stop it.
+      # The build works without ccache, so a failed or stuck install must not stop it.
       - name: Set up ccache
         id: ccache-setup
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}
         continue-on-error: true
+        timeout-minutes: 3
         run: |
           set -euo pipefail
           sudo apt-get update -qq
