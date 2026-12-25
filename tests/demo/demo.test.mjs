@@ -14,6 +14,8 @@ const { basePath } = JSON.parse(
   readFileSync(join(mobile, "demo.config.json"), "utf8"),
 );
 const JUN = "00000000-0000-7000-8000-00000000f002";
+// As long as a real one, or the app calls it broken without asking a server.
+const INVITE = "a-made-up-invite-token".padEnd(43, "x");
 const ROUTES = [
   "/",
   "/?preview=0",
@@ -33,10 +35,15 @@ const ROUTES = [
   "/settings/appearance",
   "/settings/gym",
   "/settings/import-hevy",
+  "/settings/rests",
   "/add-friend",
-  "/invite?server=https%3A%2F%2Flite.example.com&token=a-made-up-invite-token",
+  `/invite?server=https%3A%2F%2Flite.example.com&token=${INVITE}`,
   "/join/7KQ2M-XW9PD-0F3RT-HB8NC",
   "/sign-in",
+  "/routines/edit",
+  "/dev/stage",
+  "/dev/stepper",
+  "/_sitemap",
 ];
 const TYPES = {
   ".html": "text/html",
@@ -49,7 +56,7 @@ const PHONE = {
   hasTouch: true,
 };
 
-/** Like GitHub Pages: 404.html for a path with no file, and nothing outside the base path. */
+/** Like GitHub Pages: 404.html for a path with no file, and nothing outside the base path or in a dot folder. */
 const server = createServer((req, res) => {
   const { pathname } = new URL(req.url, "http://localhost");
   const path = decodeURIComponent(pathname);
@@ -57,6 +64,7 @@ const server = createServer((req, res) => {
   if (path === `${basePath}/`) file = join(dist, "index.html");
   const found =
     path.startsWith(`${basePath}/`) &&
+    !path.includes("/.") &&
     existsSync(file) &&
     statSync(file).isFile();
   if (!found) file = join(dist, "404.html");
@@ -157,7 +165,7 @@ test("inviting, accepting and lifting stay on the page", async (t) => {
   await page.getByText("Create sign-up invite").click();
 
   await page.goto(
-    `${origin + basePath}/invite?server=https%3A%2F%2Flite.example.com&token=a-made-up-invite-token`,
+    `${origin + basePath}/invite?server=https%3A%2F%2Flite.example.com&token=${INVITE}`,
   );
   await page.getByText("Accept invite").click();
   await page.getByText("The demo has no server.").waitFor();
@@ -208,6 +216,10 @@ test("the demo's bar leaves a small phone's workout alone", async (t) => {
   const box = await rest.boundingBox();
   // The label sits in the middle of a button 48 high.
   assert.ok(box.y + box.height / 2 + 24 <= 560, "the rest buttons are cut off");
+  assert.equal(
+    await page.getByRole("link", { name: "Get the app" }).count(),
+    0,
+  );
 });
 
 test("a computer gets one phone-sized demo", async (t) => {

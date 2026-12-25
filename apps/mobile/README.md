@@ -84,7 +84,7 @@ Web preview is strictly for UI inspection and screenshots. Real server sync, nat
 
 ## Browser demo
 
-A static copy of the web preview that anyone can open without an account. It has made-up friends, forgets everything on reload, and never calls a server.
+A static copy of the web preview that anyone can open without an account. It has made-up friends and never calls a server. Workouts start over on reload. Settings such as the theme and rest times stay in that browser.
 
 ```sh
 pnpm --filter @lite/mobile demo

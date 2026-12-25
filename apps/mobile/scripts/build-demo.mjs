@@ -2,7 +2,13 @@
 //   pnpm --filter @lite/mobile demo
 // demo.config.json holds the path it's hosted under, "" for the root of a domain.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +25,21 @@ execFileSync(
     env: { ...process.env, EXPO_PUBLIC_DEMO: "1" },
   },
 );
+
+// Hosts skip folders that start with a dot, GitHub's Pages upload included, and
+// Expo keeps pnpm's packages in one, with the database's wasm among them.
+const packages = join(out, "assets/__node_modules");
+renameSync(join(packages, ".pnpm"), join(packages, "pnpm"));
+const scripts = join(out, "_expo");
+for (const file of readdirSync(scripts, { recursive: true })) {
+  if (!file.endsWith(".js")) continue;
+  const path = join(scripts, file);
+  const code = readFileSync(path, "utf8");
+  writeFileSync(
+    path,
+    code.replaceAll("/__node_modules/.pnpm/", "/__node_modules/pnpm/"),
+  );
+}
 
 // The browser itself refuses any request outside the site. The app's own code
 // doesn't make one either (tests/demo).

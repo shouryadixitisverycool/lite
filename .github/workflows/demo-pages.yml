@@ -26,7 +26,16 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/pnpm-install
+      # Not the shared pnpm-install action: its own actions aren't pinned by SHA.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Corepack installs the pnpm version pinned in the root package.json.
+      - name: Install
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
 
       - name: Build the demo
         run: pnpm --filter @lite/mobile demo

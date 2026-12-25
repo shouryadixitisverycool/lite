@@ -29,7 +29,7 @@ function Shell({ children }: { children: ReactNode }) {
   const c = useColors();
   const path = usePathname();
   const short = useWindowDimensions().height < SHORT;
-  const lifting = path === "/" || path === "/workout";
+  const lifting = path === "/workout";
   // Decided once, since changing it would start the demo over.
   const [wide] = useState(isWide);
   // The app sizes itself by the window, so on a wide one it needs a window of its own.
