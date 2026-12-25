@@ -24,6 +24,7 @@ export type Prop =
   | "pulley"
   | "handle"
   | "high"
+  | "band"
   | "low"
   | "parallel"
   | "kettlebell"
@@ -442,6 +443,25 @@ export const MOVES = {
         elbow: [1, -0.7, -0.25],
       }),
     prop: "high",
+    yaw: Math.PI - 0.5,
+    tall: 2.42,
+  },
+  /** A pull-up with both feet in a band. The legs stay in front, so the band never crosses the body. */
+  bandpullup: {
+    at: (t) =>
+      pose({
+        py: lerp(0.98, 1.49, t),
+        pz: lerp(-0.06, -0.14, smooth(t * 1.6)),
+        pitch: lerp(0, -0.05, t),
+        bend: lerp(0, -0.1, t),
+        nod: lerp(0, -0.1, t),
+        foot: [0.09, lerp(0.21, 0.69, t), lerp(0.35, 0.3, t)],
+        toe: 0.1,
+        ...OVER,
+        hand: [0.36, 2.09, 0.03],
+        elbow: [1, -0.7, -0.25],
+      }),
+    prop: "band",
     yaw: Math.PI - 0.5,
     tall: 2.42,
   },
@@ -1140,6 +1160,10 @@ export function shownMoveFor(exercise: Named, rig: Rig): MoveName | null {
 
 /** Whether someone is down on the floor or a bench, so wide and not tall. */
 export const isLow = (move: MoveName) => (moveOf(move).tall ?? 2) < 1.4;
+
+/** The same lift with a band to help, when the weight is help and nothing else gives it. */
+export const helpedMove = (move: MoveName, rig: Rig, grams: number) =>
+  move === "pullup" && rig.kind === "body" && grams < 0 ? "bandpullup" : move;
 
 export type Tool = "bar" | "dumbbells" | "kettlebells" | "none";
 

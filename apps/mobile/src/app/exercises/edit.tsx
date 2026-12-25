@@ -35,6 +35,7 @@ import {
   emptyDraft,
   toggleMuscle,
 } from "@/exercises/logic";
+import { isOwn, OwnWeightPicker } from "@/exercises/own-weight";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -205,18 +206,37 @@ function Form({
         </View>
 
         <ChipGroup label="What you log" note="Can't change after saving.">
-          {EXERCISE_KINDS.map((kind) => (
-            <Chip
-              key={kind}
-              label={exerciseKindLabel(kind)}
-              selected={draft.kind === kind}
-              disabled={existing !== undefined && draft.kind !== kind}
-              onPress={() => {
-                if (!existing) setDraft((d) => ({ ...d, kind }));
-              }}
-            />
-          ))}
+          {/* The three bodyweight kinds share a chip, and the cards under it pick between them. */}
+          {EXERCISE_KINDS.filter((k) => k === "repsOnly" || !isOwn(k)).map(
+            (kind) => {
+              const selected =
+                draft.kind === kind || (isOwn(kind) && isOwn(draft.kind));
+              return (
+                <Chip
+                  key={kind}
+                  label={isOwn(kind) ? "Bodyweight" : exerciseKindLabel(kind)}
+                  // Equipment has a Bodyweight chip too.
+                  {...(isOwn(kind) && {
+                    accessibilityLabel: "What you log: Bodyweight",
+                  })}
+                  selected={selected}
+                  disabled={existing !== undefined && !selected}
+                  onPress={() => {
+                    if (!existing && !selected)
+                      setDraft((d) => ({ ...d, kind }));
+                  }}
+                />
+              );
+            },
+          )}
         </ChipGroup>
+        {isOwn(draft.kind) && (
+          <OwnWeightPicker
+            value={draft.kind}
+            fixed={existing !== undefined}
+            onChange={(kind) => setDraft((d) => ({ ...d, kind }))}
+          />
+        )}
 
         {countsSides(draft.kind) && (
           <View>

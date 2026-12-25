@@ -172,6 +172,7 @@ export function RestBar(props: {
       <View style={other && styles.grow}>
         <Button
           label="−15"
+          compact={!other}
           maxFontSizeMultiplier={BESIDE_TIME}
           accessibilityLabel="15 seconds less"
           haptic="tick"
@@ -181,6 +182,7 @@ export function RestBar(props: {
       <View style={other && styles.grow}>
         <Button
           label="+15"
+          compact={!other}
           maxFontSizeMultiplier={BESIDE_TIME}
           accessibilityLabel="15 seconds more"
           haptic="tick"
@@ -190,6 +192,7 @@ export function RestBar(props: {
       <View style={other && styles.grow}>
         <Button
           label="Skip"
+          compact={!other}
           maxFontSizeMultiplier={BESIDE_TIME}
           accessibilityLabel="Skip rest"
           onPress={() => onChange(null)}

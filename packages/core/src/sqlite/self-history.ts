@@ -24,6 +24,7 @@ import {
   groupSets,
 } from "../workout/drops.ts";
 import { compareByPosition } from "../workout/order.ts";
+import { exerciseRulesFrom, setPrMetrics } from "../workout/pr-detection.ts";
 import { liftsOf, type SplitFields, setReps } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
 import {
@@ -56,7 +57,7 @@ import {
   workoutCodec,
 } from "./rows.ts";
 import {
-  readDefaultSides,
+  readExerciseRules,
   readFinishedSetTotals,
   readWorkoutSetTotals,
   SET_DONE_SQL,
@@ -218,6 +219,8 @@ export interface SelfWorkoutDetailEntry extends EntrySides {
   workoutId: Uuid;
   exerciseId: Uuid;
   exerciseName: string | null;
+  /** A weight below 0 is help from a band or a machine, and less of it is better. */
+  assisted: boolean;
   position: number;
   supersetGroup: number | null;
   restSeconds: number | null;
@@ -268,7 +271,10 @@ export interface ReadExerciseProgressOptions {
 export interface ExerciseProgressPoint {
   workoutId: Uuid;
   startedAt: Timestamp;
-  /** Best non-warmup positive weight in grams for this session, or `null`. */
+  /**
+   * Best non-warmup positive weight in grams for this session, or `null`. On an
+   * assisted exercise the least help counts, below 0, and 0 is none.
+   */
   bestWeightG: number | null;
   /** Best non-warmup Epley estimated 1RM in grams (`Math.round(epley1RM(weightG, reps))`), or `null`. */
   bestOneRmG: number | null;
@@ -283,7 +289,7 @@ export interface ExerciseProgressPoint {
 }
 
 export interface ExerciseAllTimeSummary {
-  /** All-time best non-warmup positive weight in grams across finished sessions, or `null`. */
+  /** All-time best non-warmup weight in grams across finished sessions, by the rule of a point's, or `null`. */
   bestWeightG: number | null;
   /** All-time best non-warmup Epley e1RM in grams across finished sessions, or `null`. */
   bestOneRmG: number | null;
@@ -933,6 +939,9 @@ export async function readSelfWorkoutDetail(
       restSeconds: entry.restSeconds,
       notes: entry.notes,
       ...entrySides(entry, customInfo),
+      assisted: exerciseRulesFrom(entry.exerciseId, {
+        kind: customInfo.kinds.get(entry.exerciseId),
+      }).assisted,
       syncError: entry.syncError,
       sets: entrySets.map((set) => {
         // Per docs/sync/data-model.md: reactions are shown only on completed sets.
@@ -1076,7 +1085,9 @@ export async function readExerciseProgress(
     [ownerId, exerciseId, ownerId, ownerId],
   );
 
-  const defaultSides = (await readDefaultSides(db, [exerciseId]))(exerciseId);
+  const { defaultSides, assisted } = (
+    await readExerciseRules(db, [exerciseId])
+  )(exerciseId);
   const sessions = new Map<Uuid, SessionAccumulator>();
   let allTimeBestWeightG: number | null = null;
   let allTimeBestOneRmScaled: number | null = null;
@@ -1134,16 +1145,17 @@ export async function readExerciseProgress(
       allTimeBestSetVolumeG = setVolume;
     }
 
-    for (const { weightG, reps } of liftsOf(set)) {
-      if (weightG !== null && weightG > 0) {
-        if (session.bestWeightG === null || weightG > session.bestWeightG) {
-          session.bestWeightG = weightG;
-        }
-        if (allTimeBestWeightG === null || weightG > allTimeBestWeightG) {
-          allTimeBestWeightG = weightG;
-        }
-      }
+    const best = setPrMetrics(
+      { ...set, durationS, distanceM },
+      defaultSides,
+      assisted,
+    ).weight;
+    if (best !== null) {
+      session.bestWeightG = Math.max(session.bestWeightG ?? best, best);
+      allTimeBestWeightG = Math.max(allTimeBestWeightG ?? best, best);
+    }
 
+    for (const { weightG, reps } of liftsOf(set)) {
       if (weightG !== null && weightG > 0 && reps !== null && reps > 0) {
         const scaled = scaledEpley1RM(weightG, reps);
         if (

@@ -39,6 +39,7 @@ export interface CustomExerciseInfo {
   names: Record<Uuid, string>;
   primaryMuscles: Map<Uuid, string[]>;
   sides: Map<Uuid, Sides>;
+  kinds: Map<Uuid, string>;
 }
 
 /** The `sides` fields every entry shape carries, next to each other. */
@@ -152,6 +153,7 @@ export async function readCustomExerciseInfo(
   const names: Record<Uuid, string> = {};
   const primaryMuscles = new Map<Uuid, string[]>();
   const sides = new Map<Uuid, Sides>();
+  const kinds = new Map<Uuid, string>();
   for (let i = 0; i < uniqueIds.length; i += LOOKUP_CHUNK_SIZE) {
     const chunk = uniqueIds.slice(i, i + LOOKUP_CHUNK_SIZE);
     const placeholders = chunk.map(() => "?").join(", ");
@@ -160,8 +162,9 @@ export async function readCustomExerciseInfo(
       name: string;
       primary_muscles_json: string;
       sides: number;
+      kind: string;
     }>(
-      `SELECT id, name, primary_muscles_json, sides FROM custom_exercises WHERE id IN (${placeholders})`,
+      `SELECT id, name, primary_muscles_json, sides, kind FROM custom_exercises WHERE id IN (${placeholders})`,
       chunk,
     );
     for (const row of rows) {
@@ -169,9 +172,10 @@ export async function readCustomExerciseInfo(
       names[id] = String(row.name);
       primaryMuscles.set(id, parsePrimaryMusclesJson(row.primary_muscles_json));
       sides.set(id, normalizeSides(Number(row.sides)) ?? 1);
+      kinds.set(id, String(row.kind));
     }
   }
-  return { names, primaryMuscles, sides };
+  return { names, primaryMuscles, sides, kinds };
 }
 
 export async function readServerClockOffsetMs(

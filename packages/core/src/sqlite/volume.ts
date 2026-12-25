@@ -1,7 +1,10 @@
 import { getLibraryExercise } from "../library/catalog.ts";
-import { defaultSidesFrom } from "../library/sides.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import type { Sides, Uuid } from "../protocol/types.ts";
+import {
+  type ExerciseRules,
+  exerciseRulesFrom,
+} from "../workout/pr-detection.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
 import { numOrNull } from "./rows.ts";
 
@@ -144,31 +147,41 @@ export function groupVolumeG(row: VolumeColumns, defaultSides: Sides): number {
 export type DefaultSidesOf = (exerciseId: Uuid) => Sides;
 
 /**
- * Loads the default sides of `exerciseIds`, whoever owns them: a friend's
- * entries point at the friend's own custom exercises, and IDs are unique across
- * owners. Reads `custom_exercises` by primary key, only for IDs that aren't in
- * the library.
+ * Loads the rules of `exerciseIds`, whoever owns them: a friend's entries point
+ * at the friend's own custom exercises, and IDs are unique across owners. Reads
+ * `custom_exercises` by primary key, only for IDs that aren't in the library.
  */
+export async function readExerciseRules(
+  db: SqlDatabase,
+  exerciseIds: Iterable<Uuid>,
+): Promise<(exerciseId: Uuid) => ExerciseRules> {
+  const customIds = Array.from(new Set(exerciseIds)).filter(
+    (id) => getLibraryExercise(id) === null,
+  );
+  const custom = new Map<Uuid, { kind: string; sides: Sides | null }>();
+  for (let i = 0; i < customIds.length; i += LOOKUP_CHUNK_SIZE) {
+    const chunk = customIds.slice(i, i + LOOKUP_CHUNK_SIZE);
+    const rows = await db.all<{ id: string; kind: string; sides: number }>(
+      `SELECT id, kind, sides FROM custom_exercises WHERE id IN (${chunk.map(() => "?").join(", ")})`,
+      chunk,
+    );
+    for (const row of rows) {
+      custom.set(String(row.id), {
+        kind: String(row.kind),
+        sides: normalizeSides(Number(row.sides)),
+      });
+    }
+  }
+  return (exerciseId) => exerciseRulesFrom(exerciseId, custom.get(exerciseId));
+}
+
+/** The default sides of `exerciseIds`, from {@link readExerciseRules}. */
 export async function readDefaultSides(
   db: SqlDatabase,
   exerciseIds: Iterable<Uuid>,
 ): Promise<DefaultSidesOf> {
-  const customIds = Array.from(new Set(exerciseIds)).filter(
-    (id) => getLibraryExercise(id) === null,
-  );
-  const customSides = new Map<Uuid, Sides | null>();
-  for (let i = 0; i < customIds.length; i += LOOKUP_CHUNK_SIZE) {
-    const chunk = customIds.slice(i, i + LOOKUP_CHUNK_SIZE);
-    const rows = await db.all<{ id: string; sides: number }>(
-      `SELECT id, sides FROM custom_exercises WHERE id IN (${chunk.map(() => "?").join(", ")})`,
-      chunk,
-    );
-    for (const row of rows) {
-      customSides.set(String(row.id), normalizeSides(Number(row.sides)));
-    }
-  }
-  return (exerciseId) =>
-    defaultSidesFrom(exerciseId, customSides.get(exerciseId));
+  const rulesOf = await readExerciseRules(db, exerciseIds);
+  return (exerciseId) => rulesOf(exerciseId).defaultSides;
 }
 
 export interface SetTotals {

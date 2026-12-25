@@ -1,5 +1,12 @@
 import { MAX_ROUTINE_SETS_PER_EXERCISE, type WeightUnit } from "@lite/core";
-import { type ComponentProps, memo, type Ref, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  Fragment,
+  memo,
+  type Ref,
+  useRef,
+  useState,
+} from "react";
 import {
   TextInput,
   type TextInputInstance,
@@ -13,6 +20,8 @@ import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
+import { isAssisted, plannedHelp, plannedText } from "@/workout/help";
+import { HelpPill } from "@/workout/help-pill";
 import { setLabels } from "@/workout/logic";
 import { SetMark } from "@/workout/set-type";
 import {
@@ -38,6 +47,7 @@ import {
 } from "./logic";
 
 const NONE: ReadonlySet<SetColumn> = new Set();
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * One exercise in the routine editor: its name and menu, rest, notes, and the
@@ -81,6 +91,20 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 }) {
   const styles = useStyles();
   const columns = setFields(kind);
+  const assisted = isAssisted(kind);
+  // Weights that are "added" while there's no number to go by.
+  const [added, setAdded] = useState(NO_IDS);
+  /** Notes which weights are added and which are help, so clearing one keeps it. */
+  const noted = () => {
+    const ids = new Set(added);
+    for (const s of exercise.sets)
+      for (const column of ["weight", "rightWeight"] as const) {
+        const id = `${s.key} ${column}`;
+        if (plannedHelp(s[column], !added.has(id))) ids.delete(id);
+        else ids.add(id);
+      }
+    return ids;
+  };
   const labels = setLabels(exercise.sets.map((s) => s.type));
   const changeSets = (sets: DraftSet[]) => onChange({ ...exercise, sets });
   const full = exercise.sets.length >= MAX_ROUTINE_SETS_PER_EXERCISE;
@@ -179,13 +203,18 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           >
             <Text style={[styles.colLabel, styles.colSet]}>Set</Text>
             {columns.map((column) => (
-              <Text key={column} style={[styles.colLabel, styles.colField]}>
-                {column === "weight"
-                  ? unit
-                  : column === "reps"
-                    ? "Reps"
-                    : "Time"}
-              </Text>
+              <Fragment key={column}>
+                <Text style={[styles.colLabel, styles.colField]}>
+                  {column === "weight"
+                    ? unit
+                    : column === "reps"
+                      ? "Reps"
+                      : "Time"}
+                </Text>
+                {assisted && column === "weight" && (
+                  <View style={styles.pill} />
+                )}
+              </Fragment>
             ))}
             {columns.length === 0 && (
               <Text style={[styles.colLabel, styles.colField]}>
@@ -262,19 +291,32 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                         const which = split
                           ? `${what} ${sideOf(column)}`
                           : what;
-                        return (
+                        const text = s[column];
+                        const help =
+                          assisted &&
+                          weight &&
+                          plannedHelp(text, !added.has(id));
+                        const change = (typed: string) =>
+                          changeSets(
+                            typeInSet(exercise.sets, s.key, column, typed),
+                          );
+                        const cell = (
                           <NumberCell
                             key={column}
                             {...shared}
                             letter={
                               split && at === 0 ? (right ? "R" : "L") : null
                             }
-                            value={s[column]}
-                            onChangeText={(text) =>
-                              changeSets(
-                                typeInSet(exercise.sets, s.key, column, text),
-                              )
+                            value={
+                              assisted && weight
+                                ? plannedText(text, false)
+                                : text
                             }
+                            onChangeText={(typed) => {
+                              if (!assisted || !weight) return change(typed);
+                              setAdded(noted());
+                              change(plannedText(typed, help));
+                            }}
                             keyboardType={weight ? "decimal-pad" : "number-pad"}
                             maxLength={weight ? 8 : 4}
                             accessibilityLabel={
@@ -284,6 +326,30 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                             }
                             invalid={invalid.has(column)}
                           />
+                        );
+                        if (!assisted || !weight) return cell;
+                        return (
+                          <Fragment key={column}>
+                            {cell}
+                            <View style={styles.pill}>
+                              <HelpPill
+                                on={help}
+                                none={
+                                  Number(text.replace(",", ".")) === 0 &&
+                                  text !== ""
+                                }
+                                of={which}
+                                onFlip={() => {
+                                  Haptic.tick();
+                                  const ids = noted();
+                                  if (help) ids.add(id);
+                                  else ids.delete(id);
+                                  setAdded(ids);
+                                  change(plannedText(text, !help));
+                                }}
+                              />
+                            </View>
+                          </Fragment>
                         );
                       })}
                     </View>
@@ -480,6 +546,7 @@ const useStyles = themedStyles((c) => ({
   colSet: { minWidth: 48 },
   // minWidth 0 lets a TextInput shrink below its intrinsic width (RN Web sizes it by `size`).
   colField: { flex: 1, minWidth: 0 },
+  pill: { width: 68, alignItems: "center" },
   lines: { flex: 1, gap: 6 },
   // As tall as both sides, so they read as one set.
   tall: { alignSelf: "stretch" },
