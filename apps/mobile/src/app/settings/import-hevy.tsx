@@ -1,13 +1,16 @@
 import {
+  formatWeight,
   type HevyImportCounts,
   type HevyImportProgress,
   type HevyImportResult,
+  type HevyMaybeHelp,
   readSyncDiagnostics,
 } from "@lite/core";
 import { Stack, usePreventRemove, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, TextInput, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { OwnWeightPicker } from "@/exercises/own-weight";
 import {
   Block,
   CountRow,
@@ -20,6 +23,7 @@ import {
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
 import {
+  helpToAsk,
   importCount,
   phaseLabel,
   plural,
@@ -99,7 +103,7 @@ function StepView({
 }: {
   step: ImportStep;
   preview: (file: { name: string; text: string }) => Promise<void>;
-  run: (include: boolean) => Promise<void>;
+  run: (include: boolean, addedWasHelp: boolean | null) => Promise<void>;
   reset: () => void;
 }) {
   switch (step.kind) {
@@ -137,7 +141,8 @@ function StepView({
         <PreviewStep
           name={step.file.name}
           counts={step.counts}
-          onImport={(include) => void run(include)}
+          maybeHelp={step.prepared.maybeHelp}
+          onImport={(include, addedWasHelp) => void run(include, addedWasHelp)}
           onPickAnother={reset}
         />
       );
@@ -381,17 +386,23 @@ function ErrorStep({
 function PreviewStep({
   name,
   counts,
+  maybeHelp,
   onImport,
   onPickAnother,
 }: {
   name: string;
   counts: HevyImportCounts;
-  onImport: (include: boolean) => void;
+  maybeHelp: readonly HevyMaybeHelp[];
+  /** `addedWasHelp` is null when there was nothing to ask. */
+  onImport: (include: boolean, addedWasHelp: boolean | null) => void;
   onPickAnother: () => void;
 }) {
   const styles = useStyles();
   const [include, setInclude] = useState(false);
+  const [wasHelp, setWasHelp] = useState<boolean | null>(null);
   const n = importCount(counts, include);
+  const ask = helpToAsk(maybeHelp, include);
+  const unanswered = ask.length > 0 && wasHelp === null;
   // The PR pass runs at the end of every import, even an empty one, so a run
   // that died before it finishes here (docs/sync/import.md).
   const recheck = n === 0 && counts.alreadyImported > 0;
@@ -462,10 +473,18 @@ function PreviewStep({
           </Text>
           <Toggle
             value={include}
-            onValueChange={setInclude}
+            onValueChange={(on) => {
+              setInclude(on);
+              // The answer was only for the exercises you saw.
+              if (helpToAsk(maybeHelp, on).length > ask.length)
+                setWasHelp(null);
+            }}
             accessibilityLabel={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
           />
         </View>
+      )}
+      {ask.length > 0 && (
+        <WasItHelp exercises={ask} value={wasHelp} onChange={setWasHelp} />
       )}
       {recheck && (
         <Note text="Nothing new to import. If an earlier import of this file stopped partway, Recheck PRs finishes it." />
@@ -479,8 +498,11 @@ function PreviewStep({
               : "Nothing new to import"
         }
         kind="primary"
-        disabled={n === 0 && !recheck}
-        onPress={() => onImport(include)}
+        disabled={(n === 0 && !recheck) || unanswered}
+        accessibilityHint={
+          unanswered ? "First say if the weight was help" : undefined
+        }
+        onPress={() => onImport(include, ask.length > 0 ? wasHelp : null)}
       />
       <Button
         label="Choose another file"
@@ -488,6 +510,53 @@ function PreviewStep({
         onPress={onPickAnother}
       />
     </>
+  );
+}
+
+/** Hevy writes help and added weight the same way, so only you know which it was. Asked once for the file. */
+function WasItHelp({
+  exercises,
+  value,
+  onChange,
+}: {
+  exercises: readonly HevyMaybeHelp[];
+  value: boolean | null;
+  onChange: (wasHelp: boolean) => void;
+}) {
+  const styles = useStyles();
+  const { weightUnit } = useAppStore();
+  return (
+    <Section title="Was the weight help?">
+      <Block>
+        {exercises.map((e) => {
+          const weight = formatWeight(e.weightG, weightUnit);
+          const set = e.reps === null ? weight : `${weight} × ${e.reps}`;
+          return (
+            <View
+              key={e.title}
+              style={styles.helpRow}
+              accessible
+              accessibilityLabel={`${e.title}, ${set}`}
+            >
+              <Text style={styles.helpName}>{e.title}</Text>
+              <Text style={styles.body}>{set}</Text>
+            </View>
+          );
+        })}
+        <OwnWeightPicker
+          label="Was the weight help?"
+          kinds={["weightedBodyweight", "assistedBodyweight"]}
+          value={
+            value === null
+              ? null
+              : value
+                ? "assistedBodyweight"
+                : "weightedBodyweight"
+          }
+          onChange={(kind) => onChange(kind === "assistedBodyweight")}
+        />
+      </Block>
+    </Section>
   );
 }
 
@@ -650,6 +719,8 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     backgroundColor: c.surface,
   },
+  helpRow: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
+  helpName: { flexGrow: 1, flexShrink: 1, fontSize: 15, lineHeight: 21 },
   toggleText: { flex: 1, fontSize: 15, lineHeight: 21 },
   doneHero: { alignItems: "center", gap: 8, paddingTop: 8 },
   doneCheck: {

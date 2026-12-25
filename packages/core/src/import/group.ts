@@ -8,6 +8,7 @@ import {
 import type { ExerciseKind, SetType, Uuid } from "../protocol/types.ts";
 import {
   cleanText,
+  customKindFor,
   kindFromRow,
   mapDistanceM,
   mapDurationS,
@@ -260,7 +261,10 @@ export async function groupHevyRows(
     }
     kindByExerciseTitle.set(
       title,
-      best === null ? "weightReps" : (perWorkout.get(best) as ExerciseKind),
+      customKindFor(
+        title,
+        best === null ? "weightReps" : (perWorkout.get(best) as ExerciseKind),
+      ),
     );
   }
 

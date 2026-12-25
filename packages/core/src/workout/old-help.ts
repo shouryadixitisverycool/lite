@@ -14,7 +14,8 @@ import { createPrLoaders } from "./recount.ts";
 /** The most help a set can hold. */
 const MAX_HELP_G = 500_000;
 
-const canBeHelp = (weightG: number | null): weightG is number =>
+/** An added weight that could be help typed as a plain number. */
+export const canBeHelp = (weightG: number | null): weightG is number =>
   weightG !== null && weightG > 0 && weightG <= MAX_HELP_G;
 
 type Weights = Pick<StoredWorkoutSet, "weightG" | "otherWeightG">;

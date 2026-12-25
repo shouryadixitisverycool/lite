@@ -445,7 +445,7 @@ One scrolling screen of grouped cards, in this order:
 - **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
 - **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
 
-The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
+The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), say whether the weight on assisted exercises was help when there is any, watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
 
 ## Not building
 
