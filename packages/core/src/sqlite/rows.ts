@@ -601,3 +601,15 @@ export function upsertSql(codec: TableCodec<unknown>): string {
   const updates = rest.map((c) => `${c} = excluded.${c}`).join(", ");
   return `INSERT INTO ${codec.table} (${codec.columns.join(", ")}) VALUES (${placeholders}) ON CONFLICT(${key}) DO UPDATE SET ${updates}`;
 }
+
+/**
+ * `upsertSql` for many rows in one statement. Its one parameter is a JSON
+ * array with an `encode()` result per row, so no column may hold a BLOB.
+ */
+export function bulkUpsertSql(codec: TableCodec<unknown>): string {
+  const [key, ...rest] = codec.columns;
+  const values = codec.columns.map((_, i) => `value ->> ${i}`).join(", ");
+  const updates = rest.map((c) => `${c} = excluded.${c}`).join(", ");
+  // SQLite needs the WHERE to tell ON CONFLICT from a join's ON.
+  return `INSERT INTO ${codec.table} (${codec.columns.join(", ")}) SELECT ${values} FROM json_each(?) WHERE true ON CONFLICT(${key}) DO UPDATE SET ${updates}`;
+}

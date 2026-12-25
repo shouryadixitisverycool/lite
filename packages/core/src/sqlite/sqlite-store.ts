@@ -70,6 +70,7 @@ import {
   readWorkoutSocial,
   type WorkoutSocialView,
 } from "./social.ts";
+import { withWorkoutBatch } from "./workout-batch.ts";
 
 function jsonIds(ids: Iterable<Uuid>): string {
   return JSON.stringify(Array.from(ids));
@@ -440,6 +441,19 @@ function createSqliteTx(
   }
 
   return {
+    withWorkoutRows(ids, fn) {
+      check();
+      return withWorkoutBatch(
+        db,
+        this,
+        ids,
+        (changes) => {
+          state.changes += changes;
+        },
+        fn,
+      );
+    },
+
     async getMetadata() {
       check();
       return readSyncMetadata(db);
