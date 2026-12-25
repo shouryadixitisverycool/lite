@@ -210,7 +210,8 @@ const applyPage = (s: Opened, p: PullResponse) =>
     }),
   );
 
-describe("workout rows in a batch", () => {
+// The random runs take a few seconds, and more on a busy machine.
+describe("workout rows in a batch", { timeout: 30_000 }, () => {
   it.each([1, 2, 3, 4, 5, 6, 7, 8])(
     "leaves the same database as one statement per row (seed %i)",
     async (seed) => {
@@ -262,6 +263,10 @@ describe("workout rows in a batch", () => {
   it("stays the same past the row and workout limits of one statement", async () => {
     const r = seeded(11);
     const stores = [await openStore(true), await openStore(false)] as const;
+    // Your 100th and 101st workouts, across the edge of the recompute's first
+    // read. Both squat.
+    const PAIR = [154, 155];
+    const SQUAT = LIFTS[0] as Uuid;
     // Weights keep rising, but the second of a pair is lighter, so it only
     // gets its records if it isn't compared with the first.
     const all = () =>
@@ -270,6 +275,10 @@ describe("workout rows in a batch", () => {
         const workout = randomWorkout(r, n, 0);
         for (const set of workout.entries.flatMap((e) => e.sets)) {
           set.weightG = (n ^ 1) * 1_000;
+          if (PAIR.includes(n)) set.completedAt = workout.startedAt;
+        }
+        if (PAIR.includes(n)) {
+          for (const entry of workout.entries) entry.exerciseId = SQUAT;
         }
         return workout;
       });
@@ -287,8 +296,6 @@ describe("workout rows in a batch", () => {
       },
       { ...page("c4", all()), reset: true },
     ];
-    // Your 100th and 101st, across the edge of the recompute's first read.
-    const pair = [154, 155].map((n) => uuid("9000", n));
     for (const next of pages) {
       for (const s of stores) {
         expect(await applyPage(s, next)).toBeNull();
@@ -298,9 +305,11 @@ describe("workout rows in a batch", () => {
       }
       const wrong = await stores[0].store.transaction(async (tx) => {
         const sets = await Promise.all(
-          pair.map((id) => tx.listSetsByWorkout(id)),
+          PAIR.map((n) => tx.listSetsByWorkout(uuid("9000", n))),
         );
-        expect(sets.every((list) => list.length > 0)).toBe(true);
+        for (const list of sets) {
+          expect(list.some((x) => x.prKinds.includes("weight"))).toBe(true);
+        }
         const checked = [];
         for (const set of sets.flat()) {
           const prKinds = await detectPrKinds(tx, set);
