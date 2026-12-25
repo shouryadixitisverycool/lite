@@ -118,6 +118,14 @@ export function useHevyImport() {
         },
       });
       try {
+        // Really added, so these exercises' own pages don't ask again. First, so it holds when
+        // the import stops partway. Help leaves nothing to ask about but older sets.
+        if (addedWasHelp === false)
+          await Promise.all(
+            helpToAsk(prepared.maybeHelp, includeAfterFirstLiteWorkout).map(
+              (e) => closeOldHelp(app.ownerId, e.exerciseId).catch(() => {}),
+            ),
+          );
         const result = await prepared.run({
           includeAfterFirstLiteWorkout,
           addedWasHelp: addedWasHelp ?? false,
@@ -128,14 +136,6 @@ export function useHevyImport() {
           onChunkCommitted: () => app.sync.trigger("local_write"),
         });
         app.sync.trigger("local_write");
-        // It really was added, so their own pages don't ask again. After help, only sets this
-        // import didn't write can still say added weight, and nobody has asked about those.
-        if (addedWasHelp === false)
-          await Promise.all(
-            helpToAsk(prepared.maybeHelp, includeAfterFirstLiteWorkout).map(
-              (e) => closeOldHelp(app.ownerId, e.exerciseId).catch(() => {}),
-            ),
-          );
         if (mounted.current) setStep({ kind: "done", result });
       } catch (e) {
         app.sync.trigger("local_write");

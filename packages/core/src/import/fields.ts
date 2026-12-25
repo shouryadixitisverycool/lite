@@ -140,7 +140,7 @@ export function customKindFor(
   fromRows: ExerciseKind,
 ): ExerciseKind {
   const reps = fromRows === "weightReps" || fromRows === "repsOnly";
-  return reps && /\bassisted\b/i.test(rawExerciseTitle)
+  return reps && /(?<!\bnon[- ])\bassisted\b/i.test(rawExerciseTitle)
     ? "assistedBodyweight"
     : fromRows;
 }

@@ -370,6 +370,7 @@ describe("groupHevyRows", () => {
         t("Pull Up (Assisted)"),
         t("Assisted Dip", { weight_kg: "" }),
         t("Unassisted Dip"),
+        t("Non-Assisted Dip"),
         t("Assisted Stretch", {
           weight_kg: "",
           reps: "",
@@ -382,6 +383,7 @@ describe("groupHevyRows", () => {
       "Pull Up (Assisted)": "assistedBodyweight",
       "Assisted Dip": "assistedBodyweight",
       "Unassisted Dip": "weightReps",
+      "Non-Assisted Dip": "weightReps",
       "Assisted Stretch": "duration",
     });
   });

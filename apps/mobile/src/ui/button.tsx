@@ -16,6 +16,7 @@ export function Button({
   fill = false,
   compact = false,
   accessibilityLabel,
+  accessibilityHint,
   longPressLabel,
   maxFontSizeMultiplier,
 }: {
@@ -33,6 +34,7 @@ export function Button({
   /** Less padding beside the label, for a row shared with something that needs the width. */
   compact?: boolean;
   accessibilityLabel?: string;
+  accessibilityHint?: string | undefined;
   /** What holding does. Screen readers offer it as an action only with this. */
   longPressLabel?: string;
   /** Only where a longer label would push something more important away. */
@@ -62,6 +64,7 @@ export function Button({
       disabled={off}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: off, busy }}
       style={[
         styles.button,

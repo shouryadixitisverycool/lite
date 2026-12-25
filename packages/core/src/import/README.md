@@ -22,8 +22,10 @@ const prepared = await prepareHevyImport(rows, {
 // prepared.counts: workoutsInFile, alreadyImported, deletedBefore,
 // afterFirstLiteWorkout, unreadable, toImport,
 // toImportIncludingAfterFirstLiteWorkout, firstLiteWorkoutStartedAt
+// prepared.maybeHelp: assisted exercises with added weight, to ask about
 const result = await prepared.run({
   includeAfterFirstLiteWorkout: userTurnedSwitchOn,
+  addedWasHelp: userSaidHelp, // stores the weights in maybeHelp below 0
   onProgress: (p) => setProgress(p), // phase, workoutsDone / workoutsTotal, setsImported
   onChunkCommitted: () => engine.trigger("local_write"),
 });

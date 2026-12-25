@@ -402,6 +402,7 @@ function PreviewStep({
   const [wasHelp, setWasHelp] = useState<boolean | null>(null);
   const n = importCount(counts, include);
   const ask = helpToAsk(maybeHelp, include);
+  const unanswered = ask.length > 0 && wasHelp === null;
   // The PR pass runs at the end of every import, even an empty one, so a run
   // that died before it finishes here (docs/sync/import.md).
   const recheck = n === 0 && counts.alreadyImported > 0;
@@ -497,7 +498,10 @@ function PreviewStep({
               : "Nothing new to import"
         }
         kind="primary"
-        disabled={(n === 0 && !recheck) || (ask.length > 0 && wasHelp === null)}
+        disabled={(n === 0 && !recheck) || unanswered}
+        accessibilityHint={
+          unanswered ? "First say if the weight was help" : undefined
+        }
         onPress={() => onImport(include, ask.length > 0 ? wasHelp : null)}
       />
       <Button

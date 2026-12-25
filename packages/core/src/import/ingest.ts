@@ -103,7 +103,7 @@ export interface HevyImportRunOptions {
 
 export interface PreparedHevyImport {
   readonly counts: HevyImportCounts;
-  /** What to ask about before `run`, by title. Empty when nothing to import could be help. */
+  /** What to ask about before `run`, by title. Some may need the include switch. */
   readonly maybeHelp: readonly HevyMaybeHelp[];
   readonly file: GroupedHevyFile;
   run(options?: HevyImportRunOptions): Promise<HevyImportResult>;
