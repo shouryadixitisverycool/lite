@@ -5,6 +5,8 @@ import {
   type ExercisePrBests,
   type ExerciseWorkoutsFromQuery,
   emptyExercisePrBests,
+  exerciseRulesFrom,
+  type HelpedReps,
   type PriorExercisePrQuery,
 } from "../workout/pr-detection.ts";
 import type { DetectPrKinds } from "../workout/set-actions.ts";
@@ -13,6 +15,7 @@ import { workoutCodec } from "./rows.ts";
 import {
   ANY_SIDE_LOGGED_SQL,
   betterSideSql,
+  OTHER_SIDE_DONE_SQL,
   SET_REPS_SQL,
   SPLIT_VOLUME_SQL,
   scaledOneRmSql,
@@ -20,18 +23,27 @@ import {
 
 type PriorPrBestsRow = {
   max_weight_g: number | null;
+  max_line_weight_g: number | null;
   max_scaled_one_rm: number | null;
   max_volume: number | null;
   max_both_sides_volume: number | null;
   has_split_set: number | null;
   max_reps: number | null;
+  max_reps_without_help: number | null;
   max_duration_s: number | null;
   max_distance_m: number | null;
+  custom_kind: string | null;
 };
 
-// The first two parameters are the library default (null when the exercise isn't
-// in the library) and the exercise ID. The custom_exercises subquery doesn't
-// depend on the outer row, so SQLite runs it at most once per statement.
+type HelpedRepsRow = { weight_g: number; reps: number };
+
+// The first three parameters are the library default (null when the exercise
+// isn't in the library) and the exercise ID, twice. The custom_exercises
+// subqueries don't depend on the outer row, so SQLite runs each at most once per
+// statement.
+//
+// Assisted exercises read the two columns that count help, and others the two
+// that don't. `setPrMetrics` has the same rules.
 //
 // Unary `+` on `w.owner_id` and `s.owner_id` keeps the defensive owner check
 // while preventing SQLite's planner (without ANALYZE) from picking `sets_owner`
@@ -39,6 +51,7 @@ type PriorPrBestsRow = {
 const SELECT_MAX_PROJECTION = `
 SELECT
   MAX(${betterSideSql((w) => `CASE WHEN ${w} > 0 THEN ${w} END`)}) AS max_weight_g,
+  MAX(${betterSideSql((w, reps) => `CASE WHEN ${w} > 0 OR ${reps} > 0 THEN IFNULL(${w}, 0) END`)}) AS max_line_weight_g,
   MAX(${betterSideSql(scaledOneRmSql)}) AS max_scaled_one_rm,
   MAX(
     CASE
@@ -60,8 +73,12 @@ SELECT
   ) AS max_both_sides_volume,
   MAX(s.side IS NOT NULL) AS has_split_set,
   MAX(${SET_REPS_SQL}) AS max_reps,
+  MAX(${betterSideSql((w, reps) => `CASE WHEN ${reps} > 0 AND IFNULL(${w}, 0) >= 0 THEN ${reps} END`)}) AS max_reps_without_help,
   MAX(CASE WHEN s.duration_s > 0 THEN s.duration_s END) AS max_duration_s,
-  MAX(CASE WHEN s.distance_m > 0 THEN s.distance_m END) AS max_distance_m
+  MAX(CASE WHEN s.distance_m > 0 THEN s.distance_m END) AS max_distance_m,
+  (SELECT c.kind FROM custom_exercises c WHERE c.id = ?) AS custom_kind`;
+
+const FROM_PRIOR_SETS = `
 FROM exercise_entries e
 JOIN workouts w ON w.id = e.workout_id
 JOIN sets s ON s.entry_id = e.id
@@ -70,17 +87,34 @@ WHERE e.owner_id = ?
   AND +w.owner_id = ?
   AND w.id != ?`;
 
-const PRIOR_BY_MS_SQL = `${SELECT_MAX_PROJECTION}
+const BEFORE_MS_SQL = `
   AND w.started_at_ms < ?
   AND +s.owner_id = ?
-  AND ${ANY_SIDE_LOGGED_SQL}
   AND s.type != 'warmup'`;
 
-const PRIOR_BY_FALLBACK_SQL = `${SELECT_MAX_PROJECTION}
+const BEFORE_FALLBACK_SQL = `
   AND (w.started_at_ms IS NOT NULL OR w.started_at < ?)
   AND +s.owner_id = ?
-  AND ${ANY_SIDE_LOGGED_SQL}
   AND s.type != 'warmup'`;
+
+const priorSql = (before: string) =>
+  `${SELECT_MAX_PROJECTION}${FROM_PRIOR_SETS}${before}
+  AND ${ANY_SIDE_LOGGED_SQL}`;
+
+/** The most reps with each amount of help, from the first sides and then the others. */
+const helpedRepsSql = (before: string) => `
+SELECT s.weight_g AS weight_g, MAX(s.reps) AS reps${FROM_PRIOR_SETS}${before}
+  AND s.completed_at IS NOT NULL AND s.weight_g < 0 AND s.reps > 0
+GROUP BY s.weight_g
+UNION ALL
+SELECT s.other_weight_g AS weight_g, MAX(s.other_reps) AS reps${FROM_PRIOR_SETS}${before}
+  AND ${OTHER_SIDE_DONE_SQL} AND s.other_weight_g < 0 AND s.other_reps > 0
+GROUP BY s.other_weight_g`;
+
+const PRIOR_BY_MS_SQL = priorSql(BEFORE_MS_SQL);
+const PRIOR_BY_FALLBACK_SQL = priorSql(BEFORE_FALLBACK_SQL);
+const HELPED_REPS_BY_MS_SQL = helpedRepsSql(BEFORE_MS_SQL);
+const HELPED_REPS_BY_FALLBACK_SQL = helpedRepsSql(BEFORE_FALLBACK_SQL);
 
 const WORKOUT_COLUMNS = workoutCodec.columns.map((c) => `w.${c}`).join(", ");
 
@@ -107,7 +141,7 @@ function numOrNull(v: number | null | undefined): number | null {
 /**
  * Computes the owner's prior-workout PR baselines for one exercise in a single
  * indexed SQL query using `exercise_entries_owner_exercise`, `workouts`' PK,
- * and `sets_entry`. Safe to run inside a `SqliteSyncStore.transaction` on the
+ * and `sets_entry`. An assisted exercise takes a second one. Safe to run inside a `SqliteSyncStore.transaction` on the
  * store's `SqlDatabase` connection.
  */
 export async function readPriorExercisePrBests(
@@ -117,38 +151,45 @@ export async function readPriorExercisePrBests(
   const beforeMs = Date.parse(query.beforeStartedAt);
   const library = getLibraryExercise(query.exerciseId);
   const librarySides = library === null ? null : (library.sides ?? 1);
-  const row = Number.isFinite(beforeMs)
-    ? await db.get<PriorPrBestsRow>(PRIOR_BY_MS_SQL, [
-        librarySides,
-        query.exerciseId,
-        query.ownerId,
-        query.exerciseId,
-        query.ownerId,
-        query.excludeWorkoutId,
-        beforeMs,
-        query.ownerId,
-      ])
-    : await db.get<PriorPrBestsRow>(PRIOR_BY_FALLBACK_SQL, [
-        librarySides,
-        query.exerciseId,
-        query.ownerId,
-        query.exerciseId,
-        query.ownerId,
-        query.excludeWorkoutId,
-        query.beforeStartedAt,
-        query.ownerId,
-      ]);
+  const byMs = Number.isFinite(beforeMs);
+  const where = [
+    query.ownerId,
+    query.exerciseId,
+    query.ownerId,
+    query.excludeWorkoutId,
+    byMs ? beforeMs : query.beforeStartedAt,
+    query.ownerId,
+  ];
+  const row = await db.get<PriorPrBestsRow>(
+    byMs ? PRIOR_BY_MS_SQL : PRIOR_BY_FALLBACK_SQL,
+    [librarySides, query.exerciseId, query.exerciseId, ...where],
+  );
 
   if (!row) return emptyExercisePrBests();
+  const { assisted } = exerciseRulesFrom(query.exerciseId, {
+    kind: row.custom_kind,
+  });
+  const helpedReps = assisted
+    ? await db.all<HelpedRepsRow>(
+        byMs ? HELPED_REPS_BY_MS_SQL : HELPED_REPS_BY_FALLBACK_SQL,
+        [...where, ...where],
+      )
+    : [];
   return {
-    weight: numOrNull(row.max_weight_g),
+    weight: numOrNull(assisted ? row.max_line_weight_g : row.max_weight_g),
     oneRm: numOrNull(row.max_scaled_one_rm),
     volume: numOrNull(row.max_volume),
-    reps: numOrNull(row.max_reps),
+    reps: numOrNull(assisted ? row.max_reps_without_help : row.max_reps),
     duration: numOrNull(row.max_duration_s),
     distance: numOrNull(row.max_distance_m),
     bothSidesVolume: numOrNull(row.max_both_sides_volume),
     hasSplitSet: Number(row.has_split_set ?? 0) === 1,
+    helpedReps: helpedReps.map(
+      (r): HelpedReps => ({
+        weightG: Number(r.weight_g),
+        reps: Number(r.reps),
+      }),
+    ),
   };
 }
 
