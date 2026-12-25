@@ -8,6 +8,8 @@ jest.mock("expo", () => ({
   ...jest.requireActual<typeof import("expo")>("expo"),
   requireOptionalNativeModule: () => ({ paint: mockPaint }),
 }));
+let mockFocused = true;
+jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
 
 it("fits the last one mounted, and paints again when the app comes back", async () => {
   const listen = jest.spyOn(AppState, "addEventListener");
@@ -62,7 +64,7 @@ it("fits the lowest bar on the screen, whichever came first", async () => {
 it("paints again when the bottom inset changes, as it does between buttons and gestures", async () => {
   const { RootNavigationBar } =
     require("./navigation-bar") as typeof import("./navigation-bar");
-  const insets = jest.spyOn(SafeArea, "useSafeAreaInsets");
+  const insets = jest.mocked(SafeArea.useSafeAreaInsets);
   const edges = { top: 0, left: 0, right: 0 };
   insets.mockReturnValue({ ...edges, bottom: 0 });
   const view = await render(<RootNavigationBar color="#101010" />);
@@ -72,5 +74,25 @@ it("paints again when the bottom inset changes, as it does between buttons and g
   insets.mockReturnValue({ ...edges, bottom: 48 });
   await view.rerender(<RootNavigationBar color="#101010" />);
   expect(mockPaint).toHaveBeenLastCalledWith("#101010", false);
-  insets.mockRestore();
+  insets.mockReturnValue({ ...edges, bottom: 0 });
+});
+
+it("leaves the bar to a screen opened over this one, until you're back", async () => {
+  const { RootNavigationBar, ScreenNavigationBar } =
+    require("./navigation-bar") as typeof import("./navigation-bar");
+  const last = () => mockPaint.mock.calls.at(-1)?.[0];
+  const screens = () => (
+    <>
+      <RootNavigationBar color="#000001" />
+      <ScreenNavigationBar color="#000002" />
+    </>
+  );
+  const view = await render(screens());
+  expect(last()).toBe("#000002");
+  mockFocused = false;
+  await view.rerender(screens());
+  expect(last()).toBe("#000001");
+  mockFocused = true;
+  await view.rerender(screens());
+  expect(last()).toBe("#000002");
 });

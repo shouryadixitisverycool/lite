@@ -24,7 +24,7 @@ function paint(): void {
   if (color) native?.paint(color, inkOn(color) === "#000000");
 }
 
-// Android makes a new window with the activity.
+// Android makes a new window with the activity, and the user can turn gestures on or off while away.
 AppState.addEventListener("change", (s) => {
   if (s === "active") paint();
 });
