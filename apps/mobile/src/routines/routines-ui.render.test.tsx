@@ -1372,6 +1372,21 @@ describe("routines, folders and the tab bar", () => {
   const moves = () =>
     net.pushed.filter((op) => op.entity === "routine" && op.kind !== "delete");
 
+  it("keeps drag sections and cards unflattened so Android doesn't cancel the touch at pick-up", async () => {
+    await openRoutines();
+    type Host = ReturnType<typeof screen.getByTestId>;
+    const section = screen.getByTestId(`section-${PPL}`);
+    const unfiled = screen.getByTestId("section-unfiled");
+    const outerCard = screen.getByTestId(`card-${PUSH}`);
+    const detector = outerCard.children[0] as Host;
+    const innerCard = detector.children[0] as Host;
+    expect(detector.props.handlerTags).toBeDefined();
+    expect(section.props.collapsable).toBe(false);
+    expect(unfiled.props.collapsable).toBe(false);
+    expect(outerCard.props.collapsable).toBe(false);
+    expect(innerCard.props.collapsable).toBe(false);
+  });
+
   it("drags a routine into a folder, and out to My routines", async () => {
     await openRoutines();
     await layOut();

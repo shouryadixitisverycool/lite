@@ -700,6 +700,9 @@ export function DropSection({
   return (
     <View
       testID={`section-${section}`}
+      // A pick-up adds zIndex here. Without this, React Native would then move
+      // the children to a new native parent, and Android would cancel the touch.
+      collapsable={false}
       {...box}
       // The card draws over the sections below its own.
       style={[styles.section, drag.lifted?.section === section && styles.onTop]}
@@ -829,13 +832,18 @@ export function DraggableCard({
   return (
     // On Android the detector is a view of its own, so the card's place in its
     // section and its order over the other cards belong to a view around it.
+    // Never flattened, for the same reason as the section.
     <Animated.View
       testID={`card-${id}`}
+      collapsable={false}
       {...box}
       style={[up && styles.onTop, up && scrollStyle]}
     >
       <GestureDetector gesture={pan} touchAction="pan-y">
-        <Animated.View style={[styles.card, movedStyle, up && styles.up]}>
+        <Animated.View
+          collapsable={false}
+          style={[styles.card, movedStyle, up && styles.up]}
+        >
           {children}
           {up && <TargetLabel drag={drag} />}
         </Animated.View>
