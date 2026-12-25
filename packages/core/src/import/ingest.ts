@@ -30,8 +30,9 @@ import type {
 /**
  * Rows (workouts, entries and sets) per store transaction
  * (docs/sync/import.md, step 5). A chunk holds whole workouts and always at
- * least one. On node:sqlite a transaction costs about 3.5 ms plus 75 us per
- * row, so 100 rows hold the store for about 11 ms; a phone is slower.
+ * least one. Before rows were written in bulk, a transaction on node:sqlite cost
+ * about 3.5 ms plus 75 us per row, so 100 rows held the store for about 11 ms.
+ * They cost less now, and a phone is slower.
  */
 export const HEVY_IMPORT_MAX_ROWS_PER_TRANSACTION = 100;
 
