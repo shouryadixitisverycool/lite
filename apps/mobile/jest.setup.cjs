@@ -8,20 +8,6 @@ jest.mock("react-native-safe-area-context", () => {
   return mock.default ?? mock;
 });
 
-// Run the app's gestures and animations in tests. expo-router's testing library
-// swaps Reanimated for a mock whose shared values never update. Jest keeps the
-// first copy it loads, so loading the real one here wins.
-jest.mock("react-native-worklets", () =>
-  require("react-native-worklets/src/mock"),
-);
-jest.mock("react-native-reanimated", () => ({
-  __esModule: true,
-  ...jest.requireActual("react-native-reanimated"),
-  // The one call here with no Jest version. It only logs a warning.
-  scrollTo: jest.fn(),
-}));
-require("react-native-reanimated");
-
 // Seed the 3D body mesh asset from disk so render tests don't need Android's AssetManager.
 const fs = require("node:fs");
 const path = require("node:path");

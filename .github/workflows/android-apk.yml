@@ -420,6 +420,18 @@ jobs:
             ]
             if bad_libs:
               sys.exit(f"Expected native libraries to be stored uncompressed, found compressed: {bad_libs}")
+            removed_libs = {
+              "libreanimated.so",
+              "libworklets.so",
+              "libexpo-modules-worklets.so",
+            }
+            stray_libs = [
+              i.filename
+              for i in z.infolist()
+              if i.filename.startswith("lib/") and i.filename.rsplit("/", 1)[-1] in removed_libs
+            ]
+            if stray_libs:
+              sys.exit(f"Found removed native libraries in APK: {stray_libs}")
           PY
 
           certs=$("$bt_dir/apksigner" verify --print-certs "$apk")
@@ -432,7 +444,7 @@ jobs:
           apk_sha256=$(awk '{print $1}' "$dist/${APK_FILENAME}.sha256")
           apk_bytes=$(stat -c %s "$apk")
           apk_size=$(du -h "$apk" | awk '{print $1}')
-          max_apk_bytes=33400000
+          max_apk_bytes=29200000
           echo "APK size: $apk_bytes bytes ($apk_size), limit: $max_apk_bytes bytes"
           if [ "$apk_bytes" -gt "$max_apk_bytes" ]; then
             echo "::error::Release APK is $apk_bytes bytes, over the $max_apk_bytes byte limit."
