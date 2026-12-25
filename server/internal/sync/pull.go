@@ -558,7 +558,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 		}
 
 		if social {
-			resp.People, err = loadPeople(ctx, tx, authors)
+			resp.People, err = loadPeople(ctx, tx, owners, authors)
 			if err != nil {
 				return err
 			}
@@ -587,28 +587,53 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 	return resp, nil
 }
 
-// loadPeople returns the display names of reaction and comment authors.
-func loadPeople(ctx context.Context, tx pgx.Tx, authors map[uuid.UUID]struct{}) ([]Person, error) {
-	people := []Person{}
+// loadPeople returns the display names of reaction and comment authors. Names
+// for self and friends come from owners, which Round Trip 1 already fetched in
+// the same REPEATABLE READ snapshot. Only non-friend authors hit Postgres.
+func loadPeople(ctx context.Context, tx pgx.Tx, owners []Owner, authors map[uuid.UUID]struct{}) ([]Person, error) {
+	people := make([]Person, 0, len(authors))
 	if len(authors) == 0 {
 		return people, nil
 	}
-	rows, err := tx.Query(ctx,
-		`SELECT u.id, COALESCE(p.display_name, u.username)
-		 FROM users u LEFT JOIN profiles p ON p.user_id = u.id
-		 WHERE u.id = ANY($1) ORDER BY u.id`, setToSlice(authors))
-	if err != nil {
-		return nil, err
+	ownerNames := make(map[uuid.UUID]string, len(owners))
+	for _, ow := range owners {
+		ownerNames[ow.UserID] = ow.DisplayName
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var p Person
-		if err := rows.Scan(&p.UserID, &p.DisplayName); err != nil {
+	var missing []uuid.UUID
+	for authorID := range authors {
+		if name, ok := ownerNames[authorID]; ok {
+			people = append(people, Person{
+				UserID:      authorID,
+				DisplayName: name,
+			})
+		} else {
+			missing = append(missing, authorID)
+		}
+	}
+	if len(missing) > 0 {
+		rows, err := tx.Query(ctx,
+			`SELECT u.id, COALESCE(p.display_name, u.username)
+			 FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+			 WHERE u.id = ANY($1) ORDER BY u.id`, missing)
+		if err != nil {
 			return nil, err
 		}
-		people = append(people, p)
+		defer rows.Close()
+		for rows.Next() {
+			var p Person
+			if err := rows.Scan(&p.UserID, &p.DisplayName); err != nil {
+				return nil, err
+			}
+			people = append(people, p)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
-	return people, rows.Err()
+	slices.SortFunc(people, func(a, b Person) int {
+		return bytes.Compare(a.UserID[:], b.UserID[:])
+	})
+	return people, nil
 }
 
 // keepShared drops custom exercises that friends may no longer see. It's a
@@ -1032,7 +1057,8 @@ type workoutExtras struct {
 }
 
 // attachWorkoutChildren loads what travels inside owner's workouts, in one pgx
-// batch: live entries and sets, and for social clients reactions and comments.
+// batch: live entries and sets, reactions and comments for social clients, and
+// the owner's custom exercises referenced by completed sets for friends.
 // For friends (isSelf == false), only completed sets are loaded and entries with
 // no completed sets are dropped. Callers must have checked that the reader may
 // see every workout passed in.
@@ -1102,6 +1128,30 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, owner uuid.UUID, work
 			 FROM reactions WHERE workout_id = ANY($1)
 			   AND owner_id IN (SELECT friend_id FROM friendships WHERE user_id = $2)
 			 ORDER BY updated_at, id`, ids, owner)
+	}
+	if !isSelf {
+		// Only the owner's custom exercises referenced by entries with at least
+		// one completed live set. Materializing entries and repeating
+		// st.workout_id = ANY($1) keeps Postgres 18 on the workout_id indexes
+		// under both custom and generic plans.
+		b.Queue(
+			`WITH entries AS MATERIALIZED (
+			     SELECT id, workout_id, exercise_id
+			     FROM exercise_entries
+			     WHERE workout_id = ANY($1) AND NOT deleted
+			 )
+			 SELECT DISTINCT ON (ce.id)
+			        ce.id, ce.owner_id, ce.rev, ce.updated_at, ce.name, ce.kind, ce.equipment,
+			        ce.primary_muscles, ce.secondary_muscles, ce.archived, ce.sides
+			 FROM entries e
+			 JOIN custom_exercises ce ON ce.id = e.exercise_id
+			 WHERE ce.owner_id = $2 AND NOT ce.deleted
+			   AND EXISTS (
+			       SELECT 1 FROM sets st
+			       WHERE st.workout_id = e.workout_id AND st.workout_id = ANY($1) AND st.entry_id = e.id
+			         AND NOT st.deleted AND st.completed_at IS NOT NULL
+			   )
+			 ORDER BY ce.id`, ids, owner)
 	}
 
 	br := tx.SendBatch(ctx, b)
@@ -1188,11 +1238,23 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, owner uuid.UUID, work
 			extra.legacyReactions = append(extra.legacyReactions, rx.row)
 		}
 	}
+	if !isSelf {
+		var ceRows []revCustomExercise
+		if err := scanChunkCustomExercises(br, &ceRows); err != nil {
+			_ = br.Close()
+			return extra, err
+		}
+		if len(ceRows) > 0 {
+			extra.exercises = make([]CustomExercise, len(ceRows))
+			for i, ce := range ceRows {
+				extra.exercises[i] = ce.row
+			}
+		}
+	}
 	if err := br.Close(); err != nil {
 		return extra, err
 	}
 
-	used := make(map[uuid.UUID]struct{}) // exercises of the entries kept
 	for i := range entries {
 		er := &entries[i]
 		if ss := setsByEntry[er.entry.ID]; len(ss) > 0 {
@@ -1203,36 +1265,9 @@ func attachWorkoutChildren(ctx context.Context, tx pgx.Tx, owner uuid.UUID, work
 		}
 		if idx, ok := byID[er.workoutID]; ok {
 			workouts[idx].Entries = append(workouts[idx].Entries, er.entry)
-			used[er.entry.ExerciseID] = struct{}{}
 		}
-	}
-	if !isSelf && len(used) > 0 {
-		// Only the owner's: an entry can name anyone's exercise.
-		rows, err := loadCustomExercises(ctx, tx, owner, setToSlice(used))
-		if err != nil {
-			return extra, err
-		}
-		extra.exercises = rows
 	}
 	return extra, nil
-}
-
-func loadCustomExercises(ctx context.Context, tx pgx.Tx, owner uuid.UUID, ids []uuid.UUID) ([]CustomExercise, error) {
-	b := &pgx.Batch{}
-	b.Queue(
-		`SELECT id, owner_id, rev, updated_at, name, kind, equipment, primary_muscles, secondary_muscles, archived, sides
-		 FROM custom_exercises WHERE id = ANY($1) AND owner_id = $2 AND NOT deleted ORDER BY id`, ids, owner)
-	br := tx.SendBatch(ctx, b)
-	defer func() { _ = br.Close() }()
-	var rows []revCustomExercise
-	if err := scanChunkCustomExercises(br, &rows); err != nil {
-		return nil, err
-	}
-	out := make([]CustomExercise, len(rows))
-	for i, ce := range rows {
-		out[i] = ce.row
-	}
-	return out, nil
 }
 
 // scanNestedReactions adds reactions to their workouts, except ones on a set
