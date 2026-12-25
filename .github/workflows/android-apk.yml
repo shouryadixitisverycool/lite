@@ -556,16 +556,6 @@ jobs:
             exit 1
           fi
 
-          stable='^app-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          latest=false
-          if [ "$PRERELEASE" != "true" ]; then
-            remote_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/app-v" --jq '.[].ref | sub("^refs/tags/"; "")')
-            highest_tag=$(grep -E "$stable" <<<"$remote_tags" | sort -V | tail -n1 || true)
-            if [ -z "$highest_tag" ] || [ "$highest_tag" = "$GITHUB_REF_NAME" ]; then
-              latest=true
-            fi
-          fi
-
           {
             echo "Android arm64-v8a APK for Lite $VERSION."
             echo ""
@@ -583,15 +573,7 @@ jobs:
           args=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "App $VERSION" --notes-file notes.md --generate-notes)
           if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
-          args+=("--latest=$latest")
+          # "Latest" belongs to the server: deploy/README.md downloads its files
+          # from releases/latest, and an app release doesn't have them.
+          args+=(--latest=false)
           gh release create "$GITHUB_REF_NAME" "${args[@]}" "dist/$APK_FILENAME" "dist/${APK_FILENAME}.sha256"
-
-          # Close any race where a higher stable app-v* release finished between
-          # the tag check above and gh release create.
-          if [ "$latest" = true ]; then
-            published_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name')
-            newest_release=$(grep -E "$stable" <<<"$published_tags" | sort -V | tail -n1 || true)
-            if [ -n "$newest_release" ] && [ "$newest_release" != "$GITHUB_REF_NAME" ]; then
-              gh release edit "$newest_release" --repo "$GITHUB_REPOSITORY" --latest
-            fi
-          fi
