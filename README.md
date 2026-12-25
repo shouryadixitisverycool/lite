@@ -65,6 +65,8 @@ Update the server before updating the app. A newer app still syncs with an older
 
 ## Working on the code
 
+Run `./scripts/dev.sh` to install everything, start a local server and serve the web preview. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, the checks to run and pull requests.
+
 | Folder | What lives here |
 |---|---|
 | [`apps/mobile`](apps/mobile) | Expo and React Native phone app |
@@ -75,6 +77,8 @@ Update the server before updating the app. A newer app still syncs with an older
 Start with [docs/sync-protocol.md](docs/sync-protocol.md) for the wire contract and [docs/UI.md](docs/UI.md) for how screens behave. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) keeps the early architecture draft from the start of the project, and [docs/push-notifications.md](docs/push-notifications.md) explains how Firebase alerts work.
 
 ### Server
+
+Skip this if you ran `./scripts/dev.sh`. It already made your `.env` and started the server.
 
 ```sh
 cp .env.example .env   # set POSTGRES_PASSWORD
