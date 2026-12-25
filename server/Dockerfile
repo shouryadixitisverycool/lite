@@ -5,16 +5,31 @@
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
 WORKDIR /src
 
+# Download modules into the builder stage layer (not a cache mount) so
+# BuildKit's remote GHA cache keeps them across CI runners. Nothing from the
+# builder stage enters the final distroless image.
 COPY go.mod go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN go mod download
+
+# Pre-compile common stdlib and direct dependency packages for the target arch
+# in a layer keyed on go.mod/go.sum, so source edits skip recompiling them.
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH sh -eu -c ' \
+      pkgs="net/http net/http/pprof crypto/tls database/sql html/template log/slog"; \
+      for mod in $(go list -m -f "{{if not (or .Main .Indirect)}}{{.Path}}{{end}}" all); do \
+        case "$mod" in \
+          github.com/jackc/pgx/v5) pkgs="$pkgs $mod/pgxpool" ;; \
+          golang.org/x/crypto)     pkgs="$pkgs $mod/argon2" ;; \
+          golang.org/x/oauth2)     pkgs="$pkgs $mod/jwt" ;; \
+          *) go list "$mod" >/dev/null 2>&1 && pkgs="$pkgs $mod" || true ;; \
+        esac; \
+      done; \
+      go build -trimpath $pkgs'
 
 COPY . .
-ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=unknown
-RUN --mount=type=cache,target=/go/pkg/mod \
-    --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -buildvcs=false \
       -ldflags "-s -w \
         -X github.com/shouryadixitisverycool/lite/server/internal/version.Version=${VERSION} \
