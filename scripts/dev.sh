@@ -60,7 +60,7 @@ fi
 
 if [ -e .env ]; then
   project=$(docker compose config | sed -n 's/^name: //p')
-  separate="set COMPOSE_PROJECT_NAME and LITE_PORT in .env to something else."
+  separate="change COMPOSE_PROJECT_NAME, LITE_VERSION and LITE_PORT in .env."
 else
   project=${COMPOSE_PROJECT_NAME:-lite-dev}
   separate="COMPOSE_PROJECT_NAME=lite-dev-2 LITE_PORT=8090 ./scripts/dev.sh"
@@ -71,7 +71,7 @@ folders=$(docker ps -a --filter "label=com.docker.compose.project=$project" \
   --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u)
 if [ -n "$folders" ] && [ "$folders" != "$(pwd -P)" ] && [ "$folders" != "$PWD" ]; then
   die "Docker already has a lite server called $project, from another folder:" "$folders" \
-    "To run a separate one here: $separate" \
+    "To run a separate one here, with a name and port that nothing else uses:" "  $separate" \
     "To use its database here instead, copy its .env here, then stop it with: docker compose -p $project down"
 fi
 
