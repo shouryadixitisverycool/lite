@@ -13,7 +13,8 @@ cd "$(dirname "$0")/.."
 
 say() { printf '\n==> %s\n' "$*"; }
 die() {
-  printf '\n%s\n' "$@" >&2
+  printf '\n' >&2
+  printf '%s\n' "$@" >&2
   exit 1
 }
 
@@ -57,8 +58,7 @@ else
   volume="${COMPOSE_PROJECT_NAME:-lite}_pgdata"
   if docker volume inspect "$volume" >/dev/null 2>&1; then
     die "There is no .env here, but Docker already has a lite database, in the volume $volume." \
-      "If it's from another clone, copy that clone's .env here, or run this with" \
-      "COMPOSE_PROJECT_NAME and LITE_PORT set to something else to keep the two apart." \
+      "If it's from another clone, copy that clone's .env here to use the same database." \
       "If you don't need its data, delete it with: docker volume rm $volume"
   fi
   say "Creating .env with a random database password"
