@@ -25,7 +25,7 @@ Before you change a screen, read [docs/UI.md](docs/UI.md). Before you change syn
 
 ## Icons
 
-After you change `apps/mobile/src/ui/icon-glyphs.ts`, rebuild the font with `apps/mobile/scripts/build-icon-font.py`, then run `pnpm --filter @lite/mobile icons`.
+After you change `apps/mobile/src/ui/icon-glyphs.ts`, rebuild the font with `apps/mobile/scripts/build-icon-font.py`, then run `pnpm --filter @lite/mobile icons`. The first lines of the script show how to install the `fonttools` it needs.
 
 ## Commits and pull requests
 
