@@ -4183,6 +4183,19 @@ describe("active workout", () => {
           expect.objectContaining({ side: "right", upNext: false }),
         ]),
       );
+      // The buttons have a row of their own, and give up their padding only beside the time.
+      const names = ["15 seconds less", "15 seconds more", "Skip rest"];
+      for (const name of names)
+        expect(rowOf(name)).toHaveStyle({ paddingHorizontal: 20 });
+      await press(/^Right, resting /);
+      await press("Skip rest");
+      await press(/^Left, resting /);
+      await waitFor(() => expect(rowOf("Skip rest")).toBeTruthy());
+      for (const name of names)
+        expect(rowOf(name)).toHaveStyle({
+          paddingHorizontal: 12,
+          minHeight: 48,
+        });
     });
 
     it("draws every part of a split set in the theme's colours", async () => {
