@@ -661,8 +661,7 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			"body_weights":     "UPDATE body_weights SET measured_at = $1, weight_g = $2, rev = $3, updated_at = $4 WHERE id = $5",
 		}
 		isStaticStampSQL := func(sql string) bool {
-			return sql == "UPDATE workouts SET rev = $1, updated_at = $2 WHERE id = $3" ||
-				sql == "UPDATE workouts SET friend_rev = $1 WHERE id = ANY($2)" ||
+			return sql == "UPDATE workouts SET friend_rev = $1 WHERE id = ANY($2)" ||
 				strings.HasPrefix(sql, "UPDATE custom_exercises ce SET friend_rev = $1")
 		}
 
@@ -699,8 +698,9 @@ func TestCanonicalUpdateSQLIntegration(t *testing.T) {
 			}
 			wantTotalPrep := 1
 			if table == "workouts" {
-				// Includes the 2 static stamp UPDATEs (rev + friend_rev).
-				wantTotalPrep = 3
+				// Includes the friend_rev stamp. The workout's own UPDATE already
+				// writes rev and updated_at, so it gets no second stamp.
+				wantTotalPrep = 2
 			}
 			if totalPrepCount != wantTotalPrep {
 				t.Errorf("table %s: total UPDATE prepared statements = %d, want %d", table, totalPrepCount, wantTotalPrep)

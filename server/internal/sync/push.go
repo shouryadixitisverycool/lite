@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type parsedOp struct {
@@ -221,6 +222,14 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 		rejectedIndices := make([]int, 0)
 		writeBatch := &pgx.Batch{}
 		touchedWorkouts := make(map[uuid.UUID]struct{})
+		appliedOpIDs := make([]uuid.UUID, 0, len(parsed))
+		var (
+			rejOpIDs           []uuid.UUID
+			rejCodes           []string
+			rejDeletedEntities []pgtype.Text
+			rejDeletedIDs      []pgtype.UUID
+			rejMessages        []string
+		)
 		newRev := state.counters[userID].rev
 		revBumped := false
 
@@ -264,9 +273,7 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 				anyApplied = true
 				activity.add(userID, op, state, now)
 				state.applied[op.raw.OpID] = appliedRecord{status: "applied"}
-				writeBatch.Queue(
-					`INSERT INTO applied_ops (user_id, op_id, status, rev) VALUES ($1, $2, 'applied', $3) ON CONFLICT (user_id, op_id) DO NOTHING`,
-					userID, op.raw.OpID, newRev)
+				appliedOpIDs = append(appliedOpIDs, op.raw.OpID)
 			} else {
 				state.applied[op.raw.OpID] = appliedRecord{
 					status:        "rejected",
@@ -276,15 +283,18 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 					message:       res.Message,
 				}
 				rejectedIndices = append(rejectedIndices, i)
-				var delEntity *string
-				if res.DeletedEntity != "" {
-					delEntity = &res.DeletedEntity
+				rejOpIDs = append(rejOpIDs, op.raw.OpID)
+				rejCodes = append(rejCodes, res.Code)
+				rejDeletedEntities = append(rejDeletedEntities, pgtype.Text{
+					String: res.DeletedEntity,
+					Valid:  res.DeletedEntity != "",
+				})
+				var delID pgtype.UUID
+				if res.DeletedID != nil {
+					delID = pgtype.UUID{Bytes: *res.DeletedID, Valid: true}
 				}
-				writeBatch.Queue(
-					`INSERT INTO applied_ops (user_id, op_id, status, code, deleted_entity, deleted_id, message, rev)
-					 VALUES ($1, $2, 'rejected', $3, $4, $5, $6, NULL)
-					 ON CONFLICT (user_id, op_id) DO NOTHING`,
-					userID, op.raw.OpID, res.Code, delEntity, res.DeletedID, res.Message)
+				rejDeletedIDs = append(rejDeletedIDs, delID)
+				rejMessages = append(rejMessages, res.Message)
 			}
 		}
 
@@ -304,6 +314,22 @@ func (s *Service) pushOnce(ctx context.Context, userID, deviceID uuid.UUID, pars
 				}
 			}
 			stamped = state.stamp(userID, now, touchedWorkouts, sharedEdits, writeBatch)
+		}
+		if len(appliedOpIDs) > 0 {
+			writeBatch.Queue(
+				`INSERT INTO applied_ops (user_id, op_id, status, rev)
+				 SELECT $1, op_id, 'applied', $3 FROM unnest($2::uuid[]) AS op_id
+				 ON CONFLICT (user_id, op_id) DO NOTHING`,
+				userID, appliedOpIDs, newRev)
+		}
+		if len(rejOpIDs) > 0 {
+			writeBatch.Queue(
+				`INSERT INTO applied_ops (user_id, op_id, status, code, deleted_entity, deleted_id, message, rev)
+				 SELECT $1, op_id, 'rejected', code, deleted_entity, deleted_id, message, NULL
+				 FROM unnest($2::uuid[], $3::text[], $4::text[], $5::uuid[], $6::text[])
+				   AS t(op_id, code, deleted_entity, deleted_id, message)
+				 ON CONFLICT (user_id, op_id) DO NOTHING`,
+				userID, rejOpIDs, rejCodes, rejDeletedEntities, rejDeletedIDs, rejMessages)
 		}
 		if err := execBatch(ctx, tx, writeBatch); err != nil {
 			return err

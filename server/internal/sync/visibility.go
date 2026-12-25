@@ -117,55 +117,95 @@ type stampResult struct {
 
 // stamp queues the counter and workout updates that make a push's changes show
 // up in pulls. It compares each workout before and after the whole push, so
-// a state no one could have pulled never leaves a tombstone.
+// a state no one could have pulled never leaves a tombstone. Each touched
+// workout gets at most one UPDATE statement, grouped by which columns change.
 func (st *pushState) stamp(userID uuid.UUID, now time.Time, touched map[uuid.UUID]struct{}, sharedEdits bool, b *pgx.Batch) stampResult {
 	res := stampResult{rev: st.counters[userID].rev + 1, others: map[uuid.UUID]bool{}}
+	callerFriendRev := st.counters[userID].friendRev + 1
 
-	for wid := range touched {
-		if w, ok := st.workouts[wid]; ok && w.deleted {
-			continue
+	var (
+		revUpdatedFriendRev []uuid.UUID
+		revUpdated          []uuid.UUID
+		friendRevOnly       []uuid.UUID
+		revAndFriendRev     map[uuid.UUID][]uuid.UUID
+		revOnly             map[uuid.UUID][]uuid.UUID
+	)
+	addByOwner := func(m *map[uuid.UUID][]uuid.UUID, owner, wid uuid.UUID) {
+		if *m == nil {
+			*m = make(map[uuid.UUID][]uuid.UUID)
 		}
-		b.Queue(`UPDATE workouts SET rev = $1, updated_at = $2 WHERE id = $3`, res.rev, now, wid)
-	}
-
-	// Not updated_at: a reaction must not make an abandoned workout look live.
-	socialByOwner := map[uuid.UUID][]uuid.UUID{}
-	friendVisible := map[uuid.UUID][]uuid.UUID{}
-	for wid := range st.socialWorkouts {
-		w := st.workouts[wid]
-		if w.deleted {
-			continue
-		}
-		socialByOwner[w.ownerID] = append(socialByOwner[w.ownerID], wid)
-		if w.ownerID != userID {
-			if w.visible() {
-				friendVisible[w.ownerID] = append(friendVisible[w.ownerID], wid)
-			}
-			res.others[w.ownerID] = res.others[w.ownerID] || w.visible()
-		}
-	}
-	for owner, ids := range socialByOwner {
-		b.Queue(`UPDATE workouts SET rev = $1 WHERE id = ANY($2)`, st.counters[owner].rev+1, ids)
+		(*m)[owner] = append((*m)[owner], wid)
 	}
 
 	for wid, w := range st.workouts {
-		if w.ownerID != userID {
-			continue
-		}
 		_, childChanged := touched[wid]
 		_, socialChanged := st.socialWorkouts[wid]
+
+		if w.ownerID != userID {
+			if !socialChanged || w.deleted {
+				continue
+			}
+			// Not updated_at: a reaction or comment must not make an abandoned workout look live.
+			visible := w.visible()
+			if visible {
+				addByOwner(&revAndFriendRev, w.ownerID, wid)
+			} else {
+				addByOwner(&revOnly, w.ownerID, wid)
+			}
+			res.others[w.ownerID] = res.others[w.ownerID] || visible
+			continue
+		}
+
 		if !childChanged && !socialChanged && !w.changed {
 			continue
 		}
-		if w.wasVisible || w.visible() {
-			friendVisible[userID] = append(friendVisible[userID], wid)
+		needFriendRev := w.wasVisible || w.visible()
+
+		switch {
+		case w.deleted || w.changed:
+			// applyWorkoutUpsert and applyDelete already wrote rev and updated_at.
+			if needFriendRev {
+				friendRevOnly = append(friendRevOnly, wid)
+			}
+		case childChanged:
+			if needFriendRev {
+				revUpdatedFriendRev = append(revUpdatedFriendRev, wid)
+			} else {
+				revUpdated = append(revUpdated, wid)
+			}
+		case socialChanged:
+			// Social-only ops on own workout must not touch updated_at.
+			if needFriendRev {
+				addByOwner(&revAndFriendRev, userID, wid)
+			} else {
+				addByOwner(&revOnly, userID, wid)
+			}
 		}
 	}
-	for owner, ids := range friendVisible {
-		b.Queue(`UPDATE workouts SET friend_rev = $1 WHERE id = ANY($2)`, st.counters[owner].friendRev+1, ids)
+
+	if len(revUpdatedFriendRev) > 0 {
+		b.Queue(`UPDATE workouts SET rev = $1, updated_at = $2, friend_rev = $3 WHERE id = ANY($4)`,
+			res.rev, now, callerFriendRev, revUpdatedFriendRev)
+	}
+	if len(revUpdated) > 0 {
+		b.Queue(`UPDATE workouts SET rev = $1, updated_at = $2 WHERE id = ANY($3)`,
+			res.rev, now, revUpdated)
+	}
+	if len(friendRevOnly) > 0 {
+		b.Queue(`UPDATE workouts SET friend_rev = $1 WHERE id = ANY($2)`,
+			callerFriendRev, friendRevOnly)
+	}
+	for owner, ids := range revAndFriendRev {
+		c := st.counters[owner]
+		b.Queue(`UPDATE workouts SET rev = $1, friend_rev = $2 WHERE id = ANY($3)`,
+			c.rev+1, c.friendRev+1, ids)
+	}
+	for owner, ids := range revOnly {
+		b.Queue(`UPDATE workouts SET rev = $1 WHERE id = ANY($2)`,
+			st.counters[owner].rev+1, ids)
 	}
 
-	res.toFriends = len(friendVisible[userID]) > 0 || sharedEdits
+	res.toFriends = len(revUpdatedFriendRev) > 0 || len(friendRevOnly) > 0 || len(revAndFriendRev[userID]) > 0 || sharedEdits
 	setCounters := func(owner uuid.UUID, friendsSee bool) {
 		c := st.counters[owner]
 		c.rev++
