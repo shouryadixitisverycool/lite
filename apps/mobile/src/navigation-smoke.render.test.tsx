@@ -38,6 +38,7 @@ const mockRestNotification = {
   setAlerts: jest.fn(),
   exactAlarmsOff: jest.fn(() => false),
   setQuiet: jest.fn(),
+  quietSupported: jest.fn(() => false),
 };
 
 const mockPaint = jest.fn();

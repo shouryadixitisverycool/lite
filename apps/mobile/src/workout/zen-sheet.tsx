@@ -12,7 +12,10 @@ import {
 import { Text, themedStyles } from "@/ui/theme";
 import { setZen, useZen } from "./zen-store";
 
-/** Opens on the first tap on Zen, before Zen does. Closing it without Start changes nothing. */
+/**
+ * Opens on the first tap on Zen, before Zen does, and once more for who saw it without "Quiet other
+ * apps". A workout that opens in Zen has it on top. Closing it without Start changes no setting.
+ */
 export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -27,10 +30,11 @@ export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
       keepScreenOn,
       every,
       started: true,
+      quietSeen: quietSupported(),
       picked: { workoutId: props.workoutId, on: true },
     });
     props.onClose();
-    // Over Zen, which is there on the way back. This sheet opens only before the first Zen, so it asks once.
+    // Over Zen, which is there on the way back. This sheet doesn't come back after Start, so it asks once.
     if (asksAndroid) openQuietSettings();
   };
   return (

@@ -6062,7 +6062,10 @@ describe("active workout", () => {
     const saved = () => JSON.parse(mockKvStore.get("zen") ?? "{}");
     /** Zen was used before, so there's no sheet. */
     const used = (more: object = {}) =>
-      mockKvStore.set("zen", JSON.stringify({ started: true, ...more }));
+      mockKvStore.set(
+        "zen",
+        JSON.stringify({ started: true, quietSeen: true, ...more }),
+      );
     const openZen = async () => {
       used();
       await open(/ \d of \d sets?/);
@@ -6161,6 +6164,86 @@ describe("active workout", () => {
       } finally {
         quietAllowed.mockReturnValue(true);
       }
+    });
+
+    describe("someone who saw the sheet before it had Quiet other apps", () => {
+      /** As 1.3 saved it. */
+      const sawOldSheet = (every: boolean) =>
+        mockKvStore.set(
+          "zen",
+          JSON.stringify({ keepScreenOn: false, every, started: true }),
+        );
+      const sheet = () => screen.queryByRole("button", { name: "Start Zen" });
+      const launch = async () => {
+        await cleanup();
+        jest.useFakeTimers({ now: NOW });
+        await renderRouter("./src/app", { initialUrl: "/workout" });
+      };
+
+      it("gets it once more on the next tap, with their choices", async () => {
+        sawOldSheet(false);
+        await open();
+        await press("Zen mode");
+        expect(
+          screen.getByRole("switch", { name: "Keep screen on" }).props
+            .accessibilityState,
+        ).toMatchObject({ checked: false });
+        await press("Start Zen");
+        await button("Leave Zen");
+        expect(sheet()).toBeNull();
+        expect(saved()).toMatchObject({ keepScreenOn: false, every: false });
+        await press("Leave Zen");
+        await press("Zen mode");
+        await button("Leave Zen");
+        expect(sheet()).toBeNull();
+      });
+
+      it("gets it over a workout that opens in Zen, and stays in that workout", async () => {
+        sawOldSheet(true);
+        await launch();
+        await button("Start Zen");
+        expect(
+          screen.getByRole("switch", { name: "Every workout" }).props
+            .accessibilityState,
+        ).toMatchObject({ checked: true });
+        await press("Start Zen");
+        expect(sheet()).toBeNull();
+        expect(await button("Leave Zen")).toBeTruthy();
+        expect(await button("Done")).toBeTruthy();
+        expect(saved()).toMatchObject({ keepScreenOn: false, every: true });
+        await launch();
+        await button("Leave Zen");
+        expect(sheet()).toBeNull();
+      });
+
+      it("isn't asked again after closing it over Zen", async () => {
+        sawOldSheet(true);
+        await launch();
+        await button("Start Zen");
+        await press("Close");
+        expect(sheet()).toBeNull();
+        expect(await button("Done")).toBeTruthy();
+        expect(saved()).toMatchObject({ keepScreenOn: false, every: true });
+        await launch();
+        await button("Leave Zen");
+        expect(sheet()).toBeNull();
+      });
+
+      it("doesn't get it where the phone can't quiet other apps", async () => {
+        mockRestNotification.quietSupported.mockReturnValue(false);
+        try {
+          sawOldSheet(true);
+          await launch();
+          await button("Leave Zen");
+          expect(sheet()).toBeNull();
+          await press("Leave Zen");
+          await press("Zen mode");
+          await button("Leave Zen");
+          expect(sheet()).toBeNull();
+        } finally {
+          mockRestNotification.quietSupported.mockReturnValue(true);
+        }
+      });
     });
 
     it("hides Quiet other apps where the phone can't", async () => {

@@ -2,7 +2,7 @@
 import type { Uuid } from "@lite/core";
 import Storage from "expo-sqlite/kv-store";
 import { useEffect, useSyncExternalStore } from "react";
-import { setQuiet } from "@/ui/rest-notification";
+import { quietSupported, setQuiet } from "@/ui/rest-notification";
 import { inOrder } from "./saved-rest";
 
 interface Zen {
@@ -14,6 +14,8 @@ interface Zen {
   every: boolean;
   /** The first Start Zen is over, so the button skips the sheet. */
   started: boolean;
+  /** The sheet showed with "Quiet other apps" in it. Up to 1.4.1 it had no such row. */
+  quietSeen: boolean;
   /** You turned Zen on or off in this workout, which wins over `every`. */
   picked: { workoutId: Uuid; on: boolean } | null;
 }
@@ -24,6 +26,7 @@ const DEFAULTS: Zen = {
   quiet: true,
   every: false,
   started: false,
+  quietSeen: false,
   picked: null,
 };
 
@@ -59,6 +62,10 @@ const subscribe = (onChange: () => void) => {
 };
 
 export const useZen = (): Zen => useSyncExternalStore(subscribe, () => zen);
+
+/** Whether the sheet still has "Quiet other apps" to show. Never where the phone can't do it. */
+export const useQuietIsNew = (): boolean =>
+  !useZen().quietSeen && quietSupported();
 
 /**
  * Whether this workout shows in Zen now. Zen can't add exercises, so a workout that opens without
