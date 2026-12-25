@@ -531,6 +531,11 @@ export class MemorySyncStore implements SyncStore {
     };
 
     return {
+      withWorkoutRows(_ids, fn) {
+        check();
+        return fn(this);
+      },
+
       async getMetadata() {
         check();
         return cloneJson(working.metadata);

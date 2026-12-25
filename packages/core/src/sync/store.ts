@@ -299,7 +299,27 @@ export function createInitialSyncMetadata(): SyncMetadata {
  * Transactional storage handle. Every method runs inside one atomic transaction.
  * Backed by SQLite in apps/mobile and by MemorySyncStore in tests.
  */
+/** The rows a caller is about to work through. See `SyncStoreTx.withWorkoutRows`. */
+export interface WorkoutRowIds {
+  /** Every entry and set of these workouts is included. */
+  workoutIds: Uuid[];
+  /** Entries and sets that may not exist, or may sit in another workout. */
+  entryIds: Uuid[];
+  setIds: Uuid[];
+}
+
 export interface SyncStoreTx {
+  /**
+   * Runs `fn` with a transaction that may read these rows ahead and hold writes
+   * until `fn` returns. It changes how many statements run, never the result.
+   * Inside `fn`, use only the transaction it gets. If `fn` throws, held writes
+   * are lost, so let the error roll the whole transaction back.
+   */
+  withWorkoutRows<T>(
+    ids: WorkoutRowIds,
+    fn: (tx: SyncStoreTx) => Promise<T>,
+  ): Promise<T>;
+
   // Sync metadata
   getMetadata(): Promise<SyncMetadata>;
   setMetadata(patch: Partial<SyncMetadata>): Promise<void>;

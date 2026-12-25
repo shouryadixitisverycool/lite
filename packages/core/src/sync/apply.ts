@@ -43,6 +43,7 @@ import type {
   StoredWorkout,
   StoredWorkoutSet,
   SyncStoreTx,
+  WorkoutRowIds,
 } from "./store.ts";
 import { createLocalWriter, deleteWorkoutSocialRows } from "./store.ts";
 
@@ -222,6 +223,15 @@ export function countPullPageRows(page: PullResponse): PullPageCounts {
   rows += (page.deleted ?? []).length;
 
   return { rows, sets };
+}
+
+function workoutRowIds(workouts: readonly PullWorkout[]): WorkoutRowIds {
+  const entries = workouts.flatMap((w) => w.entries ?? []);
+  return {
+    workoutIds: workouts.map((w) => w.id),
+    entryIds: entries.map((e) => e.id),
+    setIds: entries.flatMap((e) => (e.sets ?? []).map((s) => s.id)),
+  };
 }
 
 function pickField<T, K extends keyof T>(
@@ -912,13 +922,18 @@ export async function applyPullPageInTx(
     self === undefined
       ? undefined
       : { writer: repairWriter(self, options), skipRefused: false };
-  for (const workout of page.workouts ?? []) {
-    await applyWorkoutReplacement(
-      tx,
-      workout,
-      pending,
-      workout.ownerId === self ? ownRepair : "local",
-    );
+  const workouts = page.workouts ?? [];
+  if (workouts.length > 0) {
+    await tx.withWorkoutRows(workoutRowIds(workouts), async (batch) => {
+      for (const workout of workouts) {
+        await applyWorkoutReplacement(
+          batch,
+          workout,
+          pending,
+          workout.ownerId === self ? ownRepair : "local",
+        );
+      }
+    });
   }
   for (const customExercise of page.customExercises ?? []) {
     await applyCustomExerciseRow(tx, customExercise, pending);

@@ -1040,6 +1040,9 @@ export async function patchSetAndRecomputeExercisePrs(
   return updatedSetPrKinds;
 }
 
+/** Workouts `recomputeAllPrs` reads at a time, to bound its memory on a long history. */
+const RECOMPUTE_READ_AHEAD = 100;
+
 /**
  * Recomputes `prKinds` across all of `ownerId`'s workouts in chronological
  * `startedAt` order using the exact same rules as {@link detectPrKinds}.
@@ -1064,21 +1067,10 @@ export async function recomputeAllPrs(
   const defaultSidesByExercise = new Map<Uuid, Sides>();
   let patched = 0;
 
-  let index = 0;
-  while (index < workouts.length) {
-    const groupStart = (workouts[index] as StoredWorkout).startedAt;
-    const group: StoredWorkout[] = [];
-    while (
-      index < workouts.length &&
-      compareTimestamps(
-        (workouts[index] as StoredWorkout).startedAt,
-        groupStart,
-      ) === 0
-    ) {
-      group.push(workouts[index] as StoredWorkout);
-      index += 1;
-    }
-
+  const recomputeGroup = async (
+    tx: SyncStoreTx,
+    group: readonly StoredWorkout[],
+  ): Promise<void> => {
     const groupBestByExercise = new Map<Uuid, ExercisePrBests>();
 
     for (const workout of group) {
@@ -1159,6 +1151,39 @@ export async function recomputeAllPrs(
       }
       mergeMetricsIntoBest(committed, groupBest);
     }
+  };
+
+  let index = 0;
+  while (index < workouts.length) {
+    // Whole groups only, since workouts with one `startedAt` are judged together.
+    const groups: StoredWorkout[][] = [];
+    const workoutIds: Uuid[] = [];
+    while (
+      index < workouts.length &&
+      workoutIds.length < RECOMPUTE_READ_AHEAD
+    ) {
+      const group: StoredWorkout[] = [];
+      const { startedAt } = workouts[index] as StoredWorkout;
+      while (
+        index < workouts.length &&
+        compareTimestamps(
+          (workouts[index] as StoredWorkout).startedAt,
+          startedAt,
+        ) === 0
+      ) {
+        const workout = workouts[index] as StoredWorkout;
+        group.push(workout);
+        workoutIds.push(workout.id);
+        index += 1;
+      }
+      groups.push(group);
+    }
+    await tx.withWorkoutRows(
+      { workoutIds, entryIds: [], setIds: [] },
+      async (batch) => {
+        for (const group of groups) await recomputeGroup(batch, group);
+      },
+    );
   }
 
   return patched;
