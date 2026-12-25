@@ -5,9 +5,9 @@ name: chaos
 # The scenarios wait on those real timers, so the suite takes about two
 # minutes; four parallel shards bring that to about 40 s.
 #
-#   pull request  when it touches the sync client, the protocol, core's
-#                 entry point, server runtime code (server/ outside perf,
-#                 lite-bench, tests and Dockerfiles), or tests/e2e
+#   pull request  when it touches the sync client, core's SQLite code, the
+#                 protocol, core's entry point, server runtime code (server/
+#                 outside perf, lite-bench, tests and Dockerfiles), or tests/e2e
 #   push to main  every change to server/, packages/core/ or tests/e2e/
 #   schedule      nightly, so a flake or drift shows up without a push
 #   dispatch      by hand, with an optional seed
@@ -30,6 +30,7 @@ on:
   pull_request:
     paths:
       - "packages/core/src/sync/**"
+      - "packages/core/src/sqlite/**"
       - "packages/core/src/protocol/**"
       - "packages/core/src/index.ts"
       - "server/**"
