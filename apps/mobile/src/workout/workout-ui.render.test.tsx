@@ -2405,14 +2405,16 @@ describe("active workout", () => {
       today.entries = [entry];
       net.server.workouts = [before, today];
       await open(/ 2 of 3 sets/);
+      // By default a text match turns the non-breaking spaces into plain ones.
+      const raw = { normalizer: (text: string) => text };
       expect(
         screen.getByRole("button", {
-          name: /^Set 1, 20\u00a0help\u00a0×\u00a08/,
+          name: /^Set 1, 20 help × 8/,
         }),
       ).toBeTruthy();
-      expect(screen.getByText(/^\w+ 25\u00a0×\u00a08$/)).toBeTruthy();
+      expect(screen.getByText(/^\w+ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
       expect(
-        screen.getByText(/^\w+ 25\u00a0added\u00a0×\u00a08$/),
+        screen.getByText(/^\w+ 25\u00a0added\u00a0×\u00a08$/, raw),
       ).toBeTruthy();
     });
 
