@@ -213,8 +213,9 @@ class OutboxBatch {
  * the same way. Each statement on a phone costs several native calls, so one per row is
  * what makes a large pull slow.
  *
- * Callers see the same rows in the same order as without the batch. Any method
- * the batch doesn't know sends the held writes first, then ends the batch.
+ * Callers see the same rows in the same order as without the batch, as long as
+ * `ids` covers every existing row they write. Any method the batch doesn't know
+ * sends the held writes first, then ends the batch.
  */
 export async function withWorkoutBatch<T>(
   db: SqlDatabase,

@@ -300,8 +300,9 @@ export interface WorkoutRowIds {
   /** Every entry and set of these workouts is included. */
   workoutIds: Uuid[];
   /**
-   * Entries and sets to write that may not exist, or may sit in another
-   * workout. Leaving out one that exists can change the order rows come back in.
+   * Entries and sets to write that may not exist, or may sit in a workout not
+   * named above. Leaving out one that exists there can change the order rows
+   * come back in.
    */
   entryIds: Uuid[];
   setIds: Uuid[];
@@ -314,7 +315,8 @@ export interface WorkoutRowIds {
 export interface SyncStoreTx {
   /**
    * Runs `fn` with a transaction that may read these rows ahead and hold writes
-   * until `fn` returns. It changes how many statements run, never the result.
+   * until `fn` returns. It changes how many statements run, not the result, if
+   * `ids` covers every existing row that `fn` writes.
    * Inside `fn`, use only the transaction it gets. If `fn` throws, held writes
    * are lost, so let the error roll the whole transaction back.
    */
