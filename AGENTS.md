@@ -12,7 +12,7 @@ Read `docs/UI.md` for screen behavior, `docs/sync-protocol.md` for the wire cont
 
 ## Rules for `packages/core`
 
-- Non-test files in `packages/core/src` must run in plain Node and in React Native. Never import `react`, `react-native`, `expo`, or `node:*` built-ins outside `*.node.test.ts` and `*.node.bench.ts`.
+- Never import `react`, `react-native`, or `expo` anywhere in `packages/core`. Non-test files in `packages/core/src` must also avoid `node:*` built-ins; `*.node.test.ts` and `*.node.bench.ts` may import only `node:sqlite`, `node:fs`, `node:os`, and `node:path`.
 - Keep `.ts` extensions on relative imports inside `packages/core`.
 - `tsconfig.base.json` enables `erasableSyntaxOnly`. Use union types (`type SetType = "normal" | "warmup" | "drop" | "failure"`) instead of TypeScript `enum`.
 
