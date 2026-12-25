@@ -9,9 +9,13 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/shouryadixitisverycool/lite/server/internal/accounts"
+	syncsvc "github.com/shouryadixitisverycool/lite/server/internal/sync"
 	"github.com/shouryadixitisverycool/lite/server/internal/version"
 )
 
@@ -191,4 +195,123 @@ func TestPanicRecovery(t *testing.T) {
 		}()
 		do(t, h, "GET", "/x", nil)
 	})
+}
+
+const testFriendToken = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCdE"
+
+var friendTokenLeak = regexp.MustCompile(`(?i)AbCdEfGh|6789-_Ab`)
+
+func newInviteRouteAPI(t *testing.T) (*API, http.Handler, func() string) {
+	t.Helper()
+	a, logs := newTestAPI(t, fakeDB{})
+	a.accounts = &accounts.Service{}
+	a.sync = &syncsvc.Service{}
+	return a, a.Handler(), logs.String
+}
+
+func assertTokenStaysOutOfPanicAndErrorLogs(t *testing.T, method, path, wantRedacted string) {
+	t.Helper()
+
+	a, buf := newTestAPI(t, fakeDB{})
+	boom := withAccessLog(a.log, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))
+	do(t, boom, method, path, nil)
+	if out := buf.String(); friendTokenLeak.MatchString(out) || !strings.Contains(out, "panic serving request") || !strings.Contains(out, wantRedacted) {
+		t.Fatalf("panic log: %s", out)
+	}
+
+	a, buf = newTestAPI(t, fakeDB{})
+	req := httptest.NewRequest(method, path, nil)
+	a.fail(httptest.NewRecorder(), req, errors.New("db down"))
+	if out := buf.String(); friendTokenLeak.MatchString(out) || !strings.Contains(out, "request failed") || !strings.Contains(out, wantRedacted) {
+		t.Fatalf("error log: %s", out)
+	}
+}
+
+func TestInviteRedirectTokenStaysOutOfLogs(t *testing.T) {
+	_, h, logs := newInviteRouteAPI(t)
+	if rec := do(t, h, "GET", "/i/"+testFriendToken, nil); rec.Code != http.StatusFound {
+		t.Fatalf("GET /i/{token}: status %d, want 302", rec.Code)
+	}
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		for _, path := range []string{
+			"/i/" + testFriendToken,
+			"/i/" + testFriendToken + "/",
+			"/i/" + testFriendToken + "/x",
+			"//i/" + testFriendToken,
+			"/I/" + testFriendToken,
+			"/v1/i/" + testFriendToken,
+			"/i%2F" + testFriendToken,
+			"/i/%0A" + testFriendToken,
+			"/i/./" + testFriendToken,
+			"/i//" + testFriendToken,
+		} {
+			do(t, h, method, path, nil)
+		}
+	}
+	if out := logs(); friendTokenLeak.MatchString(out) || !strings.Contains(out, "/i/REDACTED") {
+		t.Fatalf("access log: %s", out)
+	}
+	assertTokenStaysOutOfPanicAndErrorLogs(t, "GET", "/i/"+testFriendToken, "/i/REDACTED")
+}
+
+func TestGetInviteTokenStaysOutOfLogs(t *testing.T) {
+	_, h, logs := newInviteRouteAPI(t)
+	proto := map[string]string{ProtocolHeader: strconv.Itoa(version.ProtocolVersion)}
+	for _, method := range []string{"GET", "HEAD", "POST"} {
+		for _, path := range []string{
+			"/v1/invites/" + testFriendToken,
+			"/v1/invites/" + testFriendToken + "/",
+			"/v1/invites/" + testFriendToken + "/x",
+			"//v1/invites/" + testFriendToken,
+			"/v1/Invites/" + testFriendToken,
+			"/invites/" + testFriendToken,
+			"/v1/invites%2F" + testFriendToken,
+			"/v1/invites/%0A" + testFriendToken,
+			"/v1/invites/./" + testFriendToken,
+			"/v1/invites//" + testFriendToken,
+		} {
+			do(t, h, method, path, proto)
+		}
+	}
+	if out := logs(); friendTokenLeak.MatchString(out) || !strings.Contains(out, "/v1/invites/REDACTED") {
+		t.Fatalf("access log: %s", out)
+	}
+	assertTokenStaysOutOfPanicAndErrorLogs(t, "GET", "/v1/invites/"+testFriendToken, "/v1/invites/REDACTED")
+}
+
+func TestAcceptInviteTokenStaysOutOfLogs(t *testing.T) {
+	_, h, logs := newInviteRouteAPI(t)
+	proto := map[string]string{ProtocolHeader: strconv.Itoa(version.ProtocolVersion)}
+	for _, method := range []string{"POST", "GET", "HEAD"} {
+		for _, path := range []string{
+			"/v1/invites/" + testFriendToken + "/accept",
+			"/v1/invites/" + testFriendToken + "/accept/",
+			"/v1/invites/" + testFriendToken + "/Accept",
+			"/v1/invites/" + testFriendToken + "/accept/x",
+			"//v1/invites/" + testFriendToken + "/accept",
+			"/v1/Invites/" + testFriendToken + "/accept",
+			"/invites/" + testFriendToken + "/accept",
+			"/v1/invites%2F" + testFriendToken + "/accept",
+			"/v1/invites/%0A" + testFriendToken + "/accept",
+			"/v1/invites/./" + testFriendToken + "/accept",
+			"/v1/invites//" + testFriendToken + "/accept",
+		} {
+			do(t, h, method, path, proto)
+		}
+	}
+	if out := logs(); friendTokenLeak.MatchString(out) || !strings.Contains(out, "/v1/invites/REDACTED/accept") {
+		t.Fatalf("access log: %s", out)
+	}
+	assertTokenStaysOutOfPanicAndErrorLogs(t, "POST", "/v1/invites/"+testFriendToken+"/accept", "/v1/invites/REDACTED/accept")
+}
+
+func TestNonSecretInvitePathsStayInLogs(t *testing.T) {
+	_, h, logs := newInviteRouteAPI(t)
+	proto := map[string]string{ProtocolHeader: strconv.Itoa(version.ProtocolVersion)}
+	do(t, h, "POST", "/v1/invites", proto)
+	do(t, h, "POST", "/v1/server-invites", proto)
+	out := logs()
+	if !strings.Contains(out, `"path":"/v1/invites"`) || !strings.Contains(out, `"path":"/v1/server-invites"`) {
+		t.Fatalf("non-secret invite paths altered: %s", out)
+	}
 }

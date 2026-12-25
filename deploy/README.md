@@ -257,7 +257,7 @@ Keep `LITE_TRUSTED_PROXIES=172.16.0.0/12` in `.env`, and set `LITE_PUBLIC_URL=ht
 
 Nginx and Traefik work the same way. Point the proxy at `127.0.0.1:8080`, forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`, and enable WebSocket upgrades for `/v1/live`. In nginx, also set `large_client_header_buffers 4 64k;`. The pull cursor is part of the URL and grows with each friend, and nginx's default refuses URLs over 8 KiB, which someone with about 60 friends reaches. The server sets `X-Request-ID` on every response and reuses one from the proxy if it sends one, so the two logs line up.
 
-A sign-up link has a one-time code in its path, `/join/<code>`. The server and the bundled Caddy keep it out of their logs. If your own proxy writes access logs, turn them off for `/join/`.
+Sign-up and friend invite links carry one-time secrets in their paths (`/join/`, `/i/`, and `/v1/invites/`). The server and the bundled Caddy keep them out of their logs. If your own proxy writes access logs, turn them off for those paths.
 
 ## Remove
 
