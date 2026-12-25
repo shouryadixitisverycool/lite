@@ -17,10 +17,11 @@ import { useBannerShown } from "@/data/app-store";
 import { durationLabel } from "@/friends/logic";
 import { useAppearance } from "@/ui/appearance";
 import { Icon } from "@/ui/icon";
+import { NavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
 import { TabRoom } from "@/ui/tab-room";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import {
   type RunningWorkout,
   useActiveWorkout,
@@ -121,6 +122,7 @@ export function WorkoutBar({
   floating?: boolean;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const openWorkout = useOpenWorkout();
   const {
     rest: main,
@@ -193,6 +195,12 @@ export function WorkoutBar({
         { paddingBottom: bottomInset },
       ]}
     >
+      {!floating && (
+        <NavigationBar
+          color={inverted ? c.accent : c.surface}
+          layer="workout bar"
+        />
+      )}
       <View style={styles.row}>
         <View style={styles.flex}>
           <Text

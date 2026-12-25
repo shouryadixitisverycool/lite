@@ -76,13 +76,14 @@ import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { tabForPath } from "@/ui/tab-paths";
-import { fonts, Text, themedStyles } from "@/ui/theme";
+import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
@@ -276,6 +277,7 @@ export function WorkoutScreen({
   onLeave: () => void;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const app = useAppStore();
   const kit = useKit(app.weightUnit);
   const router = useRouter();
@@ -1424,6 +1426,7 @@ export function WorkoutScreen({
         </ScrollView>
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
+        <ScreenNavigationBar color={c.surface} />
         {deckEntry && deckSet && deckTimed && (
           <TimedDeck
             key={deckSet.id}

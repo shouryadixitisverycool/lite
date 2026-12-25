@@ -1,6 +1,7 @@
 import { expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react-native";
 import { AppState } from "react-native";
+import * as SafeArea from "react-native-safe-area-context";
 
 const mockPaint = jest.fn();
 jest.mock("expo", () => ({
@@ -33,4 +34,43 @@ it("fits the last one mounted, and paints again when the app comes back", async 
   expect(mockPaint).not.toHaveBeenCalled();
   await act(async () => onChange?.("active"));
   expect(last()).toEqual(["#FFFFFF", true]);
+});
+
+it("fits the lowest bar on the screen, whichever came first", async () => {
+  const { NavigationBar, RootNavigationBar } =
+    require("./navigation-bar") as typeof import("./navigation-bar");
+  const last = () => mockPaint.mock.calls.at(-1)?.[0];
+  const bars = (tabs: boolean, banner: boolean, top?: string) => (
+    <>
+      <RootNavigationBar color="#000001" />
+      {tabs && <NavigationBar color="#000004" layer="tab bar" />}
+      {banner && <NavigationBar color="#000003" layer="sync banner" />}
+      <NavigationBar color="#000002" layer="workout bar" />
+      {top && <NavigationBar color={top} />}
+    </>
+  );
+  const view = await render(bars(true, false));
+  expect(last()).toBe("#000004");
+  await view.rerender(bars(true, true, "#000005"));
+  expect(last()).toBe("#000004");
+  await view.rerender(bars(false, true, "#000005"));
+  expect(last()).toBe("#000003");
+  await view.rerender(bars(false, false, "#000005"));
+  expect(last()).toBe("#000002");
+});
+
+it("paints again when the bottom inset changes, as it does between buttons and gestures", async () => {
+  const { RootNavigationBar } =
+    require("./navigation-bar") as typeof import("./navigation-bar");
+  const insets = jest.spyOn(SafeArea, "useSafeAreaInsets");
+  const edges = { top: 0, left: 0, right: 0 };
+  insets.mockReturnValue({ ...edges, bottom: 0 });
+  const view = await render(<RootNavigationBar color="#101010" />);
+  mockPaint.mockClear();
+  await view.rerender(<RootNavigationBar color="#101010" />);
+  expect(mockPaint).not.toHaveBeenCalled();
+  insets.mockReturnValue({ ...edges, bottom: 48 });
+  await view.rerender(<RootNavigationBar color="#101010" />);
+  expect(mockPaint).toHaveBeenLastCalledWith("#101010", false);
+  insets.mockRestore();
 });

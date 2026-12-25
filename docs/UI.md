@@ -56,7 +56,7 @@ Workout, Routines, Friends and Settings have a bar at the bottom. Every other sc
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
 
-Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it: the docked bar's `surface`, or else the background, or the accent in Zen and on an achievement you just reached. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. The last one mounted counts. With gestures there's no strip.
+Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's deck and the accent in Zen. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
 ## Split sets
 

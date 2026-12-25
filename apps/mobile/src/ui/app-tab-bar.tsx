@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "./appearance";
 import { Haptic } from "./haptic";
 import { Icon, type IconName } from "./icon";
+import { NavigationBar } from "./navigation-bar";
 import { Pressable } from "./pressable";
 import { TABS, type Tab, type TabKey, tabForPath } from "./tab-paths";
-import { Text, themedStyles } from "./theme";
+import { Text, themedStyles, useColors } from "./theme";
 
 export const TAB_ICONS: Record<TabKey, IconName> = {
   workout: "fitness_center",
@@ -39,6 +40,7 @@ export function AppTabBar() {
   const pathname = usePathname();
   const active = tabForPath(pathname);
   const styles = useStyles();
+  const c = useColors();
   const { bottom } = useSafeAreaInsets();
   const { nav } = useAppearance();
 
@@ -48,6 +50,7 @@ export function AppTabBar() {
       style={[styles.bar, { paddingBottom: bottom }]}
       accessibilityRole="tablist"
     >
+      <NavigationBar color={c.surface} layer="tab bar" />
       {TABS.map((tab) => {
         const selected = tab.key === active;
         return (

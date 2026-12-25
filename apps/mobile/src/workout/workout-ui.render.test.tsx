@@ -6576,7 +6576,7 @@ describe("active workout", () => {
         );
         expect(bar()).toEqual([iris.light.accent, false]);
         await press("Leave Zen");
-        expect(bar()).toEqual([iris.light.background, true]);
+        expect(bar()).toEqual([iris.light.surface, true]);
       });
 
       it("follow the accent up from the bottom in a rest", async () => {
@@ -6589,17 +6589,36 @@ describe("active workout", () => {
         expect(bar()).toEqual([lite.dark.accent, true]);
       });
 
-      it("fit the docked bar, and the screen without it, in the app's mode and not the phone's", async () => {
+      it("fit the deck, the docked bar, and the screen without it, in the app's mode and not the phone's", async () => {
         await open();
         // The phone is in light mode.
         await act(async () => changeAppearance({ mode: "dark" }));
-        expect(bar()).toEqual([lite.dark.background, false]);
+        expect(bar()).toEqual([lite.dark.surface, false]);
         await act(async () => expoRouter.back());
         await waitFor(() => expect(bar()).toEqual([lite.dark.surface, false]));
         await act(async () => changeAppearance({ nav: "one-ui" }));
         expect(bar()).toEqual([lite.dark.background, false]);
         await act(async () => changeAppearance({ mode: "light" }));
         expect(bar()).toEqual([lite.light.background, true]);
+      });
+
+      it("fit the in-progress bar on a screen with no tabs, which turns accent when the rest is up", async () => {
+        await act(async () =>
+          changeAppearance({ mode: "light", light: "iris" }),
+        );
+        await openZen();
+        await press("Done");
+        await button("Show the rest buttons");
+        await act(async () => expoRouter.push("/settings/appearance"));
+        await waitFor(() => expect(bar()).toEqual([iris.light.surface, true]));
+        await tick(91_000);
+        expect(bar()).toEqual([iris.light.accent, false]);
+        // Zen is still under this screen, and has its colour back once you return.
+        await act(async () => expoRouter.back());
+        await waitFor(() =>
+          expect(screen.queryByTestId("workout-bar")).toBeNull(),
+        );
+        expect(bar()).toEqual([iris.light.accent, false]);
       });
     });
 

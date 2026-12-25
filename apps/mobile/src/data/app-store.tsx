@@ -46,9 +46,10 @@ import {
   updateBanner,
 } from "@/sync/sync-loop";
 import { useAppearance } from "@/ui/appearance";
+import { NavigationBar } from "@/ui/navigation-bar";
 import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
 import { NO_RESTS, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
@@ -384,6 +385,7 @@ async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
 }
 
 function SyncBanner({ text }: { text: string }) {
+  const c = useColors();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   // Above the docked tab bar, that bar keeps clear of the home indicator instead.
@@ -395,6 +397,7 @@ function SyncBanner({ text }: { text: string }) {
       style={[styles.banner, { paddingBottom: 12 + bottom }]}
       accessibilityRole="alert"
     >
+      <NavigationBar color={c.secondary} layer="sync banner" />
       <Text style={styles.bannerText}>{text}</Text>
     </View>
   );

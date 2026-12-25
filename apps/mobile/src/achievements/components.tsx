@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { inkOn } from "@/ui/color-math";
 import { Haptic } from "@/ui/haptic";
-import { NavigationBar } from "@/ui/navigation-bar";
+import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -383,7 +383,7 @@ export function Moment({
   return (
     <View style={styles.screen}>
       <StatusBar style={inkOn(c.accent) === "#000000" ? "dark" : "light"} />
-      <NavigationBar color={c.accent} />
+      <ScreenNavigationBar color={c.accent} />
       <ScrollView
         contentContainerStyle={[
           styles.momentScroll,

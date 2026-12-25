@@ -24,19 +24,22 @@ class NavigationBarModule : Module() {
   fun paint(color: String, darkButtons: Boolean) {
     // Before Android 8 the buttons are always light, and React Native keeps the strip dark.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-    val window = currentActivity?.window ?: return
-    val view = window.decorView
-    // On the UI thread, and once the view is in its window.
-    view.post {
-      // Only buttons take taps there. The gesture handle leaves them to the app.
-      val buttons = (ViewCompat.getRootWindowInsets(view)
-        ?.getInsets(WindowInsetsCompat.Type.tappableElement())?.bottom ?: 0) > 0
-      val rgb = Color.parseColor(color)
-      @Suppress("DEPRECATION")
-      window.navigationBarColor =
-        if (buttons) Color.argb(STRIP_ALPHA, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
-        else Color.TRANSPARENT
-      WindowInsetsControllerCompat(window, view).isAppearanceLightNavigationBars = darkButtons
+    val activity = currentActivity ?: return
+    activity.runOnUiThread {
+      val window = activity.window ?: return@runOnUiThread
+      val view = window.decorView
+      // Once the view is in its window, which is when it has insets.
+      view.post {
+        // Only buttons take taps there. The gesture handle leaves them to the app.
+        val buttons = (ViewCompat.getRootWindowInsets(view)
+          ?.getInsets(WindowInsetsCompat.Type.tappableElement())?.bottom ?: 0) > 0
+        val rgb = Color.parseColor(color)
+        @Suppress("DEPRECATION")
+        window.navigationBarColor =
+          if (buttons) Color.argb(STRIP_ALPHA, Color.red(rgb), Color.green(rgb), Color.blue(rgb))
+          else Color.TRANSPARENT
+        WindowInsetsControllerCompat(window, view).isAppearanceLightNavigationBars = darkButtons
+      }
     }
   }
 }
