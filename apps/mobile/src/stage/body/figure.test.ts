@@ -3,7 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { MUSCLES } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { MOVES, type MoveName } from "../moves";
+import { bandPath } from "../band";
+import { type Vec3, v3 } from "../math";
+import { MOVES, type MoveName, moveOf } from "../moves";
 import { getBodyBinary, seedBodyBinary, unpackVertices } from "./body-binary";
 import { FACE, type Figure, VERTEX_COUNT } from "./figure-data";
 import { anchorsOf, figureMesh, RIGHT, STRIDE } from "./figure-mesh";
@@ -254,6 +256,38 @@ describe.each(cases)("%s, %s", (name, figure) => {
       for (let i = 1; i < at.length; i += 3)
         low = Math.min(low, at[i] as number);
       expect(low, `t=${t}`).toBeGreaterThan(-0.02);
+    }
+  });
+});
+
+describe("the band in an assisted pull-up", () => {
+  /** How far `p` is from the line between `a` and `b`. */
+  const away = (p: Vec3, a: Vec3, b: Vec3) => {
+    const way = v3.sub(b, a);
+    const t = v3.dot(v3.sub(p, a), way) / v3.dot(way, way);
+    const near = v3.add(a, v3.scale(way, Math.min(1, Math.max(0, t))));
+    return v3.len(v3.sub(p, near));
+  };
+
+  it.each(FIGURES)("stays in front of the %s body all the way up", (figure) => {
+    // The feet stand in it. They're the last two bones of each side.
+    const inBand = new Set([22, 23, 41, 42]);
+    for (const t of TIMES) {
+      const pose = moveOf("bandpullup").at(t);
+      const at = posed(pose, figure);
+      const strands = bandPath(solveRig(pose, figure), figure).slice(0, 2);
+      let near = 1;
+      for (let i = 0; i < count; i++) {
+        if (inBand.has(byte(i, 10))) continue;
+        const p: Vec3 = [
+          at[i * 3] as number,
+          at[i * 3 + 1] as number,
+          at[i * 3 + 2] as number,
+        ];
+        for (const [a, b] of strands) near = Math.min(near, away(p, a, b));
+      }
+      // The strand itself is 9 mm thick each way.
+      expect(near, `at ${t}`).toBeGreaterThan(0.03);
     }
   });
 });

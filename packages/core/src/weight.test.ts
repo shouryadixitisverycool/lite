@@ -40,6 +40,12 @@ describe("formatWeight", () => {
     expect(formatWeight(62_500, "kg")).toBe("62.5 kg");
     expect(formatWeight(61_235, "lb")).toBe("135 lb");
   });
+
+  it("calls a weight below 0 help", () => {
+    expect(formatWeight(-20_000, "kg")).toBe("20 kg\u00a0help");
+    expect(formatWeight(-20_412, "lb")).toBe("45 lb\u00a0help");
+    expect(formatWeight(0, "kg")).toBe("0 kg");
+  });
 });
 
 describe("stepSizes", () => {

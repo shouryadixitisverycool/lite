@@ -3,6 +3,7 @@ import {
   equipmentLabel,
   exerciseKindLabel,
   muscleLabel,
+  readAddedWeightSets,
   readExerciseNote,
   readExerciseProgress,
   resolveExercise,
@@ -16,6 +17,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
 import { setCustomExerciseArchived } from "@/exercises/data";
+import { closeOldHelp, isOldHelpClosed } from "@/exercises/old-help-offer";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
 import { useSelfRead } from "@/history/use-self-read";
@@ -25,9 +27,11 @@ import { showing } from "@/stage/person-figure";
 import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { IconButton } from "@/ui/icon-button";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
+import { isAssisted } from "@/workout/help";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
@@ -82,6 +86,20 @@ export default function ExerciseDetailsScreen() {
           return false;
         },
       );
+
+  const assisted = isAssisted(exercise?.kind);
+  const readOldHelp = useCallback(
+    async (db: SqlDatabase) => {
+      const target = { ownerId: app.ownerId, exerciseId: id };
+      const any =
+        assisted && (await readAddedWeightSets(db, target)).length > 0;
+      return { any, closed: any && (await isOldHelpClosed(app.ownerId, id)) };
+    },
+    [app.ownerId, id, assisted],
+  );
+  const oldHelp = useSelfRead(readOldHelp, "Couldn't load your sets");
+  const openOldHelp = () =>
+    router.push({ pathname: "/exercises/old-help", params: { id } });
 
   const works = useGlWorks();
   const figure = useMemo(
@@ -199,6 +217,26 @@ export default function ExerciseDetailsScreen() {
           />
         )}
 
+        {oldHelp.data?.any && !oldHelp.data.closed && (
+          <View style={styles.offer}>
+            <Text style={styles.offerText}>
+              Some sets say added weight. Was it help?
+            </Text>
+            <Button haptic="none" label="Check" onPress={openOldHelp} />
+            <IconButton
+              icon="close"
+              label="Don't ask again"
+              onPress={() =>
+                void closeOldHelp(app.ownerId, id)
+                  .then(oldHelp.refresh)
+                  .catch((e: unknown) =>
+                    Alert.alert("Couldn't save", String(e)),
+                  )
+              }
+            />
+          </View>
+        )}
+
         {progress.data && (
           <ExerciseProgress
             progress={progress.data.result}
@@ -266,6 +304,14 @@ export default function ExerciseDetailsScreen() {
         )}
 
         <View style={styles.actions}>
+          {oldHelp.data?.any && oldHelp.data.closed && (
+            <Button
+              haptic="none"
+              label="Check old sets for help"
+              kind="plain"
+              onPress={openOldHelp}
+            />
+          )}
           {custom && (
             <Button
               haptic="none"
@@ -336,11 +382,23 @@ function Muscles({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles((c, dark) => ({
   flex: { flex: 1, backgroundColor: c.background },
   screen: { padding: 16, gap: 24, paddingBottom: 40 },
   bar: { paddingHorizontal: 16, paddingTop: 8 },
   head: { gap: 4 },
+  offer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingLeft: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: dark ? c.surface : c.line,
+    backgroundColor: dark ? c.surface : undefined,
+  },
+  offerText: { flex: 1 },
   // Edge to edge, out of the screen's own padding.
   figure: { marginHorizontal: -16 },
   muscleStack: { paddingBottom: 8 },

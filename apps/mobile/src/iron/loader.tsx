@@ -49,6 +49,8 @@ export interface LoaderProps {
   lastGrams: number | null;
   /** Every weight this person has used here, in grams. They get a place on the shelf. */
   ownGrams: readonly number[];
+  /** More weight here is more help, as on an assisted pull-up machine. */
+  help?: boolean;
   /** Between sets the bar rests in a rack's hooks. You can still load it there. */
   racked: boolean;
   box: LoaderBox;
@@ -377,6 +379,7 @@ export function useLoader(p: LoaderProps) {
         cycleBar={cycleBar}
         origin={p.origin}
         exact={bare(grams, unit)}
+        help={p.help ?? false}
       />
     ),
   };

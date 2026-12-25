@@ -3,7 +3,7 @@ import { normalizeSetSide } from "../protocol/split-sets.ts";
 import type { PrKind, Sides, Timestamp, Uuid } from "../protocol/types.ts";
 import type { SqlDatabase, SqlRow } from "../sqlite/driver.ts";
 import { readPriorExercisePrBests } from "../sqlite/pr-history.ts";
-import { readDefaultSides } from "../sqlite/volume.ts";
+import { readExerciseRules } from "../sqlite/volume.ts";
 import type {
   StoredWorkoutSet,
   SyncStore,
@@ -205,7 +205,7 @@ export function createSqliteHevyPrCompute(
     set: ImportedSetForPr,
   ): Promise<readonly PrKind[]> => {
     if (set.type === "warmup") return [];
-    if (!hasAnyPositiveMetric(setPrMetrics({ ...set, ...EVEN_SET }, 1)))
+    if (!hasAnyPositiveMetric(setPrMetrics({ ...set, ...EVEN_SET }, 1, false)))
       return [];
 
     let cache = txCache.get(tx);
@@ -346,10 +346,10 @@ export function createSqliteHevyPrRecompute(
     }
 
     const updates: PrKindsUpdate[] = [];
-    const defaultSidesOf = await readDefaultSides(db, byExercise.keys());
+    const rulesOf = await readExerciseRules(db, byExercise.keys());
 
     for (const [exerciseId, workoutsById] of byExercise) {
-      const defaultSides = defaultSidesOf(exerciseId);
+      const { defaultSides, assisted } = rulesOf(exerciseId);
       const workouts = Array.from(workoutsById.values());
       workouts.sort(
         (a, b) =>
@@ -396,7 +396,11 @@ export function createSqliteHevyPrRecompute(
             workout.eligible.some(isSplit) || workout.ineligible.some(isSplit);
 
           for (const set of workout.eligible) {
-            const metrics = setPrMetrics(set, set.entrySides ?? defaultSides);
+            const metrics = setPrMetrics(
+              set,
+              set.entrySides ?? defaultSides,
+              assisted,
+            );
             const expected = computePrKindsFromMetrics(
               metrics,
               runningBest,

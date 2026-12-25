@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   availableMetrics,
+  axisLabel,
   formatMetric,
+  helpChange,
   layoutChart,
   metricValue,
   rangeChange,
@@ -249,6 +251,43 @@ describe("progress chart", () => {
     expect(metricValue(point(1, { totalVolumeG: 0 }), "volume")).toBeNull();
   });
 
+  it("charts help below zero, and reps beside it", () => {
+    const helped = [
+      point(1, { bestWeightG: -30_000, bestReps: 8 }),
+      point(2, { bestWeightG: 0, bestReps: 5 }),
+    ];
+    expect(availableMetrics(helped)).toEqual(["weight", "reps"]);
+    expect(helped.map((p) => metricValue(p, "weight"))).toEqual([-30_000, 0]);
+    // Never any help: a flat line at 0 says nothing.
+    expect(
+      availableMetrics([point(1, { bestWeightG: 0, bestReps: 5 })]),
+    ).toEqual(["reps"]);
+    const layout = layoutChart(
+      [
+        { timeMs: 0, value: -30_000 },
+        { timeMs: 1, value: 0 },
+      ],
+      200,
+      100,
+    );
+    expect(layout.max).toBe(0);
+    expect(layout.min).toBeLessThan(-30_000);
+    expect(layout.bestIndex).toBe(1);
+    expect(rangeChange([-30_000, -20_000])).toBeNull();
+    expect(helpChange([-30_000, -20_000], "kg")).toEqual({
+      text: "10 kg less help",
+      worse: false,
+    });
+    expect(helpChange([-20_000, null, -30_000], "kg")?.worse).toBe(true);
+    expect(helpChange([-20_000, 5_000], "kg")).toBeNull();
+    expect(formatMetric(-20_000, "weight", "kg")).toBe("20 kg\u00a0help");
+    expect(formatMetric(0, "weight", "kg")).toBe("No help");
+    expect(axisLabel(-20_000, "weight", "kg", true)).toBe("20 kg");
+    // The two can share a chart.
+    expect(axisLabel(5_000, "weight", "kg", true)).toBe("+5 kg");
+    expect(axisLabel(5_000, "weight", "kg", false)).toBe("5 kg");
+  });
+
   it("formats each metric in the viewer's unit", () => {
     expect(formatMetric(102_500, "oneRm", "kg")).toBe("102.5 kg");
     expect(formatMetric(1, "reps", "kg")).toBe("1 rep");
@@ -291,6 +330,14 @@ describe("progress chart", () => {
     expect(one.segments).toEqual([]);
     expect(layoutChart([], 200, 100).points).toEqual([]);
     expect(layoutChart([{ timeMs: 1, value: 1 }], 0, 100).points).toEqual([]);
+  });
+
+  it("gives the same help every session as much room as the same weight", () => {
+    const range = (value: number) => {
+      const { min, max } = layoutChart([{ timeMs: 5, value }], 200, 100);
+      return max - min;
+    };
+    expect(range(-20_000)).toBeCloseTo(range(20_000));
   });
 
   it("gives ties for best to the latest session", () => {

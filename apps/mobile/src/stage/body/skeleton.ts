@@ -540,6 +540,16 @@ function solveLeg(
   skin[b + S.toe] = bone(toe, r.ball, ball);
 }
 
+/** Under the arch of a foot, at its outer edge, where a band runs around it. */
+export function archOf({ skin }: Rig, figure: Figure, side: Side): Vec3 {
+  const { ankle, ball } = JOINTS[figure] as Record<"ankle" | "ball", Vec3>;
+  return transform(skin[(side > 0 ? LEFT : RIGHT) + S.foot] as Mat4, [
+    side * ((ankle[0] + ball[0]) / 2 + 0.065),
+    0,
+    (ankle[2] + ball[2]) / 2,
+  ]);
+}
+
 /** Solves a pose into bone matrices, all in the figure's own space. */
 export function solveRig(p: Pose, figure: Figure): Rig {
   const rest = REST_OF[figure];
