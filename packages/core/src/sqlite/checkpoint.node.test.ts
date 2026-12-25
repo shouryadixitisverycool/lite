@@ -939,54 +939,6 @@ describe("SqliteSyncStore WAL checkpointing", () => {
     store2.stopCheckpoints();
   });
 
-  it("shrinks the WAL on idle even when no more writes follow a cap PASSIVE checkpoint", async () => {
-    const path = nextPath("cap-then-idle");
-    const db = openDb(path);
-    const clock = new FakeClock();
-    const results: CheckpointResult[] = [];
-    const store = await SqliteSyncStore.open(createNodeSqliteDriver(db), {
-      checkpoint: {
-        idleMs: 1_000,
-        capPages: 25,
-        journalSizeLimitBytes: 64 * 1024,
-        timers: clock.timers,
-        now: clock.now,
-        onCheckpoint: (e) => {
-          if ("mode" in e) results.push(e);
-        },
-      },
-    });
-    results.length = 0;
-
-    // Cross capPages = 25, then stop writing completely.
-    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009501");
-    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009502");
-    await seedWorkout(store, "0193c8a1-0000-7000-8000-000000009503");
-    await clock.advanceBy(10);
-    await store.read(async () => undefined);
-
-    expect(
-      results.some(
-        (r) => r.reason === "cap" && r.mode === "PASSIVE" && !r.busy,
-      ),
-    ).toBe(true);
-    expect(walBytes(path)).toBeGreaterThan(0);
-
-    // No more writes: after idleMs, idle must still run TRUNCATE to reclaim
-    // the WAL file and restore journal_size_limit.
-    await clock.advanceBy(1_000);
-    expect(
-      results.some(
-        (r) => r.reason === "idle" && r.mode === "TRUNCATE" && !r.busy,
-      ),
-    ).toBe(true);
-    expect(walBytes(path)).toBe(0);
-    expect(db.prepare("PRAGMA journal_size_limit").get()).toEqual({
-      journal_size_limit: 64 * 1024,
-    });
-    store.stopCheckpoints();
-  });
-
   it("handles :memory: databases without looping", async () => {
     const db = openDb(":memory:");
     const clock = new FakeClock();

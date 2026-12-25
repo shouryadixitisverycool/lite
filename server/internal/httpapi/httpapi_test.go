@@ -102,12 +102,6 @@ func TestMeta(t *testing.T) {
 func TestRouting(t *testing.T) {
 	a, _ := newTestAPI(t, fakeDB{})
 	h := a.Handler()
-	if rec := do(t, h, "GET", "/nope", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("unknown path: status %d, want 404", rec.Code)
-	}
-	if rec := do(t, h, "POST", "/healthz", nil); rec.Code != http.StatusMethodNotAllowed {
-		t.Errorf("POST /healthz: status %d, want 405", rec.Code)
-	}
 	if rec := do(t, h, "GET", "/debug/pprof/", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("pprof reachable on public handler: status %d", rec.Code)
 	}

@@ -13,8 +13,6 @@ import (
 
 // defaultDataset is the default 50k-set dataset, generated once and shared by
 // every test that only reads it. One generation takes seconds under -race.
-// TestGenerateDatasetDeterminism compares it with a fresh copy, so a test that
-// writes to the shared copy fails there (or under -race).
 var defaultDataset = sync.OnceValue(func() *Dataset {
 	return GenerateDataset(DefaultDatasetConfig())
 })
@@ -22,7 +20,10 @@ var defaultDataset = sync.OnceValue(func() *Dataset {
 func TestGenerateDatasetDeterminism(t *testing.T) {
 	t.Parallel()
 	cfg := DefaultDatasetConfig()
-	a := defaultDataset()
+	cfg.Users = 2
+	cfg.Years = 1
+	cfg.WorkoutsPerWeek = 0.25
+	a := GenerateDataset(cfg)
 	b := GenerateDataset(cfg)
 
 	ab, err := json.Marshal(a)

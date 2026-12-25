@@ -65,6 +65,7 @@ func TestLoadRejects(t *testing.T) {
 
 func newPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
+	t.Parallel()
 	url := dbtest.NewDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

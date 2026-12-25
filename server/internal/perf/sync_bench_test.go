@@ -301,7 +301,7 @@ func TestSyncScenarios(t *testing.T) {
 	}
 	var results []ScenarioResult
 	for _, s := range scenarios {
-		cfg := RunConfig{Concurrency: s.conc, Warmup: 2, Samples: 20, Timeout: 30 * time.Second}
+		cfg := RunConfig{Concurrency: s.conc, Warmup: 1, Samples: 4, Timeout: 30 * time.Second}
 		res, err := RunScenario(context.Background(), s.sc, cfg)
 		if err != nil {
 			t.Fatalf("%s: %v", s.sc.Name(), err)

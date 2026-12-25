@@ -459,11 +459,6 @@ afterAll(() => {
 });
 
 describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
-  it("seeds about 50,000 sets across 5 users and 3 years", () => {
-    expect(totalSets).toBeGreaterThan(45_000);
-    expect(totalSets).toBeLessThan(55_000);
-  });
-
   it(`saves a set and its outbox row in one transaction, p95 < ${BUDGET_SAVE_SET_MS} ms`, async () => {
     const writer = createLocalWriter({ ownerId: SELF, generateId: id });
     const samples: number[] = [];

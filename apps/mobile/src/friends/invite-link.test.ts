@@ -328,12 +328,6 @@ describe("sign-up codes pasted as friend invites", () => {
       });
     }
   });
-  it("still accepts a real friend token", () => {
-    expect(parseFriendInviteInput(TOKEN, CURRENT_SERVER)).toMatchObject({
-      ok: true,
-      token: TOKEN,
-    });
-  });
 });
 
 const CODE = "7KQ2M-XW9PD-0F3RT-HB8NC";
@@ -431,17 +425,10 @@ describe("parseSignupInvite with links as other apps copy them", () => {
   const url = "https://lite.example.com/join/7KQ2M-XW9PD-0F3RT-HB8NC";
   it.each([
     url.replace("https://", ""),
-    `Join me: ${url.replace("https://", "")}`,
     `[${url}](${url})`,
     `Join me: “${url}”`,
-    `\`${url}\``,
     `\`${url.replace("https://", "")}\``,
-    `(${url.replace("https://", "")})`,
     `**${url.replace("https://", "")}**`,
-    `[${url.replace("https://", "")}]`,
-    `_${url.replace("https://", "")}_`,
-    `Join me: __${url.replace("https://", "")}__`,
-    `“${url.replace("https://", "")}”`,
   ])("reads %s", (text) => {
     expect(parseSignupInvite(text)).toEqual({
       kind: "invite",

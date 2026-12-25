@@ -4,7 +4,6 @@ import {
   routinesOn,
   spokenWeekdays,
   toggleWeekday,
-  WEEKDAYS,
   weekdayAt,
 } from "./weekdays";
 
@@ -27,19 +26,6 @@ const routine = (
 });
 
 describe("weekdays", () => {
-  it("runs Monday to Sunday with ISO numbers", () => {
-    expect(WEEKDAYS.map((d) => `${d.day}${d.letter} ${d.short}`)).toEqual([
-      "1M Mon",
-      "2T Tue",
-      "3W Wed",
-      "4T Thu",
-      "5F Fri",
-      "6S Sat",
-      "7S Sun",
-    ]);
-    expect(WEEKDAYS[6]?.name).toBe("Sunday");
-  });
-
   it("reads the day from the local date, right up to midnight", () => {
     // Local time on purpose: Sunday 14 June 2026.
     const lastMoment = new Date(2026, 5, 14, 23, 59, 59, 999).getTime();

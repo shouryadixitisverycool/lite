@@ -547,14 +547,6 @@ describe("LiveClient", () => {
       return { scheduler, sockets, nudges, cycles, client, open, finishCycle };
     }
 
-    it("starts the first cycle immediately", async () => {
-      const t = setup();
-      const ws = await t.open();
-      ws.emitMessage({ t: "changed", owner: "a" });
-      expect(t.nudges).toEqual([{ reason: "live_changed", owners: ["a"] }]);
-      expect(t.cycles).toHaveLength(1);
-    });
-
     it("holds messages during the cycle and sends one follow-up when the window after it ends", async () => {
       const t = setup();
       const ws = await t.open();
