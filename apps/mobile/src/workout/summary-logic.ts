@@ -88,25 +88,29 @@ export function bestsOf(
   return best;
 }
 
+type EarnedSet = Parameters<typeof setPrMetrics>[0] & {
+  prKinds: readonly string[];
+};
+
 /**
- * The reps record an assisted exercise's sets earned, from the one with the least help. The set
- * it beat can be from the same workout, so this goes through them in the order they were logged.
+ * The reps record that `own`, one entry of an assisted exercise, earned with the least help. The
+ * set it beat can be from the same workout, so this goes through `sets`, the exercise's logged
+ * sets from every entry, in the order they were logged.
  */
 export function earnedReps(
-  sets: readonly (Parameters<typeof setPrMetrics>[0] & {
-    prKinds: readonly string[];
-  })[],
+  sets: readonly EarnedSet[],
   before: ExercisePrBests,
+  own: readonly EarnedSet[] = sets,
 ): RepsRecord | null {
   const best = { ...before };
-  const at = (set: (typeof sets)[number]) =>
-    Date.parse(lastLoggedAt(set) ?? "");
+  const at = (set: EarnedSet) => Date.parse(lastLoggedAt(set) ?? "");
   const earned: RepsRecord[] = [];
   for (const set of [...sets].sort((a, b) => at(a) - at(b))) {
     const metrics = setPrMetrics(set, 1, true);
-    const record = set.prKinds.includes("reps")
-      ? repsRecord(metrics, best)
-      : null;
+    const record =
+      own.includes(set) && set.prKinds.includes("reps")
+        ? repsRecord(metrics, best)
+        : null;
     if (record) earned.push(record);
     mergeMetricsIntoBest(best, metrics);
   }

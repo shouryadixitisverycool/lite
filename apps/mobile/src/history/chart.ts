@@ -99,15 +99,19 @@ export function formatMetric(
   }
 }
 
-/** `formatMetric` for the narrow axis, which has no room for the word "help". The headline has it. */
+/**
+ * `formatMetric` for the narrow axis, which has no room for the word "help". The headline has it.
+ * With help on the chart too, added weight gets a plus.
+ */
 export function axisLabel(
   value: number,
   metric: ProgressMetric,
   unit: WeightUnit,
+  helped: boolean,
 ): string {
-  return metric === "weight"
-    ? formatWeight(Math.abs(value), unit)
-    : formatMetric(value, metric, unit);
+  if (metric !== "weight") return formatMetric(value, metric, unit);
+  const plus = helped && value > 0 ? "+" : "";
+  return `${plus}${formatWeight(Math.abs(value), unit)}`;
 }
 
 export interface PlotPoint {

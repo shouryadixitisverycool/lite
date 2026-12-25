@@ -324,20 +324,19 @@ export default function SelfWorkoutScreen() {
     const before = data.before[e.id];
     if (!before) return [];
     // Core leaves warm-ups out of records.
-    const counted = e.sets.filter(
-      (s) => isAnySideLogged(s) && s.type !== "warmup",
-    );
+    const countedOf = (entry: SelfWorkoutDetailEntry) =>
+      entry.sets.filter((s) => isAnySideLogged(s) && s.type !== "warmup");
+    const counted = countedOf(e);
+    const same = data.entries.filter((o) => o.exerciseId === e.exerciseId);
     const kinds = [...new Set(e.sets.flatMap((s) => s.prKinds))];
     // One split set, a warm-up too, makes core compare volume on both sides.
-    const hasSplitSet = data.entries.some(
-      (o) => o.exerciseId === e.exerciseId && o.sets.some(isSplit),
-    );
+    const hasSplitSet = same.some((o) => o.sets.some(isSplit));
     const rows = recordRows(
       kinds,
       before,
       { ...bestsOf(counted, e.effectiveSides, e.assisted), hasSplitSet },
       unit,
-      e.assisted ? earnedReps(counted, before) : null,
+      e.assisted ? earnedReps(same.flatMap(countedOf), before, counted) : null,
     );
     return rows.length > 0 ? [{ entry: e, rows }] : [];
   });

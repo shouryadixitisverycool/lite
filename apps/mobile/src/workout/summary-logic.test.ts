@@ -236,4 +236,34 @@ describe("records", () => {
       ),
     ).toEqual([["Reps, 20 kg\u00a0help", "15", "16"]]);
   });
+
+  it("beats a set from another entry of the exercise, and leaves that entry's records to it", () => {
+    const set = (minute: number, reps: number, ...prKinds: string[]) => ({
+      ...lift(-20_000, reps),
+      completedAt: `2026-12-20T09:0${minute}:00.000Z`,
+      prKinds,
+    });
+    const first = [set(1, 8), set(2, 9, "reps")];
+    const second = [set(3, 10, "reps")];
+    const all = [...first, ...second];
+    const none = emptyExercisePrBests();
+    expect(earnedReps(all, none, first)).toMatchObject({ before: 8, reps: 9 });
+    expect(earnedReps(all, none, second)).toMatchObject({
+      before: 9,
+      reps: 10,
+    });
+  });
+
+  it("shows the side with more reps when both had the same help", () => {
+    const before = bestsOf([lift(-20_000, 8)], 1, true);
+    const split = {
+      ...lift(-20_000, 9),
+      side: "left" as const,
+      otherWeightG: -20_000,
+      otherReps: 10,
+      otherCompletedAt: "2026-12-20T09:00:00.000Z",
+      prKinds: ["reps"],
+    };
+    expect(earnedReps([split], before)).toMatchObject({ before: 8, reps: 10 });
+  });
 });

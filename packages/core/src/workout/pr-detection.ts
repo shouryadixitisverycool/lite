@@ -318,7 +318,10 @@ export function repsRecord(
   metrics: ExercisePrBests,
   prior: ExercisePrBests,
 ): RepsRecord | null {
-  const lifts = [...metrics.helpedReps].sort((a, b) => b.weightG - a.weightG);
+  // The least help first, then the side with more reps.
+  const lifts = [...metrics.helpedReps].sort(
+    (a, b) => b.weightG - a.weightG || b.reps - a.reps,
+  );
   if (metrics.reps !== null) lifts.unshift({ weightG: 0, reps: metrics.reps });
   for (const { weightG, reps } of lifts) {
     if (

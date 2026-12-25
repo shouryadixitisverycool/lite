@@ -354,10 +354,10 @@ export function ProgressChart({
         {width > 0 && (
           <>
             <Text style={[styles.axis, styles.axisTop]}>
-              {axisLabel(Math.round(layout.max), metric, unit)}
+              {axisLabel(Math.round(layout.max), metric, unit, layout.min < 0)}
             </Text>
             <Text style={[styles.axis, styles.axisBottom]}>
-              {axisLabel(Math.round(layout.min), metric, unit)}
+              {axisLabel(Math.round(layout.min), metric, unit, layout.min < 0)}
             </Text>
           </>
         )}

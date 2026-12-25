@@ -282,7 +282,10 @@ describe("progress chart", () => {
     expect(helpChange([-20_000, 5_000], "kg")).toBeNull();
     expect(formatMetric(-20_000, "weight", "kg")).toBe("20 kg\u00a0help");
     expect(formatMetric(0, "weight", "kg")).toBe("No help");
-    expect(axisLabel(-20_000, "weight", "kg")).toBe("20 kg");
+    expect(axisLabel(-20_000, "weight", "kg", true)).toBe("20 kg");
+    // The two can share a chart.
+    expect(axisLabel(5_000, "weight", "kg", true)).toBe("+5 kg");
+    expect(axisLabel(5_000, "weight", "kg", false)).toBe("5 kg");
   });
 
   it("formats each metric in the viewer's unit", () => {

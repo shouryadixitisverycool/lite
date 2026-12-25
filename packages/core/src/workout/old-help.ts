@@ -10,7 +10,7 @@ import type {
 } from "../sync/store.ts";
 import { recomputeExercisePrs } from "./pr-detection.ts";
 import { createPrLoaders } from "./recount.ts";
-import { isAnySideLogged } from "./split-sets.ts";
+import { isAnySideLogged, liftsOf } from "./split-sets.ts";
 
 /** The most help a set can hold. */
 const MAX_HELP_G = 500_000;
@@ -61,7 +61,10 @@ export async function readAddedWeightSets(
     );
     for (const row of rows) {
       const set = setCodec.decode(row);
-      if (isAnySideLogged(set) && Object.keys(asHelp(set)).length > 0)
+      if (
+        isAnySideLogged(set) &&
+        liftsOf(set).some((lift) => canBeHelp(lift.weightG))
+      )
         found.push({ startedAt: String(place.started_at), set });
     }
   }

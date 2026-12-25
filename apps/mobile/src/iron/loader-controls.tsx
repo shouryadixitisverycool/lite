@@ -301,7 +301,10 @@ export function Controls({
         accessibilityRole="adjustable"
         accessibilityLabel="Weight"
         accessibilityValue={{
-          text: help ? spokenSize(exact, unit, true) : `${exact} ${unit}`,
+          text:
+            help && Number(exact) !== 0
+              ? spokenSize(exact, unit, true)
+              : `${exact} ${unit}`,
         }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
         onAccessibilityAction={(e) => {

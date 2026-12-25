@@ -115,6 +115,14 @@ describe("old help stored as added weight", () => {
       { weightG: 25_000, completedAt: null },
       // Too heavy to be help.
       { weightG: 600_000 },
+      // The side with added weight was only planned.
+      {
+        weightG: -20_000,
+        side: "left",
+        otherWeightG: 20_000,
+        otherReps: 8,
+        otherCompletedAt: null,
+      },
     ]);
     await t.log(3, [{ weightG: 20_000 }], { ownerId: MIRA });
     await t.log(4, [{ weightG: 20_000 }], { exerciseId: PULLUPS });
