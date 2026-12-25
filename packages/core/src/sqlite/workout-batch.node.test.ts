@@ -41,7 +41,7 @@ function seeded(seed: number) {
 type Random = ReturnType<typeof seeded>;
 
 /** Ids come from a small pool, so pages update, drop and bring back the same rows. */
-function randomWorkout(r: Random, n: number): PullWorkout {
+function randomWorkout(r: Random, n: number, strays = 0.004): PullWorkout {
   const ownerId = n % 3 === 0 ? FRIEND : SELF;
   const start = Math.floor(n / 2) * 1_440; // pairs share a start
   const entries = [0, 1, 2]
@@ -58,7 +58,7 @@ function randomWorkout(r: Random, n: number): PullWorkout {
         .filter(() => r.chance(0.7))
         .map((s) => {
           // Once in a while a set claims an entry it isn't in, which must throw.
-          const entry = r.chance(0.004) ? e + 1 : e;
+          const entry = r.chance(strays) ? e + 1 : e;
           const split = r.chance(0.3);
           return {
             id: uuid("b000", (n * 10 + entry) * 10 + s),
@@ -256,6 +256,40 @@ describe("workout rows in a batch", () => {
       expect(stores[0].dump().sets?.length).toBeGreaterThan(20);
     },
   );
+
+  it("stays the same past the row and workout limits of one statement", async () => {
+    const r = seeded(11);
+    const stores = [await openStore(true), await openStore(false)] as const;
+    // Pairs share a start, and leaving out the first workout puts one across
+    // each edge of the recompute's 100 workouts.
+    const all = () =>
+      Array.from({ length: 210 }, (_, i) => randomWorkout(r, i + 1, 0));
+    const dropped = [5, 6, 150].map((n) => uuid("9000", n));
+    const pages = [
+      page("c1", all()),
+      page("c2", all()),
+      {
+        ...page("c3", all().slice(100)),
+        deleted: dropped.map((id) => ({
+          entity: "workout" as const,
+          id,
+          ownerId: SELF,
+        })),
+      },
+      { ...page("c4", all()), reset: true },
+    ];
+    for (const next of pages) {
+      for (const s of stores) {
+        expect(await applyPage(s, next)).toBeNull();
+        expect(
+          await s.attempt((tx) => recomputeAllPrs(tx, s.writer, SELF)),
+        ).toBeNull();
+      }
+      const [batched, plain] = stores.map((s) => s.dump());
+      expect(batched).toEqual(plain);
+      expect(batched?.sets?.length).toBeGreaterThan(1_000);
+    }
+  });
 
   it("shows held writes to every read, and keeps them when the batch ends early", async () => {
     const r = seeded(9);

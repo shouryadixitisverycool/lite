@@ -71,7 +71,7 @@ Pass `{ checkpoint: false }` to `SqliteSyncStore.open()` to leave SQLite's own a
 
 ## Writing many workouts
 
-On a phone every statement costs several native calls, so one statement per row makes a large pull slow. `tx.withWorkoutRows(ids, fn)` reads the workouts, entries and sets you name in a few statements, gives `fn` a transaction that answers from memory, and writes the changes in bulk when `fn` returns. Pull pages and the record recompute use it. It all happens inside the surrounding transaction, so nobody sees a half-written page. `workout-batch.node.test.ts` checks that the database ends up the same as with one statement per row.
+On a phone every statement costs several native calls, so one statement per row makes a large pull slow. `tx.withWorkoutRows(ids, fn)` reads the workouts, entries and sets you name in a few statements, gives `fn` a transaction that answers from memory, and writes the changes in bulk when `fn` returns, or earlier if `fn` calls a method the batch doesn't handle. Pull pages and the record recompute use it. It all happens inside the surrounding transaction, so nobody sees a half-written page. `workout-batch.node.test.ts` checks that the database ends up the same as with one statement per row.
 
 ## Schema
 
