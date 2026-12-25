@@ -613,3 +613,56 @@ export function bulkUpsertSql(codec: TableCodec<unknown>): string {
   // SQLite needs the WHERE to tell ON CONFLICT from a join's ON.
   return `INSERT INTO ${codec.table} (${codec.columns.join(", ")}) SELECT ${values} FROM json_each(?) WHERE true ON CONFLICT(${key}) DO UPDATE SET ${updates}`;
 }
+
+/** The outbox columns `encodeOutboxOp` fills, in its order. SQLite picks `seq`. */
+export const OUTBOX_COLUMNS = [
+  "op_id",
+  "entity",
+  "row_id",
+  "kind",
+  "fields_json",
+  "created_at",
+  "ancestry_json",
+  "min_protocol",
+] as const;
+
+export function encodeOutboxOp(op: Omit<OutboxEntry, "seq">): SqlValue[] {
+  return [
+    op.opId,
+    op.entity,
+    op.rowId,
+    op.kind,
+    op.fields ? JSON.stringify(op.fields) : null,
+    op.createdAt,
+    encodeOutboxAncestry(op),
+    op.minProtocol ?? 1,
+  ];
+}
+
+/** What `appendOutbox` returns: the op as SQLite stored it. */
+export function queuedOp(
+  op: Omit<OutboxEntry, "seq">,
+  values: readonly SqlValue[],
+  seq: number,
+): OutboxEntry {
+  const fieldsJson = values[OUTBOX_COLUMNS.indexOf("fields_json")];
+  return {
+    seq,
+    opId: op.opId,
+    entity: op.entity,
+    rowId: op.rowId,
+    kind: op.kind,
+    fields:
+      typeof fieldsJson === "string"
+        ? (JSON.parse(fieldsJson) as Record<string, unknown>)
+        : null,
+    createdAt: op.createdAt,
+    ...(op.parentWorkoutId !== undefined
+      ? { parentWorkoutId: op.parentWorkoutId }
+      : {}),
+    ...(op.parentEntryId !== undefined
+      ? { parentEntryId: op.parentEntryId }
+      : {}),
+    ...(op.minProtocol !== undefined ? { minProtocol: op.minProtocol } : {}),
+  };
+}

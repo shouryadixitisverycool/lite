@@ -1,9 +1,12 @@
 import type { Uuid } from "../protocol/types.ts";
-import type { SyncStoreTx, WorkoutRowIds } from "../sync/store.ts";
+import type { OutboxEntry, SyncStoreTx, WorkoutRowIds } from "../sync/store.ts";
 import type { SqlDatabase, SqlRow, SqlValue } from "./driver.ts";
 import {
   bulkUpsertSql,
+  encodeOutboxOp,
   entryCodec,
+  OUTBOX_COLUMNS,
+  queuedOp,
   selectSql,
   setCodec,
   type TableCodec,
@@ -19,20 +22,23 @@ const IN_IDS = "IN (SELECT value FROM json_each(?))";
 const UNRELATED: ReadonlySet<string> = new Set<keyof SyncStoreTx>([
   "getMetadata",
   "setMetadata",
-  "listOutbox",
-  "listSendableOutbox",
-  "listHeldOutbox",
-  "appendOutbox",
-  "prependOutbox",
-  "updateOutboxFields",
-  "deleteOutboxByOpIds",
-  "deleteOutboxByRowIds",
   "getProfile",
   "getCustomExercise",
   "getReaction",
   "deleteReaction",
   "getComment",
   "deleteComment",
+]);
+
+/** Methods that read or change the outbox, so they need the held ops in it. */
+const OUTBOX: ReadonlySet<string> = new Set<keyof SyncStoreTx>([
+  "listOutbox",
+  "listSendableOutbox",
+  "listHeldOutbox",
+  "prependOutbox",
+  "updateOutboxFields",
+  "deleteOutboxByOpIds",
+  "deleteOutboxByRowIds",
 ]);
 
 interface CachedRow {
@@ -156,10 +162,55 @@ class TableBatch<T> {
   }
 }
 
+/** New ops for the end of the outbox, held until something needs them there. */
+class OutboxBatch {
+  private readonly ops = new Map<Uuid, SqlValue[]>();
+  /** The first held op's `seq`. */
+  private firstSeq = 0;
+
+  async append(
+    db: SqlDatabase,
+    op: Omit<OutboxEntry, "seq">,
+  ): Promise<OutboxEntry> {
+    if (this.ops.has(op.opId)) {
+      throw new Error(`Duplicate outbox opId: ${op.opId}`);
+    }
+    if (this.ops.size === 0) {
+      // AUTOINCREMENT gives the next op one more than the highest `seq` ever.
+      const last = await db.get<{ seq: number }>(
+        "SELECT seq FROM sqlite_sequence WHERE name = 'outbox'",
+      );
+      this.firstSeq = Number(last?.seq ?? 0) + 1;
+    }
+    const values = encodeOutboxOp(op);
+    const seq = this.firstSeq + this.ops.size;
+    this.ops.set(op.opId, values);
+    return queuedOp(op, values, seq);
+  }
+
+  /** Throws if the outbox already has one of the op ids, which are unique. */
+  async flush(db: SqlDatabase): Promise<number> {
+    let changes = 0;
+    const rows = [...this.ops.values()].map((v, i) => [
+      this.firstSeq + i,
+      ...v,
+    ]);
+    this.ops.clear();
+    const columns = ["seq", ...OUTBOX_COLUMNS];
+    const values = columns.map((_, i) => `value ->> ${i}`).join(", ");
+    const sql = `INSERT INTO outbox (${columns.join(", ")}) SELECT ${values} FROM json_each(?)`;
+    for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
+      const chunk = JSON.stringify(rows.slice(i, i + ROWS_PER_INSERT));
+      changes += (await db.run(sql, [chunk])).changes;
+    }
+    return changes;
+  }
+}
+
 /**
  * Runs `fn` with a transaction that has read `ids` ahead in a few statements,
- * and holds its workout, entry and set writes in memory to send them the same
- * way. Each statement on a phone costs several native calls, so one per row is
+ * and holds its workout, entry, set and new outbox writes in memory to send them
+ * the same way. Each statement on a phone costs several native calls, so one per row is
  * what makes a large pull slow.
  *
  * Callers see the same rows in the same order as without the batch. Any method
@@ -177,6 +228,7 @@ export async function withWorkoutBatch<T>(
   const sets = new TableBatch(setCodec, "workout_id");
   const loaded = new Set(ids.workoutIds);
   const owners = new Set<Uuid>();
+  const outbox = new OutboxBatch();
   await workouts.load(db, ids.workoutIds, []);
   await entries.load(db, ids.entryIds, ids.workoutIds);
   await sets.load(db, ids.setIds, ids.workoutIds);
@@ -191,7 +243,9 @@ export async function withWorkoutBatch<T>(
   const commented = await withSocial("comments");
 
   let open = true;
+  const flushOutbox = async () => noteChanges(await outbox.flush(db));
   const flush = async () => {
+    await flushOutbox();
     for (const table of [workouts, entries, sets]) {
       noteChanges(await table.flush(db));
     }
@@ -239,9 +293,20 @@ export async function withWorkoutBatch<T>(
       return base.listSetsByWorkout(workoutId);
     },
     listSetsByEntry: async (entryId) => {
+      // A set is always in its entry's workout.
+      const workoutId = entries.has(entryId)
+        ? entries.get(entryId)?.workoutId
+        : undefined;
+      if (workoutId !== undefined && loaded.has(workoutId)) {
+        return sets
+          .listByWorkout(workoutId)
+          .filter((set) => set.entryId === entryId);
+      }
       await flush();
       return base.listSetsByEntry(entryId);
     },
+
+    appendOutbox: (op) => outbox.append(db, op),
 
     listReactionsByWorkout: async (workoutId) =>
       loaded.has(workoutId) && !reacted.has(workoutId)
@@ -271,11 +336,16 @@ export async function withWorkoutBatch<T>(
       own[name] ??
       (UNRELATED.has(name)
         ? send
-        : async (...args: unknown[]) => {
-            open = false;
-            await flush();
-            return send(...args);
-          });
+        : OUTBOX.has(name)
+          ? async (...args: unknown[]) => {
+              await flushOutbox();
+              return send(...args);
+            }
+          : async (...args: unknown[]) => {
+              open = false;
+              await flush();
+              return send(...args);
+            });
     view[name] = (...args) => (open ? viaBatch(...args) : send(...args));
   }
 

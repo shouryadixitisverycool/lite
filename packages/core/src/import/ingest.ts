@@ -424,59 +424,68 @@ async function runImport(
       // Then each workout, and for each entry the entry and its sets.
       for (const w of writable) {
         const workoutId = w.id as Uuid;
-        const startedAt = toWireTimestamp(w.startedAtMs as number);
-        await writer.createWorkout(tx, workoutId, {
-          title: w.title,
-          notes: w.notes,
-          startedAt,
-          finishedAt: toWireTimestamp(w.finishedAtMs as number),
-          source: "hevy",
-        });
-        r.ops += 1;
-        for (const e of w.entries) {
-          const ex = resolveExercise(e.rawExerciseTitle);
-          await writer.createEntry(tx, e.id, {
-            workoutId,
-            exerciseId: ex.id,
-            position: e.index,
-            supersetGroup: e.supersetGroup,
-            notes: e.notes,
+        // One batch per workout: the record check reads earlier workouts
+        // straight from SQLite, so they must be written by then.
+        const rowIds = {
+          workoutIds: [workoutId],
+          entryIds: w.entries.map((e) => e.id),
+          setIds: w.entries.flatMap((e) => e.sets.map((s) => s.id)),
+        };
+        await tx.withWorkoutRows(rowIds, async (batch) => {
+          const startedAt = toWireTimestamp(w.startedAtMs as number);
+          await writer.createWorkout(batch, workoutId, {
+            title: w.title,
+            notes: w.notes,
+            startedAt,
+            finishedAt: toWireTimestamp(w.finishedAtMs as number),
+            source: "hevy",
           });
-          r.entries += 1;
           r.ops += 1;
-          for (const s of e.sets) {
-            const prKinds = await options.computePrKinds(tx, {
-              setId: s.id,
+          for (const e of w.entries) {
+            const ex = resolveExercise(e.rawExerciseTitle);
+            await writer.createEntry(batch, e.id, {
               workoutId,
-              entryId: e.id,
               exerciseId: ex.id,
-              customExerciseKind: ex.customKind,
-              workoutStartedAt: startedAt,
-              completedAt: startedAt,
-              type: s.type,
-              weightG: s.weightG,
-              reps: s.reps,
-              durationS: s.durationS,
-              distanceM: s.distanceM,
-              rpe: s.rpe,
+              position: e.index,
+              supersetGroup: e.supersetGroup,
+              notes: e.notes,
             });
-            await writer.createSet(tx, s.id, {
-              workoutId,
-              entryId: e.id,
-              position: s.position,
-              type: s.type,
-              weightG: s.weightG,
-              reps: s.reps,
-              durationS: s.durationS,
-              distanceM: s.distanceM,
-              rpe: s.rpe,
-              completedAt: startedAt,
-              prKinds: [...new Set(prKinds)],
-            });
-            r.sets += 1;
+            r.entries += 1;
             r.ops += 1;
+            for (const s of e.sets) {
+              const prKinds = await options.computePrKinds(batch, {
+                setId: s.id,
+                workoutId,
+                entryId: e.id,
+                exerciseId: ex.id,
+                customExerciseKind: ex.customKind,
+                workoutStartedAt: startedAt,
+                completedAt: startedAt,
+                type: s.type,
+                weightG: s.weightG,
+                reps: s.reps,
+                durationS: s.durationS,
+                distanceM: s.distanceM,
+                rpe: s.rpe,
+              });
+              await writer.createSet(batch, s.id, {
+                workoutId,
+                entryId: e.id,
+                position: s.position,
+                type: s.type,
+                weightG: s.weightG,
+                reps: s.reps,
+                durationS: s.durationS,
+                distanceM: s.distanceM,
+                rpe: s.rpe,
+                completedAt: startedAt,
+                prKinds: [...new Set(prKinds)],
+              });
+              r.sets += 1;
+              r.ops += 1;
+            }
           }
-        }
+        });
         r.workouts += 1;
       }
       return r;

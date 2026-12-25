@@ -1,5 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import { importHevyRows } from "../import/ingest.ts";
+import { createHevyLibraryMapper } from "../import/library-mapper.ts";
+import { createSqliteHevyPrHooks } from "../import/pr-recompute.ts";
+import { syntheticHevyFile } from "../import/testing.ts";
 import {
   createLocalWriter,
   createNodeSqliteDriver,
@@ -9,6 +13,7 @@ import {
   recomputeAllPrs,
   type SqlDatabase,
   SqliteSyncStore,
+  type SyncStore,
   type SyncStoreTx,
   type Uuid,
 } from "../index.ts";
@@ -155,7 +160,16 @@ async function openStore(batched: boolean) {
   const store = await SqliteSyncStore.open(db, { checkpoint: false });
   let ids = 0;
   const generateId = () => uuid("e000", ++ids);
+  await store.transaction((tx) => tx.setMetadata({ firstSyncDone: true }));
+  const plain = (tx: SyncStoreTx) => {
+    if (!batched) tx.withWorkoutRows = (_ids, run) => run(tx);
+    return tx;
+  };
   return {
+    db,
+    store: {
+      transaction: (fn) => store.transaction((tx) => fn(plain(tx))),
+    } as SyncStore,
     generateId,
     writer: createLocalWriter({
       ownerId: SELF,
@@ -166,10 +180,7 @@ async function openStore(batched: boolean) {
     /** The error's message, or null, so both stores can be compared. */
     attempt: (fn: (tx: SyncStoreTx) => Promise<unknown>) =>
       store
-        .transaction((tx) => {
-          if (!batched) tx.withWorkoutRows = (_ids, run) => run(tx);
-          return fn(tx);
-        })
+        .transaction((tx) => fn(plain(tx)))
         .then(
           () => null,
           (e: unknown) => String(e),
@@ -286,6 +297,79 @@ describe("workout rows in a batch", () => {
       ),
     );
     expect(failed).toBeNull();
+  });
+
+  it("imports a file into the same database, with far fewer statements", async () => {
+    const run = async (batched: boolean) => {
+      const s = await openStore(batched);
+      const file = syntheticHevyFile({
+        workouts: 30,
+        exercisesPerWorkout: 4,
+        setsPerExercise: 4,
+      });
+      const before = s.statements();
+      const result = await importHevyRows(file, {
+        store: s.store,
+        userId: SELF,
+        timeZone: "UTC",
+        mapExercise: createHevyLibraryMapper(),
+        generateId: s.generateId,
+        now: () => START_MS,
+        ...createSqliteHevyPrHooks(s.db, SELF),
+      });
+      return { result, dump: s.dump(), statements: s.statements() - before };
+    };
+    const [batched, plain] = [await run(true), await run(false)];
+    expect(batched.result.setsImported).toBe(480);
+    expect(batched.result).toEqual(plain.result);
+    expect(batched.dump).toEqual(plain.dump);
+    expect(batched.dump.sets?.some((x) => x.pr_kinds_json !== "[]")).toBe(true);
+    expect(batched.statements * 5).toBeLessThan(plain.statements);
+  });
+
+  it("gives held ops the seq SQLite would, around every other outbox call", async () => {
+    const op = (n: number) => ({
+      opId: uuid("e000", n),
+      entity: "set" as const,
+      rowId: uuid("b000", n),
+      kind: "upsert" as const,
+      fields: { reps: n },
+      createdAt: START_MS,
+    });
+    const run = async (batched: boolean) => {
+      const s = await openStore(batched);
+      const seen: unknown[] = [];
+      const none = { workoutIds: [], entryIds: [], setIds: [] };
+      const failed = await s.attempt(async (outer) => {
+        seen.push(await outer.appendOutbox(op(1)));
+        await outer.deleteOutboxByOpIds([op(1).opId]); // its seq is never reused
+        await outer.withWorkoutRows(none, async (tx) => {
+          seen.push(await tx.appendOutbox(op(2)), await tx.appendOutbox(op(3)));
+          seen.push(await tx.prependOutbox(op(4)));
+          seen.push(await tx.appendOutbox(op(5)), await tx.listOutbox());
+          await tx.updateOutboxFields(op(5).opId, { reps: 50 });
+          seen.push(await tx.appendOutbox(op(6)));
+          await tx.deleteOutboxByRowIds([op(6).rowId]);
+          seen.push(await tx.appendOutbox(op(7)));
+        });
+      });
+      const twice = await s.attempt((outer) =>
+        outer.withWorkoutRows(none, async (tx) => {
+          await tx.appendOutbox(op(8));
+          await tx.appendOutbox(op(8));
+        }),
+      );
+      const again = await s.attempt((outer) =>
+        outer.withWorkoutRows(none, (tx) => tx.appendOutbox(op(7))),
+      );
+      expect([failed, twice === null, again === null]).toEqual([
+        null,
+        false,
+        false,
+      ]);
+      return { seen, dump: s.dump() };
+    };
+    expect(await run(true)).toEqual(await run(false));
   });
 
   it("runs about the same number of statements for a large page as for a small one", async () => {
