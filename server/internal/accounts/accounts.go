@@ -180,10 +180,11 @@ func CheckLogin(username, password string, dev DeviceInfo) error {
 }
 
 // Register creates an account with a server invite code and signs in the
-// device it came from. If a user created the code, the new user and that user
-// become friends in the same transaction, and the returned Friendship is
-// non-nil. Codes made with the admin CLI, codes whose creator was deleted, and
-// creators already at sync.MaxFriends give no friendship.
+// device it came from. If a user created the code and didn't opt out of it, the
+// new user and that user become friends in the same transaction, and the
+// returned Friendship is non-nil. Codes made with the admin CLI, codes made
+// without befriend, codes whose creator was deleted, and creators already at
+// sync.MaxFriends give no friendship.
 //
 // The invite is checked before the username, so someone without a valid code
 // can't use this to find out which usernames exist, and before the password is
@@ -204,11 +205,12 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 	if code == "" {
 		return Session{}, nil, ErrInvalidInvite
 	}
-	codeHash := sha(code)
 
-	const usable = `SELECT 1 FROM server_invites WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()`
-	var one int
-	if err := s.pool.QueryRow(ctx, usable, codeHash).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
+	// Which of the two hashes a code is stored under depends on the choice its
+	// creator made. From here on, codeHash is the one that exists.
+	const usable = `SELECT code_hash FROM server_invites WHERE code_hash IN ($1, $2) AND used_at IS NULL AND expires_at > now()`
+	var codeHash []byte
+	if err := s.pool.QueryRow(ctx, usable, sha(code), noFriendHash(code)).Scan(&codeHash); errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, nil, ErrInvalidInvite
 	} else if err != nil {
 		return Session{}, nil, err
@@ -235,11 +237,12 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 		// so the two don't conflict. If they did, Register, CreateInvite and
 		// RevokeDevice on the creator's device could deadlock.
 		var inviterID *uuid.UUID
+		var befriend bool
 		if err := tx.QueryRow(ctx,
-			`SELECT created_by, (SELECT 1 FROM sync_state WHERE user_id = created_by FOR UPDATE)
+			`SELECT created_by, befriend, (SELECT 1 FROM sync_state WHERE user_id = created_by FOR UPDATE)
 			 FROM server_invites
 			 WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now() FOR UPDATE`,
-			codeHash).Scan(&inviterID, new(*int)); errors.Is(err, pgx.ErrNoRows) {
+			codeHash).Scan(&inviterID, &befriend, new(*int)); errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidInvite
 		} else if err != nil {
 			return err
@@ -259,7 +262,7 @@ func (s *Service) Register(ctx context.Context, inviteCode, username, password s
 			u.ID); err != nil {
 			return err
 		}
-		if inviterID != nil {
+		if inviterID != nil && befriend {
 			f, err := befriendInviter(ctx, tx, u, *inviterID)
 			if err != nil {
 				return err
@@ -467,10 +470,17 @@ func (s *Service) RevokeDevice(ctx context.Context, userID, deviceID uuid.UUID) 
 }
 
 // CreateInvite makes a server invite code. by is nil for codes made with the
-// admin CLI, which have no cap. The code is returned once; only its hash is
-// stored.
-func (s *Service) CreateInvite(ctx context.Context, by *Principal) (code string, expiresAt time.Time, err error) {
+// admin CLI, which have no cap and never befriend anyone. For a user's code,
+// befriend says whether whoever signs up with it becomes their friend. The code
+// is returned once; only its hash is stored.
+func (s *Service) CreateInvite(ctx context.Context, by *Principal, befriend bool) (code string, expiresAt time.Time, err error) {
 	code = newInviteCode()
+	codeHash := sha(normalizeInviteCode(code))
+	if by == nil {
+		befriend = true // the column's default; there's no creator to befriend
+	} else if !befriend {
+		codeHash = noFriendHash(normalizeInviteCode(code))
+	}
 	var userID, deviceID *uuid.UUID
 	if by != nil {
 		userID, deviceID = &by.UserID, &by.DeviceID
@@ -500,9 +510,9 @@ func (s *Service) CreateInvite(ctx context.Context, by *Principal) (code string,
 			}
 		}
 		return tx.QueryRow(ctx,
-			`INSERT INTO server_invites (code_hash, created_by, created_device_id, expires_at)
-			 VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING expires_at`,
-			sha(normalizeInviteCode(code)), userID, deviceID, InviteTTL.Seconds()).Scan(&expiresAt)
+			`INSERT INTO server_invites (code_hash, created_by, created_device_id, befriend, expires_at)
+			 VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5)) RETURNING expires_at`,
+			codeHash, userID, deviceID, befriend, InviteTTL.Seconds()).Scan(&expiresAt)
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
 		// The device was revoked while this request was running.

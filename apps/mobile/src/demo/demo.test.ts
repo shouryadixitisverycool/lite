@@ -35,7 +35,7 @@ it("never calls a server, not even one you name", async () => {
     getPushSettings(auth),
     listDevices(auth),
     createFriendInvite({ session }),
-    createServerInvite({ session }),
+    createServerInvite({ session, addFriend: true }),
     getFriendInvite({ session, token: "a" }),
     acceptFriendInvite({ session, token: "a" }),
     unfriendUser({ session, userId: "00000000-0000-7000-8000-00000000f002" }),

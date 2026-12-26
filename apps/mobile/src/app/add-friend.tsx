@@ -24,6 +24,7 @@ import {
 } from "@/friends/invite-link";
 import { expiresLabel } from "@/friends/logic";
 import { PairStage } from "@/friends/pair-stage";
+import { Toggle } from "@/settings/components";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -33,7 +34,7 @@ type Friend = AcceptInviteResponse["friend"];
 type Created<T> =
   | { kind: "idle" }
   | { kind: "busy" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; reason: string; message: string }
   | ({ kind: "ready" } & T);
 
 /**
@@ -66,7 +67,10 @@ export default function AddFriendSheet() {
   };
   const form = useAccept(meet);
   const link = useFriendInvite();
-  const code = useServerInvite();
+  const [addFriend, setAddFriend] = useState(true);
+  // One each way, so a code only shows beside the choice it was made with.
+  const friendCode = useServerInvite(true);
+  const plainCode = useServerInvite(false);
   const close = () => router.back();
   return (
     <Modal
@@ -124,7 +128,11 @@ export default function AddFriendSheet() {
               <FriendInviteCard invite={link} />
             </View>
             <View style={who === "new" ? null : styles.gone}>
-              <ServerInviteCard invite={code} />
+              <ServerInviteCard
+                invite={addFriend ? friendCode : plainCode}
+                addFriend={addFriend}
+                onAddFriend={setAddFriend}
+              />
             </View>
             <AcceptCard form={form} onGrow={toEnd} />
           </ScrollView>
@@ -162,14 +170,18 @@ function Section({
  * paste, because Android drops what's in a covered one.
  */
 function useCreated<T>(
-  make: () => Promise<({ ok: true } & T) | { ok: false; message: string }>,
+  make: () => Promise<
+    ({ ok: true } & T) | { ok: false; kind: string; message: string }
+  >,
 ) {
   const [state, setState] = useState<Created<T>>({ kind: "idle" });
   const create = () => {
     setState({ kind: "busy" });
     void make().then((r) =>
       setState(
-        r.ok ? { ...r, kind: "ready" } : { kind: "error", message: r.message },
+        r.ok
+          ? { ...r, kind: "ready" }
+          : { kind: "error", reason: r.kind, message: r.message },
       ),
     );
   };
@@ -181,9 +193,11 @@ function useFriendInvite() {
   return useCreated(() => createFriendInvite({ session: app.session }));
 }
 
-function useServerInvite() {
+function useServerInvite(addFriend: boolean) {
   const app = useAppStore();
-  return useCreated(() => createServerInvite({ session: app.session }));
+  return useCreated(() =>
+    createServerInvite({ session: app.session, addFriend }),
+  );
 }
 
 function FriendInviteCard({
@@ -239,19 +253,40 @@ function FriendInviteCard({
 
 function ServerInviteCard({
   invite: { state, create },
+  addFriend,
+  onAddFriend,
 }: {
+  /** The one made with this `addFriend`. */
   invite: ReturnType<typeof useServerInvite>;
+  addFriend: boolean;
+  onAddFriend: (on: boolean) => void;
 }) {
   const styles = useStyles();
   const app = useAppStore();
   const host = serverHost(app.session.serverUrl);
+  // The server made a code anyway, and it can only make a few a week.
+  const refused =
+    state.kind === "error" && state.reason === "cannot_skip_friend";
   return (
     <Section first>
       <Text role="heading">Invite someone new</Text>
       <Text role="small">
-        For someone without an account on {host}. It works once, and you'll be
-        friends.
+        For someone without an account on {host}. It works once
+        {refused
+          ? ""
+          : addFriend
+            ? ", and you'll be friends"
+            : ", and you won't be friends"}
+        .
       </Text>
+      <View style={styles.choice}>
+        <Text style={styles.grow}>Add as friend</Text>
+        <Toggle
+          value={addFriend}
+          onValueChange={onAddFriend}
+          accessibilityLabel="Add as friend"
+        />
+      </View>
       {state.kind === "ready" ? (
         <>
           <Text
@@ -276,6 +311,7 @@ function ServerInviteCard({
                     serverUrl: app.session.serverUrl,
                     code: state.code,
                     url: state.url,
+                    addFriend,
                   }),
                 }).catch(() => {})
               }
@@ -283,14 +319,16 @@ function ServerInviteCard({
           </View>
         </>
       ) : (
-        <View style={styles.actions}>
-          <Button
-            label="Create sign-up invite"
-            kind="secondary"
-            busy={state.kind === "busy"}
-            onPress={create}
-          />
-        </View>
+        !refused && (
+          <View style={styles.actions}>
+            <Button
+              label="Create sign-up invite"
+              kind="secondary"
+              busy={state.kind === "busy"}
+              onPress={create}
+            />
+          </View>
+        )
       )}
       {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
     </Section>
@@ -419,6 +457,12 @@ const useStyles = themedStyles((c) => ({
   section: { paddingHorizontal: 16, paddingVertical: 16, gap: 8 },
   divider: { borderTopWidth: 1, borderColor: c.line },
   label: { marginTop: 4 },
+  choice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 48,
+  },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",

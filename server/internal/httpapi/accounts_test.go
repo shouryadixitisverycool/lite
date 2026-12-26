@@ -189,7 +189,7 @@ func (e *env) call(method, path, token string, body any, remote ...string) resp 
 
 func (e *env) adminInvite() string {
 	e.t.Helper()
-	code, _, err := e.acc.CreateInvite(context.Background(), nil)
+	code, _, err := e.acc.CreateInvite(context.Background(), nil, false)
 	if err != nil {
 		e.t.Fatal(err)
 	}

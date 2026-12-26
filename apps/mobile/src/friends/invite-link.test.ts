@@ -350,6 +350,9 @@ describe("parseSignupInvite", () => {
     // What the app shares now, and what 1.1.0 shares from its two screens.
     `Join me on lite and we'll be friends: ${SERVER}/join/${CODE}`,
     `Join me on lite. Sign up on ${SERVER} with the invite code ${CODE} and we'll be friends.`,
+    // The same two for an invite that doesn't add a friend.
+    `Join me on lite: ${SERVER}/join/${CODE}`,
+    `Join me on lite. Sign up on ${SERVER} with the invite code ${CODE}.`,
     `Join me on lite. Open the app, choose "Create account", and enter the server ${SERVER} with the invite code ${CODE}.`,
     // Sentences, chat formatting, line breaks and the CLI's output.
     `Here you go (${SERVER}/join/${CODE}).`,
@@ -494,6 +497,26 @@ describe("signupInviteMessage", () => {
       `Join me on lite and we'll be friends: ${SERVER}/join/${CODE}`,
     );
   });
+
+  it.each([
+    [`${SERVER}/join/${CODE}`, `Join me on lite: ${SERVER}/join/${CODE}`],
+    [
+      undefined,
+      `Join me on lite. Sign up on ${SERVER} with the invite code ${CODE}.`,
+    ],
+  ])(
+    "doesn't promise a friend when there won't be one, url %j",
+    (url, text) => {
+      const message = signupInviteMessage({
+        serverUrl: SERVER,
+        code: CODE,
+        url,
+        addFriend: false,
+      });
+      expect(message).toBe(text);
+      expect(parseSignupInvite(message)).toEqual(INVITE);
+    },
+  );
 
   it("doesn't share a plain HTTP link when you're on HTTPS yourself", () => {
     expect(share(SERVER, `http://lite.example.com/join/${CODE}`)).toContain(

@@ -321,25 +321,29 @@ export const serverLabel = (origin: string) =>
  * What to share for a new sign-up code. `url` is the server's own /join link.
  * A server from before that page (0.3.0) sends none, and a link would only
  * open a 404 there, so the text names the server and the code. Both forms can
- * be pasted whole into the invite field.
+ * be pasted whole into the invite field. `addFriend` is whether signing up with
+ * this code makes the two of you friends.
  */
 export function signupInviteMessage({
   serverUrl,
   code,
   url,
+  addFriend = true,
 }: {
   serverUrl: string;
   code: string;
   url?: string | undefined;
+  addFriend?: boolean;
 }): string {
+  const friends = addFriend ? " and we'll be friends" : "";
   const link = url === undefined ? null : parseSignupInvite(url);
   if (link?.kind !== "invite")
-    return `Join me on lite. Sign up on ${serverUrl} with the invite code ${code} and we'll be friends.`;
+    return `Join me on lite. Sign up on ${serverUrl} with the invite code ${code}${friends}.`;
   const own = normalizeServerOrigin(serverUrl);
   // Behind a proxy that doesn't say it's HTTPS, the server thinks it's on HTTP.
   const origin =
     own?.startsWith("https:") && link.serverOrigin.startsWith("http:")
       ? own
       : link.serverOrigin;
-  return `Join me on lite and we'll be friends: ${origin}/join/${link.code}`;
+  return `Join me on lite${friends}: ${origin}/join/${link.code}`;
 }

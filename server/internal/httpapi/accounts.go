@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -229,9 +231,19 @@ func (a *API) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type createInviteRequest struct {
+	AddFriend *bool `json:"addFriend"`
+}
+
 func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	code, exp, err := a.accounts.CreateInvite(r.Context(), &p)
+	// Apps up to 1.6.0 send no body. Those codes make friends.
+	var req createInviteRequest
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	addFriend := req.AddFriend == nil || *req.AddFriend
+	code, exp, err := a.accounts.CreateInvite(r.Context(), &p, addFriend)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -242,6 +254,9 @@ func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 		// /join page, so they share the server and the code as text instead.
 		"url":       accounts.JoinURL(a.requestOrigin(r), code),
 		"expiresAt": exp.UTC(),
+		// Says the choice was understood. Servers up to 0.5.3 ignore it, always
+		// make friends and don't send this.
+		"addFriend": addFriend,
 	})
 }
 
@@ -254,6 +269,17 @@ func (a *API) allow(w http.ResponseWriter, l *ratelimit.Limiter, key string) boo
 	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 	writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again later.")
 	return false
+}
+
+// decodeOptional is decode for a body that may be missing. It looks at the body
+// and not at Content-Length, which an empty chunked request doesn't have.
+func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+	body := bufio.NewReader(r.Body)
+	if _, err := body.Peek(1); errors.Is(err, io.EOF) {
+		return true
+	}
+	r.Body = io.NopCloser(body)
+	return decode(w, r, v)
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {

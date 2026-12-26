@@ -27,6 +27,7 @@ export type FriendsApiErrorKind =
   | "not_friends"
   | "too_many_invites"
   | "rate_limited"
+  | "cannot_skip_friend"
   | "unreachable"
   | "server_error";
 
@@ -44,6 +45,8 @@ const UNREACHABLE_MESSAGE = DEMO
   : "Couldn't reach the server. Check your connection and try again.";
 const INVITE_NOT_FOUND_MESSAGE =
   "That invite link wasn't found. Check the link and try again.";
+const CANNOT_SKIP_FRIEND_MESSAGE =
+  "This server always adds a friend. Ask whoever runs it to update, or turn Add as friend on.";
 const NOT_FRIENDS_MESSAGE = "You aren't friends with this person.";
 
 // Matches account/client.ts: small JSON replies share one timeout covering
@@ -153,13 +156,21 @@ export async function unfriendUser(
   return mapError(res);
 }
 
-/** Creates a server invite code for someone without an account yet (`POST /v1/server-invites`). */
+/**
+ * Creates a server invite code for someone without an account yet (`POST /v1/server-invites`).
+ * `addFriend` is whether signing up with it makes the two of you friends.
+ *
+ * Servers up to 0.5.3 ignore `addFriend: false` and make you friends. They
+ * don't send the choice back, so the code they made is dropped here, unseen.
+ */
 export async function createServerInvite(
-  opts: FriendsApiOptions,
+  opts: FriendsApiOptions & { addFriend: boolean },
 ): Promise<
   FriendsApiResult<{ code: string; expiresAt: string; url?: string }>
 > {
-  const res = await send(opts, "POST", "/v1/server-invites");
+  const res = await send(opts, "POST", "/v1/server-invites", {
+    addFriend: opts.addFriend,
+  });
   if (!res) return unreachableError();
   if (
     res.status >= 200 &&
@@ -168,6 +179,12 @@ export async function createServerInvite(
     isNonEmptyString(res.json.code) &&
     isNonEmptyString(res.json.expiresAt)
   ) {
+    if (!opts.addFriend && res.json.addFriend !== false)
+      return {
+        ok: false,
+        kind: "cannot_skip_friend",
+        message: CANNOT_SKIP_FRIEND_MESSAGE,
+      };
     return {
       ok: true,
       code: res.json.code,
@@ -191,9 +208,10 @@ function send(
   opts: FriendsApiOptions,
   method: "GET" | "POST" | "DELETE",
   path: string,
+  body?: unknown,
 ): Promise<Reply | undefined> {
   return sendVersioned(PROTOCOL_VERSION, (version) =>
-    sendAt(version, opts, method, path),
+    sendAt(version, opts, method, path, body),
   );
 }
 
@@ -202,6 +220,7 @@ async function sendAt(
   opts: FriendsApiOptions,
   method: "GET" | "POST" | "DELETE",
   path: string,
+  body?: unknown,
 ): Promise<Reply | undefined> {
   if (DEMO) return undefined;
   const base = opts.session.serverUrl.trim().replace(/\/+$/, "");
@@ -220,7 +239,9 @@ async function sendAt(
       headers: {
         Authorization: `Bearer ${opts.session.token}`,
         [PROTOCOL_HEADER]: String(version),
+        ...(body !== undefined && { "Content-Type": "application/json" }),
       },
+      ...(body !== undefined && { body: JSON.stringify(body) }),
       signal: controller.signal,
     });
     text = await res.text();

@@ -58,6 +58,7 @@ it.skipIf(!url)(
     const serverInvite = await createServerInvite({
       session: userA.session,
       fetch: recordingFetch,
+      addFriend: true,
     });
     expect(serverInvite.ok).toBe(true);
     if (!serverInvite.ok) return;

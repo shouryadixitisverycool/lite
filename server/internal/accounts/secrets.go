@@ -43,6 +43,15 @@ func sha(s string) []byte {
 	return sum[:]
 }
 
+// noFriendHash is what server_invites.code_hash holds for a code that
+// doesn't make its user and its creator friends. Servers up to 0.5.3 look codes
+// up by sha alone and befriend every time, so after a rollback they refuse this
+// one rather than share workouts nobody agreed to share. code is normalized, so
+// the prefix can't collide with a real code.
+func noFriendHash(code string) []byte {
+	return sha("no-friend:" + code)
+}
+
 // Invite codes are 20 characters of Crockford base32, 100 bits, shown in
 // groups of five: 7KQ2M-XW9PD-0F3RT-HB8NC. People paste or type them, so the
 // alphabet has no I, L, O or U, and normalizeInviteCode forgives case, dashes,

@@ -192,6 +192,9 @@ const entry = (
   sets,
 });
 
+const FRIEND_CODE = "7KQ2M-XW9PD-0F3RT-HB8NC";
+const PLAIN_CODE = "4TZ8V-2JH6N-QW5YK-9C1GR";
+
 function initialServer() {
   const owners: PullOwner[] = [
     { userId: USER_ID, self: true, displayName: "alex", friendsSince: null },
@@ -285,6 +288,12 @@ function initialServer() {
     /** Comments on these are refused, as on a workout that went private. */
     closedWorkouts: new Set<Uuid>(),
     deleted: [] as PullResponse["deleted"],
+    /** Like servers up to 0.5.3: a sign-up invite always adds a friend. */
+    alwaysAddsFriend: false,
+    /** The same as holdAccept, for sign-up invites. */
+    holdServerInvite: null as Promise<void> | null,
+    /** The addFriend each sign-up invite asked for. */
+    serverInvites: [] as unknown[],
     /** Who accepting INVITE_TOKEN makes you friends with. */
     inviter: { userId: SAM, displayName: "Sam" },
   };
@@ -446,12 +455,18 @@ function installFakeServer() {
           url: `${SERVER_URL}/i/${INVITE_TOKEN}`,
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
-      if (url.pathname === "/v1/server-invites" && method === "POST")
+      if (url.pathname === "/v1/server-invites" && method === "POST") {
+        const { addFriend } = JSON.parse(init?.body ?? "{}");
+        server.serverInvites.push(addFriend);
+        if (server.holdServerInvite) await server.holdServerInvite;
+        const code = addFriend ? FRIEND_CODE : PLAIN_CODE;
         return json(201, {
-          code: "7KQ2M-XW9PD-0F3RT-HB8NC",
-          url: `${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
+          code,
+          url: `${SERVER_URL}/join/${code}`,
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
+          ...(!server.alwaysAddsFriend && { addFriend }),
         });
+      }
       const preview = /^\/v1\/invites\/([^/]+)$/.exec(url.pathname);
       if (preview && method === "GET") {
         if (decodeURIComponent(preview[1] ?? "") !== INVITE_TOKEN)
@@ -1300,6 +1315,104 @@ describe("friends and live follow-along", () => {
     expect(
       screen.getByRole("button", { name: "Save as routine" }),
     ).toBeTruthy();
+  });
+
+  describe("inviting someone new without adding a friend", () => {
+    const openNew = async () => {
+      await open("/add-friend");
+      await fireEvent.press(
+        await screen.findByRole("tab", { name: "New to lite" }),
+      );
+    };
+    const flip = () =>
+      fireEvent.press(screen.getByRole("switch", { name: "Add as friend" }));
+    const create = () =>
+      fireEvent.press(
+        screen.getByRole("button", { name: "Create sign-up invite" }),
+      );
+    const share = () =>
+      fireEvent.press(screen.getByRole("button", { name: "Share invite" }));
+    const isOn = () =>
+      screen.getByRole("switch", { name: "Add as friend" }).props
+        .accessibilityState.checked;
+
+    it("is on at first, and says so when it's off", async () => {
+      await openNew();
+      expect(isOn()).toBe(true);
+      expect(screen.getByText(/and you'll be friends\./)).toBeTruthy();
+      await flip();
+      expect(isOn()).toBe(false);
+      expect(screen.getByText(/and you won't be friends\./)).toBeTruthy();
+      await create();
+      expect(await screen.findByText(PLAIN_CODE)).toBeTruthy();
+      expect(net.server.serverInvites).toEqual([false]);
+      await share();
+      expect(shareSpy).toHaveBeenLastCalledWith({
+        message: `Join me on lite: ${SERVER_URL}/join/${PLAIN_CODE}`,
+      });
+    });
+
+    it("keeps each code with the choice it was made with", async () => {
+      await openNew();
+      await create();
+      expect(await screen.findByText(FRIEND_CODE)).toBeTruthy();
+
+      await flip();
+      expect(screen.queryByText(FRIEND_CODE)).toBeNull();
+      expect(screen.getByText(/you won't be friends/)).toBeTruthy();
+      await create();
+      expect(await screen.findByText(PLAIN_CODE)).toBeTruthy();
+
+      await flip();
+      expect(screen.queryByText(PLAIN_CODE)).toBeNull();
+      expect(screen.getByText(FRIEND_CODE)).toBeTruthy();
+      expect(screen.getByText(/you'll be friends/)).toBeTruthy();
+      await share();
+      expect(shareSpy).toHaveBeenLastCalledWith({
+        message: `Join me on lite and we'll be friends: ${SERVER_URL}/join/${FRIEND_CODE}`,
+      });
+      expect(net.server.serverInvites).toEqual([true, false]);
+    });
+
+    it("puts a code that arrives after you flipped on its own side", async () => {
+      let release = () => {};
+      net.server.holdServerInvite = new Promise((r) => {
+        release = r;
+      });
+      await openNew();
+      await create();
+      await flip();
+      await act(async () => release());
+      expect(screen.queryByText(FRIEND_CODE)).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Create sign-up invite" }),
+      ).toBeTruthy();
+      await flip();
+      expect(await screen.findByText(FRIEND_CODE)).toBeTruthy();
+    });
+
+    it("shows no code when the server is too old to skip the friend", async () => {
+      net.server.alwaysAddsFriend = true;
+      await openNew();
+      await flip();
+      await create();
+      expect(
+        await screen.findByText(/This server always adds a friend\./),
+      ).toBeTruthy();
+      expect(screen.queryByLabelText(/^Sign-up code /)).toBeNull();
+      expect(screen.queryByRole("button", { name: "Share invite" })).toBeNull();
+      // Trying again would use up another of the week's invites.
+      expect(
+        screen.queryByRole("button", { name: "Create sign-up invite" }),
+      ).toBeNull();
+      expect(screen.queryByText(/you won't be friends/)).toBeNull();
+
+      await flip();
+      expect(screen.queryByText(/always adds a friend/)).toBeNull();
+      expect(screen.getByText(/you'll be friends/)).toBeTruthy();
+      await create();
+      expect(await screen.findByText(FRIEND_CODE)).toBeTruthy();
+    });
   });
 
   it("adds a friend: creates invites to share and accepts a pasted link", async () => {

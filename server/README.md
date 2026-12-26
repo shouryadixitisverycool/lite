@@ -29,7 +29,7 @@ docker compose exec server /lite-server admin invite
 
 The first line is the code. With `LITE_PUBLIC_URL` set, the second is a link, `https://lite.example.com/join/<code>`, that opens the app with the server and the code filled in. Without it, type the server and the code into the app.
 
-After that, anyone with an account can make invites for friends in the app (`POST /v1/server-invites`). Run `admin invite` again whenever you need another code yourself; it doesn't need an account.
+After that, anyone with an account can make sign-up invites in the app (`POST /v1/server-invites`). The new person and whoever invited them become friends, unless "Add as friend" was off. Run `admin invite` again whenever you need another code yourself; it doesn't need an account.
 
 The CLI prints a code rather than creating a user so there's one way to make an account, and your password never goes through a shell or its history.
 
@@ -68,7 +68,7 @@ Routes marked "token" need `Authorization: Bearer <token>`. A missing, unknown o
 | `GET /v1/me` | token | | `{"id", "username", "createdAt", "deviceId"}` |
 | `GET /v1/devices` | token | | `{"devices": [{"id", "name", "platform", "createdAt", "lastSeenAt", "current"}]}`, newest first |
 | `DELETE /v1/devices/{id}` | token | | `204`. That device's token stops working at once. `404` if it isn't yours. |
-| `POST /v1/server-invites` | token | | `201 {"code", "url", "expiresAt"}`. `url` is the `/join/<code>` link. Servers up to 0.3.0 don't send it. |
+| `POST /v1/server-invites` | token | `{"addFriend"}`, optional | `201 {"code", "url", "expiresAt", "addFriend"}`. With `addFriend` false, signing up with the code doesn't make the two of you friends. Left out, it's true. Servers up to 0.5.3 always make friends and don't send `addFriend` back. `url` is the `/join/<code>` link. Servers up to 0.3.0 don't send it. |
 
 ### Sync, friends and live updates
 

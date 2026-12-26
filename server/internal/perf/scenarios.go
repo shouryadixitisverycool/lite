@@ -290,7 +290,7 @@ func seedEmptyAccounts(ctx context.Context, acc *accounts.Service, users, device
 	// tokens match production format without triggering HTTP register rate limits.
 	seeded := make([]SeededAccount, 0, users)
 	for i := range users {
-		code, _, err := acc.CreateInvite(ctx, nil)
+		code, _, err := acc.CreateInvite(ctx, nil, false)
 		if err != nil {
 			return nil, fmt.Errorf("create seed invite %d: %w", i, err)
 		}
@@ -326,7 +326,7 @@ func seedEmptyAccounts(ctx context.Context, acc *accounts.Service, users, device
 // seedDatasetAccounts registers one throwaway account to get a real argon2id
 // hash for datasetPassword, removes it, and bulk-loads ds with that hash.
 func seedDatasetAccounts(ctx context.Context, pool *pgxpool.Pool, acc *accounts.Service, ds *Dataset, devicesPerUser int) ([]SeededUser, SeedStats, error) {
-	code, _, err := acc.CreateInvite(ctx, nil)
+	code, _, err := acc.CreateInvite(ctx, nil, false)
 	if err != nil {
 		return nil, SeedStats{}, fmt.Errorf("create template invite: %w", err)
 	}
