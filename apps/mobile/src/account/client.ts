@@ -69,7 +69,6 @@ export type AccountApiErrorKind =
   | "protocol_too_old"
   | "protocol_too_new"
   | "not_found"
-  | "too_many_invites"
   | "rate_limited"
   | "unavailable"
   | "unreachable"
@@ -195,39 +194,6 @@ export async function revokeDevice(
   });
 }
 
-/** Creates a server invite code for someone without an account yet (`POST /v1/server-invites`). */
-export async function createServerInvite(
-  params: AuthenticatedAccountParams,
-): Promise<
-  AccountApiResult<{ code: string; expiresAt: string; url?: string }>
-> {
-  const res = await sendAuthenticated(params, "POST", "/v1/server-invites");
-  if (!res.ok) return res;
-  if (res.reply.status >= 200 && res.reply.status < 300) {
-    if (
-      isRecord(res.reply.json) &&
-      isNonEmptyString(res.reply.json.code) &&
-      isNonEmptyString(res.reply.json.expiresAt)
-    ) {
-      return {
-        ok: true,
-        code: res.reply.json.code,
-        expiresAt: res.reply.json.expiresAt,
-        // From before the /join page, a server sends no url.
-        ...(isNonEmptyString(res.reply.json.url) && {
-          url: res.reply.json.url,
-        }),
-      };
-    }
-    return {
-      ok: false,
-      kind: "server_error",
-      message: SERVER_ERROR,
-    };
-  }
-  return mapAuthenticatedError(res.reply);
-}
-
 /**
  * Push setup and this user's categories (`GET /v1/push`). `not_found` means
  * the server is from before push notifications.
@@ -292,8 +258,6 @@ const AUTH_UNREACHABLE =
   "Couldn't reach the server. Check your connection and try again.";
 const SESSION_EXPIRED = "Your session expired. Sign in again.";
 const DEVICE_NOT_FOUND = "That device wasn't found.";
-const TOO_MANY_INVITES =
-  "You've created too many invite codes this week. Try again later.";
 const SERVER_UNAVAILABLE =
   "The server is temporarily unavailable. Try again shortly.";
 const SERVER_ERROR = "Something went wrong on the server. Try again.";
@@ -513,13 +477,6 @@ function mapAuthenticatedError(
       ok: false,
       kind: "not_found",
       message: options.notFoundMessage,
-    };
-  }
-  if (code === "too_many_invites") {
-    return {
-      ok: false,
-      kind: "too_many_invites",
-      message: TOO_MANY_INVITES,
     };
   }
   if (res.status === 429 || code === "rate_limited") {

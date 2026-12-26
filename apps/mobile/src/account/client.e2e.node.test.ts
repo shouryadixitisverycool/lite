@@ -1,13 +1,6 @@
 import type { FetchLike } from "@lite/core";
 import { expect, it } from "vitest";
-import {
-  createServerInvite,
-  listDevices,
-  revokeDevice,
-  signIn,
-  signOut,
-  signUp,
-} from "./client";
+import { listDevices, revokeDevice, signIn, signOut, signUp } from "./client";
 
 // Opt-in: runs against a real server. With the verify-lite-server skill, `verify.sh up`, then set
 // LITE_E2E_URL=http://127.0.0.1:18080 and two fresh codes from `verify.sh invite`
@@ -91,13 +84,6 @@ it.skipIf(!url)(
           ),
         ).toBe(true);
       }
-
-      const inviteRes = await createServerInvite({
-        serverUrl,
-        token: created.session.token,
-        fetch: recordingFetch,
-      });
-      expect(inviteRes.ok).toBe(true);
 
       const revokeRes = await revokeDevice({
         serverUrl,

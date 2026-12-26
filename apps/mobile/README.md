@@ -66,7 +66,7 @@ For fast phone-viewport (`390x844`) light and dark PR screenshots without bootin
 pnpm --filter @lite/mobile web
 ```
 
-On web, the app always runs on an in-memory `sql.js` SQLite database (data resets on reload) and does not support live server sync (`/v1/live` requires auth headers that browser `WebSocket` cannot send). In development (`__DEV__`), opt in to seeded sample data, skipping onboarding, and an offline sync loop in either of two ways (Settings also gets stand-in devices and invite codes, and the first sync counts as done):
+On web, the app always runs on an in-memory `sql.js` SQLite database (data resets on reload) and does not support live server sync (`/v1/live` requires auth headers that browser `WebSocket` cannot send). In development (`__DEV__`), opt in to seeded sample data, skipping onboarding, and an offline sync loop in either of two ways (Settings also gets stand-in devices, and the first sync counts as done; there are no stand-in invite codes, so making one fails):
 
 - **Per URL:** append `?preview=1` (seeded active workout + friends/history) or `?preview=idle` (signed-in home screen with no active workout), e.g.:
   - `http://localhost:8081/?preview=1` (Workout)

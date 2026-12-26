@@ -1,64 +1,24 @@
+import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { AccountDevice } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
-import { signupInviteMessage } from "@/friends/invite-link";
-import { expiresLabel } from "@/friends/logic";
 import { Button } from "@/ui/button";
-import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { accountApi } from "./account-api";
 import { Block, Divider, Note, Row, Section } from "./components";
 import { confirmAction, notify } from "./confirm";
 import { useDevices, useMounted } from "./hooks";
 import { deviceSubtitle, plural, serverHost } from "./logic";
-import { shareLabel, shareText } from "./share-text";
-
-type Invite =
-  | { kind: "idle" }
-  | { kind: "busy" }
-  | { kind: "error"; message: string }
-  | { kind: "ready"; code: string; expiresAt: string; message: string };
 
 const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
 
-/** Which server you're on, and a sign-up invite so a friend can join it. */
+/** Which server you're on, and the way to invite someone who has no account on it. */
 export function ServerSection() {
   const styles = useStyles();
   const app = useAppStore();
-  const mounted = useMounted();
-  const [invite, setInvite] = useState<Invite>({ kind: "idle" });
-  const [copied, setCopied] = useState(false);
+  const router = useRouter();
   const { serverUrl, user } = app.session;
-  const host = serverHost(serverUrl);
-
-  const create = () => {
-    if (invite.kind === "busy") return;
-    setInvite({ kind: "busy" });
-    setCopied(false);
-    void accountApi(app.session)
-      .createServerInvite()
-      .then((r) => {
-        if (!mounted.current) return;
-        setInvite(
-          r.ok
-            ? {
-                kind: "ready",
-                code: r.code,
-                expiresAt: r.expiresAt,
-                message: signupInviteMessage({ serverUrl, ...r }),
-              }
-            : { kind: "error", message: r.message },
-        );
-      });
-  };
-
-  const share = (message: string) =>
-    void shareText(message).then((r) => {
-      if (!mounted.current) return;
-      if (r === "copied") setCopied(true);
-      if (r === "failed") notify("Couldn't share the invite", message);
-    });
-
   return (
     <Section title="Server">
       <Row title="Server" subtitle={serverUrl} />
@@ -66,55 +26,19 @@ export function ServerSection() {
       <Row title="Signed in as" subtitle={`@${user.username}`} />
       <Divider />
       <Block>
-        <Text style={styles.title}>Invite a friend to {host}</Text>
+        <Text style={styles.title}>
+          Invite someone to {serverHost(serverUrl)}
+        </Text>
         <Text style={styles.muted}>
           They need an invite to make an account.
         </Text>
-        {invite.kind === "ready" ? (
-          <View style={styles.codeBox}>
-            <Text
-              style={styles.code}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              selectable
-              accessibilityLabel={`Invite code ${invite.code}`}
-            >
-              {invite.code}
-            </Text>
-            <Text style={styles.muted}>
-              {[expiresLabel(invite.expiresAt, Date.now()), "Works once"]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-            <View style={styles.actions}>
-              <Button
-                label={shareLabel}
-                kind="primary"
-                onPress={() => share(invite.message)}
-              />
-              <Button label="New invite" kind="plain" onPress={create} />
-            </View>
-            {copied && (
-              <Text style={styles.ok} accessibilityLiveRegion="polite">
-                Copied.
-              </Text>
-            )}
-          </View>
-        ) : (
-          <View style={styles.actions}>
-            <Button
-              label="Create sign-up invite"
-              kind="secondary"
-              busy={invite.kind === "busy"}
-              onPress={create}
-            />
-          </View>
-        )}
-        {invite.kind === "error" && (
-          <Text style={styles.error} accessibilityRole="alert">
-            {invite.message}
-          </Text>
-        )}
+        <View style={styles.actions}>
+          <Button
+            label="Invite someone new"
+            kind="secondary"
+            onPress={() => router.push("/add-friend?who=new")}
+          />
+        </View>
       </Block>
     </Section>
   );
@@ -278,28 +202,11 @@ export function SignOutSection({ pending }: { pending: number }) {
 const useStyles = themedStyles((c) => ({
   title: { fontSize: 16, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },
-  error: { fontSize: 14, color: c.error },
-  ok: { fontSize: 13, color: c.text },
   actions: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
-  },
-  codeBox: {
-    gap: 8,
-    padding: 16,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: c.primary,
-    backgroundColor: c.background,
-  },
-  code: {
-    fontFamily: fonts.condensed,
-    fontSize: 30,
-    textAlign: "center",
-    color: c.primary,
   },
   center: {
     flexDirection: "row",

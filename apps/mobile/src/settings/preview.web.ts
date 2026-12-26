@@ -78,15 +78,6 @@ export function previewAccountApi(session: Session): AccountApi | null {
       devices = devices.filter((d) => d.id !== deviceId);
       return { ok: true };
     },
-    async createServerInvite() {
-      await wait(300);
-      return {
-        ok: true,
-        code: "7KQ2M-XW9PD-0F3RT-HB8NC",
-        url: "https://lite.example.com/join/7KQ2M-XW9PD-0F3RT-HB8NC",
-        expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-      };
-    },
     async signOut() {
       return {
         ok: false,

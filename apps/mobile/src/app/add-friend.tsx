@@ -1,5 +1,10 @@
 import type { AcceptInviteResponse } from "@lite/core";
-import { useIsFocused, useNavigation, useRouter } from "expo-router";
+import {
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
 import { type ReactNode, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -38,10 +43,11 @@ type Created<T> =
   | ({ kind: "ready" } & T);
 
 /**
- * The add-friend bottom sheet, opened from Friends and from home's first run:
- * invite a friend or someone new to the server, or accept an invite. It slides
- * up over the screen it was opened from, like Finish's sheet. Tapping outside,
- * Done or back closes it.
+ * The add-friend bottom sheet, opened from Friends, home's first run and
+ * Settings, which adds `?who=new` to start on "New to lite". Invite a friend or
+ * someone new to the server, or accept an invite. It slides up over the screen
+ * it was opened from, like Finish's sheet. Tapping outside, Done or back closes
+ * it.
  */
 export default function AddFriendSheet() {
   const styles = useStyles();
@@ -51,7 +57,10 @@ export default function AddFriendSheet() {
   // A deep link pushed over the sheet hides it, or the window-level modal would cover that screen.
   const focused = useIsFocused();
   const c = useColors();
-  const [who, setWho] = useState<"here" | "new">("here");
+  const params = useLocalSearchParams<{ who?: string }>();
+  const [who, setWho] = useState<"here" | "new">(
+    params.who === "new" ? "new" : "here",
+  );
   const [friend, setFriend] = useState<Friend | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
   const shown = useRef(0);

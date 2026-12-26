@@ -32,7 +32,6 @@ import {
   Alert,
   type AlertButton,
   AppState,
-  Share,
 } from "react-native";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
 import { Haptic } from "@/ui/haptic";
@@ -244,8 +243,6 @@ function installFakeServer() {
     workouts: [liteWorkout()],
     /** Pulls answer 503 while set, so the first sync never finishes. */
     failPulls: false,
-    /** Off is a server from before the /join page, which sends no link. */
-    joinPage: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
     /** What logout answers with: 204, or 401 when the token is already gone. */
@@ -378,9 +375,7 @@ function installFakeServer() {
       if (url.pathname === "/v1/server-invites" && method === "POST")
         return json(201, {
           code: "7KQ2M-XW9PD-0F3RT-HB8NC",
-          ...(server.joinPage && {
-            url: `${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
-          }),
+          url: `${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
       if (url.pathname === "/v1/push" && method === "GET")
@@ -457,7 +452,6 @@ const sql = <T,>(query: string, ...params: (string | number)[]) =>
 describe("settings and Hevy import", () => {
   let consoleErrors: string[] = [];
   let alertSpy: jest.SpiedFunction<typeof Alert.alert>;
-  let shareSpy: jest.SpiedFunction<typeof Share.share>;
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
 
@@ -492,9 +486,6 @@ describe("settings and Hevy import", () => {
       .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
       .mockResolvedValue(true);
     alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
-    shareSpy = jest
-      .spyOn(Share, "share")
-      .mockResolvedValue({ action: "sharedAction", activityType: undefined });
     consoleErrors = [];
     jest.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       consoleErrors.push(format(...args));
@@ -705,36 +696,27 @@ describe("settings and Hevy import", () => {
       expect(sql("SELECT id FROM sync_errors")).toHaveLength(0);
     });
 
-    it("shares the sign-up link", async () => {
-      net.server.joinPage = true;
-      await open("/settings");
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "Create sign-up invite" }),
-      );
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "Share invite" }),
-      );
-      expect(shareSpy).toHaveBeenCalledWith({
-        message: `Join me on lite and we'll be friends: ${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
-      });
-    });
-
-    it("makes a sign-up invite, and shares it as text on a server without links", async () => {
-      await open("/settings");
+    it("invites someone new through the add-friend sheet", async () => {
+      const router = await open("/settings");
       expect(await screen.findByText(SERVER_URL)).toBeTruthy();
       expect(screen.getByText("@alex")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Invite someone new" }),
+      );
+      await waitFor(() => expect(router.getPathname()).toBe("/add-friend"));
+      // It opens on the side for someone without an account.
+      expect(
+        await screen.findByRole("switch", { name: "Add as friend" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Create invite link" }),
+      ).toBeNull();
       await fireEvent.press(
         screen.getByRole("button", { name: "Create sign-up invite" }),
       );
       expect(await screen.findByText("7KQ2M-XW9PD-0F3RT-HB8NC")).toBeTruthy();
-      expect(screen.getByText("Expires in 7 days · Works once")).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole("button", { name: "Share invite" }),
-      );
-      expect(shareSpy).toHaveBeenCalledTimes(1);
-      const message = shareSpy.mock.calls[0]?.[0].message ?? "";
-      expect(message).toContain("7KQ2M-XW9PD-0F3RT-HB8NC");
-      expect(message).toContain(SERVER_URL);
+      await fireEvent.press(screen.getByRole("button", { name: "Done" }));
+      await waitFor(() => expect(router.getPathname()).toBe("/settings"));
     });
 
     it("lists devices, retries when offline, and revokes another device", async () => {
