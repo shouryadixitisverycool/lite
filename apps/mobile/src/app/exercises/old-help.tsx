@@ -1,13 +1,16 @@
 import {
-  type AddedWeightSet,
   asHelp,
   changeAddedToHelp,
+  changePlannedToHelp,
   type HelpChange,
+  type PlannedHelpChange,
   readAddedWeightSets,
+  readPlannedAddedWeight,
   resolveExercise,
   type SqlDatabase,
   type Uuid,
   undoAddedToHelp,
+  undoPlannedToHelp,
   type WeightUnit,
 } from "@lite/core";
 import { Stack, useLocalSearchParams } from "expo-router";
@@ -18,7 +21,12 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { closeOldHelp } from "@/exercises/old-help-offer";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { setValueLabel, spokenSetValue, whenLabel } from "@/friends/logic";
+import {
+  type LoggedSet,
+  setValueLabel,
+  spokenSetValue,
+  whenLabel,
+} from "@/friends/logic";
 import { useSelfRead } from "@/history/use-self-read";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
@@ -28,9 +36,50 @@ import { Text, themedStyles } from "@/ui/theme";
 
 const setsWord = (n: number) => `${n} ${n === 1 ? "set" : "sets"}`;
 
+interface Item {
+  key: string;
+  /** A routine or a workout. Its first row has the header. */
+  group: string;
+  header: string | null;
+  set: LoggedSet;
+  after: LoggedSet;
+  /** Null for a logged set. */
+  planned: PlannedHelpChange | null;
+}
+
+/** Planned sets first, since they decide the next workout, then the logged ones. */
+async function readItems(
+  db: SqlDatabase,
+  target: { ownerId: Uuid; exerciseId: Uuid },
+  nowMs: number,
+): Promise<Item[]> {
+  const planned = await readPlannedAddedWeight(db, target);
+  const logged = await readAddedWeightSets(db, target);
+  return [
+    ...planned.map((p) => ({
+      // With the plan in it, a tick goes when the routine changes under it.
+      key: `${p.routineId}:${p.setNumber}:${p.plan}`,
+      group: p.routineId,
+      header: `Planned in ${p.routineName}`,
+      set: p.set,
+      after: { ...p.set, ...p.after },
+      planned: p,
+    })),
+    ...logged.map(({ startedAt, set }) => ({
+      key: set.id,
+      group: startedAt,
+      header: whenLabel(Date.parse(startedAt), nowMs),
+      set,
+      after: { ...set, ...asHelp(set) },
+      planned: null,
+    })),
+  ];
+}
+
 /**
- * Your old sets of an assisted exercise that say added weight. You tick the ones where it was
- * help. Nothing starts ticked, since some of them may really have had weight added.
+ * The sets of an assisted exercise that say added weight, planned in your routines or logged.
+ * You tick the ones where it was help. Nothing starts ticked, since some of them may really have
+ * had weight added.
  */
 export default function OldHelpScreen() {
   const styles = useStyles();
@@ -40,22 +89,24 @@ export default function OldHelpScreen() {
   const { bottom } = useSafeAreaInsets();
   const target = { ownerId: app.ownerId, exerciseId: id };
   const read = useCallback(
-    (db: SqlDatabase) =>
-      readAddedWeightSets(db, { ownerId: app.ownerId, exerciseId: id }),
+    (db: SqlDatabase, nowMs: number) =>
+      readItems(db, { ownerId: app.ownerId, exerciseId: id }, nowMs),
     [app.ownerId, id],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load your sets");
-  const [ticked, setTicked] = useState<ReadonlySet<Uuid>>(new Set());
-  const [changes, setChanges] = useState<readonly HelpChange[]>([]);
+  const { data, refresh } = useSelfRead(read, "Couldn't load your sets");
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [logged, setLogged] = useState<readonly HelpChange[]>([]);
+  const [planned, setPlanned] = useState<readonly PlannedHelpChange[]>([]);
+  const changed = logged.length + planned.length;
   const [busy, setBusy] = useState(false);
   // Set synchronously, so a second tap before the re-render can't write twice.
   const inFlight = useRef(false);
 
   const toggle = useCallback(
-    (setId: Uuid) =>
+    (key: string) =>
       setTicked((before) => {
         const after = new Set(before);
-        if (!after.delete(setId)) after.add(setId);
+        if (!after.delete(key)) after.add(key);
         return after;
       }),
     [],
@@ -63,7 +114,7 @@ export default function OldHelpScreen() {
 
   const sets = data ?? [];
   // Sync can take a ticked set away.
-  const picked = sets.filter((s) => ticked.has(s.set.id)).map((s) => s.set.id);
+  const picked = sets.filter((s) => ticked.has(s.key));
   const all = sets.length > 0 && picked.length === sets.length;
 
   const run = async (write: () => Promise<void>) => {
@@ -83,23 +134,32 @@ export default function OldHelpScreen() {
   };
   const change = () =>
     run(async () => {
-      const done = await writeLocal(app, (tx) =>
-        changeAddedToHelp(tx, app.writer, app.db, {
+      const plans = picked.flatMap((s) => s.planned ?? []);
+      const setIds = picked.filter((s) => !s.planned).map((s) => s.key);
+      const done = await writeLocal(app, async (tx) => ({
+        planned: await changePlannedToHelp(tx, app.writer, target, plans),
+        logged: await changeAddedToHelp(tx, app.writer, app.db, {
           ...target,
-          setIds: picked,
+          setIds,
         }),
-      );
-      setChanges((before) => [...before, ...done]);
+      }));
+      setPlanned((before) => [...before, ...done.planned]);
+      setLogged((before) => [...before, ...done.logged]);
       setTicked(new Set());
       // You've answered, so the exercise stops asking.
       await closeOldHelp(app.ownerId, id).catch(() => {});
     });
   const undo = () =>
     run(async () => {
-      await writeLocal(app, (tx) =>
-        undoAddedToHelp(tx, app.writer, app.db, { ...target, changes }),
-      );
-      setChanges([]);
+      await writeLocal(app, async (tx) => {
+        await undoPlannedToHelp(tx, app.writer, target, planned);
+        await undoAddedToHelp(tx, app.writer, app.db, {
+          ...target,
+          changes: logged,
+        });
+      });
+      setPlanned([]);
+      setLogged([]);
     });
 
   const name = resolveExercise(id, catalog.customById)?.name;
@@ -108,7 +168,7 @@ export default function OldHelpScreen() {
       <Stack.Screen options={{ title: "Was it help?" }} />
       <FlatList
         data={sets}
-        keyExtractor={(s) => s.set.id}
+        keyExtractor={(s) => s.key}
         contentContainerStyle={styles.list}
         ListHeaderComponent={
           <View style={styles.head}>
@@ -133,7 +193,7 @@ export default function OldHelpScreen() {
                 kind="plain"
                 disabled={busy}
                 onPress={() =>
-                  setTicked(new Set(all ? [] : sets.map((s) => s.set.id)))
+                  setTicked(new Set(all ? [] : sets.map((s) => s.key)))
                 }
               />
             )}
@@ -142,18 +202,14 @@ export default function OldHelpScreen() {
         renderItem={({ item, index }) => (
           <Row
             item={item}
-            when={
-              sets[index - 1]?.startedAt === item.startedAt
-                ? null
-                : whenLabel(Date.parse(item.startedAt), nowMs)
-            }
+            first={sets[index - 1]?.group !== item.group}
             unit={app.weightUnit}
-            on={ticked.has(item.set.id)}
+            on={ticked.has(item.key)}
             onToggle={toggle}
           />
         )}
       />
-      {(picked.length > 0 || changes.length > 0) && (
+      {(picked.length > 0 || changed > 0) && (
         <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
           {picked.length > 0 ? (
             <Button
@@ -166,7 +222,7 @@ export default function OldHelpScreen() {
           ) : (
             <View style={styles.done}>
               <Text style={styles.flexible} accessibilityLiveRegion="polite">
-                {setsWord(changes.length)} changed
+                {setsWord(changed)} changed
               </Text>
               <Button haptic="none" label="Undo" busy={busy} onPress={undo} />
             </View>
@@ -180,35 +236,34 @@ export default function OldHelpScreen() {
 /** One set as it is, and under it as it would be. */
 const Row = memo(function Row({
   item,
-  when,
+  first,
   unit,
   on,
   onToggle,
 }: {
-  item: AddedWeightSet;
-  /** Null when the row above is from the same workout. */
-  when: string | null;
+  item: Item;
+  /** False when the row above is from the same routine or workout. */
+  first: boolean;
   unit: WeightUnit;
   on: boolean;
-  onToggle: (setId: Uuid) => void;
+  onToggle: (key: string) => void;
 }) {
   const styles = useStyles();
-  const { set } = item;
-  const after = { ...set, ...asHelp(set) };
+  const { set, after, header } = item;
   return (
     <>
-      {when !== null && (
+      {first && header !== null && (
         <Text role="small" style={styles.when} accessibilityRole="header">
-          {when}
+          {header}
         </Text>
       )}
       <Pressable
         feedback="dim"
         haptic="tick"
-        onPress={() => onToggle(set.id)}
+        onPress={() => onToggle(item.key)}
         accessibilityRole="checkbox"
         accessibilityState={{ checked: on }}
-        accessibilityLabel={`${spokenSetValue(set, unit)}, becomes ${spokenSetValue(after, unit)}`}
+        accessibilityLabel={`${item.planned ? "Planned, " : ""}${spokenSetValue(set, unit)}, becomes ${spokenSetValue(after, unit)}`}
         style={styles.row}
       >
         <View style={[styles.box, on && styles.boxOn]}>

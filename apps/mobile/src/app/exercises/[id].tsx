@@ -6,6 +6,7 @@ import {
   readAddedWeightSets,
   readExerciseNote,
   readExerciseProgress,
+  readPlannedAddedWeight,
   resolveExercise,
   type SqlDatabase,
 } from "@lite/core";
@@ -92,7 +93,9 @@ export default function ExerciseDetailsScreen() {
     async (db: SqlDatabase) => {
       const target = { ownerId: app.ownerId, exerciseId: id };
       const any =
-        assisted && (await readAddedWeightSets(db, target)).length > 0;
+        assisted &&
+        ((await readPlannedAddedWeight(db, target)).length > 0 ||
+          (await readAddedWeightSets(db, target)).length > 0);
       return { any, closed: any && (await isOldHelpClosed(app.ownerId, id)) };
     },
     [app.ownerId, id, assisted],
@@ -307,7 +310,7 @@ export default function ExerciseDetailsScreen() {
           {oldHelp.data?.any && oldHelp.data.closed && (
             <Button
               haptic="none"
-              label="Check old sets for help"
+              label="Check sets for help"
               kind="plain"
               onPress={openOldHelp}
             />

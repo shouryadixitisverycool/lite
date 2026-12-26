@@ -176,7 +176,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - On a weight stack the pin picks the help, and on the band shelf the band does.
 - In 3D, a pull-up with help has a band from the bar to your feet. Other moves don't draw one.
 - The chart goes up as help goes down, and never pads past 0.
-- Old sets may say added weight where it was help. The exercise's page offers to check them, only when you have some. You tick the sets, see each one before and after, and can undo it until you leave. Nothing starts ticked, because the weight may really have been added. Closing the offer is final on that phone, and a button at the end of the page stays.
+- Old sets may say added weight where it was help, and so may the sets your routines plan. The exercise's page offers to check them, only when you have some. The planned sets come first, under "Planned in Pull" for each routine, then the logged ones by day. Screen readers hear "Planned" on each planned set. You tick the sets, see each one before and after, and can undo it until you leave. If the exercise's sets in a routine changed in the meantime, for example on another phone, that routine stays as it is. Undo follows the same rule. Nothing starts ticked, because the weight may really have been added. Closing the offer is final on that phone, and a button at the end of the page stays.
 - A custom exercise has one Bodyweight chip, with three pictures under it: just you, added, help.
 
 ## Notes on an exercise
