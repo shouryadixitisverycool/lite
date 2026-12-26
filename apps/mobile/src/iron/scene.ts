@@ -214,6 +214,23 @@ export function buildNodes({
   const nodes: NodeSpec[] = [];
   const away: V3 = [l.cx - 60, l.cy - 700, 0];
   const sizes = rig.kind === "bar" ? rig.plates : [];
+  const { step, slides } = trayFit(sizes.length, box);
+  // Make room for a printed decimal without making a custom 12.75 smaller
+  // than a 10. Use the same scale across the tray, including during a drag.
+  let scale = Math.min(step * 0.56, TRAY_PLATE);
+  for (const value of sizes)
+    if (!Number.isInteger(value))
+      scale = Math.min(scale, 22 / plateSpec(value, unit).r ** 0.65);
+  const traySize = (r: number) => scale / r ** 0.35;
+  const traySpot = (value: number) => {
+    const i = sizes.indexOf(value) - (slides ? tray.x : 0);
+    const x = 16 + step * (i + 0.42);
+    return {
+      x: Math.min(box.width + step, Math.max(-step, x)),
+      size: traySize(plateSpec(value, unit).r),
+      y: trayAt(box, value),
+    };
+  };
 
   if (rig.kind === "bar") {
     nodes.push({
@@ -240,7 +257,7 @@ export function buildNodes({
         rot: l.rot,
         size: l.size,
         heft: mass,
-        ...plateTravel(traySpot(v, sizes, unit, box, tray), box, along(l, 2.6)),
+        ...plateTravel(traySpot(v), along(l, 2.6)),
         shadow: i === 0 ? shadow : undefined,
         onSeat,
       });
@@ -292,11 +309,10 @@ export function buildNodes({
   } else if (rig.kind === "stack")
     nodes.push(...stackNodes(l, unit, total, away, dark, onSeat));
 
-  const { step, slides } = trayFit(sizes.length, box);
   sizes.forEach((value, i) => {
     const spec = plateSpec(value, unit);
-    const pos: V3 = [16 + step * (i + 0.42), trayAt(box), 0];
-    const size = traySize(spec.r, step);
+    const pos: V3 = [16 + step * (i + 0.42), trayAt(box, value), 0];
+    const size = traySize(spec.r);
     const rot: V3 = [0, -0.72, 0];
     const at: Track["at"] = (d) => {
       const x = 16 + step * (d + 0.42);
@@ -317,15 +333,15 @@ export function buildNodes({
     });
   });
   if (flying) {
-    const { x } = traySpot(flying.value, sizes, unit, box, tray);
+    const { x, y } = traySpot(flying.value);
     nodes.push({
       id: flying.key,
       model: { kind: "plate", spec: plateSpec(flying.value, unit) },
-      pos: [x, trayAt(box) - 60, 160],
+      pos: [x, y - 60, 160],
       rot: BAR_ROT,
       size: l.size * CARRIED,
-      from: { pos: [x, trayAt(box), 0], size: 40, rot: [0, -0.72, 0] },
-      exit: { pos: [x, trayAt(box), 0], size: 40, fade: 0 },
+      from: { pos: [x, y, 0], size: 40, rot: [0, -0.72, 0] },
+      exit: { pos: [x, y, 0], size: 40, fade: 0 },
     });
   }
   return nodes;
@@ -391,9 +407,26 @@ export function barNameSpan(
 ): { left: number; width: number } {
   const edge = (at: number, side: 1 | -1) => {
     const p = along(l, at);
-    const r = (l.size * EYE) / (EYE - p[2]);
-    const { x } = toScreen(p, box.width, box.height, EYE);
-    return x + side * r * Math.abs(Math.sin(l.rot[1]));
+    // The two edges of a turned disc are at different depths. Project the
+    // rim itself, not a radius at the centre's depth.
+    const turn = compose(p, l.rot, l.size);
+    let limit = -Infinity;
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI) / 12;
+      const x =
+        p[0] +
+        (turn[4] as number) * Math.cos(a) +
+        (turn[8] as number) * Math.sin(a);
+      const z =
+        p[2] +
+        (turn[6] as number) * Math.cos(a) +
+        (turn[10] as number) * Math.sin(a);
+      limit = Math.max(
+        limit,
+        side * toScreen([x, 0, z], box.width, box.height, EYE).x,
+      );
+    }
+    return limit * side;
   };
   const left = edge(-shaftOf(rig), 1);
   return { left, width: edge(0, -1) - left };
@@ -511,11 +544,10 @@ export function carriedAt(
 }
 /** The biggest plate in the tray, so a tray with few plates doesn't draw them over its edges. */
 const TRAY_PLATE = (TRAY - 6) / 2;
-// Big plates stay clear of each other, and small ones are drawn a bit large so you can grab them.
-const traySize = (r: number, step: number) =>
-  Math.min(step * 0.56, TRAY_PLATE) / r ** 0.35;
 
-export const trayAt = (box: LoaderBox) => box.height - TRAY / 2;
+/** Leave room for a full-size decimal under a small plate. Hit boxes stay put. */
+export const trayAt = (box: LoaderBox, value = 0) =>
+  box.height - TRAY / 2 - (Number.isInteger(value) ? 0 : 9);
 
 /** This many always fit, even on a small phone. */
 const TRAY_FITS = 7;
@@ -533,32 +565,14 @@ export function trayFit(count: number, box: LoaderBox) {
   return { step: (box.width - 16) / inView, slides: true };
 }
 
-/** Where a size sits in the tray right now, or just off its edge. */
-function traySpot(
-  value: number,
-  sizes: readonly number[],
-  unit: WeightUnit,
-  box: LoaderBox,
-  tray: Slider,
-) {
-  const { step, slides } = trayFit(sizes.length, box);
-  const i = sizes.indexOf(value) - (slides ? tray.x : 0);
-  const x = 16 + step * (i + 0.42);
-  return {
-    x: Math.min(box.width + step, Math.max(-step, x)),
-    size: traySize(plateSpec(value, unit).r, step),
-  };
-}
-
 /** A plate comes from its place in the tray and goes back to it. */
 function plateTravel(
-  { x, size }: { x: number; size: number },
-  box: LoaderBox,
+  { x, size, y }: { x: number; size: number; y: number },
   tip: V3,
 ): Pick<NodeSpec, "from" | "exit"> {
   return {
     from: { pos: tip, size: size * 1.6 },
-    exit: { pos: [x, trayAt(box), 0], size, rot: [0, -0.72, 0], fade: 0 },
+    exit: { pos: [x, y, 0], size, rot: [0, -0.72, 0], fade: 0 },
   };
 }
 

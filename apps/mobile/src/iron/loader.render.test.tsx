@@ -125,6 +125,17 @@ describe("loading a bar", () => {
     await act(async () => loadGym());
   });
 
+  it("prints fractional sizes on their existing tray buttons in either unit", async () => {
+    const onLive = jest.fn();
+    const view = await render(<Bar grams={20_000} onLive={onLive} />);
+    expect(screen.getByText("1.25")).toBeTruthy();
+    await press("Add 1.25 kg each side");
+    expect(onLive.mock.lastCall).toEqual([22_500]);
+    await view.rerender(<Bar unit="lb" grams={20_412} id="pounds" />);
+    expect(screen.getByText("2.5")).toBeTruthy();
+    expect(screen.queryByText("1.25")).toBeNull();
+  });
+
   it("brings back the bar you picked, also after a restart", async () => {
     const onLive = jest.fn();
     const first = await render(<Bar onLive={onLive} />);

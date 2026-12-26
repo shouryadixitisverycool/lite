@@ -119,6 +119,38 @@ export interface GpuMesh {
   free(): void;
 }
 
+export function uploadMesh(
+  gl: WebGL2RenderingContext,
+  data: MeshData,
+): GpuMesh {
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buffers = [gl.createBuffer(), gl.createBuffer()] as const;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
+  gl.bufferData(gl.ARRAY_BUFFER, data.vertices, gl.STATIC_DRAW);
+  const bytes = STRIDE * 4;
+  for (const [loc, size, offset] of [
+    [0, 3, 0],
+    [1, 3, 12],
+    [2, 3, 24],
+    [3, 2, 36],
+  ] as const) {
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, bytes, offset);
+  }
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  return {
+    vao: vao as WebGLVertexArrayObject,
+    count: data.indices.length,
+    free: () => {
+      gl.deleteVertexArray(vao);
+      for (const b of buffers) gl.deleteBuffer(b);
+    },
+  };
+}
+
 export interface DrawItem {
   mesh: GpuMesh;
   model: M4;
@@ -177,33 +209,7 @@ export class Renderer {
   }
 
   upload(data: MeshData): GpuMesh {
-    const { gl } = this;
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    const buffers = [gl.createBuffer(), gl.createBuffer()] as const;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
-    gl.bufferData(gl.ARRAY_BUFFER, data.vertices, gl.STATIC_DRAW);
-    const bytes = STRIDE * 4;
-    for (const [loc, size, offset] of [
-      [0, 3, 0],
-      [1, 3, 12],
-      [2, 3, 24],
-      [3, 2, 36],
-    ] as const) {
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, bytes, offset);
-    }
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, data.indices, gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
-    return {
-      vao: vao as WebGLVertexArrayObject,
-      count: data.indices.length,
-      free: () => {
-        gl.deleteVertexArray(vao);
-        for (const b of buffers) gl.deleteBuffer(b);
-      },
-    };
+    return uploadMesh(this.gl, data);
   }
 
   draw(frame: Frame): void {

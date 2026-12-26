@@ -438,17 +438,17 @@ jobs:
             bundle = z.getinfo("assets/index.android.bundle")
             if bundle.compress_type != zipfile.ZIP_STORED:
               sys.exit(f"Expected assets/index.android.bundle to be stored uncompressed, got compress_type={bundle.compress_type}")
-            mesh = z.getinfo("assets/stage/body.bin")
-            if mesh.compress_type != zipfile.ZIP_DEFLATED:
-              sys.exit(f"Expected assets/stage/body.bin to be deflated, got compress_type={mesh.compress_type}")
-            dups = [
-              i.filename
-              for i in z.infolist()
-              if i.filename != "assets/stage/body.bin" and i.file_size == mesh.file_size and i.CRC == mesh.CRC
-            ]
-            if dups:
-              sys.exit(f"Found duplicate copy of body.bin in APK: {dups}")
-            print(f"Mesh asset: assets/stage/body.bin raw={mesh.file_size} compressed={mesh.compress_size}")
+            for name in ("assets/stage/body.bin", "assets/stage/iron.bin"):
+              mesh = z.getinfo(name)
+              if mesh.compress_type != zipfile.ZIP_DEFLATED:
+                sys.exit(f"Expected {name} to be deflated, got compress_type={mesh.compress_type}")
+              with open(f"apps/mobile/{name}", "rb") as source:
+                if z.read(mesh) != source.read():
+                  sys.exit(f"APK contains a stale copy of {name}")
+              copies = [i.filename for i in z.infolist() if i.file_size == mesh.file_size and i.CRC == mesh.CRC]
+              if copies != [name]:
+                sys.exit(f"Found duplicate copy of {name} in APK: {copies}")
+              print(f"Mesh asset: {name} raw={mesh.file_size} compressed={mesh.compress_size}")
             bad_libs = [
               i.filename
               for i in z.infolist()

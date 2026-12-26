@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { STRIDE } from "./geometry";
 import {
   barTotal,
@@ -11,6 +13,8 @@ import {
 } from "./load";
 import { compose, toScreen, type V3 } from "./math";
 import { buildModel, type Model, modelKey } from "./models";
+import { loadIron } from "./pack";
+import * as source from "./pack-source";
 import { plateSpec } from "./plates";
 import {
   along,
@@ -28,6 +32,21 @@ import {
 } from "./scene";
 import { Slider } from "./slider";
 import { EYE, type NodeSpec, type Pose, Stage } from "./stage";
+
+// Exercise the shipped vertices, including the corners of the hex heads.
+beforeAll(async () => {
+  const data = readFileSync(join(__dirname, "../../assets/stage/iron.bin"));
+  const uri = vi
+    .spyOn(source, "ironUri")
+    .mockReturnValue(
+      `data:application/octet-stream;base64,${data.toString("base64")}`,
+    );
+  try {
+    await loadIron();
+  } finally {
+    uri.mockRestore();
+  }
+});
 
 /** A small phone's box and a tall one's. */
 const BOXES: LoaderBox[] = [
@@ -302,6 +321,20 @@ describe("the tray", () => {
               2 * node.model.spec.r * (node.size ?? 0),
             ).toBeLessThanOrEqual(TRAY);
       }
+  });
+
+  it("keeps custom fractional plates in size order above the caption", () => {
+    const rig: Rig = { kind: "bar", bars: [20], plates: [25, 12.75, 10, 1.25] };
+    const { nodes } = loadedNodes(rig, 20);
+    const radii = nodes.flatMap((n) => {
+      if (!n.id.startsWith("tray") || n.model.kind !== "plate") return [];
+      const r = n.model.spec.r * (n.size ?? 0);
+      if (!Number.isInteger(n.model.spec.value))
+        expect(n.pos[1] + r).toBeLessThan(box.height - 19);
+      return [r];
+    });
+    expect(radii).toHaveLength(4);
+    expect(radii).toEqual([...radii].sort((a, b) => b - a));
   });
 
   it("slides when there are more than a finger can tell apart", () => {

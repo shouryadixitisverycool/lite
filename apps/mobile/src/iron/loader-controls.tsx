@@ -289,7 +289,19 @@ export function Controls({
       accessibilityRole="button"
       accessibilityLabel={`Add ${value} ${unit} each side`}
       style={slides ? { width: step } : styles.flex}
-    />
+    >
+      {!Number.isInteger(value) && (
+        <Text
+          role="small"
+          style={styles.decimal}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          maxFontSizeMultiplier={1.1}
+        >
+          {value}
+        </Text>
+      )}
+    </Pressable>
   ));
 
   return (
@@ -450,6 +462,15 @@ function Step({
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
+  decimal: {
+    position: "absolute",
+    bottom: 1,
+    left: 0,
+    right: 0,
+    textAlign: "center",
+    color: c.primary,
+    fontWeight: "600",
+  },
   area: { position: "absolute", left: 0, right: 0, top: 0 },
   barTag: {
     position: "absolute",

@@ -1,5 +1,8 @@
 // Draws bodies, their shadows, the floor and a few plain shapes with one small
 // WebGL 2 program each. No 3D library: a figure is a single draw call.
+import { buildModel, type HeldModel, modelKey } from "../iron/models";
+import { ironPack } from "../iron/pack";
+import { type GpuMesh, uploadMesh } from "../iron/renderer";
 import {
   BONES,
   corners,
@@ -164,6 +167,9 @@ const SHAPE_VS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
+layout(location=2) in vec3 aFinish;
+uniform bool uEquipment;
+out vec3 vFinish;
 uniform mat4 uVP;
 uniform mat4 uModel;
 uniform vec4 uShadow;
@@ -181,6 +187,12 @@ void main() {
     world = vec3(world.x + uShadow.x * h, uShadow.z + 0.002, world.z + uShadow.y * h);
   }
   vNor = mat3(uModel) * (uFaced > 0.5 ? warpNormal(aPos, at, aNor) : aNor);
+  vFinish = vec3(0.0);
+  if (uEquipment) {
+    // Sleeve length and plate thickness can change without scaling the bore.
+    vNor = transpose(inverse(mat3(uModel))) * aNor;
+    vFinish = pow(aFinish, vec3(1.0 / 2.2));
+  }
   vPos = world;
   vLocal = aPos.xz;
   gl_Position = uVP * vec4(world, 1.0);
@@ -191,6 +203,8 @@ precision highp float;
 in vec3 vNor;
 in vec3 vPos;
 in vec2 vLocal;
+in vec3 vFinish;
+uniform bool uEquipment;
 uniform vec3 uColor;
 uniform vec3 uWall;
 uniform vec3 uEye;
@@ -220,7 +234,8 @@ void main() {
   vec3 v = normalize(uEye - vPos);
   if (uGhost > 1.5) { color = vec4(0.0); return; }
   if (uGhost > 0.5) { color = ghost(n, v, uWall, uInk); return; }
-  color = vec4(light(uColor, n, v, 1.0, uWall), 1.0);
+  if (uEquipment && dot(n,v) < 0.0) n = -n;
+  color = vec4(light(uEquipment ? vFinish : uColor, n, v, 1.0, uWall), 1.0);
 }`;
 
 /** Asks for a program without waiting for it. On a phone it's made on another thread. */
@@ -253,7 +268,7 @@ function check(gl: GL, p: WebGLProgram): void {
 /** 0 a real body, 1 its hatched outline, 2 only its depth. */
 export type GhostPass = 0 | 1 | 2;
 export type ShapeName =
-  "disc" | "cylinder" | "box" | "ball" | HeadShape | `${HeadShape} hat`;
+  "disc" | "cylinder" | "box" | HeadShape | `${HeadShape} hat`;
 
 interface Shape {
   vao: WebGLVertexArrayObject;
@@ -389,14 +404,6 @@ function boxSoup(): Soup {
   );
 }
 
-/** Radius 1, around the origin. */
-const ballSoup = (): Soup =>
-  sphereish((u, v) => {
-    const a = u * Math.PI * 2;
-    const b = v * Math.PI;
-    return [Math.sin(a) * Math.sin(b), Math.cos(b), Math.cos(a) * Math.sin(b)];
-  });
-
 export interface FrameLook {
   vp: Mat4;
   eye: Vec3;
@@ -419,6 +426,7 @@ export class Renderer {
   private readonly bodyCount: number;
   private readonly shadowCount: number;
   private readonly shapes = new Map<ShapeName, Shape>();
+  private readonly equipment = new Map<string, GpuMesh>();
   private look: FrameLook | null = null;
   private current: WebGLProgram | null = null;
   private finished = false;
@@ -441,7 +449,6 @@ export class Renderer {
       ["disc", discSoup()],
       ["cylinder", cylinderSoup()],
       ["box", boxSoup()],
-      ["ball", ballSoup()],
     ];
     for (const [name, soup] of soups)
       this.shapes.set(name, {
@@ -569,6 +576,7 @@ export class Renderer {
     for (const n of [
       "uVP",
       "uModel",
+      "uEquipment",
       "uShadow",
       "uColor",
       "uWall",
@@ -699,6 +707,40 @@ export class Renderer {
         this.bodyCount * 2,
       );
     if (o.shadowAt !== null) gl.enable(gl.CULL_FACE);
+  }
+
+  /** Share a buffer across hands, repeated plates, shadows and rep frames. */
+  drawEquipment(piece: HeldModel, model: Mat4, shadowAt: number | null) {
+    const { gl, su } = this;
+    const key = (ironPack() ? "" : "fallback:") + modelKey(piece);
+    let mesh = this.equipment.get(key);
+    if (!mesh) {
+      mesh = uploadMesh(gl, buildModel(piece));
+      if (this.equipment.size >= 64) {
+        const first = this.equipment.keys().next().value as string;
+        this.equipment.get(first)?.free();
+        this.equipment.delete(first);
+      }
+    } else this.equipment.delete(key);
+    this.equipment.set(key, mesh);
+    this.bind(this.shape);
+    gl.uniform1i(su.uEquipment as WebGLUniformLocation, 1);
+    gl.uniform1f(su.uFaced as WebGLUniformLocation, 0);
+    gl.uniform1f(su.uGhost as WebGLUniformLocation, 0);
+    gl.uniform4f(su.uFlat as WebGLUniformLocation, 0, 0, 0, 1);
+    gl.uniformMatrix4fv(su.uModel as WebGLUniformLocation, false, model);
+    gl.uniform4f(
+      su.uShadow as WebGLUniformLocation,
+      ...SHADOW_SLOPE,
+      shadowAt ?? 0,
+      shadowAt === null ? 0 : 1,
+    );
+    // Sleeves and heads share a mirrored template.
+    gl.disable(gl.CULL_FACE);
+    gl.bindVertexArray(mesh.vao);
+    gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+    gl.enable(gl.CULL_FACE);
+    gl.uniform1i(su.uEquipment as WebGLUniformLocation, 0);
   }
 
   drawShape(

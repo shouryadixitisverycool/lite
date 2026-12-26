@@ -1,10 +1,19 @@
 // What's in someone's hands, from the weight as equipment.
-import type { WeightUnit } from "@lite/core";
-import { kettleColor, plateSpec } from "../iron/plates";
-import type { FigureLoad } from "./engine";
+import { gramsToUnit, type WeightUnit } from "@lite/core";
+import { kettleColor, type PlateSpec, plateSpec } from "../iron/plates";
+
+/** One end of a bar, or the weight in each hand. */
+export interface FigureLoad {
+  plates: readonly { spec: PlateSpec; t: number }[];
+  ez?: boolean;
+  heavy: number;
+  color: string;
+  label: string;
+  band?: string;
+}
 
 /** The biggest plate's radius, in metres. */
-const PLATE = 0.225;
+export const PLATE = 0.225;
 /** This heavy, a dumbbell or kettlebell is as big as it's drawn. */
 const BIG_G = 40_000;
 /** What a band this strong or stronger looks like, in kg. */
@@ -30,12 +39,13 @@ export function figureLoad({
   const band = BANDS.find(([kg]) => -grams > kg * 1000);
   return {
     plates: plates.map((v) => {
-      const { r, t, color } = plateSpec(v, unit);
-      return { r: r * PLATE, t: t * 0.16, color };
+      const spec = plateSpec(v, unit);
+      return { spec, t: spec.t * 0.16 };
     }),
     ez,
     heavy: Math.min(1, Math.max(0, grams) / BIG_G),
-    color: kettleColor(Math.max(0, grams) / 1000),
+    label: grams > 0 ? String(gramsToUnit(grams, unit)) : "",
+    color: kettleColor(Math.round(Math.max(0, grams) / 1000)),
     ...(band && { band: band[1] }),
   };
 }
