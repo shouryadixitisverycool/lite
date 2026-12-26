@@ -28,6 +28,10 @@ const native = requireOptionalNativeModule<{
   hide(side: string): void;
   setStartAlarm(at: number): void;
   cancelStartAlarm(): void;
+  setQuiet(on: boolean): void;
+  quietSupported(): boolean;
+  quietAllowed(): boolean;
+  openQuietSettings(): void;
   pendingChange(side: string): string;
   acknowledge(side: string, change: string): void;
 }>("RestNotification");
@@ -89,6 +93,17 @@ export function setStartAlarm(at: number) {
 
 export function cancelStartAlarm() {
   native?.cancelStartAlarm();
+}
+
+export function setQuiet(on: boolean) {
+  native?.setQuiet(on);
+}
+
+export const quietSupported = () => native?.quietSupported() ?? false;
+export const quietAllowed = () => native?.quietAllowed() ?? false;
+
+export function openQuietSettings() {
+  native?.openQuietSettings();
 }
 
 export function readRestChange(side: RestSide = null): RestChange | null {
