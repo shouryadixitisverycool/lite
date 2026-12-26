@@ -229,9 +229,19 @@ func (a *API) revokeDevice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type createInviteRequest struct {
+	AddFriend *bool `json:"addFriend"`
+}
+
 func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
-	code, exp, err := a.accounts.CreateInvite(r.Context(), &p)
+	// Apps up to 1.6.0 send no body. Those codes make friends.
+	var req createInviteRequest
+	if r.ContentLength != 0 && !decode(w, r, &req) {
+		return
+	}
+	addFriend := req.AddFriend == nil || *req.AddFriend
+	code, exp, err := a.accounts.CreateInvite(r.Context(), &p, addFriend)
 	if err != nil {
 		a.fail(w, r, err)
 		return
@@ -242,6 +252,9 @@ func (a *API) createInvite(w http.ResponseWriter, r *http.Request) {
 		// /join page, so they share the server and the code as text instead.
 		"url":       accounts.JoinURL(a.requestOrigin(r), code),
 		"expiresAt": exp.UTC(),
+		// Says the choice was understood. Servers up to 0.5.3 ignore it, always
+		// make friends and don't send this.
+		"addFriend": addFriend,
 	})
 }
 

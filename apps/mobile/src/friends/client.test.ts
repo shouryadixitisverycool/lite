@@ -398,6 +398,7 @@ describe("createServerInvite", () => {
     const result = await createServerInvite({
       session: SESSION,
       fetch: server.fetch,
+      addFriend: true,
     });
 
     expect(result).toEqual({
@@ -431,6 +432,7 @@ describe("createServerInvite", () => {
       await createServerInvite({
         session: SESSION,
         fetch: server.fetch,
+        addFriend: true,
       }),
     ).toEqual({
       ok: false,
@@ -445,13 +447,72 @@ describe("createServerInvite", () => {
       "POST /v1/server-invites": { status: 201, body: { code: "" } },
     });
     expect(
-      await createServerInvite({ session: SESSION, fetch: server.fetch }),
+      await createServerInvite({
+        session: SESSION,
+        fetch: server.fetch,
+        addFriend: true,
+      }),
     ).toEqual({
       ok: false,
       kind: "server_error",
       message: "Something went wrong on the server. Try again.",
     });
   });
+
+  const reply = (addFriend?: unknown) => ({
+    "POST /v1/server-invites": {
+      status: 201,
+      body: {
+        code: "ABCD-EFGH-IJKL-MNOP",
+        expiresAt: "2026-12-27T09:00:00.000Z",
+        ...(addFriend !== undefined && { addFriend }),
+      },
+    },
+  });
+
+  it.each([true, false])("sends addFriend %j", async (addFriend) => {
+    const server = fakeServer(reply(addFriend));
+    const result = await createServerInvite({
+      session: SESSION,
+      fetch: server.fetch,
+      addFriend,
+    });
+    expect(result.ok).toBe(true);
+    expect(server.calls[0]).toMatchObject({
+      headers: { "Content-Type": "application/json" },
+      body: { addFriend },
+    });
+  });
+
+  it("takes a friend code from a server too old to repeat the choice", async () => {
+    const server = fakeServer(reply());
+    expect(
+      await createServerInvite({
+        session: SESSION,
+        fetch: server.fetch,
+        addFriend: true,
+      }),
+    ).toMatchObject({ ok: true, code: "ABCD-EFGH-IJKL-MNOP" });
+  });
+
+  it.each([undefined, true, null, "false"])(
+    "gives no code when you asked for no friend and the server says %j",
+    async (addFriend) => {
+      const server = fakeServer(reply(addFriend));
+      expect(
+        await createServerInvite({
+          session: SESSION,
+          fetch: server.fetch,
+          addFriend: false,
+        }),
+      ).toEqual({
+        ok: false,
+        kind: "cannot_skip_friend",
+        message:
+          "This server always adds a friend. Ask whoever runs it to update, or turn Add as friend on.",
+      });
+    },
+  );
 });
 
 describe("common error mapping and transport failures", () => {

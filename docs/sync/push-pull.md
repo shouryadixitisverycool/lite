@@ -393,7 +393,9 @@ After commit, the server sends a live `changed` to both. Each pulls, sees the ot
 
 ### Registering with a server invite
 
-A server invite code (`POST /v1/server-invites`, accounts PR) lets someone create an account. If a user made the code, `POST /v1/register` also makes the new user and that user friends, so a new person needs one code, not a code and a friend link. Codes made with `lite-server admin invite` have no creator and give no friendship. Neither does a code whose creator's account is gone, or a creator who already has 200 friends (`MaxFriends`). Registration still succeeds in all three cases.
+A server invite code (`POST /v1/server-invites`, accounts PR) lets someone create an account. If a user made the code, `POST /v1/register` also makes the new user and that user friends, so a new person needs one code, not a code and a friend link. Codes made with `lite-server admin invite` have no creator and give no friendship. Neither does a code made with `{"addFriend": false}`, a code whose creator's account is gone, or a creator who already has 200 friends (`MaxFriends`). Registration still succeeds in all four cases.
+
+The server stores the choice with the code (`server_invites.befriend`), so nothing the new user sends can change it. Without `addFriend` in the body, which is how apps up to 1.6.0 ask, the code makes friends. The reply repeats `addFriend`. Servers up to 0.5.3 ignore the field, always make friends and don't repeat it, so an app that asked for `false` and doesn't get `false` back must not hand the code out. Those servers also can't redeem a `false` code after a rollback. Its hash is stored in a form they don't look up, so they answer `invalid_invite` instead of making friends.
 
 The friendship is part of the register transaction:
 

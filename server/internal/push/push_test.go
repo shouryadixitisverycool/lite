@@ -99,7 +99,7 @@ func (w *world) restart() {
 func (w *world) user(name string) user {
 	w.t.Helper()
 	ctx := context.Background()
-	code, _, err := w.acc.CreateInvite(ctx, nil)
+	code, _, err := w.acc.CreateInvite(ctx, nil, false)
 	w.check(err)
 	s, _, err := w.acc.Register(ctx, code, name, "correct horse battery", accounts.DeviceInfo{Name: "Phone", Platform: "android"})
 	w.check(err)

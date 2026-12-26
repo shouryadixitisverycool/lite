@@ -104,7 +104,7 @@ One screen, at most one row per friend:
 - **Private workouts.** The server never sends one to anyone but its owner.
 - **Week strip.** Who trained on which day this week.
 
-No infinite scroll, no strangers, no public profiles. Friendships are mutual and start from an invite link, or from signing up with a server invite code a friend made.
+No infinite scroll, no strangers, no public profiles. Friendships are mutual and start from an invite link, or from signing up with a server invite code a friend made with "Add as friend" on.
 
 ## Speed targets
 

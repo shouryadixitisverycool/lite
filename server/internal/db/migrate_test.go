@@ -595,3 +595,40 @@ func TestMigration0006KeepsOldRowsAndWrites(t *testing.T) {
 		t.Fatalf("friend_rev %d, workout friend_rev %d, private %v, claps %d; want 7, 6, false, 2", friendRev, workoutFriendRev, private, claps)
 	}
 }
+
+func TestMigrationInviteBefriendKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "invite_befriend" })
+	if at < 0 {
+		t.Fatal("no invite_befriend migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	// The previous release's insert.
+	oldInvite := func(hash string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO server_invites (code_hash, created_by, created_device_id, expires_at)
+			 VALUES ($1, NULL, NULL, now() + interval '7 days')`, []byte(hash)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldInvite("before")
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	oldInvite("after")
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM server_invites WHERE befriend`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 {
+		t.Fatalf("%d codes make friends, want 2", n)
+	}
+}

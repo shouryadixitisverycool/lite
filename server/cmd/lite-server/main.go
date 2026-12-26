@@ -157,7 +157,7 @@ func adminCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	code, exp, err := acc.CreateInvite(ctx, nil)
+	code, exp, err := acc.CreateInvite(ctx, nil, false)
 	if err != nil {
 		return err
 	}
