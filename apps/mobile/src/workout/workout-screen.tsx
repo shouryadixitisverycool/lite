@@ -152,6 +152,7 @@ import { SideSwitch } from "./side-switch";
 import { SidesPill, SidesSheet } from "./sides";
 import { countsSides, exampleSet } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
+import { StillGoing } from "./still-going-sheet";
 import {
   digitsLabel,
   digitsToSeconds,
@@ -529,19 +530,21 @@ export function WorkoutScreen({
     !!set.durationS && timedSets.get(set.id) === set.durationS;
   // The stop being saved, so a second tap waits for it instead of saving a later time.
   const stopping = useRef<Promise<boolean> | null>(null);
-  /** Ends the stopwatch and keeps its time on the set, unlogged. A countdown leaves nothing to keep. False if the save failed, and then it runs on. */
-  const stopTiming = (): Promise<boolean> => {
+  /** Ends the stopwatch and keeps its time, or `instead`, on the set, unlogged. A countdown leaves nothing to keep. False if the save failed, and then it runs on. */
+  const stopTiming = (instead?: number): Promise<boolean> => {
     if (stopping.current) return stopping.current;
     if (!timing || !timingEntry) return Promise.resolve(true);
-    const { setId } = timing;
-    const { seconds } = stopwatchState(timing, Date.now());
+    const { setId, targetS } = timing;
+    const seconds = instead ?? stopwatchState(timing, Date.now()).seconds;
     const run = async () => {
       if (
         seconds > 0 &&
         !(await write((tx) => app.actions.setTime(tx, setId, seconds)))
       )
         return false;
-      if (seconds > 0) setTimedSets((ids) => new Map(ids).set(setId, seconds));
+      // Filled in from the plan, it's still the plan.
+      if (seconds > 0 && instead !== targetS)
+        setTimedSets((ids) => new Map(ids).set(setId, seconds));
       setStopwatch(null);
       setFocus({ entryId: timingEntry.id, setId });
       return true;
@@ -554,8 +557,10 @@ export function WorkoutScreen({
   const startTiming = (set: SetRow) => {
     clearRests();
     const targetS = wasTimed(set) ? null : set.durationS || null;
+    // Without a match last time, today's sets say how long it takes.
+    const usualS = deckLastS ?? deckHintS;
     setStopwatch(
-      startStopwatch(workoutId, set.id, Date.now(), targetS, deckLastS),
+      startStopwatch(workoutId, set.id, Date.now(), targetS, usualS),
     );
   };
   /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
@@ -856,6 +861,10 @@ export function WorkoutScreen({
       deckSet &&
       lastFor(deckIndex, deckEntry.lastTime, deckEntry.sets)?.durationS) ||
     null;
+  const deckHintS =
+    deckEntry && deckSet
+      ? timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)
+      : null;
   const deckKey = target.setId === null ? null : partKey(target);
   const deckHint =
     (deckEntry &&
@@ -1153,6 +1162,19 @@ export function WorkoutScreen({
     />
   );
 
+  const stillGoing = timing && timingEntry && (
+    <StillGoing
+      stopwatch={timing}
+      name={nameOf(timingEntry.exerciseId)}
+      lastS={deckLastS}
+      busy={confirming || zenSheet || sheet !== null}
+      vibration={restSettings.vibration}
+      onKeepGoing={setStopwatch}
+      onStop={() => void stopTiming()}
+      onUse={(seconds) => void stopTiming(seconds)}
+    />
+  );
+
   if (zen) {
     const undo = async () => {
       const last = lastLogged(view.entries);
@@ -1179,11 +1201,7 @@ export function WorkoutScreen({
           }
           exercise={liftExercise}
           hint={deckHint}
-          hintS={
-            deckEntry
-              ? timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)
-              : null
-          }
+          hintS={deckHintS}
           timedBefore={deckSet !== undefined && wasTimed(deckSet)}
           rest={rest}
           restDirection={restDirection}
@@ -1219,6 +1237,7 @@ export function WorkoutScreen({
           onLeave={() => setZen({ picked: { workoutId, on: false } })}
         />
         {finishSheet}
+        {stillGoing}
       </>
     );
   }
@@ -1463,7 +1482,7 @@ export function WorkoutScreen({
             app={app}
             entry={deckEntry}
             set={deckSet}
-            hintS={timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)}
+            hintS={deckHintS}
             lastS={deckLastS}
             stopwatch={timing}
             justTicked={deckSet.id === justTicked}
@@ -1570,6 +1589,7 @@ export function WorkoutScreen({
       )}
 
       {finishSheet}
+      {stillGoing}
       {zenSheet && (
         <ZenSheet workoutId={workoutId} onClose={() => setZenSheet(false)} />
       )}

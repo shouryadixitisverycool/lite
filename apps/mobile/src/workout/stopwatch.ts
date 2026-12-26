@@ -30,7 +30,7 @@ export const firstAskS = (
   lastS: number | null,
 ): number => Math.max(MIN_ASK_S, 2 * (targetS ?? 0), 2 * (lastS ?? 0));
 
-/** `lastS` is last time's seconds for this set. */
+/** `lastS` is last time's seconds for this set, or its hint without one. */
 export const startStopwatch = (
   workoutId: Uuid,
   setId: Uuid,

@@ -5037,6 +5037,190 @@ describe("active workout", () => {
       });
     });
 
+    describe("Still going?", () => {
+      const asks = () =>
+        screen.queryByRole("header", { name: "Still going?" }) !== null;
+      /** Lets the stopwatch, started by `run(0)`, get to `seconds` without the ticks in between. */
+      const jumpTo = async (startedAt: number, seconds: number) => {
+        jest.setSystemTime(startedAt + seconds * 1000 - 500);
+        await tick(500);
+      };
+      const start = async () => {
+        await run(0);
+        vibrate.mockClear();
+        return Date.now();
+      };
+
+      it("asks at 10:00 with one vibration, and again at twice the time you kept going", async () => {
+        const announce = jest.spyOn(
+          AccessibilityInfo,
+          "announceForAccessibility",
+        );
+        await open();
+        const t0 = await start();
+        await jumpTo(t0, 599);
+        expect(asks()).toBe(false);
+        await jumpTo(t0, 600);
+        expect(asks()).toBe(true);
+        expect(
+          screen.getByLabelText("Your Plank timer is at 10 minutes."),
+        ).toBeTruthy();
+        expect(announce).toHaveBeenLastCalledWith(
+          "Still going? Your Plank timer is at 10 minutes.",
+        );
+        expect(vibrate).toHaveBeenCalledTimes(1);
+        await tick(10_000);
+        await press("Keep going");
+        expect(asks()).toBe(false);
+        expect(stored()).toEqual({ s: null, done: 0 });
+        await jumpTo(t0, 1219);
+        expect(asks()).toBe(false);
+        await jumpTo(t0, 1220);
+        expect(asks()).toBe(true);
+        expect(vibrate).toHaveBeenCalledTimes(2);
+        // The time runs on until you tap.
+        await jumpTo(t0, 7200);
+        await press("Stop at 2 hours");
+        await waitFor(() => expect(stored()).toEqual({ s: 7200, done: 0 }));
+        expect(asks()).toBe(false);
+        expect(
+          screen.getByRole("button", { name: "Start again" }),
+        ).toBeTruthy();
+      });
+
+      it.each([
+        ["a tap outside", "press"],
+        ["Android's back", "requestClose"],
+      ])("keeps going on %s", async (_, event) => {
+        await open();
+        const t0 = await start();
+        await jumpTo(t0, 700);
+        await fireEvent(screen.getByTestId("still-going-scrim"), event);
+        expect(asks()).toBe(false);
+        await jumpTo(t0, 1399);
+        expect(asks()).toBe(false);
+        await jumpTo(t0, 1400);
+        expect(asks()).toBe(true);
+        expect(stored()).toEqual({ s: null, done: 0 });
+      });
+
+      it("fills in last time's time instead, unlogged", async () => {
+        await open();
+        await jumpTo(await start(), 600);
+        await press("Use last time, 1 minute");
+        await waitFor(() => expect(stored()).toEqual({ s: 60, done: 0 }));
+        expect(asks()).toBe(false);
+        expect(mockKvStore.has("stopwatch")).toBe(false);
+        // Last time isn't a plan.
+        await press("Start again");
+        await tick(6_000);
+        expect(screen.queryByText(/^of /)).toBeNull();
+      });
+
+      it("offers the planned time over last time's, and keeps it as the plan", async () => {
+        const planned = net.server.workouts[1]?.entries[0]?.sets[1];
+        if (!planned) throw new Error("no set");
+        planned.durationS = 75;
+        await open();
+        await jumpTo(await start(), 600);
+        expect(screen.queryByRole("button", { name: /^Use last/ })).toBeNull();
+        await press("Use planned time, 1 minute 15 seconds");
+        await waitFor(() => expect(asks()).toBe(false));
+        expect(stored()).toEqual({ s: 75, done: 0 });
+        await press("Start");
+        await tick(6_000);
+        expect(screen.getByText("of 1:15")).toBeTruthy();
+      });
+
+      it("goes by today's sets when last time has no match, and doesn't offer them", async () => {
+        const first = net.server.workouts[1]?.entries[0]?.sets[0];
+        if (!first) throw new Error("no set");
+        first.durationS = 1800;
+        await open();
+        await press(/^Set 3, \d/);
+        const t0 = await start();
+        await jumpTo(t0, 3599);
+        expect(asks()).toBe(false);
+        await jumpTo(t0, 3600);
+        expect(asks()).toBe(true);
+        expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
+      });
+
+      it("asks without a vibration when you come back to the workout", async () => {
+        const router = await open();
+        const t0 = await start();
+        await press("Leave workout");
+        await waitFor(() => expect(router.getPathname()).toBe("/"));
+        await jumpTo(t0, 7200);
+        expect(asks()).toBe(false);
+        await fireEvent.press(await screen.findByTestId("workout-bar"));
+        await waitFor(() => expect(asks()).toBe(true));
+        // Closing the app doesn't answer it.
+        await cleanup();
+        await renderRouter("./src/app", { initialUrl: "/workout" });
+        await waitFor(() => expect(asks()).toBe(true));
+        await press("Keep going");
+        // In the background it waits too.
+        await appState("background");
+        await jumpTo(t0, 30_000);
+        expect(asks()).toBe(false);
+        await appState("active");
+        await tick(250);
+        expect(asks()).toBe(true);
+        expect(vibrate).not.toHaveBeenCalled();
+        expect(stored()).toEqual({ s: null, done: 0 });
+      });
+
+      it("waits for another sheet to close, and stays quiet with Vibration off", async () => {
+        mockKvStore.set("restSettings", JSON.stringify({ vibration: false }));
+        await open();
+        const t0 = await start();
+        await press("Workout options");
+        await jumpTo(t0, 600);
+        expect(asks()).toBe(false);
+        await press("Cancel");
+        await waitFor(() => expect(asks()).toBe(true));
+        await press("Keep going");
+        await jumpTo(t0, 1300);
+        expect(asks()).toBe(true);
+        expect(vibrate).not.toHaveBeenCalled();
+      });
+
+      it("asks in Zen too", async () => {
+        mockKvStore.set("zen", JSON.stringify({ started: true }));
+        await open();
+        await press("Zen mode");
+        const t0 = await start();
+        await jumpTo(t0, 600);
+        expect(asks()).toBe(true);
+        expect(vibrate).toHaveBeenCalledTimes(1);
+        await press("Keep going");
+        expect(asks()).toBe(false);
+        await jumpTo(t0, 1200);
+        await press("Stop at 20 minutes");
+        await waitFor(() => expect(stored()).toEqual({ s: 1200, done: 0 }));
+        expect(asks()).toBe(false);
+        expect(screen.getByRole("button", { name: "Leave Zen" })).toBeTruthy();
+      });
+
+      it("stays open when the time can't be saved", async () => {
+        await open();
+        await jumpTo(await start(), 600);
+        db().exec(
+          "CREATE TRIGGER full BEFORE UPDATE OF duration_s ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        );
+        await press("Stop at 10 minutes");
+        await waitFor(() =>
+          expect(alertSpy).toHaveBeenCalledWith(
+            "Couldn't save",
+            expect.anything(),
+          ),
+        );
+        expect(asks()).toBe(true);
+        db().exec("DROP TRIGGER full");
+      });
+    });
+
     it("cancels the countdown without a time or a vibration", async () => {
       await open();
       await press("Start");
