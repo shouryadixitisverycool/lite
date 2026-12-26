@@ -11,6 +11,11 @@
 
   <uses-permission android:name="android.permission.VIBRATE" />
 
+  <!-- "Quiet other apps". Puts lite in Android's list of apps the user can allow to use Do Not Disturb. -->
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+  <!-- To end the quiet if the phone restarts in the middle of it. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
   <application>
     <receiver
         android:name=".RestAlarmReceiver"
@@ -21,5 +26,12 @@
     <receiver
         android:name=".RestActionReceiver"
         android:exported="false" />
+    <receiver
+        android:name=".QuietCheckReceiver"
+        android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

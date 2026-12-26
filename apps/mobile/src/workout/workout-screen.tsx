@@ -170,7 +170,7 @@ import { revealSet, useRevealAdded } from "./use-reveal-added";
 import { openFocus } from "./zen-logic";
 import { ZenScreen } from "./zen-screen";
 import { ZenSheet } from "./zen-sheet";
-import { setZen, useZen, useZenOn } from "./zen-store";
+import { setZen, useQuietIsNew, useZen, useZenOn } from "./zen-store";
 
 const now = () => new Date().toISOString();
 
@@ -366,6 +366,7 @@ export function WorkoutScreen({
   useMinuteTick();
   const zen = useZenOn(view.id, view.entries);
   const zenStarted = useZen().started;
+  const quietIsNew = useQuietIsNew();
   const [zenSheet, setZenSheet] = useState(false);
 
   useEffect(() => {
@@ -578,7 +579,7 @@ export function WorkoutScreen({
     if (!(await savePad())) return;
     drafts.flush();
     lastingDrafts.flush();
-    if (zenStarted) setZen({ picked: { workoutId, on: true } });
+    if (zenStarted && !quietIsNew) setZen({ picked: { workoutId, on: true } });
     else setZenSheet(true);
   };
 
@@ -1211,6 +1212,13 @@ export function WorkoutScreen({
           onLeave={() => setZen({ picked: { workoutId, on: false } })}
         />
         {finishSheet}
+        {/* This workout opened in Zen, without a tap on the button. Closing it counts, or it would come back each time. */}
+        {quietIsNew && (
+          <ZenSheet
+            workoutId={workoutId}
+            onClose={() => setZen({ started: true, quietSeen: true })}
+          />
+        )}
       </>
     );
   }
