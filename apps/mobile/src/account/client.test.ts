@@ -1,7 +1,6 @@
 import { PROTOCOL_VERSION } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
-  createServerInvite,
   getPushSettings,
   listDevices,
   revokeDevice,
@@ -578,87 +577,6 @@ describe("revokeDevice", () => {
       kind: "not_found",
       message: "That device wasn't found.",
     });
-  });
-});
-
-describe("createServerInvite", () => {
-  it("posts to /v1/server-invites and returns code and expiresAt on 201", async () => {
-    const server = fakeServer({
-      "/v1/server-invites": {
-        status: 201,
-        body: {
-          code: "WXYZ-1234",
-          url: "https://lite.example.test/join/WXYZ-1234",
-          expiresAt: "2026-12-28T00:00:00Z",
-        },
-      },
-    });
-
-    const result = await createServerInvite({
-      ...AUTH_BASE,
-      fetch: server.fetch,
-    });
-    expect(result).toEqual({
-      ok: true,
-      code: "WXYZ-1234",
-      url: "https://lite.example.test/join/WXYZ-1234",
-      expiresAt: "2026-12-28T00:00:00Z",
-    });
-    expect(server.calls[0]).toEqual({
-      url: "https://lite.example.test/v1/server-invites",
-      method: "POST",
-      headers: {
-        Authorization: "Bearer secret-bearer-token",
-        "X-Lite-Protocol": String(PROTOCOL_VERSION),
-      },
-    });
-  });
-
-  it("maps too_many_invites, rate_limited, and invalid URLs", async () => {
-    const tooMany = fakeServer({
-      "/v1/server-invites": {
-        status: 409,
-        body: { error: "too_many_invites" },
-      },
-    });
-    expect(
-      await createServerInvite({ ...AUTH_BASE, fetch: tooMany.fetch }),
-    ).toEqual({
-      ok: false,
-      kind: "too_many_invites",
-      message:
-        "You've created too many invite codes this week. Try again later.",
-    });
-
-    const limited = fakeServer({
-      "/v1/server-invites": {
-        status: 429,
-        body: { error: "rate_limited" },
-        headers: { "retry-after": "90" },
-      },
-    });
-    expect(
-      await createServerInvite({ ...AUTH_BASE, fetch: limited.fetch }),
-    ).toEqual({
-      ok: false,
-      kind: "rate_limited",
-      message: "Too many attempts. Try again in 2 minutes.",
-    });
-
-    const badUrl = fakeServer({});
-    expect(
-      await createServerInvite({
-        serverUrl: "not-a-url",
-        token: AUTH_BASE.token,
-        fetch: badUrl.fetch,
-      }),
-    ).toEqual({
-      ok: false,
-      kind: "unreachable",
-      message:
-        "Couldn't reach the server. Check your connection and try again.",
-    });
-    expect(badUrl.calls).toHaveLength(0);
   });
 });
 

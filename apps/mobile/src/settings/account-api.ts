@@ -2,7 +2,6 @@ import type { Uuid } from "@lite/core";
 import {
   type AccountApiResult,
   type AccountDevice,
-  createServerInvite,
   getPushSettings,
   listDevices,
   type PushCategory,
@@ -18,9 +17,6 @@ import { previewAccountApi } from "./preview";
 export interface AccountApi {
   listDevices(): Promise<AccountApiResult<{ devices: AccountDevice[] }>>;
   revokeDevice(deviceId: Uuid): Promise<AccountApiResult>;
-  createServerInvite(): Promise<
-    AccountApiResult<{ code: string; expiresAt: string }>
-  >;
   getPushSettings(): Promise<AccountApiResult<{ settings: PushSettings }>>;
   setPushCategory(
     category: PushCategory,
@@ -36,7 +32,6 @@ export function accountApi(session: Session): AccountApi {
   return {
     listDevices: () => listDevices(auth),
     revokeDevice: (deviceId) => revokeDevice({ ...auth, deviceId }),
-    createServerInvite: () => createServerInvite(auth),
     getPushSettings: () => getPushSettings(auth),
     setPushCategory: (category, on) =>
       setPushCategory({ ...auth, category, on }),
