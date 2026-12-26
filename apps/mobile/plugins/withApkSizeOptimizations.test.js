@@ -68,29 +68,33 @@ describe("withApkSizeOptimizations", () => {
     expect(KEEP_XML).toContain("@string/push_*");
   });
 
-  it("copies assets/stage/body.bin into android assets directory", () => {
+  it("copies both packed meshes into Android assets without altering them", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lite-mesh-plugin-"));
     try {
       const projectRoot = path.join(tmp, "mobile");
       const platformRoot = path.join(tmp, "android");
       const srcDir = path.join(projectRoot, "assets", "stage");
       fs.mkdirSync(srcDir, { recursive: true });
-      fs.writeFileSync(path.join(srcDir, "body.bin"), Buffer.from("LBM1test"));
-
-      copyStageMeshAsset(projectRoot, platformRoot);
-
-      const copied = fs.readFileSync(
-        path.join(
-          platformRoot,
-          "app",
-          "src",
-          "main",
-          "assets",
-          "stage",
-          "body.bin",
-        ),
+      fs.writeFileSync(path.join(srcDir, "body.bin"), "LBM1test");
+      expect(() => copyStageMeshAsset(projectRoot, platformRoot)).toThrow(
+        "iron.bin",
       );
-      expect(copied.toString("utf8")).toBe("LBM1test");
+      fs.writeFileSync(path.join(srcDir, "iron.bin"), "LIM1test");
+      copyStageMeshAsset(projectRoot, platformRoot);
+      const dst = path.join(
+        platformRoot,
+        "app",
+        "src",
+        "main",
+        "assets",
+        "stage",
+      );
+      expect(fs.readFileSync(path.join(dst, "body.bin"), "utf8")).toBe(
+        "LBM1test",
+      );
+      expect(fs.readFileSync(path.join(dst, "iron.bin"), "utf8")).toBe(
+        "LIM1test",
+      );
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

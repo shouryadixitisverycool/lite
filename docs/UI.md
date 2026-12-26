@@ -118,6 +118,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
 - The bars and the plates in the tray are the ones picked in Settings under "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
 - Seven plates fit in the tray side by side, or more on a wide screen. With more than fit, the tray slides sideways with the last one cut off, so you can see there's more. Dragging a plate up picks it up.
+- Fractional plates also show their number below the plate, inside the same tap target. Dumbbells have hex heads and black bands have a lighter edge.
 - The set saves only its total, so the phone remembers which bar you picked for each exercise. Plates you load on a lighter bar without picking it, like in a warm-up, come back on that bar for that weight only, until you swap the bar. Without a picked bar, or when that one is too heavy, you get the heaviest bar that makes the weight exactly with your plates. If none does, it's the heaviest that fits.
 - Plates go on heaviest first. When your sizes make that fall short of the weight, or take two or more plates too many on a side, you get the fewest plates that make it.
 - In a running workout, a pill beside the open exercise's name says how often a set counts toward volume: "×1" in outline with a whole person, or "×2" filled in ink with a person split down the middle. ×2 is for a pair of dumbbells or a set done once per arm.
@@ -252,6 +253,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - `expo-gl` is patched (`patches/`) so closing a GL view can't freeze the app on phones that use ANGLE. Android builds it from source for that. Drop both once Expo fixes `deinitEGL`.
 - Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does.
 - People are in `src/stage`. `engine.ts` poses and draws them, `moves.ts` has the exercises, and `body/` has the mesh and skeleton behind one `index.ts`. `pnpm figure` rebuilds the mesh with Blender. A person's look comes only from their `Person` value (`people.ts`).
+- The loader and the people share [Blender equipment](../apps/mobile/scripts/iron/README.md). Simple shapes stand in while the file loads or if it fails. Swapping meshes does not move the weights.
 - When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
 - With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it.
 - It draws only while something moves. A still screen costs nothing.

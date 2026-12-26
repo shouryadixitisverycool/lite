@@ -88,20 +88,13 @@ function applyAppBuildGradle(contents) {
 }
 
 /**
- * Copies the packed 3D mesh asset into Android's assets/ directory so AGP
- * deflates it in the APK and expo/fetch reads it on demand via
- * file:///android_asset/stage/body.bin without bloating index.android.bundle.
+ * AGP deflates these assets in the APK. expo/fetch reads each on demand
+ * from file:///android_asset/stage/ without bloating index.android.bundle.
  *
  * @param {string} projectRoot
  * @param {string} platformProjectRoot
  */
 function copyStageMeshAsset(projectRoot, platformProjectRoot) {
-  const src = path.join(projectRoot, "assets", "stage", "body.bin");
-  if (!fs.existsSync(src)) {
-    throw new Error(
-      `withApkSizeOptimizations: missing 3D mesh asset at ${src}`,
-    );
-  }
   const dstDir = path.join(
     platformProjectRoot,
     "app",
@@ -111,7 +104,15 @@ function copyStageMeshAsset(projectRoot, platformProjectRoot) {
     "stage",
   );
   fs.mkdirSync(dstDir, { recursive: true });
-  fs.copyFileSync(src, path.join(dstDir, "body.bin"));
+  for (const file of ["body.bin", "iron.bin"]) {
+    const src = path.join(projectRoot, "assets", "stage", file);
+    if (!fs.existsSync(src)) {
+      throw new Error(
+        `withApkSizeOptimizations: missing 3D mesh asset at ${src}`,
+      );
+    }
+    fs.copyFileSync(src, path.join(dstDir, file));
+  }
 }
 
 function withApkSizeOptimizations(config) {

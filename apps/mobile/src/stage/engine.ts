@@ -3,6 +3,7 @@
 // moving between screens is the same bodies walking to new places. Every value
 // can be redirected halfway.
 
+import { ironPack, loadIron } from "../iron/pack";
 import { bandPath } from "./band";
 import {
   BONE,
@@ -16,7 +17,9 @@ import {
   solveRig,
 } from "./body";
 import type { Layer } from "./director";
+import type { FigureLoad } from "./figure-load";
 import { heatOn } from "./heat-color";
+import { heldWeights } from "./held";
 import {
   basis,
   clamp,
@@ -26,7 +29,6 @@ import {
   type Mat4,
   multiply,
   type Rgb,
-  transform,
   type Vec3,
   v3,
 } from "./math";
@@ -44,19 +46,7 @@ import { Renderer } from "./renderer";
 export const HEAT_SLOTS = 18;
 export type Heat = readonly number[];
 
-/** What the equipment in someone's hands weighs, as far as you can see it. */
-export interface FigureLoad {
-  /** One end of the bar, inside out, in metres. */
-  plates: readonly { r: number; t: number; color: string }[];
-  /** A bar with bends in it. */
-  ez?: boolean;
-  /** 0 to 1, how big a dumbbell or kettlebell is. */
-  heavy: number;
-  /** A kettlebell's. */
-  color: string;
-  /** The colour of the band that helps. */
-  band?: string;
-}
+export type { FigureLoad } from "./figure-load";
 
 export interface FigureSpec {
   id: string;
@@ -211,37 +201,19 @@ const REP_MS = 14;
 const heatAt = (heat: Heat | undefined, slot: number): number =>
   heat?.[slot] ?? heat?.[slot % HEAT_SLOTS] ?? 0;
 
-const LIGHT: FigureLoad = { plates: [], heavy: 0.3, color: "#6B3FA0" };
-
-/** Where the plates start on a bar, from its middle. */
-const COLLAR = 0.6;
-/** The bends of a curl bar, one half: how far out, and how high. */
-const EZ: readonly (readonly [number, number])[] = [
-  [0, -0.015],
-  [0.17, 0.04],
-  [0.3, -0.035],
-  [0.4, 0],
-];
-
-/** The way the arms point, which is where a swung weight pulls. */
-function armsPoint(rig: Rig, hand: Vec3): Vec3 {
-  const top = transform(rig.skin[BONE.chest] as Mat4, [0, 1.41, 0]);
-  return v3.norm([0, hand[1] - top[1], hand[2] - top[2]]);
-}
-
-/** Places a cylinder that starts at `o` and runs along `y`. */
-function axesAlong(y: Vec3) {
-  const x = v3.norm(v3.cross(y, Math.abs(y[1]) < 0.9 ? [0, 1, 0] : [0, 0, 1]));
-  const z = v3.cross(x, y);
-  return (o: Vec3, radius: number, length: number) =>
-    basis(v3.scale(x, radius), v3.scale(y, length), v3.scale(z, radius), o);
-}
+const LIGHT: FigureLoad = {
+  plates: [],
+  heavy: 0.3,
+  color: "#6B3FA0",
+  label: "",
+};
 
 export class StageEngine implements Layer {
   private actors = new Map<string, Actor>();
   private gl: WebGL2RenderingContext | null = null;
   /** Made for the first person on stage. Many screens only have equipment. */
   private renderer: Renderer | null = null;
+  private requestedIron = false;
   /** Asks for a frame with nobody there, to take work to the GPU's thread. */
   private warming = false;
   /** Someone has been drawn with this renderer. */
@@ -291,6 +263,7 @@ export class StageEngine implements Layer {
 
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl;
+    this.requestedIron = false;
     this.renderer = null;
     this.drawn = false;
     this.pendingWarm = null;
@@ -1003,7 +976,7 @@ export class StageEngine implements Layer {
             lerp(ink[1], wall[1], 0.12),
             lerp(ink[2], wall[2], 0.12),
           ];
-    const put = (name: "cylinder" | "box" | "ball", local: Mat4, color: Rgb) =>
+    const put = (name: "cylinder" | "box", local: Mat4, color: Rgb) =>
       r.drawShape(name, multiply(new Float32Array(16), w, local), color, {
         shadowAt,
       });
@@ -1052,28 +1025,7 @@ export class StageEngine implements Layer {
         ]),
         color,
       );
-    /** A cylinder between two points. */
-    const slant = (a: Vec3, b: Vec3, radius: number, color: Rgb) => {
-      const way = v3.sub(b, a);
-      const length = Math.hypot(...way);
-      put("cylinder", axesAlong(v3.norm(way))(a, radius, length), color);
-    };
-    /** Hangs from a hand: `along` is how its handle lies, `down` where it pulls. */
-    const kettlebell = (hand: Vec3, along: Vec3, down: Vec3) => {
-      const size = 0.07 + 0.045 * load.heavy;
-      const wide = 0.055 + 0.02 * load.heavy;
-      const top = (s: number) => v3.add(hand, v3.scale(along, s * wide));
-      const c = v3.add(hand, v3.scale(down, size + 0.055));
-      slant(top(-1), top(1), 0.015, steel);
-      for (const s of [-1, 1])
-        slant(top(s), v3.add(c, v3.scale(along, s * wide)), 0.013, steel);
-      put(
-        "ball",
-        basis([size, 0, 0], [0, size, 0], [0, 0, size], c),
-        hex(load.color),
-      );
-    };
-    const { handL, handR, gripL, gripR } = rig;
+    const { handL, handR } = rig;
     const mid: Vec3 = [
       (handL[0] + handR[0]) / 2,
       (handL[1] + handR[1]) / 2,
@@ -1093,25 +1045,25 @@ export class StageEngine implements Layer {
       rod(mid, 0.014, prop === "handle" ? 0.52 : 1.05, steel);
     if (prop === "pulley")
       box([mid[0], mid[1] + 0.6, mid[2]], [0.014, 1.2, 0.014], steel);
-    if (prop === "bar" || prop === "benchBar") {
-      const out = (x: number, y = 0): Vec3 => [mid[0] + x, mid[1] + y, mid[2]];
-      let end = COLLAR;
-      for (const p of load.plates) {
-        for (const s of [-1, 1])
-          rod(out(s * (end + p.t / 2)), p.r, p.t, hex(p.color));
-        end += p.t + 0.003;
+    heldWeights(prop, rig, load, (piece, local) => {
+      // A portrait or a bodyweight lift never needs the equipment pack.
+      if (!this.requestedIron && !ironPack()) {
+        this.requestedIron = true;
+        void loadIron().then(
+          () => {
+            if (this.renderer === r && this.actors.size) this.wake();
+          },
+          (error) => console.warn("[stage] using built-in weights:", error),
+        );
       }
-      const reach = Math.max(0.78, end + 0.06);
-      if (load.ez)
-        for (const s of [-1, 1]) {
-          EZ.slice(1).forEach(([x, y], i) => {
-            const [x0, y0] = EZ[i] as readonly [number, number];
-            slant(out(s * x0, y0), out(s * x, y), 0.015, steel);
-          });
-          slant(out(s * 0.4), out(s * reach), 0.015, steel);
-        }
-      else rod(mid, 0.014, reach * 2, steel);
-    }
+      r.drawEquipment(
+        piece.kind === "handWeight" && this.room?.dark
+          ? { ...piece, dark: true }
+          : piece,
+        multiply(new Float32Array(16), w, local),
+        shadowAt,
+      );
+    });
     if (prop === "low") rod(mid, 0.016, 1.3, steel);
     if (prop === "parallel")
       for (const h of [handL, handR]) {
@@ -1144,27 +1096,31 @@ export class StageEngine implements Layer {
     if (prop === "high" || prop === "band")
       rod([0, 2.09, 0.03], 0.016, 1.3, steel);
     if (prop === "band")
-      for (const [a, b] of bandPath(rig, person.figure))
-        slant(a, b, 0.009, hex(load.band ?? "#1F8A4C"));
-    if (prop === "dumbbells" || prop === "benchDumbbells")
-      for (const [h, along] of [
-        [handL, gripL],
-        [handR, gripR],
-      ] as const) {
-        // They lie the way the hand holds them.
-        const turn = axesAlong(along);
-        const piece = (from: number, length: number, r: number, c: Rgb) =>
-          put("cylinder", turn(v3.add(h, v3.scale(along, from)), r, length), c);
-        const size = 0.045 + 0.05 * load.heavy;
-        piece(-0.09, 0.18, 0.014, steel);
-        piece(-0.06 - size * 1.4, size * 1.4, size, pad);
-        piece(0.06, size * 1.4, size, pad);
+      for (const [a, b] of bandPath(rig, person.figure)) {
+        const diff = v3.sub(b, a);
+        const along = v3.norm(diff);
+        const side = v3.norm(v3.cross(along, [0, 0, 1]));
+        const depth = v3.cross(side, along);
+        const center = v3.scale(v3.add(a, b), 0.5);
+        const black = load.band === "#1D1F21";
+        const strip = (width: number, thickness: number, color: Rgb) =>
+          put(
+            "box",
+            basis(
+              v3.scale(side, width),
+              diff,
+              v3.scale(depth, thickness),
+              center,
+            ),
+            color,
+          );
+        if (black) strip(0.043, 0.005, hex("#B6BDC7"));
+        strip(
+          black ? 0.021 : 0.03,
+          0.007,
+          black && this.room?.dark ? pad : hex(load.band ?? "#1F8A4C"),
+        );
       }
-    if (prop === "kettlebells") {
-      kettlebell(handL, gripL, [0, -1, 0]);
-      kettlebell(handR, gripR, [0, -1, 0]);
-    }
-    if (prop === "kettlebell") kettlebell(handL, gripL, armsPoint(rig, handL));
   }
 }
 

@@ -12,6 +12,7 @@ import {
   stepSpring,
 } from "./math";
 import { buildModel, type Model, modelKey } from "./models";
+import { ironPack, loadIron } from "./pack";
 import {
   type DrawItem,
   type GpuMesh,
@@ -85,6 +86,8 @@ const channels = (p: Pose): number[] => [...p.pos, ...p.rot, p.size, p.fade];
 export class Stage implements Layer {
   private nodes = new Map<string, Node>();
   private meshes = new Map<string, GpuMesh>();
+  private stale = new Set<string>();
+  private needsPack = false;
   private renderer: Pick<Renderer, "upload" | "draw"> | null = null;
   request: () => void = () => {};
   private awake = false;
@@ -109,18 +112,41 @@ export class Stage implements Layer {
 
   attach(gl: WebGL2RenderingContext): void {
     this.use(new Renderer(gl));
+    this.needsPack = true;
+    this.ensurePack();
+  }
+
+  /** A StageBox also mounts this layer for portraits and bodyweight lifts. */
+  private ensurePack() {
+    const renderer = this.renderer;
+    if (!this.needsPack || !renderer || !this.nodes.size) return;
+    this.needsPack = false;
+    if (ironPack()) return;
+    void loadIron().then(
+      () => {
+        if (this.renderer !== renderer) return;
+        // Replace provisional meshes within the usual per-frame budget. Keep
+        // drawing each old mesh up to the frame its replacement is ready.
+        this.stale = new Set(this.meshes.keys());
+        this.wake();
+      },
+      (error) => console.warn("[iron] using built-in equipment:", error),
+    );
   }
 
   /** Split out so tests can hand in a renderer that draws nothing. */
   use(renderer: Pick<Renderer, "upload" | "draw">): void {
     this.renderer = renderer;
+    this.needsPack = false;
     this.meshes.clear();
+    this.stale.clear();
     this.wake();
   }
 
   detach(): void {
     this.renderer = null;
     this.meshes.clear();
+    this.stale.clear();
   }
 
   resize(width: number, height: number): void {
@@ -178,6 +204,7 @@ export class Stage implements Layer {
       this.aim(node);
     }
     if (this.still) for (const n of this.nodes.values()) this.land(n);
+    this.ensurePack();
     this.wake();
   }
 
@@ -312,7 +339,9 @@ export class Stage implements Layer {
       const { spec } = n;
       const { track } = spec;
       const d = track ? Math.abs(track.index - track.slider.x) : 0;
-      if (d >= nearest || this.meshes.has(modelKey(spec.model))) continue;
+      if (d >= nearest) continue;
+      const key = modelKey(spec.model);
+      if (this.meshes.has(key) && !this.stale.has(key)) continue;
       if (inView && !this.poseOf(n)) continue;
       best = spec.model;
       nearest = d;
@@ -325,7 +354,11 @@ export class Stage implements Layer {
 
   private build(model: Model): GpuMesh | null {
     const mesh = this.renderer?.upload(buildModel(model)) ?? null;
-    if (mesh) this.meshes.set(modelKey(model), mesh);
+    if (mesh) {
+      const key = modelKey(model);
+      if (this.stale.delete(key)) this.meshes.get(key)?.free();
+      this.meshes.set(key, mesh);
+    }
     return mesh;
   }
 
@@ -434,6 +467,7 @@ export class Stage implements Layer {
       if (this.meshes.size <= Math.max(KEPT, this.nodes.size)) break;
       mesh.free();
       this.meshes.delete(key);
+      this.stale.delete(key);
     }
     // Solid things first, so what fades blends over them.
     items.sort((a, b) => b.fade - a.fade);
