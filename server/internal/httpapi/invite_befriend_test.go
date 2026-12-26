@@ -123,7 +123,7 @@ func TestInviteRejectsBadChoice(t *testing.T) {
 func TestInviteEmptyChunkedBody(t *testing.T) {
 	e := newSyncEnv(t)
 	_, _, tok := e.registerUser("sam")
-	req := httptest.NewRequest("POST", "/v1/server-invites", io.NopCloser(strings.NewReader("")))
+	req := httptest.NewRequest(http.MethodPost, "/v1/server-invites", io.NopCloser(strings.NewReader("")))
 	if req.ContentLength != -1 {
 		t.Fatalf("ContentLength = %d, want -1", req.ContentLength)
 	}
