@@ -6058,6 +6058,13 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Set 2, 90 × 5, new best" }),
     ).toBeTruthy();
     expect(haptics.notificationAsync).toHaveBeenCalledWith("Success");
+    // It lies over the list and not over the header, so Finish stays free.
+    let card = screen.getByText("3 new PRs");
+    while (card.props.accessibilityRole !== "alert" && card.parent)
+      card = card.parent;
+    const around = within(card.parent as typeof card);
+    expect(around.getByText(BENCH_NAME)).toBeTruthy();
+    expect(around.queryByRole("button", { name: "Finish" })).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));
     expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();

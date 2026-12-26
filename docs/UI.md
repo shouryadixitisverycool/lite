@@ -301,6 +301,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is the best moment of the session.
 
 - A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
+- The card opens right under the header, over the top of the list, so it never covers Finish.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
 

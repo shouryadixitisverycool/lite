@@ -1480,6 +1480,15 @@ export function WorkoutScreen({
             </View>
           )}
         </ScrollView>
+        {/* Over the list and not the header, so it never covers Finish. */}
+        {pr && prStillDone(pr, view) && (
+          <PrBanner
+            key={pr.seq}
+            title={prBannerTitle(pr.kinds)}
+            subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
+            onDismiss={() => setPr(null)}
+          />
+        )}
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
         <ScreenNavigationBar color={c.surface} />
@@ -1585,16 +1594,6 @@ export function WorkoutScreen({
           />
         </View>
       </View>
-      {pr && prStillDone(pr, view) && (
-        <View style={[styles.bannerSpot, { top: insets.top }]}>
-          <PrBanner
-            key={pr.seq}
-            title={prBannerTitle(pr.kinds)}
-            subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
-            onDismiss={() => setPr(null)}
-          />
-        </View>
-      )}
 
       {finishSheet}
       {stillGoing}
@@ -3422,7 +3421,6 @@ const useStyles = themedStyles((c, dark) => ({
   list: { paddingBottom: 8 },
   notes: { paddingHorizontal: 16, paddingBottom: 8 },
   empty: { gap: 6, paddingHorizontal: 16, paddingVertical: 24 },
-  bannerSpot: { position: "absolute", left: 0, right: 0 },
   closed: {
     flexDirection: "row",
     alignItems: "center",
