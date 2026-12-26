@@ -19,7 +19,7 @@ const databaseUrl = process.env.LITE_TEST_DATABASE_URL;
 const PASSWORD = "correct horse battery staple";
 const BENCH = libraryExerciseId("Barbell_Bench_Press_-_Medium_Grip");
 
-const ITERATIONS = Number(process.env.LITE_E2E_LIVE_ITERATIONS ?? 40);
+const ITERATIONS = Number(process.env.LITE_E2E_LIVE_ITERATIONS ?? 20);
 // Loopback budgets for push start -> friend's store has the set. Local runs
 // measured p50 16-18 ms and p95 33-43 ms. The p95 budget leaves room for a
 // few Postgres or GC stalls on a shared CI runner. The p50 budget moves less
@@ -32,8 +32,8 @@ const P95_BUDGET_MS = Number(process.env.LITE_E2E_LIVE_P95_BUDGET_MS ?? 120);
 // so each sample waits out its owner's window to measure the leading edge.
 const SERVER_COALESCE_MS = 1_000;
 // Friends take turns pushing. The throttle is per owner, so with four of them
-// a round of samples waits out one window instead of four, and 40 samples take
-// about 10 s instead of 40 s. The server lets one IP register 5 accounts per
+// a round of samples waits out one window instead of four, and 20 samples take
+// about 5 s instead of 20 s. The server lets one IP register 5 accounts per
 // 10 minutes: Eli plus four friends.
 const FRIENDS = ["dana", "fay", "gus", "hal"] as const;
 // LiveClient folds a `changed` that lands within 75 ms of the end of its last

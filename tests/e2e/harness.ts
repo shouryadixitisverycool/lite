@@ -219,8 +219,8 @@ export async function startStack(
     let bin = options.serverBin
       ? resolve(options.serverBin)
       : await buildServer(workDir);
-    const port = await freePort();
-    const baseUrl = `http://127.0.0.1:${port}`;
+    let port = await freePort();
+    let baseUrl = `http://127.0.0.1:${port}`;
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       LITE_HTTP_ADDR: `127.0.0.1:${port}`,
@@ -254,6 +254,7 @@ export async function startStack(
     const launch = async (): Promise<void> => {
       const proc = spawn(bin, [], { env, stdio: ["ignore", "pipe", "pipe"] });
       let spawnErr: Error | null = null;
+      let stderrTail = "";
       // Without a listener, a bad binary path crashes Node and skips stop().
       proc.on("error", (err) => {
         spawnErr = err;
@@ -261,9 +262,42 @@ export async function startStack(
       child = proc;
       proc.stdout?.pipe(sink, { end: false });
       proc.stderr?.pipe(sink, { end: false });
-      await waitForReady(baseUrl, proc, () => spawnErr, 30_000);
+      proc.stderr?.on("data", (chunk: Buffer) => {
+        if (stderrTail.length < 4096) stderrTail += chunk.toString("utf8");
+      });
+      try {
+        await waitForReady(baseUrl, proc, () => spawnErr, 30_000);
+      } catch (err) {
+        if (stderrTail.includes("address already in use")) {
+          const bindErr = new Error(
+            `address already in use on 127.0.0.1:${port}`,
+          );
+          bindErr.name = "AddrInUseError";
+          throw bindErr;
+        }
+        throw err;
+      }
     };
-    await launch();
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        await launch();
+        break;
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.name === "AddrInUseError" &&
+          attempt < 5
+        ) {
+          if (child) await killChild(child, "SIGTERM");
+          child = null;
+          port = await freePort();
+          baseUrl = `http://127.0.0.1:${port}`;
+          env.LITE_HTTP_ADDR = `127.0.0.1:${port}`;
+          continue;
+        }
+        throw err;
+      }
+    }
 
     const conn = new pg.Client({ connectionString: databaseUrl });
     await conn.connect();

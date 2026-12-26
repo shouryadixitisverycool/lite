@@ -448,7 +448,6 @@ describe("who sees reactions, comments and private workouts", {
   });
 
   test("the default hides new workouts from their first moment, on every phone, and stays Ben's", async () => {
-    await new Promise((r) => setTimeout(r, QUIET_MS));
     await syncAll(ana, cal);
     const cursors = [ana, cal].map((d) => d.store.getMetadata().cursor);
     const mark = wire.mark();
@@ -492,7 +491,6 @@ describe("who sees reactions, comments and private workouts", {
     assert.deepEqual(benNew.store.getOutbox(), []);
     assert.equal(benNew.store.getWorkout(early)?.private, true);
 
-    await new Promise((r) => setTimeout(r, QUIET_MS));
     await syncAll(ana, cal);
     assert.deepEqual(
       [ana, cal].map((d) => d.store.getMetadata().cursor),
@@ -518,7 +516,6 @@ describe("who sees reactions, comments and private workouts", {
   });
 
   test("a lasting note on an exercise reaches Ben's phones and nobody else", async () => {
-    await new Promise((r) => setTimeout(r, QUIET_MS));
     await syncAll(ana, cal);
     const cursors = [ana, cal].map((d) => d.store.getMetadata().cursor);
     const mark = wire.mark();
@@ -535,7 +532,6 @@ describe("who sees reactions, comments and private workouts", {
     await benNew.sync();
     assert.equal(await noteOn(benNew), "Rack at nine");
 
-    await new Promise((r) => setTimeout(r, QUIET_MS));
     await syncAll(ana, cal);
     assert.deepEqual(
       [ana, cal].map((d) => d.store.getMetadata().cursor),

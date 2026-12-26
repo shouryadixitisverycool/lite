@@ -78,8 +78,9 @@ jobs:
       - name: Test
         run: pnpm -r --parallel --if-present test
 
-  # Each shard runs a quarter of workout-ui's tests plus its share of the other
-  # files. apps/mobile/jest/shard.cjs decides which.
+  # Each shard runs a quarter of the three largest UI suites (workout-ui,
+  # routines-ui, friends-ui) plus its share of the other files.
+  # apps/mobile/jest/shard.cjs decides which.
   render:
     name: render tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest

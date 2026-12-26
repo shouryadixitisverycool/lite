@@ -1,9 +1,13 @@
 // How `jest --shard=i/n` divides the render tests.
 //
-// Jest shards whole files, and workout-ui takes about half of the full run by
-// itself. Files listed here run in every shard, each shard taking every nth
-// test. The rest are handed out whole, largest first.
-const SPLIT_BY_TEST = ["src/workout/workout-ui.render.test.tsx"];
+// Jest shards whole files, and the three largest UI suites dominate the run.
+// Files listed here run in every shard, each shard taking every nth test.
+// The rest are handed out whole, largest first.
+const SPLIT_BY_TEST = [
+  "src/workout/workout-ui.render.test.tsx",
+  "src/routines/routines-ui.render.test.tsx",
+  "src/friends/friends-ui.render.test.tsx",
+];
 
 const isSplit = (file) =>
   SPLIT_BY_TEST.some((split) =>
