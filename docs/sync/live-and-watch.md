@@ -33,7 +33,7 @@ Something of `owner`'s changed, and you can see it. `owner` is yourself (a chang
 - a push from `owner` commits. Sent to `owner`'s own sockets, except the socket of the device that pushed (matched by `deviceId`). `owner`'s friends get it only if the push changed something friends can see, or `owner`'s display name.
 - someone reacts to or comments on `owner`'s workout, or takes that back. Sent to `owner`'s sockets, and to `owner`'s friends if the workout is visible to them. `owner` is the workout's owner, and the message never says who wrote it.
 - an unfriending removes reactions or comments from `owner`'s visible workouts. Sent to `owner`'s remaining friends.
-- an invite is accepted, someone registers with your server invite code (see [registering with a server invite](push-pull.md#registering-with-a-server-invite)), or a friendship ends. Sent to both users.
+- an invite is accepted, someone becomes your friend by registering with your server invite code (see [registering with a server invite](push-pull.md#registering-with-a-server-invite)), or a friendship ends. Sent to both users.
 
 A friend who edits a routine or trains in a [private workout](social.md#private-workouts) doesn't wake you, because the message alone would tell you they did something. The push already knows whether it moved `friend_rev`, so this costs no query. All of an owner's friends see the same things, so there is nothing to check per recipient.
 
