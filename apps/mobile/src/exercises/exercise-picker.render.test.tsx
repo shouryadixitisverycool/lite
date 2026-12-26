@@ -17,6 +17,7 @@ import {
   PROTOCOL_VERSION,
   type PullCustomExercise,
   type PullResponse,
+  type PullRoutine,
   type PullWorkout,
   type PushRequest,
   type PushResponse,
@@ -142,6 +143,7 @@ function installFakeServer() {
   const state = {
     customExercises: [] as PullCustomExercise[],
     workouts: [] as PullWorkout[],
+    routines: [] as PullRoutine[],
   };
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
@@ -173,6 +175,11 @@ function installFakeServer() {
                   sets.find((x) => x.id === op.id) ?? {},
                   op.fields,
                 );
+          if (op.entity === "routine" && "fields" in op)
+            Object.assign(
+              state.routines.find((x) => x.id === op.id) ?? {},
+              op.fields,
+            );
           if (op.entity !== "customExercise" || !("fields" in op)) continue;
           state.customExercises = state.customExercises.map((row) =>
             row.id === op.id
@@ -200,7 +207,7 @@ function installFakeServer() {
           profile: null,
           workouts: state.workouts,
           customExercises: state.customExercises,
-          routines: [],
+          routines: state.routines,
           routineFolders: [],
           bodyWeights: [],
           people: [],
@@ -912,10 +919,129 @@ describe("exercise picker and custom exercises", () => {
       expect(weights()).toEqual([30_000, 20_000]);
     });
 
+    const routine = (n: number, name: string, kg: number[]): PullRoutine => ({
+      id: `0193c8a1-0000-7000-8000-0000000004${String(n).padStart(2, "0")}`,
+      ownerId: USER_ID,
+      updatedAt: at(1),
+      name,
+      folderId: null,
+      position: n,
+      notes: null,
+      exercises: [
+        {
+          exerciseId: BAND_ID,
+          supersetGroup: null,
+          restSeconds: null,
+          notes: null,
+          sets: kg.map((w) => ({
+            type: "normal",
+            weightG: w * 1000,
+            reps: 8,
+            durationS: null,
+            distanceM: null,
+          })),
+        },
+      ],
+      weekdays: [],
+      rightSides: [],
+    });
+    const planned = () =>
+      mockSqliteDb
+        ?.prepare("SELECT exercises_json FROM routines ORDER BY id")
+        .all()
+        .map((r) =>
+          (
+            JSON.parse(String(r.exercises_json)) as PullRoutine["exercises"]
+          ).flatMap((e) => e.sets.map((s) => s.weightG)),
+        );
+    /** The headers and rows of the screen, top to bottom. */
+    const listed = () =>
+      screen
+        .getAllByText(/^Planned in|days ago$|^Yesterday$|^\d+ kg × 8$/)
+        .map((x) => x.props.children);
+
+    it("lists planned sets first, and changes and undoes both kinds", async () => {
+      net.state.routines = [
+        routine(1, "Pull", [20, 25]),
+        routine(2, "Upper", [20]),
+      ];
+      const router = await openExercise(30, 20);
+      await fireEvent.press(await findButton("Check"));
+      await waitFor(() =>
+        expect(router.getPathname()).toBe("/exercises/old-help"),
+      );
+      await screen.findByRole("checkbox", { name: OF_30 });
+      expect(listed()).toEqual([
+        "Planned in Pull",
+        "20 kg × 8",
+        "25 kg × 8",
+        "Planned in Upper",
+        "20 kg × 8",
+        "Yesterday",
+        "30 kg × 8",
+        "2 days ago",
+        "20 kg × 8",
+      ]);
+      const plannedBoxes = screen.getAllByRole("checkbox", {
+        name: `Planned, ${OF_20}`,
+      });
+      expect(plannedBoxes).toHaveLength(2);
+      for (const x of screen.getAllByRole("checkbox"))
+        expect(x.props.accessibilityState.checked).toBe(false);
+
+      await fireEvent.press(button("Tick all sets"));
+      button("Change 5 sets to help");
+      await fireEvent.press(button("Untick all sets"));
+      expect(screen.queryByRole("button", { name: /^Change/ })).toBeNull();
+
+      const [first] = screen.getAllByRole("checkbox", {
+        name: `Planned, ${OF_20}`,
+      });
+      if (!first) throw new Error("expected a planned set");
+      await fireEvent.press(first);
+      await fireEvent.press(box(OF_20));
+      await fireEvent.press(button("Change 2 sets to help"));
+      await screen.findByText("2 sets changed");
+      expect(planned()).toEqual([[-20_000, 25_000], [20_000]]);
+      expect(weights()).toEqual([30_000, -20_000]);
+      await act(() => jest.advanceTimersByTimeAsync(3_000));
+      expect(net.pushed).toContainEqual(
+        expect.objectContaining({
+          entity: "routine",
+          id: net.state.routines[0]?.id,
+          fields: { exercises: routine(1, "Pull", [-20, 25]).exercises },
+        }),
+      );
+
+      await fireEvent.press(button("Undo"));
+      await screen.findByRole("checkbox", { name: OF_20 });
+      expect(planned()).toEqual([[20_000, 25_000], [20_000]]);
+      expect(weights()).toEqual([30_000, 20_000]);
+    });
+
+    it("offers a check when only a routine has added weight", async () => {
+      net.state.routines = [routine(1, "Pull", [20])];
+      await openExercise();
+      await fireEvent.press(await findButton("Don't ask again"));
+      await fireEvent.press(await findButton("Check sets for help"));
+      await fireEvent.press(
+        await screen.findByRole("checkbox", { name: `Planned, ${OF_20}` }),
+      );
+      await fireEvent.press(button("Change 1 set to help"));
+      await screen.findByText("1 set changed");
+      expect(planned()).toEqual([[-20_000]]);
+      await act(() => expoRouter.back());
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Check sets for help" }),
+        ).toBeNull(),
+      );
+    });
+
     it("asks no more once you close it, and keeps a way back", async () => {
       const router = await openExercise(20);
       await fireEvent.press(await findButton("Don't ask again"));
-      const back = await findButton("Check old sets for help");
+      const back = await findButton("Check sets for help");
       expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
       expect(weights()).toEqual([20_000]);
       await fireEvent.press(back);
@@ -923,7 +1049,7 @@ describe("exercise picker and custom exercises", () => {
         expect(router.getPathname()).toBe("/exercises/old-help"),
       );
       await act(() => expoRouter.back());
-      await findButton("Check old sets for help");
+      await findButton("Check sets for help");
       expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
     });
 
