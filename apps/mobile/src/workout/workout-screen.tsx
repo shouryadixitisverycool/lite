@@ -2886,8 +2886,9 @@ function Deck(props: {
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const stageG = useLiveWeight(partKey(part));
-  const weightG = stageG ?? live ?? storedG;
+  const key = partKey(part);
+  const liveG = useLiveWeight(key);
+  const weightG = liveG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const done = set.completedAt !== null;
@@ -2940,7 +2941,10 @@ function Deck(props: {
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
     onPadPhase: props.onPadPhase,
-    ...(help && { onDrop: help.reset }),
+    onDrop: () => {
+      endLiveWeight(key, 0, false);
+      help?.reset();
+    },
   });
 
   async function setWeight(grams: number) {
@@ -2956,18 +2960,17 @@ function Deck(props: {
   const setReps = (n: number) =>
     write((tx) => app.actions.setReps(tx, set.id, n, part.side));
 
+  const draftGrams = (text: string) =>
+    asStored(unitToGrams(Number(text), unit));
   const typed = (text: string) =>
-    typedWeight(
-      asStored(unitToGrams(Number(text), unit)),
-      storedG,
-      hint?.weightG ?? null,
-      unit,
-    );
+    typedWeight(draftGrams(text), storedG, hint?.weightG ?? null, unit);
 
   async function saveDraft(text: string) {
     if (field === "reps") return setReps(Number(text));
     const next = typed(text);
-    return next ? setWeight(next.grams) : true;
+    const saved = next ? await setWeight(next.grams) : true;
+    endLiveWeight(key, draftGrams(text), saved);
+    return saved;
   }
 
   const shown = (f: Field, value: number | null) =>
@@ -2978,6 +2981,22 @@ function Deck(props: {
         : String(value);
 
   const typing = pad !== null && !pad.fresh && field === "weight";
+  // An empty pad reads 0. A number that can't be saved leaves the picture on the saved weight.
+  const typedG =
+    typing && (draftValid || pad.draft === "") ? draftGrams(pad.draft) : null;
+  const lastTyped = useRef<number | null>(null);
+  useEffect(() => {
+    if (!typing) return;
+    lastTyped.current = typedG;
+    showLiveWeight(key, typedG);
+  }, [typing, typedG, key]);
+  useEffect(
+    () => () => {
+      if (lastTyped.current !== null)
+        endLiveWeight(key, lastTyped.current, true);
+    },
+    [key],
+  );
   const helps =
     help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;
   const spokenWeight =

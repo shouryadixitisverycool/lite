@@ -22,7 +22,7 @@ jest.mock("expo-sqlite/kv-store", () => ({
 
 const BOX = { width: 360, height: 300 };
 
-function Shelf(p: Pick<LoaderProps, "ownGrams" | "onLive">) {
+function Shelf(p: Partial<LoaderProps>) {
   const origin = useRef({ x: 0, y: 0 });
   const { nodes, controls } = useLoader({
     exerciseId: "curl",
@@ -32,9 +32,11 @@ function Shelf(p: Pick<LoaderProps, "ownGrams" | "onLive">) {
     unit: "kg",
     grams: 20_000,
     lastGrams: null,
+    ownGrams: [],
     racked: false,
     box: BOX,
     origin,
+    onLive: () => {},
     onWeight: async () => true,
     ...p,
   });
@@ -87,6 +89,25 @@ describe("loading a weight", () => {
     await act(async () => area().onResponderRelease(touch(330)));
     expect(onLive.mock.lastCall).toEqual([picked]);
     expect(area().accessibilityValue.text).toBe(`${picked / 1000} kg`);
+  });
+
+  it("gives a weight a place on the shelf while you type it, and keeps only the last one", async () => {
+    const set = jest.spyOn(stage, "set");
+    const has = (kg: number) =>
+      set.mock.lastCall?.[0].some((n) => n.id === `pick-dumbbell-${kg}`);
+    const text = () =>
+      screen.getByLabelText("Weight").props.accessibilityValue.text;
+    const view = await render(<Shelf />);
+    await view.rerender(<Shelf grams={1_300} typing />);
+    expect(text()).toBe("1.3 kg");
+    expect(has(1.3)).toBe(true);
+    await view.rerender(<Shelf grams={13_300} typing />);
+    expect(text()).toBe("13.3 kg");
+    expect([has(1.3), has(13.3)]).toEqual([false, true]);
+    await view.rerender(<Shelf grams={13_300} />);
+    await view.rerender(<Shelf grams={14_000} />);
+    expect([has(1.3), has(13.3)]).toEqual([false, true]);
+    set.mockRestore();
   });
 });
 

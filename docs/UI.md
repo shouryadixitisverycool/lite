@@ -146,7 +146,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
 - Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
-- While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
+- While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-weight.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What your plates can't make is kept until you change the load. Changing your bars or plates never changes a weight either.
 

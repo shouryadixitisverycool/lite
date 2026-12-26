@@ -3139,6 +3139,52 @@ describe("active workout", () => {
     await act(async () => forgetGlFailure());
   });
 
+  it("draws the weight you're typing on the 3D, and the saved one again when you drop it", async () => {
+    const set = jest.spyOn(stage, "set");
+    /** The plates on both ends of the bar. */
+    const drawn = () => {
+      const nodes = set.mock.lastCall?.[0] ?? [];
+      return nodes.filter((n) => n.id.startsWith("mine-")).length;
+    };
+    await open();
+    await waitFor(() => expect(drawn()).toBeGreaterThan(0));
+    const saved = drawn();
+    await press("Weight 90 kg");
+    expect(drawn()).toBe(saved);
+    for (const key of ["6", "0"]) await press(key);
+    expect(drawn()).toBeLessThan(saved);
+    expect(screen.getByRole("button", { name: "Set 2, 60 × 5" })).toBeTruthy();
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 90_000,
+    });
+    // Too heavy to save, so the picture goes back to the saved weight.
+    for (const key of ["0", "0", "0"]) await press(key);
+    expect(drawn()).toBe(saved);
+    await press(/^Weight 60000/);
+    expect(await screen.findByRole("button", { name: "Weight 90 kg" }));
+    expect(drawn()).toBe(saved);
+  });
+
+  it("draws the weight you're typing on the flat bar, also while it saves", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await open();
+    await act(async () => glFailed(new Error("no GL")));
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "0"]) await press(key);
+    expect(screen.getByLabelText("25, 15 a side")).toBeTruthy();
+    await press("Done");
+    expect(screen.getByLabelText("25, 15 a side")).toBeTruthy();
+    await waitFor(() =>
+      expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+        weight_g: 100_000,
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Weight 100 kg" }),
+    ).toBeTruthy();
+    await act(async () => forgetGlFailure());
+  });
+
   it("forgets the bars when you sign out before a plate is saved", async () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     mockKvStore.set("splashSeen", "1");
