@@ -550,38 +550,6 @@ describe("lite-server x @lite/core contract", {
     assert.equal(alicePhone.store.listSets(liveWorkoutId).length, 3);
   });
 
-  test("registering with an invite made without a friend keeps you apart", async () => {
-    const signUp = async (username: string, inviteCode: string) => {
-      const res = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
-        body: {
-          inviteCode,
-          username,
-          password: PASSWORD,
-          device: { name: `${username} phone`, platform: "android" },
-        },
-      });
-      assert.equal(res.status, 201, JSON.stringify(res.body));
-      return device(`${username}-phone`, res.body);
-    };
-    const fay = await signUp("fay", await stack.adminInvite());
-    const invite = await api<{ code: string; addFriend: boolean }>(
-      stack.baseUrl,
-      "POST",
-      "/v1/server-invites",
-      { token: fay.token as string, body: { addFriend: false } },
-    );
-    assert.equal(invite.status, 201);
-    assert.equal(invite.body.addFriend, false);
-    const gus = await signUp("gus", invite.body.code);
-    for (const d of [fay, gus]) {
-      await d.sync();
-      assert.deepEqual(
-        d.store.getMetadata().owners.map((o) => o.userId),
-        [d.userId],
-      );
-    }
-  });
-
   test("registering with a friend's server invite makes you friends", async () => {
     // New users, so the scenarios after this one keep their owner lists.
     const dana = await api<Session>(stack.baseUrl, "POST", "/v1/register", {

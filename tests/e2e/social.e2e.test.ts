@@ -51,10 +51,10 @@ describe("who sees reactions, comments and private workouts", {
   let anaComment: Uuid;
   let calComment: Uuid;
 
-  async function register(username: string): Promise<Device> {
+  async function register(username: string, code?: string): Promise<Device> {
     const res = await api<Session>(stack.baseUrl, "POST", "/v1/register", {
       body: {
-        inviteCode: await stack.adminInvite(),
+        inviteCode: code ?? (await stack.adminInvite()),
         username,
         password: PASSWORD,
         device: { name: `${username} phone`, platform: "android" },
@@ -313,6 +313,30 @@ describe("who sees reactions, comments and private workouts", {
     );
     await syncAll(ben);
     assert.deepEqual(commentTexts(ben, legs), ["ana says hi", "cal says hi"]);
+  });
+
+  // This is the fifth and last sign-up the server allows one IP in 10 minutes.
+  test("signing up with Ben's invite, made without adding a friend, shows neither the other", async () => {
+    const invite = await api<{ code: string; addFriend: boolean }>(
+      stack.baseUrl,
+      "POST",
+      "/v1/server-invites",
+      { token: ben.token as string, body: { addFriend: false } },
+    );
+    assert.equal(invite.status, 201, JSON.stringify(invite.body));
+    assert.equal(invite.body.addFriend, false);
+
+    const eve = await register("eve", invite.body.code);
+    await eve.sync();
+    const own = await logWorkout(eve, "Eve's own workout");
+    await syncAll(eve, ben);
+
+    assert.deepEqual(
+      eve.store.getMetadata().owners.map((o) => o.userId),
+      [eve.userId],
+    );
+    assertNeverReceived("eve", [legs, legsSet, "ana says hi", ben.userId]);
+    assertNeverReceived("ben", [own.workoutId, eve.userId]);
   });
 
   test("going private takes the workout off friends' phones over the live socket", async () => {

@@ -14,6 +14,7 @@ interface Call {
   method: string;
   headers: Record<string, string>;
   signal?: unknown;
+  body?: string | undefined;
 }
 
 interface Reply {
@@ -39,6 +40,7 @@ function fakeServer(replies: Record<string, Reply | Error>) {
       method?: string;
       headers?: Record<string, string>;
       signal?: unknown;
+      body?: string;
     },
   ) => {
     const path = new URL(url).pathname;
@@ -47,6 +49,7 @@ function fakeServer(replies: Record<string, Reply | Error>) {
       method: init?.method ?? "GET",
       headers: init?.headers ?? {},
       signal: init?.signal,
+      body: init?.body,
     });
     const key = `${init?.method ?? "GET"} ${path}`;
     const reply = replies[key] ?? replies[path];
@@ -480,7 +483,7 @@ describe("createServerInvite", () => {
     expect(result.ok).toBe(true);
     expect(server.calls[0]).toMatchObject({
       headers: { "Content-Type": "application/json" },
-      body: { addFriend },
+      body: JSON.stringify({ addFriend }),
     });
   });
 
