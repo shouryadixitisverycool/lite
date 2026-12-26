@@ -3185,6 +3185,80 @@ describe("active workout", () => {
     await act(async () => forgetGlFailure());
   });
 
+  it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await open();
+    await act(async () => glFailed(new Error("no GL")));
+    // The touch responder sits on the track, inside the accessible control.
+    const track = () =>
+      screen.getByRole("adjustable").children[0] as ReturnType<
+        typeof screen.getByRole
+      >;
+    const width = 350;
+    await act(async () =>
+      track().props.onLayout({ nativeEvent: { layout: { width } } }),
+    );
+    let at = 0;
+    const touch = (x: number, from: number) => {
+      at += 16;
+      return {
+        nativeEvent: { locationX: x, pageX: x, pageY: 10, touches: [{}] },
+        touchHistory: {
+          touchBank: [
+            {
+              touchActive: true,
+              startPageX: from,
+              startPageY: 10,
+              startTimeStamp: 0,
+              previousPageX: from,
+              previousPageY: 10,
+              previousTimeStamp: at - 16,
+              currentPageX: x,
+              currentPageY: 10,
+              currentTimeStamp: at,
+            },
+          ],
+          numberActiveTouches: 1,
+          indexOfSingleActiveTouch: 0,
+          mostRecentTimeStamp: at,
+        },
+      };
+    };
+    const slide = (from: number, to: number) =>
+      act(async () => {
+        track().props.onStartShouldSetResponder(touch(from, from));
+        track().props.onResponderGrant(touch(from, from));
+        if (to !== from) track().props.onResponderMove(touch(to, from));
+        track().props.onResponderRelease(touch(to, from));
+      });
+    const weight = (kg: number) =>
+      screen.getByRole("button", { name: `Weight ${kg} kg` });
+    // Five slots of 70: -5, -2.5, nothing, +2.5, +5.
+    await slide(245, 245);
+    expect(weight(92.5)).toBeTruthy();
+    await slide(315, 315);
+    expect(weight(97.5)).toBeTruthy();
+    await slide(105, 105);
+    expect(weight(95)).toBeTruthy();
+    await slide(175, 175);
+    expect(weight(95)).toBeTruthy();
+    await slide(245, 245);
+    // The tick comes before the taps settle, and still logs what you see.
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        ),
+      ).toEqual({ weight_g: 97_500, done: 1 }),
+    );
+    expect(await screen.findByText(/97.5 kg × 5/)).toBeTruthy();
+    await act(async () => forgetGlFailure());
+  });
+
   it("forgets the bars when you sign out before a plate is saved", async () => {
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     mockKvStore.set("splashSeen", "1");

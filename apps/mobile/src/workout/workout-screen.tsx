@@ -78,7 +78,7 @@ import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
-import { NumberStepper } from "@/ui/number-stepper";
+import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
@@ -2677,6 +2677,8 @@ function useDeckPad(o: {
   /** The draft puts the weight on last time's. */
   reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
+  /** Saves what was changed without the pad and hasn't settled. False if it couldn't. */
+  settle?(): Promise<boolean>;
   onPadPhase(phase: PadPhase): void;
   /** What was typed can't be saved, or didn't save, so the stored number is back. */
   onDrop?(): void;
@@ -2737,7 +2739,7 @@ function useDeckPad(o: {
     );
   };
   async function savePad() {
-    if (!typed) return saving.current ?? true;
+    if (!typed) return saving.current ?? o.settle?.() ?? true;
     if (draftValid) return confirmPad();
     cantSave();
     return false;
@@ -2890,6 +2892,8 @@ function Deck(props: {
   const weightG = liveG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
+  const stepperRef = useRef<StepperHandle>(null);
+  const stepSave = useRef<Promise<boolean> | null>(null);
   const done = set.completedAt !== null;
   /** Help shows its size, and the pill beside it says that it's help. */
   const sizeG = weightG === null || !help ? weightG : Math.abs(weightG);
@@ -2939,6 +2943,11 @@ function Deck(props: {
     reachesLastTime: (text) =>
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
+    settle: async () => {
+      stepSave.current = null;
+      stepperRef.current?.flush();
+      return stepSave.current ?? true;
+    },
     onPadPhase: props.onPadPhase,
     onDrop: () => {
       endLiveWeight(key, 0, false);
@@ -3171,6 +3180,7 @@ function Deck(props: {
           {!in3D && field === "weight" ? (
             <NumberStepper
               key={stepper}
+              ref={stepperRef}
               valueGrams={help ? Math.abs(storedG ?? 0) : (storedG ?? 0)}
               equipment={props.equipment}
               help={help?.on === true}
@@ -3182,7 +3192,9 @@ function Deck(props: {
               }
               onChange={(g) => setLive(asStored(g))}
               onOpenPad={() => press("weight")}
-              onCommit={(g) => void setWeight(asStored(g))}
+              onCommit={(g) => {
+                stepSave.current = setWeight(asStored(g));
+              }}
             />
           ) : (
             <RepStrip

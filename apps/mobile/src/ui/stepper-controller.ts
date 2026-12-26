@@ -6,6 +6,9 @@ import { repeatDelayMs, stepHaptic } from "./stepper-logic";
 
 export const MAX_GRAMS = 1_000_000; // data-model.md caps weightG at 1,000,000.
 
+/** A row of taps is one change to save, as with the plates in 3D. */
+const SETTLE_MS = 450;
+
 export type StepperHaptic = "tick" | "click" | "confirm";
 
 /** What the stepper reads at the moment it acts, so callers can pass fresh props. */
@@ -29,9 +32,13 @@ export interface StepperController {
   hold(step: number): void;
   /** The finger lifted or the gesture was taken away. Stops repeats and commits. */
   release(): void;
+  /** A tap on a slot. Commits once the taps stop, or on `flush`. */
+  tap(step: number): void;
+  /** Commits a tap that hasn't settled, now. */
+  flush(): void;
   /** One accessibility step, committed at once. */
   nudge(step: number): void;
-  /** Stops any repeat. Call on unmount. */
+  /** Stops any repeat, and commits a tap that hasn't settled. Call on unmount. */
   dispose(): void;
 }
 
@@ -49,6 +56,7 @@ export function createStepperController(opts: {
   // True from the first step of a drag until release, even while the thumb
   // rests on the middle slot, so a re-read can't replace the dragged weight.
   let dragging = false;
+  let tapped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   function set(next: number) {
@@ -101,6 +109,18 @@ export function createStepperController(opts: {
     }, repeatDelayMs(fired));
   }
 
+  function release() {
+    stop();
+    held = 0;
+    dragging = false;
+    tapped = false;
+    commit();
+  }
+
+  const flush = () => {
+    if (tapped) release();
+  };
+
   return {
     get valueGrams() {
       return value;
@@ -126,17 +146,24 @@ export function createStepperController(opts: {
         repeat(by, 0);
       }
     },
-    release() {
+    release,
+    tap(by) {
       stop();
-      held = 0;
-      dragging = false;
-      commit();
+      // Holds off a re-read, like a drag.
+      dragging = true;
+      tapped = true;
+      step(by);
+      timer = setTimeout(release, SETTLE_MS);
     },
+    flush,
     nudge(by) {
       step(by);
       commit();
     },
-    dispose: stop,
+    dispose() {
+      flush();
+      stop();
+    },
   };
 }
 
