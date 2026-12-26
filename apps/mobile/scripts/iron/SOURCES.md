@@ -9,5 +9,5 @@ SHA-256 for the build with Ubuntu's arm64 Blender 4.0.2:
 
 | Source | SHA-256 |
 | --- | --- |
-| `build.py`, all Blender parts and numerals | `6ff5c97f0ee85f94acff1d53ac055f204043b3c1ecd537c67749dcd5a3f7b8fd` |
-| `../../assets/stage/iron.bin`, generated output | `a6d4256fda6fbc1dd87a426bd30c5fab9b9a361dc5078baf579459e37530ed09` |
+| `build.py`, all Blender parts and numerals | `0c9fb9a824d84e0c8ae3237faa297689c9c58784bf1edd7a3e95d3fe98c050db` |
+| `../../assets/stage/iron.bin`, generated output | `479e6c269a185c9f9a71998e965225a538156287f4f5567975143174afc8bd06` |

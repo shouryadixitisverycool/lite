@@ -23,8 +23,8 @@ retry, placement at three phone widths, and grasps on both skeletons.
 
 ## Cost
 
-The old equipment used no mesh asset. `iron.bin` is 205,346 bytes raw and
-96,454 bytes with Python 3.12 gzip at level 9. CI measures the actual APK.
+The old equipment used no mesh asset. `iron.bin` is 201,426 bytes raw and
+95,688 bytes with Python 3.12 gzip at level 9. CI measures the actual APK.
 
 | Piece | Procedural triangles | New triangles |
 | --- | ---: | ---: |

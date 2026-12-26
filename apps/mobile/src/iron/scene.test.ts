@@ -67,21 +67,31 @@ const barLoad = (rig: Rig, total: number): Loaded => {
 const loadedNodes = (
   rig: Rig,
   total: number,
-  { racked = false, at = box }: { racked?: boolean; at?: LoaderBox } = {},
+  {
+    racked = false,
+    at = box,
+    unit = "kg",
+    tray = new Slider(0),
+  }: {
+    racked?: boolean;
+    at?: LoaderBox;
+    unit?: "kg" | "lb";
+    tray?: Slider;
+  } = {},
 ) => {
   const loaded = barLoad(rig, total);
-  const layout = place(rig, at, loaded, "kg", racked);
+  const layout = place(rig, at, loaded, unit, racked);
   const nodes = buildNodes({
     rig,
     box: at,
     loaded,
-    unit: "kg",
+    unit,
     total: barTotal(loaded.load, rig.kind === "bar" ? 2 : 1),
     flying: null,
     layout,
     racked,
     dark: false,
-    tray: new Slider(0),
+    tray,
     onSeat: () => {},
   });
   return { nodes, loaded, layout };
@@ -323,19 +333,44 @@ describe("the tray", () => {
       }
   });
 
-  it("keeps custom fractional plates in size order above the caption", () => {
-    const rig: Rig = { kind: "bar", bars: [20], plates: [25, 12.75, 10, 1.25] };
-    const { nodes } = loadedNodes(rig, 20);
-    const radii = nodes.flatMap((n) => {
-      if (!n.id.startsWith("tray") || n.model.kind !== "plate") return [];
-      const r = n.model.spec.r * (n.size ?? 0);
-      if (!Number.isInteger(n.model.spec.value))
-        expect(n.pos[1] + r).toBeLessThan(box.height - 19);
-      return [r];
-    });
-    expect(radii).toHaveLength(4);
-    expect(radii).toEqual([...radii].sort((a, b) => b - a));
-  });
+  it.each(["kg", "lb"] as const)(
+    "keeps the %s tray level and clear of captions as it slides",
+    (unit) => {
+      const plates = [25, 20, 15, 12.75, 10, 7.5, 5, 2.5, 1.25, 0.5];
+      const rig: Rig = { kind: "bar", bars: [20], plates };
+      for (const at of [...BOXES, { width: 800, height: 236 }]) {
+        const tray = new Slider(0);
+        const { nodes } = loadedNodes(rig, 20, { at, unit, tray });
+        const stage = new Stage();
+        stage.set(nodes, false);
+        const y = stage.pose("tray-25")?.pos[1];
+        const radii = new Map<number, number>();
+        const { slides, step } = trayFit(plates.length, at);
+        for (const offset of slides
+          ? [0, plates.length - (at.width - 32) / step]
+          : [0]) {
+          tray.drag(offset, plates.length);
+          for (const node of nodes) {
+            if (!node.id.startsWith("tray-") || node.model.kind !== "plate")
+              continue;
+            const pose = stage.pose(node.id);
+            if (!pose) continue;
+            expect(pose.pos[1]).toBe(y);
+            const { value, r } = node.model.spec;
+            radii.set(value, r * pose.size);
+            const { y0, y1 } = area(node, pose, at);
+            expect(y0).toBeGreaterThan(at.height - TRAY);
+            if (!Number.isInteger(value))
+              expect(y1).toBeLessThan(at.height - 19);
+          }
+        }
+        expect(radii.size).toBe(plates.length);
+        expect([...radii.values()]).toEqual(
+          [...radii.values()].sort((a, b) => b - a),
+        );
+      }
+    },
+  );
 
   it("slides when there are more than a finger can tell apart", () => {
     for (const at of BOXES) {

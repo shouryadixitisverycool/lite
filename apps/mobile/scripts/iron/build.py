@@ -32,6 +32,7 @@ class Part:
     def __init__(self, name):
         self.name = name
         self.bm = bmesh.new()
+        self.vertex_slots = {}
 
     def loft(self, sections, finishes, sharp=()):
         """Bridge section loops. A sharp ring splits the shading at a shoulder."""
@@ -51,6 +52,7 @@ class Part:
             ring = loops[i]
             for j, v in enumerate(ring):
                 self.bm.edges.get((ring[j - 1], v)).smooth = False
+        return loops
 
     def turn(self, profile, n=24, *, axis=identity, at=(0, 0, 0), sharp=(),
              outline=None, squash=None):
@@ -111,8 +113,9 @@ class Part:
             for i in tri.loops:
                 loop = mesh.loops[i]
                 p = mesh.vertices[loop.vertex_index].co
+                slot = self.vertex_slots.get(loop.vertex_index, tri.material_index)
                 vertex = struct.pack("<3h3bB", *(round(x * 8192) for x in p),
-                                     *(round(x * 127) for x in loop.normal), tri.material_index)
+                                     *(round(x * 127) for x in loop.normal), slot)
                 indices.append(vertices.setdefault(vertex, len(vertices)))
         name = self.name.encode("ascii")
         return (struct.pack("<BHH", len(name), len(vertices), len(indices)) + name
@@ -326,16 +329,19 @@ def loop_band(name, half_width):
         width = side*cos(twist) + normal*sin(twist)
         depth = normal*cos(twist) - side*sin(twist)
         loops.append([center + width*(w*half_width) + depth*d for w, d in
-                      [(-1, -.019), (-.8, -.019), (.8, -.019), (1, -.019),
-                       (1, .019), (.8, .019), (-.8, .019), (-1, .019)]])
-    band.loft(loops, [paint]*48)
+                      [(-1, -.019), (-.38, -.019), (.38, -.019), (1, -.019),
+                       (1, .019), (.38, .019), (-.38, .019), (-1, .019)]])
+    rings = band.loft(loops, [paint]*48)
+    # Fade the edge into the rubber across the face. A separate narrow stripe
+    # drops below a pixel on the shelf and turns into dots.
+    band.bm.verts.index_update()
+    for ring in rings:
+        for i in (0, 3, 4, 7):
+            band.vertex_slots[ring[i].index] = well
     band.bm.normal_update()
-    for i, face in enumerate(band.bm.faces):
-        if i % 8 not in (1, 5):
-            face.material_index = well
-        for e in face.edges:
-            if e.calc_face_angle(0) > .8:
-                e.smooth = False
+    for e in band.bm.edges:
+        if e.calc_face_angle(0) > .8:
+            e.smooth = False
     # Keep both widths in the same corner order, independent of quad length.
     bmesh.ops.triangulate(band.bm, faces=list(band.bm.faces), quad_method="FIXED")
     return band

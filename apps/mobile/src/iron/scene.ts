@@ -215,12 +215,19 @@ export function buildNodes({
   const away: V3 = [l.cx - 60, l.cy - 700, 0];
   const sizes = rig.kind === "bar" ? rig.plates : [];
   const { step, slides } = trayFit(sizes.length, box);
-  // Make room for a printed decimal without making a custom 12.75 smaller
-  // than a 10. Use the same scale across the tray, including during a drag.
-  let scale = Math.min(step * 0.56, TRAY_PLATE);
+  // The largest labelled plate sets the space below the entire row. Count
+  // offscreen plates too, so the row stays level as the tray slides.
+  let labelled = 0;
   for (const value of sizes)
     if (!Number.isInteger(value))
-      scale = Math.min(scale, 22 / plateSpec(value, unit).r ** 0.65);
+      labelled = Math.max(labelled, plateSpec(value, unit).r ** 0.65);
+  const caption = 21;
+  const scale = Math.min(
+    step * 0.56,
+    TRAY_PLATE,
+    (TRAY - 3 - caption) / (1 + labelled),
+  );
+  const rowY = Math.min(trayAt(box), box.height - caption - scale * labelled);
   const traySize = (r: number) => scale / r ** 0.35;
   const traySpot = (value: number) => {
     const i = sizes.indexOf(value) - (slides ? tray.x : 0);
@@ -228,7 +235,7 @@ export function buildNodes({
     return {
       x: Math.min(box.width + step, Math.max(-step, x)),
       size: traySize(plateSpec(value, unit).r),
-      y: trayAt(box, value),
+      y: rowY,
     };
   };
 
@@ -311,7 +318,7 @@ export function buildNodes({
 
   sizes.forEach((value, i) => {
     const spec = plateSpec(value, unit);
-    const pos: V3 = [16 + step * (i + 0.42), trayAt(box, value), 0];
+    const pos: V3 = [16 + step * (i + 0.42), rowY, 0];
     const size = traySize(spec.r);
     const rot: V3 = [0, -0.72, 0];
     const at: Track["at"] = (d) => {
@@ -545,9 +552,8 @@ export function carriedAt(
 /** The biggest plate in the tray, so a tray with few plates doesn't draw them over its edges. */
 const TRAY_PLATE = (TRAY - 6) / 2;
 
-/** Leave room for a full-size decimal under a small plate. Hit boxes stay put. */
-export const trayAt = (box: LoaderBox, value = 0) =>
-  box.height - TRAY / 2 - (Number.isInteger(value) ? 0 : 9);
+/** Centre of the touch area, independent of the space needed for captions. */
+export const trayAt = (box: LoaderBox) => box.height - TRAY / 2;
 
 /** This many always fit, even on a small phone. */
 const TRAY_FITS = 7;
