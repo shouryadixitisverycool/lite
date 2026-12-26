@@ -57,6 +57,7 @@ import { NO_RESTS, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { loadZen } from "@/workout/zen-store";
+import { sameOwner } from "./account-switch";
 import { createLiveSocket } from "./live-socket";
 import { openLocalDb } from "./local-db";
 import { bootstrapWebPreview } from "./preview-bootstrap";
@@ -108,13 +109,16 @@ async function openAppStore(
 ): Promise<AppStore> {
   const ownerId = session.user.id;
   if (!createPreviewSync) {
-    // Installs signed in before the owner was recorded get it now, so a later
-    // sign-in to another account knows to wipe.
-    if ((await localDataOwner().catch(() => null)) === null)
-      await setLocalDataOwner({
-        userId: ownerId,
-        serverUrl: session.serverUrl,
-      }).catch(() => {});
+    // Installs signed in before the owner or its username was recorded get it
+    // now, so a later sign-in to another account knows to wipe.
+    const owner = {
+      userId: ownerId,
+      serverUrl: session.serverUrl,
+      username: session.user.username,
+    };
+    const recorded = await localDataOwner().catch(() => null);
+    if (!recorded || (!recorded.username && sameOwner(recorded, owner)))
+      await setLocalDataOwner(owner).catch(() => {});
     // Every launch, so rows from a build before sign-in move over even if the app died mid sign-in.
     await reownLocalRows(local.store, local.db, ownerId);
   }

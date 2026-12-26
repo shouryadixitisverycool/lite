@@ -32,6 +32,7 @@ import {
 } from "@/account/session-store";
 import {
   countPendingChanges,
+  type LocalDataOwner,
   readSyncedUserId,
   sameOwner,
   serverKey,
@@ -80,23 +81,23 @@ export function Onboarding({
 }: {
   local: LocalDb;
   resumeProfileFor?: Session | undefined;
-  /** The server rejected the saved sign-in. Opens on "Sign in" with a note. */
+  /** The server rejected the saved sign-in. "Sign in" gets a note. */
   signInAgain?: boolean;
   onDone: (session: Session) => void;
 }) {
   const [step, setStep] = useState<Step | null>(
-    resumeProfileFor
-      ? { profileFor: resumeProfileFor }
-      : signInAgain
-        ? "account"
-        : null,
+    resumeProfileFor ? { profileFor: resumeProfileFor } : null,
   );
+  const [lastOwner, setLastOwner] = useState<LocalDataOwner | null>(null);
   useEffect(() => {
-    if (resumeProfileFor || signInAgain) return;
-    splashSeen().then(
-      (seen) => setStep(seen ? "account" : "splash"),
-      () => setStep("splash"),
-    );
+    if (resumeProfileFor) return;
+    void Promise.all([
+      signInAgain || splashSeen().catch(() => false),
+      localDataOwner().catch(() => null),
+    ]).then(([seen, owner]) => {
+      setLastOwner(owner);
+      setStep(seen ? "account" : "splash");
+    });
   }, [resumeProfileFor, signInAgain]);
 
   if (step === null) return null;
@@ -114,6 +115,7 @@ export function Onboarding({
     return (
       <Account
         local={local}
+        lastOwner={lastOwner}
         signInAgain={signInAgain}
         onSignedIn={(session, created) =>
           created ? setStep({ profileFor: session }) : onDone(session)
@@ -129,18 +131,25 @@ export function Onboarding({
  */
 function Account({
   local,
+  lastOwner,
   signInAgain,
   onSignedIn,
 }: {
   local: LocalDb;
+  /** Who was signed in here last. Fills in "Sign in", and never "Create your account". */
+  lastOwner: LocalDataOwner | null;
   signInAgain: boolean;
   onSignedIn: (session: Session, created: boolean) => void;
 }) {
   const styles = useStyles();
-  const [creating, setCreating] = useState(!signInAgain);
-  const [serverUrl, setServerUrl] = useState("");
+  const [creating, setCreating] = useState(!signInAgain && !lastOwner);
+  // Null until you type.
+  const [typedServer, setServerUrl] = useState<string | null>(null);
   const [inviteText, setInviteText] = useState("");
-  const [username, setUsername] = useState("");
+  const [typedUsername, setUsername] = useState<string | null>(null);
+  const known = creating ? null : lastOwner;
+  const serverUrl = typedServer ?? known?.serverUrl ?? "";
+  const username = typedUsername ?? known?.username ?? "";
   const [password, setPassword] = useState("");
   const serverInput = useRef<TextInputInstance>(null);
   const usernameInput = useRef<TextInputInstance>(null);
@@ -155,7 +164,11 @@ function Account({
   // useState keeps one submitter, and the session it registered, across renders.
   const [submitter] = useState(() =>
     createAccountSubmit(async (session, created) => {
-      const owner = { userId: session.user.id, serverUrl: session.serverUrl };
+      const owner = {
+        userId: session.user.id,
+        serverUrl: session.serverUrl,
+        username: session.user.username,
+      };
       try {
         // lite.db holds one account. Another account or server wipes it first,
         // after a warning if changes haven't synced (sync-protocol.md).
@@ -229,7 +242,7 @@ function Account({
       invite.kind === "invite" &&
       invite.code === opened.code &&
       invite.serverOrigin === opened.serverOrigin;
-    const started = inviteText.trim() || serverUrl.trim() || password;
+    const started = inviteText.trim() || typedServer?.trim() || password;
     if (same || !(started || signInAgain)) return use();
     askToUseInvite(opened, signInAgain).then((yes) => yes && use());
   });
