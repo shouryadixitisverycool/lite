@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   changeAddedToHelp,
   changePlannedToHelp,
@@ -8,6 +8,7 @@ import {
   createPrDetector,
   createRoutine,
   EVEN_SET,
+  hasAddedWeightSets,
   type PlannedHelpChange,
   type RoutineExerciseTemplate,
   type RoutineRightSide,
@@ -30,6 +31,9 @@ const BAND_PULL_UP: Uuid = "b23030b6-e37b-53da-93b6-f083b72eafbc";
 const PULLUPS: Uuid = "5f28e8c3-688e-5a8e-b353-ea61a2c106da";
 const TARGET = { ownerId: SAM, exerciseId: BAND_PULL_UP };
 
+const AT = "2026-11-01T09:00:00.000Z";
+
+type Setup = Awaited<ReturnType<typeof setup>>;
 type NewSet = Partial<StoredWorkoutSet> & { weightG: number | null };
 
 async function setup() {
@@ -139,6 +143,55 @@ describe("old help stored as added weight", () => {
     await t.log(4, [{ weightG: 20_000 }], { exerciseId: PULLUPS });
     await t.log(5, [{ weightG: 20_000 }], { finished: false });
     expect((await t.read()).map((x) => x.set.id)).toEqual([recent, old]);
+  });
+
+  it("knows whether there are any by the same rule as the list", async () => {
+    const split = { side: "left", otherReps: 8 } as const;
+    const cases: [boolean, NewSet, Parameters<Setup["log"]>[2]?][] = [
+      [true, { weightG: 20_000 }],
+      [true, { weightG: 500_000 }],
+      [
+        true,
+        {
+          ...split,
+          weightG: -20_000,
+          otherWeightG: 20_000,
+          otherCompletedAt: AT,
+        },
+      ],
+      [false, { weightG: 500_001 }],
+      [false, { weightG: 0 }],
+      [false, { weightG: null }],
+      [false, { weightG: -20_000 }],
+      [false, { weightG: 20_000, completedAt: null }],
+      [
+        false,
+        {
+          ...split,
+          weightG: -20_000,
+          otherWeightG: 20_000,
+          otherCompletedAt: null,
+        },
+      ],
+      [false, { weightG: 20_000 }, { ownerId: MIRA }],
+      [false, { weightG: 20_000 }, { exerciseId: PULLUPS }],
+      [false, { weightG: 20_000 }, { finished: false }],
+    ];
+    for (const [found, set, where] of cases) {
+      const t = await setup();
+      await t.log(1, [set], where);
+      expect(await hasAddedWeightSets(t.db, TARGET)).toBe(found);
+      expect((await t.read()).length > 0).toBe(found);
+    }
+  });
+
+  it("reads one row to know there are any", async () => {
+    const t = await setup();
+    for (let day = 1; day <= 5; day++) await t.log(day, [{ weightG: 20_000 }]);
+    const all = vi.spyOn(t.db, "all");
+    expect(await hasAddedWeightSets(t.db, TARGET)).toBe(true);
+    expect(all).toHaveBeenCalledTimes(1);
+    expect(await all.mock.results[0]?.value).toHaveLength(1);
   });
 
   it("changes the picked sets, recounts the records, and sends normal edits", async () => {

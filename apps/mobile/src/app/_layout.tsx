@@ -8,6 +8,7 @@ import { AppTabBar } from "@/ui/app-tab-bar";
 import { rereadSystemColors } from "@/ui/appearance";
 import { backIcon } from "@/ui/back-icon";
 import { useColorScheme, useDocumentColorScheme } from "@/ui/color-scheme";
+import { headerTitleStyle } from "@/ui/header-title";
 import { useAppFonts } from "@/ui/load-fonts";
 import { RootNavigationBar } from "@/ui/navigation-bar";
 import { isTabRoute } from "@/ui/tab-paths";
@@ -62,6 +63,7 @@ export default function RootLayout() {
                   screenOptions={({ route }) => ({
                     presentation: "card",
                     headerBackIcon: backIcon[scheme],
+                    headerTitleStyle,
                     ...(isTabRoute(route.name) && {
                       animation: "fade",
                       headerBackVisible: false,

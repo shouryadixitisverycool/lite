@@ -45,6 +45,8 @@ export interface LoaderProps {
   kind: string | null;
   unit: WeightUnit;
   grams: number;
+  /** `grams` is still being typed, so it gets a place on the shelf only for now. */
+  typing?: boolean;
   /** Last time's weight. Passing through it clicks. */
   lastGrams: number | null;
   /** Every weight this person has used here, in grams. They get a place on the shelf. */
@@ -125,6 +127,20 @@ export function useLoader(p: LoaderProps) {
         : { bar: total, plates: [], odd: 0 };
     return { load, keys: load.plates.map(newKey) };
   };
+  /** Reuses the plates that stay, so only the difference moves. */
+  const reuse = (next: Loaded): Loaded => {
+    const pool = loaded.load.plates.map((v, i) => ({
+      v,
+      k: loaded.keys[i] as string,
+    }));
+    const keys = next.load.plates.map((v, i) => {
+      const j = pool.findIndex((x) => x.v === v);
+      return j < 0
+        ? (next.keys[i] as string)
+        : (pool.splice(j, 1)[0]?.k as string);
+    });
+    return { ...next, keys };
+  };
   const [loaded, setLoaded] = useState<Loaded>(() => make(p.grams));
   const [flying, setFlying] = useState<{ key: string; value: number } | null>(
     null,
@@ -178,9 +194,11 @@ export function useLoader(p: LoaderProps) {
     exerciseId: p.exerciseId,
     rig,
     grams: p.grams,
+    typing: p.typing,
   });
   const swapped = seen.current.id !== p.id || seen.current.rig !== rig;
-  const moved = seen.current.grams !== p.grams;
+  const moved =
+    seen.current.grams !== p.grams || seen.current.typing !== p.typing;
   // A weight that was typed keeps its place on the shelf after you pick another.
   const [typed, setTyped] = useState<readonly number[]>([p.grams]);
   const [typedFor, setTypedFor] = useState(p.exerciseId);
@@ -191,7 +209,7 @@ export function useLoader(p: LoaderProps) {
   shownId.current = p.id;
   // Our own save coming back, or a drag still going, leaves the bar alone.
   if (swapped || (moved && !unsaved.current && saving.current === 0)) {
-    const { id, exerciseId, rig: before } = seen.current;
+    const { id, exerciseId, rig: before, typing } = seen.current;
     // Your bars or plates changed before the last plate was saved. It stays on, and its save goes on.
     const ours =
       id === p.id && (unsaved.current !== null || saving.current > 0);
@@ -201,9 +219,11 @@ export function useLoader(p: LoaderProps) {
       exerciseId: p.exerciseId,
       rig,
       grams: ours ? seen.current.grams : p.grams,
+      typing: p.typing,
     };
     // Also one that was typed, which keeps its place on the shelf.
-    if (swapped || now !== stored.current) setTyped((t) => [...t, now]);
+    if (!p.typing && (swapped || typing || now !== stored.current))
+      setTyped((t) => [...t, now]);
     if (!ours) {
       stored.current = now;
       // An earlier failed save is over, so it mustn't block the next tick.
@@ -215,13 +235,13 @@ export function useLoader(p: LoaderProps) {
       before !== rig ||
       gramsToUnit(now, unit) !== total ||
       (exerciseId !== p.exerciseId && make(now).load.bar !== loaded.load.bar)
-    )
-      setLoaded(
-        make(
-          now,
-          ours && unsaved.current?.p.unit === unit ? loaded.load.bar : null,
-        ),
+    ) {
+      const next = make(
+        now,
+        ours && unsaved.current?.p.unit === unit ? loaded.load.bar : null,
       );
+      setLoaded(!swapped && (p.typing || typing) ? reuse(next) : next);
+    }
   }
   // The deck can move on before the plates settle. They still count for the set they were for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
@@ -234,9 +254,10 @@ export function useLoader(p: LoaderProps) {
             ...p.ownGrams.filter((g) => g > 0).map((g) => gramsToUnit(g, unit)),
             // A set with no weight yet has its place too, for as long as the shelf is here.
             ...typed.map((g) => gramsToUnit(g, unit)),
+            ...(p.typing ? [gramsToUnit(p.grams, unit)] : []),
           ])
         : [],
-    [shape, unit, p.ownGrams, typed],
+    [shape, unit, p.ownGrams, typed, p.typing, p.grams],
   );
   const shelf = useShelf(shape, unit, sizes, total);
   const trayPlates = rig.kind === "bar" ? rig.plates.join(" ") : "";
@@ -294,19 +315,7 @@ export function useLoader(p: LoaderProps) {
   };
   const set = (value: number, sliding = false) => {
     const next = make(toGrams(value, unit));
-    if (rig.kind !== "bar") return change(next, !sliding);
-    // Reuse the plates that stay, so only the difference moves.
-    const pool = loaded.load.plates.map((v, i) => ({
-      v,
-      k: loaded.keys[i] as string,
-    }));
-    const keys = next.load.plates.map((v, i) => {
-      const j = pool.findIndex((x) => x.v === v);
-      return j < 0
-        ? (next.keys[i] as string)
-        : (pool.splice(j, 1)[0]?.k as string);
-    });
-    return change({ ...next, keys });
+    return rig.kind === "bar" ? change(reuse(next)) : change(next, !sliding);
   };
   /** The finger let go of the shelf. Returns the weight the set has now, which a failed save or a sync may have changed meanwhile. */
   const rest = () => {

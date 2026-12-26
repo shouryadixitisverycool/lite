@@ -179,7 +179,7 @@ export function recordRows(
           : "Reps",
       before: String(earned.before),
       after: String(earned.reps),
-      unit: "reps",
+      unit: earned.reps === 1 ? "rep" : "reps",
     };
   };
   const bothSides = before.hasSplitSet || after.hasSplitSet;
@@ -199,7 +199,14 @@ export function recordRows(
         label: LABELS[kind] ?? kind,
         before: show(kind, bestFor(before, kind)),
         after: now,
-        unit: kind === "reps" ? "reps" : kind === "duration" ? "" : unit,
+        unit:
+          kind === "reps"
+            ? now === "1"
+              ? "rep"
+              : "reps"
+            : kind === "duration"
+              ? ""
+              : unit,
       },
     ];
   });

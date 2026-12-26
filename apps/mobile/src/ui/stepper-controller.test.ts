@@ -248,6 +248,42 @@ describe("number pad", () => {
   });
 });
 
+describe("taps", () => {
+  it("steps on each tap and commits once they stop", () => {
+    const { ctl, values, commits } = setup(50_000);
+    ctl.tap(2.5);
+    vi.advanceTimersByTime(300);
+    ctl.tap(5);
+    // A re-read in between leaves the number alone.
+    ctl.sync(50_000);
+    expect(values).toEqual([52_500, 57_500]);
+    vi.advanceTimersByTime(449);
+    expect(commits).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(commits).toEqual([57_500]);
+  });
+
+  it("commits at once on a flush or an unmount, and only once", () => {
+    const { ctl, commits } = setup(50_000);
+    ctl.tap(2.5);
+    ctl.flush();
+    expect(commits).toEqual([52_500]);
+    ctl.tap(2.5);
+    ctl.dispose();
+    vi.advanceTimersByTime(1000);
+    expect(commits).toEqual([52_500, 55_000]);
+  });
+
+  it("saves a tap and the drag after it as one change", () => {
+    const { ctl, commits } = setup(50_000);
+    ctl.tap(2.5);
+    ctl.hold(5);
+    ctl.release();
+    vi.advanceTimersByTime(1000);
+    expect(commits).toEqual([57_500]);
+  });
+});
+
 describe("accessibility steps", () => {
   it("commit each step at once", () => {
     const { ctl, commits } = setup(50_000);

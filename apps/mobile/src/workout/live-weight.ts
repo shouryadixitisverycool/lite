@@ -1,6 +1,6 @@
-// The weight in the 3D while it still moves, before it's saved. The big number
-// and the set's row both read it from here, so they always agree, and only
-// those two render as it changes.
+// The weight in the 3D while it still moves, or on the number pad while you type
+// it, before it's saved. The big number, the set's row and the picture of the
+// weight read it from here, so they always agree, and only those render as it changes.
 import type { Uuid } from "@lite/core";
 import { useSyncExternalStore } from "react";
 
@@ -26,8 +26,8 @@ const subscribe = (onChange: () => void) => {
   return () => listeners.delete(onChange);
 };
 
-/** The set's weight in the 3D, or null when that's the saved one. */
-export const useLiveWeight = (setId: Uuid): number | null =>
+/** The set's weight in the 3D or on the pad, or null when that's the saved one. */
+export const useLiveWeight = (setId: Uuid | null): number | null =>
   useSyncExternalStore(subscribe, () =>
-    live?.setId === setId ? live.grams : null,
+    live && live.setId === setId ? live.grams : null,
   );

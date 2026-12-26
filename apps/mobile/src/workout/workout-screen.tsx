@@ -78,7 +78,7 @@ import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
-import { NumberStepper } from "@/ui/number-stepper";
+import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
@@ -1050,7 +1050,7 @@ export function WorkoutScreen({
     if (sheet?.kind === "workout")
       return {
         title: view.title.trim() || "Workout",
-        subtitle: `${p.done} of ${p.total} sets done`,
+        subtitle: `${p.done} of ${countLabel(p.total, "set")} done`,
         actions: [
           // An empty workout has its own button in the list.
           ...(view.entries.length > 0
@@ -1280,7 +1280,7 @@ export function WorkoutScreen({
             }
           />
           <Text role="small">
-            {elapsed}, {p.done} of {p.total} sets
+            {elapsed}, {p.done} of {countLabel(p.total, "set")}
             {view.private ? ", private" : ""}
             {notSynced}
           </Text>
@@ -1480,6 +1480,15 @@ export function WorkoutScreen({
             </View>
           )}
         </ScrollView>
+        {/* Over the list and not the header, so it never covers Finish. */}
+        {pr && prStillDone(pr, view) && (
+          <PrBanner
+            key={pr.seq}
+            title={prBannerTitle(pr.kinds)}
+            subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
+            onDismiss={() => setPr(null)}
+          />
+        )}
       </KeyboardAvoidingView>
       <View style={[styles.deck, { paddingBottom: deckBottom }]}>
         <ScreenNavigationBar color={c.surface} />
@@ -1585,16 +1594,6 @@ export function WorkoutScreen({
           />
         </View>
       </View>
-      {pr && prStillDone(pr, view) && (
-        <View style={[styles.bannerSpot, { top: insets.top }]}>
-          <PrBanner
-            key={pr.seq}
-            title={prBannerTitle(pr.kinds)}
-            subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
-            onDismiss={() => setPr(null)}
-          />
-        </View>
-      )}
 
       {finishSheet}
       {stillGoing}
@@ -2028,7 +2027,7 @@ function ClosedEntry(props: {
         feedback="dim"
         onPress={props.onOpen}
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${countDone(groups)} of ${groups.length} sets logged`}
+        accessibilityLabel={`${name}, ${countDone(groups)} of ${countLabel(groups.length, "set")} logged`}
         style={styles.closedMain}
       >
         <View style={styles.grow}>
@@ -2678,6 +2677,8 @@ function useDeckPad(o: {
   /** The draft puts the weight on last time's. */
   reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
+  /** Saves what was changed without the pad and hasn't settled. False if it couldn't. */
+  settle?(): Promise<boolean>;
   onPadPhase(phase: PadPhase): void;
   /** What was typed can't be saved, or didn't save, so the stored number is back. */
   onDrop?(): void;
@@ -2738,7 +2739,7 @@ function useDeckPad(o: {
     );
   };
   async function savePad() {
-    if (!typed) return saving.current ?? true;
+    if (!typed) return saving.current ?? o.settle?.() ?? true;
     if (draftValid) return confirmPad();
     cantSave();
     return false;
@@ -2886,10 +2887,13 @@ function Deck(props: {
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const stageG = useLiveWeight(partKey(part));
-  const weightG = stageG ?? live ?? storedG;
+  const key = partKey(part);
+  const liveG = useLiveWeight(key);
+  const weightG = liveG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
+  const stepperRef = useRef<StepperHandle>(null);
+  const stepSave = useRef<Promise<boolean> | null>(null);
   const done = set.completedAt !== null;
   /** Help shows its size, and the pill beside it says that it's help. */
   const sizeG = weightG === null || !help ? weightG : Math.abs(weightG);
@@ -2939,8 +2943,16 @@ function Deck(props: {
     reachesLastTime: (text) =>
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
+    settle: async () => {
+      stepSave.current = null;
+      stepperRef.current?.flush();
+      return stepSave.current ?? true;
+    },
     onPadPhase: props.onPadPhase,
-    ...(help && { onDrop: help.reset }),
+    onDrop: () => {
+      endLiveWeight(key, 0, false);
+      help?.reset();
+    },
   });
 
   async function setWeight(grams: number) {
@@ -2956,18 +2968,17 @@ function Deck(props: {
   const setReps = (n: number) =>
     write((tx) => app.actions.setReps(tx, set.id, n, part.side));
 
+  const draftGrams = (text: string) =>
+    asStored(unitToGrams(Number(text), unit));
   const typed = (text: string) =>
-    typedWeight(
-      asStored(unitToGrams(Number(text), unit)),
-      storedG,
-      hint?.weightG ?? null,
-      unit,
-    );
+    typedWeight(draftGrams(text), storedG, hint?.weightG ?? null, unit);
 
   async function saveDraft(text: string) {
     if (field === "reps") return setReps(Number(text));
     const next = typed(text);
-    return next ? setWeight(next.grams) : true;
+    const saved = next ? await setWeight(next.grams) : true;
+    endLiveWeight(key, draftGrams(text), saved);
+    return saved;
   }
 
   const shown = (f: Field, value: number | null) =>
@@ -2978,6 +2989,22 @@ function Deck(props: {
         : String(value);
 
   const typing = pad !== null && !pad.fresh && field === "weight";
+  // An empty pad reads 0. A number that can't be saved leaves the picture on the saved weight.
+  const typedG =
+    typing && (draftValid || pad.draft === "") ? draftGrams(pad.draft) : null;
+  const lastTyped = useRef<number | null>(null);
+  useEffect(() => {
+    if (!typing) return;
+    lastTyped.current = typedG;
+    showLiveWeight(key, typedG);
+  }, [typing, typedG, key]);
+  useEffect(
+    () => () => {
+      if (lastTyped.current !== null)
+        endLiveWeight(key, lastTyped.current, true);
+    },
+    [key],
+  );
   const helps =
     help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;
   const spokenWeight =
@@ -3092,7 +3119,7 @@ function Deck(props: {
             ofSide +
             (in3D
               ? `Reps ${shown("reps", reps)}`
-              : `${shown("reps", reps)} reps`)
+              : `${shown("reps", reps)} ${shown("reps", reps) === "1" ? "rep" : "reps"}`)
           }
           accessibilityHint={
             direct || field === "reps"
@@ -3153,6 +3180,7 @@ function Deck(props: {
           {!in3D && field === "weight" ? (
             <NumberStepper
               key={stepper}
+              ref={stepperRef}
               valueGrams={help ? Math.abs(storedG ?? 0) : (storedG ?? 0)}
               equipment={props.equipment}
               help={help?.on === true}
@@ -3164,7 +3192,9 @@ function Deck(props: {
               }
               onChange={(g) => setLive(asStored(g))}
               onOpenPad={() => press("weight")}
-              onCommit={(g) => void setWeight(asStored(g))}
+              onCommit={(g) => {
+                stepSave.current = setWeight(asStored(g));
+              }}
             />
           ) : (
             <RepStrip
@@ -3403,7 +3433,6 @@ const useStyles = themedStyles((c, dark) => ({
   list: { paddingBottom: 8 },
   notes: { paddingHorizontal: 16, paddingBottom: 8 },
   empty: { gap: 6, paddingHorizontal: 16, paddingVertical: 24 },
-  bannerSpot: { position: "absolute", left: 0, right: 0 },
   closed: {
     flexDirection: "row",
     alignItems: "center",

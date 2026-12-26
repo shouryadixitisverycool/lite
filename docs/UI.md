@@ -56,6 +56,8 @@ Workout, Routines, Friends and Settings have a bar at the bottom. Every other sc
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
 
+The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`).
+
 Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's deck and the accent in Zen. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
 ## Split sets
@@ -146,7 +148,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
 - Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
-- While the weight still moves, the big number and the set's row both show it (`live-weight.ts`), so they always agree.
+- While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-weight.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What your plates can't make is kept until you change the load. Changing your bars or plates never changes a weight either.
 
@@ -161,11 +163,12 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
+- A tap on a step adds it once, or takes it off. The middle does nothing. Taps save together, 450 ms after the last one, or at once when you log the set or move on.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
 - The first tap on a number selects it (the stepper for weight, the rep counts for reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it. It picks the bar and plates the same way as the 3D. A bar other than the usual 20 kg (45 lb) is named in the middle. There's no way to swap the bar here.
-- The stepper writes to SQLite once, when the value is committed (release or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
+- The stepper writes to SQLite once, when the value is committed (release, the last of a row of taps, or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
 - Weights are stored as integer grams. The stepper works in the user's unit and converts on commit with `Math.round`.
 
 ### Help from a band or a machine
@@ -301,6 +304,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is the best moment of the session.
 
 - A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
+- The card opens right under the header, over the top of the list, so it never covers Finish.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
 

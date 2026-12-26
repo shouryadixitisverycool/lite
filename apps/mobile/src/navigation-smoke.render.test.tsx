@@ -406,7 +406,7 @@ describe("navigation render smoke test", () => {
         name: "Barbell Squat, Quadriceps, Barbell",
       }),
     );
-    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
     expect(screen.getByText("Barbell Squat")).toBeTruthy();
     // The new set sits in the deck below the list.
     expect(
@@ -420,10 +420,10 @@ describe("navigation render smoke test", () => {
         "Enter the reps, then tick the set.",
       ),
     );
-    expect(screen.getByText(/ 0 of 1 sets/)).toBeTruthy();
+    expect(screen.getByText(/ 0 of 1 set/)).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText(/ 1 of 1 sets/)).toBeTruthy();
+    expect(await screen.findByText(/ 1 of 1 set/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
     expect(mockRestNotification.show).toHaveBeenCalled();
 
@@ -439,6 +439,12 @@ describe("navigation render smoke test", () => {
       expect(screen.getByText("No friends yet")).toBeTruthy();
     });
     expect(router.getPathname()).toBe("/friends");
+    // Without a size of its own, Android's title doesn't grow with the system text size.
+    const [header] = screen.container.queryAll(
+      (n) =>
+        n.type === "RNSScreenStackHeaderConfig" && n.props.title === "Friends",
+    );
+    expect(header?.props.titleFontSize).toBe(20);
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Seed fake friends (dev)" }),

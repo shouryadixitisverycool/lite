@@ -24,6 +24,7 @@ import { themedStyles, useColors } from "@/ui/theme";
 import { fingersLeft } from "./fingers";
 import { signed, sizeAs } from "./help";
 import { FigureControls, useLiftScene } from "./lift-figure";
+import { useLiveWeight } from "./live-weight";
 import { RACK_MS, type StageView } from "./stage-view";
 
 /** After this long without a touch or another set, nobody minds a moment spent getting you ready. */
@@ -155,13 +156,16 @@ export function LiftStage({
       help === null ? ownGrams : ownGrams.flatMap((g) => sizeAs(g, help) ?? []),
     [ownGrams, help],
   );
+  const typedG = useLiveWeight(padBusy && !parting ? on.setId : null);
+  const grams = typedG ?? on.grams;
   const loader = useLoader({
     id: `${on.setId} ${tries}`,
     exerciseId: on.exerciseId,
     equipment: on.equipment,
     kind: on.kind,
     unit,
-    grams: help === null ? on.grams : Math.abs(on.grams),
+    grams: help === null ? grams : Math.abs(grams),
+    typing: typedG !== null,
     lastGrams: help === null ? on.lastGrams : sizeAs(on.lastGrams, help),
     ownGrams: ownSizes,
     help: help === true,

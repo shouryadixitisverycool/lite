@@ -1,5 +1,5 @@
 import { gramsToUnit, stepSizes, type WeightUnit } from "@lite/core";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Animated, PanResponder, View } from "react-native";
 import { Haptic } from "./haptic";
 import type { NumberStepperProps } from "./number-stepper";
@@ -8,6 +8,9 @@ import {
   type StepperController,
 } from "./stepper-controller";
 import { Text, themedStyles } from "./theme";
+
+/** A finger that moves less than this tapped. */
+const TAP_SLOP = 10;
 
 export function NumberStepper(props: NumberStepperProps) {
   const styles = useStyles();
@@ -42,6 +45,8 @@ export function NumberStepper(props: NumberStepperProps) {
 
   useEffect(() => () => ctl.dispose(), [ctl]);
 
+  useImperativeHandle(props.ref, () => ({ flush: ctl.flush }), [ctl]);
+
   // Five equal slots across the track: big down, small down, rest, small up, big up.
   function stepAt(dx: number) {
     const slot = widthRef.current / 5;
@@ -52,6 +57,8 @@ export function NumberStepper(props: NumberStepperProps) {
     return Math.sign(dx) * size;
   }
 
+  /** Where the finger came down, from the track's left. Null once it has moved the thumb to a slot. */
+  const downX = useRef<number | null>(null);
   const release = () => {
     Animated.spring(thumbX, { toValue: 0, useNativeDriver: true }).start();
     ctl.release();
@@ -61,13 +68,25 @@ export function NumberStepper(props: NumberStepperProps) {
     PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => {
+        downX.current = e.nativeEvent.locationX;
+      },
       onPanResponderMove: (_, g) => {
         const reach = (widthRef.current * 2) / 5;
         const dx = Math.max(-reach, Math.min(reach, g.dx));
         thumbX.setValue(dx);
-        ctl.hold(stepAt(dx));
+        const step = stepAt(dx);
+        if (step !== 0) downX.current = null;
+        ctl.hold(step);
       },
-      onPanResponderRelease: release,
+      onPanResponderRelease: (_, g) => {
+        const x = downX.current;
+        const still = Math.hypot(g.dx, g.dy) < TAP_SLOP;
+        const step = x !== null && still ? stepAt(x - widthRef.current / 2) : 0;
+        if (step === 0) return release();
+        thumbX.setValue(0);
+        ctl.tap(step);
+      },
       onPanResponderTerminate: release,
     }),
   ).current;
@@ -94,6 +113,8 @@ export function NumberStepper(props: NumberStepperProps) {
     >
       <View
         style={styles.track}
+        // Touches land on the track itself, so a tap's place counts from its edge.
+        pointerEvents="box-only"
         onLayout={(e) => {
           widthRef.current = e.nativeEvent.layout.width;
           setWidth(e.nativeEvent.layout.width);

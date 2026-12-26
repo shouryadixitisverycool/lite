@@ -631,7 +631,7 @@ describe("active workout", () => {
 
     // The bench stays open where it went. A rest from the exercise's menu, remembered on the phone.
     await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
     );
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
@@ -1229,6 +1229,13 @@ describe("active workout", () => {
     });
   });
 
+  it("says one rep, not one reps", async () => {
+    await open();
+    await press("1 rep");
+    expect(await screen.findByRole("button", { name: "Reps 1" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "1 reps" })).toBeNull();
+  });
+
   describe("rep strip", () => {
     // Jest's ScrollView has one mock `scrollTo` for every list.
     const { scrollTo } = (
@@ -1269,7 +1276,7 @@ describe("active workout", () => {
     /** The rows have no last time and no reps, so the strip opens on 6 to 10. */
     const openRows = async () => {
       await open();
-      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
       await screen.findByRole("button", { name: "Reps –" });
       const { start } = StyleSheet.flatten(reps(7)?.props.style);
       step = start - StyleSheet.flatten(reps(6)?.props.style).start;
@@ -1410,7 +1417,7 @@ describe("active workout", () => {
     async (check) => {
       await open();
       await fireEvent.press(
-        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
       );
       await fireEvent.press(
         await screen.findByRole("checkbox", { name: check }),
@@ -2202,8 +2209,8 @@ describe("active workout", () => {
       net.server.workouts[1]?.entries.splice(0, 1 - above);
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 sets/);
-      if (above) await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 set/);
+      if (above) await press(`${ROW_NAME}, 0 of 1 set logged`);
       await screen.findByRole("button", { name: ROW_NAME });
       await press("Set 1, Normal");
       await press("Delete set");
@@ -2237,7 +2244,7 @@ describe("active workout", () => {
       await net.changed();
       await act(() => expoRouter.back());
       expect(
-        await screen.findByRole("button", { name: /^Pullups, 0 of 1 sets/ }),
+        await screen.findByRole("button", { name: /^Pullups, 0 of 1 set/ }),
       ).toBeTruthy();
       expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
       await fireEvent.changeText(await add(), "barbell curl");
@@ -2575,7 +2582,7 @@ describe("active workout", () => {
     await later(30_000);
     expect(inView()).toBe("the weight");
     // Another exercise keeps it open too.
-    await press(`${ROW_NAME}, 0 of 1 sets logged`);
+    await press(`${ROW_NAME}, 0 of 1 set logged`);
     await screen.findByRole("button", { name: "Weight – kg" });
     await later(10_000);
     expect(inView()).toBe("the weight");
@@ -2974,7 +2981,7 @@ describe("active workout", () => {
     await press("Show fewer controls");
     expect(inView()).toBe("one row");
     // It stays closed in another exercise.
-    await press(`${ROW_NAME}, 0 of 1 sets logged`);
+    await press(`${ROW_NAME}, 0 of 1 set logged`);
     await screen.findByRole("button", { name: "Weight – kg" });
     await later(10_000);
     expect(inView()).toBe("one row");
@@ -3129,6 +3136,126 @@ describe("active workout", () => {
         reps: 6,
       }),
     );
+    await act(async () => forgetGlFailure());
+  });
+
+  it("draws the weight you're typing on the 3D, and the saved one again when you drop it", async () => {
+    const set = jest.spyOn(stage, "set");
+    /** The plates on both ends of the bar. */
+    const drawn = () => {
+      const nodes = set.mock.lastCall?.[0] ?? [];
+      return nodes.filter((n) => n.id.startsWith("mine-")).length;
+    };
+    await open();
+    await waitFor(() => expect(drawn()).toBeGreaterThan(0));
+    const saved = drawn();
+    await press("Weight 90 kg");
+    expect(drawn()).toBe(saved);
+    for (const key of ["6", "0"]) await press(key);
+    expect(drawn()).toBeLessThan(saved);
+    expect(screen.getByRole("button", { name: "Set 2, 60 × 5" })).toBeTruthy();
+    expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+      weight_g: 90_000,
+    });
+    // Too heavy to save, so the picture goes back to the saved weight.
+    for (const key of ["0", "0", "0"]) await press(key);
+    expect(drawn()).toBe(saved);
+    await press(/^Weight 60000/);
+    expect(await screen.findByRole("button", { name: "Weight 90 kg" }));
+    expect(drawn()).toBe(saved);
+  });
+
+  it("draws the weight you're typing on the flat bar, also while it saves", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await open();
+    await act(async () => glFailed(new Error("no GL")));
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "0"]) await press(key);
+    expect(screen.getByLabelText("25, 15 a side")).toBeTruthy();
+    await press("Done");
+    expect(screen.getByLabelText("25, 15 a side")).toBeTruthy();
+    await waitFor(() =>
+      expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
+        weight_g: 100_000,
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Weight 100 kg" }),
+    ).toBeTruthy();
+    await act(async () => forgetGlFailure());
+  });
+
+  it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await open();
+    await act(async () => glFailed(new Error("no GL")));
+    // The touch responder sits on the track, inside the accessible control.
+    const track = () =>
+      screen.getByRole("adjustable").children[0] as ReturnType<
+        typeof screen.getByRole
+      >;
+    const width = 350;
+    await act(async () =>
+      track().props.onLayout({ nativeEvent: { layout: { width } } }),
+    );
+    let at = 0;
+    const touch = (x: number, from: number) => {
+      at += 16;
+      return {
+        nativeEvent: { locationX: x, pageX: x, pageY: 10, touches: [{}] },
+        touchHistory: {
+          touchBank: [
+            {
+              touchActive: true,
+              startPageX: from,
+              startPageY: 10,
+              startTimeStamp: 0,
+              previousPageX: from,
+              previousPageY: 10,
+              previousTimeStamp: at - 16,
+              currentPageX: x,
+              currentPageY: 10,
+              currentTimeStamp: at,
+            },
+          ],
+          numberActiveTouches: 1,
+          indexOfSingleActiveTouch: 0,
+          mostRecentTimeStamp: at,
+        },
+      };
+    };
+    const slide = (from: number, to: number) =>
+      act(async () => {
+        track().props.onStartShouldSetResponder(touch(from, from));
+        track().props.onResponderGrant(touch(from, from));
+        if (to !== from) track().props.onResponderMove(touch(to, from));
+        track().props.onResponderRelease(touch(to, from));
+      });
+    const weight = (kg: number) =>
+      screen.getByRole("button", { name: `Weight ${kg} kg` });
+    // Five slots of 70: -5, -2.5, nothing, +2.5, +5.
+    await slide(245, 245);
+    expect(weight(92.5)).toBeTruthy();
+    await slide(315, 315);
+    expect(weight(97.5)).toBeTruthy();
+    await slide(105, 105);
+    expect(weight(95)).toBeTruthy();
+    await slide(175, 175);
+    expect(weight(95)).toBeTruthy();
+    await slide(245, 245);
+    // The tick comes before the taps settle, and still logs what you see.
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        ),
+      ).toEqual({ weight_g: 97_500, done: 1 }),
+    );
+    expect(await screen.findByText(/97.5 kg × 5/)).toBeTruthy();
     await act(async () => forgetGlFailure());
   });
 
@@ -4597,7 +4724,7 @@ describe("active workout", () => {
       await wait(100);
       await logDeck();
       await waitFor(() => expect(stored(CURL_1)).toMatchObject({ done: 1 }));
-      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
       const closed = await screen.findByRole("button", {
         name: "Dumbbell Bicep Curl, 0 of 2 sets logged",
       });
@@ -4880,7 +5007,7 @@ describe("active workout", () => {
       ];
       await open();
       // The last logged set is in the rows, so that's what's open.
-      await press("Side Bridge, 0 of 1 sets logged");
+      await press("Side Bridge, 0 of 1 set logged");
       expect(
         await screen.findByRole("button", { name: "Time 0 seconds" }),
       ).toBeTruthy();
@@ -5624,7 +5751,7 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: /^Barbell Curl, / }),
     );
     const curl = await screen.findByRole("button", {
-      name: "Barbell Curl, 0 of 1 sets logged",
+      name: "Barbell Curl, 0 of 1 set logged",
     });
     await fireEvent(curl, "layout", layout(493, 61));
     await act(() => jest.advanceTimersByTimeAsync(50));
@@ -5758,7 +5885,7 @@ describe("active workout", () => {
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalledWith(
       "Couldn't save",
       expect.anything(),
@@ -6005,6 +6132,13 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Set 2, 90 × 5, new best" }),
     ).toBeTruthy();
     expect(haptics.notificationAsync).toHaveBeenCalledWith("Success");
+    // It lies over the list and not over the header, so Finish stays free.
+    let card = screen.getByText("3 new PRs");
+    while (card.props.accessibilityRole !== "alert" && card.parent)
+      card = card.parent;
+    const around = within(card.parent as typeof card);
+    expect(around.getByText(BENCH_NAME)).toBeTruthy();
+    expect(around.queryByRole("button", { name: "Finish" })).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));
     expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
