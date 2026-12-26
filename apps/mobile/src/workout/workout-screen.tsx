@@ -554,7 +554,9 @@ export function WorkoutScreen({
   const startTiming = (set: SetRow) => {
     clearRests();
     const targetS = wasTimed(set) ? null : set.durationS || null;
-    setStopwatch(startStopwatch(workoutId, set.id, Date.now(), targetS));
+    setStopwatch(
+      startStopwatch(workoutId, set.id, Date.now(), targetS, deckLastS),
+    );
   };
   /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
   const settleDeck = async () => (await stopTiming()) && (await savePad());
@@ -848,6 +850,12 @@ export function WorkoutScreen({
   const deckIndex =
     deckEntry?.sets.findIndex((s) => s.id === target.setId) ?? -1;
   const deckSet = deckEntry?.sets[deckIndex];
+  /** Last time's seconds for the set in the deck. */
+  const deckLastS =
+    (deckEntry &&
+      deckSet &&
+      lastFor(deckIndex, deckEntry.lastTime, deckEntry.sets)?.durationS) ||
+    null;
   const deckKey = target.setId === null ? null : partKey(target);
   const deckHint =
     (deckEntry &&
@@ -1456,10 +1464,7 @@ export function WorkoutScreen({
             entry={deckEntry}
             set={deckSet}
             hintS={timeHint(deckIndex, deckEntry.lastTime, deckEntry.sets)}
-            lastS={
-              lastFor(deckIndex, deckEntry.lastTime, deckEntry.sets)
-                ?.durationS || null
-            }
+            lastS={deckLastS}
             stopwatch={timing}
             justTicked={deckSet.id === justTicked}
             timedBefore={wasTimed(deckSet)}

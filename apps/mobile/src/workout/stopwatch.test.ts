@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
 import {
+  asksStillGoing,
   digitsLabel,
   digitsToSeconds,
+  keepGoing,
   pressTimeKey,
   type Stopwatch,
   secondsToDigits,
@@ -26,7 +28,7 @@ const T0 = Date.parse("2026-06-17T12:00:00.000Z");
 const HOUR = 3_600_000;
 
 describe("stopwatchState", () => {
-  const sw = startStopwatch("w1", "s1", T0, 90);
+  const sw = startStopwatch("w1", "s1", T0, 90, null);
 
   it("counts 5, 4, 3, 2, 1 and never puts those seconds in the time", () => {
     const at = (ms: number) => stopwatchState(sw, T0 + ms);
@@ -41,6 +43,42 @@ describe("stopwatchState", () => {
 
   it("stops at the longest time a set can hold", () => {
     expect(stopwatchState(sw, T0 + 30 * HOUR).seconds).toBe(86_400);
+  });
+});
+
+describe("Still going?", () => {
+  const start = (targetS: number | null, lastS: number | null) =>
+    startStopwatch("w1", "s1", T0, targetS, lastS);
+  /** When the stopwatch shows `seconds`. */
+  const at = (seconds: number) => T0 + (5 + seconds) * 1000;
+
+  it.each([
+    ["no plan and no last time", null, null, 600],
+    ["a short plan and last time", 90, 72, 600],
+    ["a long plan", 1200, 72, 2400],
+    ["a long last time", 90, 1800, 3600],
+  ])("asks at the right time with %s", (_, targetS, lastS, asksAt) => {
+    const sw = start(targetS, lastS);
+    expect(asksStillGoing(sw, T0)).toBe(false);
+    expect(asksStillGoing(sw, at(asksAt) - 1)).toBe(false);
+    expect(asksStillGoing(sw, at(asksAt))).toBe(true);
+    expect(asksStillGoing(sw, at(asksAt + 7200))).toBe(true);
+  });
+
+  it("asks again at twice the time shown when you kept going", () => {
+    const sw = keepGoing(start(90, null), at(2840));
+    expect(asksStillGoing(sw, at(2840))).toBe(false);
+    expect(asksStillGoing(sw, at(5679))).toBe(false);
+    expect(asksStillGoing(sw, at(5680))).toBe(true);
+    expect(sw).toEqual({ ...start(90, null), askAtS: 5680 });
+  });
+
+  it("doesn't ask at once when the phone's clock went back", () => {
+    const sw = start(null, null);
+    expect(asksStillGoing(sw, T0 - HOUR)).toBe(false);
+    const kept = keepGoing(sw, T0 - HOUR);
+    expect(asksStillGoing(kept, T0 - HOUR)).toBe(false);
+    expect(asksStillGoing(kept, at(600))).toBe(true);
   });
 });
 
@@ -106,7 +144,7 @@ describe("typing a time", () => {
 
 describe("saved stopwatch", () => {
   beforeEach(() => kv.clear());
-  const sw = startStopwatch("w1", "s1", T0, 90);
+  const sw = startStopwatch("w1", "s1", T0, 90, null);
 
   it("gives back the start time however long the app was closed", async () => {
     await saveStopwatch(sw);
@@ -136,12 +174,34 @@ describe("saved stopwatch", () => {
     expect((await loadStopwatch(T0))?.targetS).toBeNull();
   });
 
+  it.each([
+    ["", 600],
+    [',"targetS":1200', 2400],
+    [',"targetS":90,"askAtS":"soon"', 600],
+  ])(
+    "works out when to ask for one saved without it (%j)",
+    async (rest, askAtS) => {
+      kv.set(
+        "stopwatch",
+        `{"workoutId":"w1","setId":"s1","startedAt":${T0}${rest}}`,
+      );
+      expect((await loadStopwatch(T0))?.askAtS).toBe(askAtS);
+    },
+  );
+
+  it("remembers that you kept going", async () => {
+    const kept = keepGoing(sw, T0 + HOUR);
+    await saveStopwatch(kept);
+    expect(await loadStopwatch(T0 + HOUR)).toEqual(kept);
+  });
+
   it("keeps the shape the app stores", async () => {
     const expected: Stopwatch = {
       workoutId: "w1",
       setId: "s1",
       startedAt: T0 + 5000,
       targetS: 90,
+      askAtS: 600,
     };
     await saveStopwatch(sw);
     expect(JSON.parse(kv.get("stopwatch") ?? "")).toEqual(expected);

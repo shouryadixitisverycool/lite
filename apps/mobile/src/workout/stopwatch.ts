@@ -11,6 +11,8 @@ export interface Stopwatch {
   startedAt: number;
   /** Seconds the set was planned for, to vibrate at. Null without a plan. */
   targetS: number | null;
+  /** The time, in seconds, at which to ask "Still going?". */
+  askAtS: number;
 }
 
 /** Seconds to get into position before the time starts. */
@@ -19,16 +21,28 @@ export const COUNTDOWN_S = 5;
 /** The longest time a set can hold (data-model.md caps durationS at a day). */
 export const MAX_TIME_S = 86_400;
 
+/** Never ask "Still going?" before 10:00. */
+const MIN_ASK_S = 600;
+
+/** When to ask "Still going?": at twice the longer of the planned time and last time's. */
+export const firstAskS = (
+  targetS: number | null,
+  lastS: number | null,
+): number => Math.max(MIN_ASK_S, 2 * (targetS ?? 0), 2 * (lastS ?? 0));
+
+/** `lastS` is last time's seconds for this set. */
 export const startStopwatch = (
   workoutId: Uuid,
   setId: Uuid,
   nowMs: number,
   targetS: number | null,
+  lastS: number | null,
 ): Stopwatch => ({
   workoutId,
   setId,
   startedAt: nowMs + COUNTDOWN_S * 1000,
   targetS,
+  askAtS: firstAskS(targetS, lastS),
 });
 
 export interface StopwatchState {
@@ -47,6 +61,16 @@ export function stopwatchState(
   const seconds = Math.floor((nowMs - startedAt) / 1000);
   return { countdown: null, seconds: Math.min(MAX_TIME_S, seconds) };
 }
+
+/** Whether it's time to ask "Still going?". */
+export const asksStillGoing = (sw: Stopwatch, nowMs: number): boolean =>
+  stopwatchState(sw, nowMs).seconds >= sw.askAtS;
+
+/** After "Keep going": asks again at twice the time shown now. The minimum matters when the phone's clock went back. */
+export const keepGoing = (sw: Stopwatch, nowMs: number): Stopwatch => ({
+  ...sw,
+  askAtS: Math.max(MIN_ASK_S, 2 * stopwatchState(sw, nowMs).seconds),
+});
 
 /** "0:42", "1:12", "1:02:05". Unlike `clockLabel`, it keeps its shape under a minute, so a running time doesn't jump. */
 export const timeLabel = (seconds: number): string =>
