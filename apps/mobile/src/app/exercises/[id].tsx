@@ -2,8 +2,8 @@ import {
   type ExerciseProgressRange,
   equipmentLabel,
   exerciseKindLabel,
+  hasAddedWeightSets,
   muscleLabel,
-  readAddedWeightSets,
   readExerciseNote,
   readExerciseProgress,
   readPlannedAddedWeight,
@@ -95,7 +95,7 @@ export default function ExerciseDetailsScreen() {
       const any =
         assisted &&
         ((await readPlannedAddedWeight(db, target)).length > 0 ||
-          (await readAddedWeightSets(db, target)).length > 0);
+          (await hasAddedWeightSets(db, target)));
       return { any, closed: any && (await isOldHelpClosed(app.ownerId, id)) };
     },
     [app.ownerId, id, assisted],

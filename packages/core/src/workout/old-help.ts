@@ -78,6 +78,28 @@ export async function readAddedWeightSets(
   return found;
 }
 
+/** Whether `readAddedWeightSets` would find any, without reading them all. */
+export async function hasAddedWeightSets(
+  db: SqlDatabase,
+  { ownerId, exerciseId }: { ownerId: Uuid; exerciseId: Uuid },
+): Promise<boolean> {
+  const found = await db.all(
+    `SELECT 1
+     FROM exercise_entries e INDEXED BY exercise_entries_owner_exercise
+     JOIN workouts w ON w.id = e.workout_id
+     JOIN sets s ON s.entry_id = e.id
+     WHERE e.owner_id = ? AND e.exercise_id = ?
+       AND +w.owner_id = ? AND w.finished_at IS NOT NULL
+       AND +s.owner_id = ?
+       AND ((s.completed_at IS NOT NULL AND s.weight_g > 0 AND s.weight_g <= ?)
+         OR (s.other_completed_at IS NOT NULL
+           AND s.other_weight_g > 0 AND s.other_weight_g <= ?))
+     LIMIT 1`,
+    [ownerId, exerciseId, ownerId, ownerId, MAX_HELP_G, MAX_HELP_G],
+  );
+  return found.length > 0;
+}
+
 /** The weights of one changed set, to change them back. */
 export interface HelpChange {
   setId: Uuid;
