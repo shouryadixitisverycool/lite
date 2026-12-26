@@ -4,6 +4,8 @@ import type { SqlDatabase, SqliteSyncStore } from "@lite/core";
 export interface LocalDataOwner {
   userId: string;
   serverUrl: string;
+  /** Fills in "Sign in" after a sign-out. An older app didn't save it. */
+  username?: string;
 }
 
 /**

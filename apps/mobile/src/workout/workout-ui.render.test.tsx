@@ -3150,7 +3150,7 @@ describe("active workout", () => {
       }),
     );
     await pressAlert(alertSpy, "Sign out");
-    expect(await screen.findByText("Create your account")).toBeTruthy();
+    await screen.findByRole("header", { name: "Sign in" });
     await act(() => jest.advanceTimersByTimeAsync(1000));
     expect(mockKvStore.get("exerciseBars")).toBeUndefined();
   });

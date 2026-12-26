@@ -756,7 +756,15 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
 
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      // It opens on "Sign in", and only the password is left to type.
+      expect(
+        await screen.findByRole("header", { name: "Sign in" }),
+      ).toBeTruthy();
+      const typed = (label: string) => screen.getByLabelText(label).props.value;
+      expect(typed("Server URL")).toBe(SERVER_URL);
+      expect(typed("Username")).toBe("alex");
+      expect(typed("Password")).toBe("");
+      expect(JSON.stringify([...mockKvStore])).not.toContain("test-token");
       expect(net.calls).toContain("POST /v1/logout");
       expect(sockets.some((x) => x.closed)).toBe(true);
       expect(mockSecureStore.has("session")).toBe(false);
@@ -805,7 +813,7 @@ describe("settings and Hevy import", () => {
         await waitFor(() => expect(saves).toBe(1));
         await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
         await answerAlert("Sign out?", "Sign out");
-        expect(await screen.findByText("Create your account")).toBeTruthy();
+        await screen.findByRole("header", { name: "Sign in" });
         await act(async () => land());
         await waitFor(() =>
           expect(
@@ -868,7 +876,7 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await screen.findByRole("header", { name: "Sign in" });
       await waitFor(() => expect(mockKvStore.has("exerciseBars")).toBe(false));
       expect(mockKvStore.get("gym")).toBe(kit);
     });
@@ -880,7 +888,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
       await answerAlert("Couldn't reach lite.example.test", "Sign out anyway");
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await screen.findByRole("header", { name: "Sign in" });
       expect(mockSecureStore.has("session")).toBe(false);
     });
 
@@ -922,7 +930,7 @@ describe("settings and Hevy import", () => {
       net.server.logoutStatus = 401;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await screen.findByRole("header", { name: "Sign in" });
       expect(alertSpy).toHaveBeenCalledTimes(1);
       expect(screen.queryByText(/sign-in expired/)).toBeNull();
     });
@@ -940,6 +948,8 @@ describe("settings and Hevy import", () => {
       // The same person signs in again, so their rests stay.
       expect(mockKvStore.get("restSettings")).toBe(rests);
       expect(mockSecureStore.has("session")).toBe(false);
+      expect(screen.getByLabelText("Server URL").props.value).toBe(SERVER_URL);
+      expect(screen.getByLabelText("Username").props.value).toBe("alex");
     });
 
     it.each([
@@ -959,11 +969,12 @@ describe("settings and Hevy import", () => {
         );
         net.server.userId = userId;
         await open("/settings");
-        await fireEvent.press(
-          await screen.findByRole("button", { name: "I have an account" }),
+        // An older app saved the server and no username.
+        await screen.findByRole("header", { name: "Sign in" });
+        expect(screen.getByLabelText("Server URL").props.value).toBe(
+          SERVER_URL,
         );
         for (const [label, text] of [
-          ["Server URL", SERVER_URL],
           ["Username", "alex"],
           ["Password", "correct-horse-battery"],
         ] as const)
@@ -1020,7 +1031,7 @@ describe("settings and Hevy import", () => {
 
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answerAlert("Sign out?", "Sign out");
-      expect(await screen.findByText("Create your account")).toBeTruthy();
+      await screen.findByRole("header", { name: "Sign in" });
       expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
     });
 
