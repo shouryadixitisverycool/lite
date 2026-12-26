@@ -182,9 +182,9 @@ func CheckLogin(username, password string, dev DeviceInfo) error {
 // Register creates an account with a server invite code and signs in the
 // device it came from. If a user created the code and didn't opt out of it, the
 // new user and that user become friends in the same transaction, and the
-// returned Friendship is non-nil. Codes made with the admin CLI, codes whose
-// creator was deleted, and creators already at sync.MaxFriends give no
-// friendship.
+// returned Friendship is non-nil. Codes made with the admin CLI, codes made
+// without befriend, codes whose creator was deleted, and creators already at
+// sync.MaxFriends give no friendship.
 //
 // The invite is checked before the username, so someone without a valid code
 // can't use this to find out which usernames exist, and before the password is

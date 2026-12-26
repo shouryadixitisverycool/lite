@@ -1401,9 +1401,15 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(screen.queryByLabelText(/^Sign-up code /)).toBeNull();
       expect(screen.queryByRole("button", { name: "Share invite" })).toBeNull();
+      // Trying again would use up another of the week's invites.
+      expect(
+        screen.queryByRole("button", { name: "Create sign-up invite" }),
+      ).toBeNull();
+      expect(screen.queryByText(/you won't be friends/)).toBeNull();
 
       await flip();
       expect(screen.queryByText(/always adds a friend/)).toBeNull();
+      expect(screen.getByText(/you'll be friends/)).toBeTruthy();
       await create();
       expect(await screen.findByText(FRIEND_CODE)).toBeTruthy();
     });

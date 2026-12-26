@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +116,23 @@ func TestInviteRejectsBadChoice(t *testing.T) {
 	}
 	if n != 0 {
 		t.Fatalf("%d codes made, want 0", n)
+	}
+}
+
+// A proxy may pass on an old app's empty request as chunked, with no length.
+func TestInviteEmptyChunkedBody(t *testing.T) {
+	e := newSyncEnv(t)
+	_, _, tok := e.registerUser("sam")
+	req := httptest.NewRequest("POST", "/v1/server-invites", io.NopCloser(strings.NewReader("")))
+	if req.ContentLength != -1 {
+		t.Fatalf("ContentLength = %d, want -1", req.ContentLength)
+	}
+	req.Header.Set(ProtocolHeader, "1")
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || !strings.Contains(rec.Body.String(), `"addFriend":true`) {
+		t.Fatalf("got %d %s, want 201 with addFriend true", rec.Code, rec.Body)
 	}
 }
 

@@ -34,7 +34,7 @@ type Friend = AcceptInviteResponse["friend"];
 type Created<T> =
   | { kind: "idle" }
   | { kind: "busy" }
-  | { kind: "error"; message: string }
+  | { kind: "error"; reason: string; message: string }
   | ({ kind: "ready" } & T);
 
 /**
@@ -170,14 +170,18 @@ function Section({
  * paste, because Android drops what's in a covered one.
  */
 function useCreated<T>(
-  make: () => Promise<({ ok: true } & T) | { ok: false; message: string }>,
+  make: () => Promise<
+    ({ ok: true } & T) | { ok: false; kind: string; message: string }
+  >,
 ) {
   const [state, setState] = useState<Created<T>>({ kind: "idle" });
   const create = () => {
     setState({ kind: "busy" });
     void make().then((r) =>
       setState(
-        r.ok ? { ...r, kind: "ready" } : { kind: "error", message: r.message },
+        r.ok
+          ? { ...r, kind: "ready" }
+          : { kind: "error", reason: r.kind, message: r.message },
       ),
     );
   };
@@ -260,12 +264,20 @@ function ServerInviteCard({
   const styles = useStyles();
   const app = useAppStore();
   const host = serverHost(app.session.serverUrl);
+  // The server made a code anyway, and it can only make a few a week.
+  const refused =
+    state.kind === "error" && state.reason === "cannot_skip_friend";
   return (
     <Section first>
       <Text role="heading">Invite someone new</Text>
       <Text role="small">
-        For someone without an account on {host}. It works once, and{" "}
-        {addFriend ? "you'll be friends" : "you won't be friends"}.
+        For someone without an account on {host}. It works once
+        {refused
+          ? ""
+          : addFriend
+            ? ", and you'll be friends"
+            : ", and you won't be friends"}
+        .
       </Text>
       <View style={styles.choice}>
         <Text style={styles.grow}>Add as friend</Text>
@@ -307,14 +319,16 @@ function ServerInviteCard({
           </View>
         </>
       ) : (
-        <View style={styles.actions}>
-          <Button
-            label="Create sign-up invite"
-            kind="secondary"
-            busy={state.kind === "busy"}
-            onPress={create}
-          />
-        </View>
+        !refused && (
+          <View style={styles.actions}>
+            <Button
+              label="Create sign-up invite"
+              kind="secondary"
+              busy={state.kind === "busy"}
+              onPress={create}
+            />
+          </View>
+        )
       )}
       {state.kind === "error" && <ErrorText>{state.message}</ErrorText>}
     </Section>

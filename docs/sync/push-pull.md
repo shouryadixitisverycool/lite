@@ -397,15 +397,15 @@ A server invite code (`POST /v1/server-invites`, accounts PR) lets someone creat
 
 The server stores the choice with the code (`server_invites.befriend`), so nothing the new user sends can change it. Without `addFriend` in the body, which is how apps up to 1.6.0 ask, the code makes friends. The reply repeats `addFriend`. Servers up to 0.5.3 ignore the field, always make friends and don't repeat it, so an app that asked for `false` and doesn't get `false` back must not hand the code out. Those servers also can't redeem a `false` code after a rollback. Its hash is stored in a form they don't look up, so they answer `invalid_invite` instead of making friends.
 
-The friendship is part of the register transaction:
+When the code gives a friendship, it is part of the register transaction:
 
 1. Lock the creator's `sync_state` row and the invite row, in that order, in the statement that checks the code. No other path locks an invite and then a `sync_state` row. The new user's rows aren't visible to anyone else yet, so the creator's row is the only `sync_state` lock taken. That's why this step doesn't need the user ID order from step 6 of an accept.
 2. After inserting the user and their `sync_state` row (`rev = 1`), one statement checks the creator's friend count, inserts both friendship rows, and bumps each user's `rev` once, the same writes as step 6 of an accept. The new user ends at `rev = 2`.
 3. A failure anywhere rolls all of it back, and the code stays unused.
 
-After commit, the server sends a live `changed` to both users, as for an accept. The new user has no socket yet, so in practice it nudges the creator, whose next pull shows the new friend in `owners`. The new user's first pull already lists the creator, with `friendsSince` set, and brings their visible history.
+After commit, if they became friends, the server sends a live `changed` to both users, as for an accept. The new user has no socket yet, so in practice it nudges the creator, whose next pull shows the new friend in `owners`. The new user's first pull already lists the creator, with `friendsSince` set, and brings their visible history.
 
-A friend invite between the two afterwards gets `409 already_friends`. The register response doesn't change.
+A friend invite between the two afterwards gets `409 already_friends`. Without a friendship, the new user stays at `rev = 1`, the creator gets no nudge, neither sees the other, and a friend invite between them works as usual. The register response doesn't change.
 
 ### Unfriend
 
