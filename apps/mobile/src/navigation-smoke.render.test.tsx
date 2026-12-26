@@ -599,6 +599,46 @@ describe("navigation render smoke test", () => {
       expect(screen.getByText("other.example")).toBeTruthy();
     });
 
+    it("lets a link win over the server and username it remembers", async () => {
+      mockKvStore.set("splashSeen", "1");
+      mockKvStore.set(
+        "localDataOwner",
+        JSON.stringify({
+          userId: USER_ID,
+          serverUrl: "https://other.example",
+          username: "alex",
+        }),
+      );
+      await renderRouter("./src/app");
+      await screen.findByRole("header", { name: "Sign in" });
+      const value = (label: string) => screen.getByLabelText(label).props.value;
+      expect(value("Server URL")).toBe("https://other.example");
+      expect(value("Username")).toBe("alex");
+
+      // A new account starts empty.
+      await press("Create an account");
+      expect(value("Username")).toBe("");
+      await type("Invite link or code", CODE);
+      expect(value("Server URL")).toBe("");
+      await type("Invite link or code", "");
+      await press("I have an account");
+
+      // Nothing was typed, so the link doesn't ask.
+      await openLink(link(SERVER_URL));
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(await screen.findByText("Create your account")).toBeTruthy();
+      expect(screen.getByText("lite.example.test")).toBeTruthy();
+      expect(value("Username")).toBe("");
+      await type("Username", "robin");
+      await type("Password", "correct-horse-battery");
+      await press("Create account");
+      expect(await screen.findByText("About you")).toBeTruthy();
+      expect(registered()?.[0]).toBe(`${SERVER_URL}/v1/register`);
+      expect(calls().some(([url]) => url.includes("other.example"))).toBe(
+        false,
+      );
+    });
+
     it("ignores the link this phone signed up with, and uses the newest of two", async () => {
       mockKvStore.set("splashSeen", "1");
       mockKvStore.set("usedInvite", CODE);

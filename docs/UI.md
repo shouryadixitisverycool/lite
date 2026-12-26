@@ -365,6 +365,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - "Invite link or code" takes a sign-up link, the whole message it came in, or a plain code. A link or message fills in the server too, and the field becomes a "Joining lite.example.com" row with Change. "Server URL" shows only for a plain code, and always when signing in.
 - Nothing goes to the server before "Create account", so people see which server they're joining first. A server on plain HTTP keeps `http://` in its name.
 - Opening a sign-up link fills in the same row. If something is already entered, the app asks before replacing the invite, and the username and password stay. Someone who already has an account is told so, and nothing changes.
+- After you sign out, or when the server ends your sign-in, the app opens on "Sign in" with the last server and username filled in. You only type the password. "Create an account" starts empty, and a sign-up link still opens there with its own server.
 
 ## Home
 

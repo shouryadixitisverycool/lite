@@ -3,7 +3,7 @@ import Storage from "expo-sqlite/kv-store";
 import type { LocalDataOwner } from "@/data/account-switch";
 import type { Session } from "./client";
 
-// The whole session sits in the keystore, token included, so nothing about it is in plain storage.
+// The whole session sits in the keystore, so the token is never in plain storage.
 const SESSION_KEY = "session";
 const SPLASH_SEEN_KEY = "splashSeen";
 const PROFILE_PENDING_KEY = "profilePending";
