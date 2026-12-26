@@ -131,6 +131,9 @@ describe("records", () => {
     expect(recordRows(["reps"], before, after, "kg")).toEqual([
       { kind: "reps", label: "Reps", before: null, after: "8", unit: "reps" },
     ]);
+    expect(recordRows(["reps"], before, { ...after, reps: 1 }, "kg")).toEqual([
+      { kind: "reps", label: "Reps", before: null, after: "1", unit: "rep" },
+    ]);
   });
 
   it("compares both sides in a volume row once a split set is involved", () => {

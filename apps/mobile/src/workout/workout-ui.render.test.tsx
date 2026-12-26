@@ -631,7 +631,7 @@ describe("active workout", () => {
 
     // The bench stays open where it went. A rest from the exercise's menu, remembered on the phone.
     await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
     );
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
@@ -1229,6 +1229,13 @@ describe("active workout", () => {
     });
   });
 
+  it("says one rep, not one reps", async () => {
+    await open();
+    await press("1 rep");
+    expect(await screen.findByRole("button", { name: "Reps 1" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "1 reps" })).toBeNull();
+  });
+
   describe("rep strip", () => {
     // Jest's ScrollView has one mock `scrollTo` for every list.
     const { scrollTo } = (
@@ -1269,7 +1276,7 @@ describe("active workout", () => {
     /** The rows have no last time and no reps, so the strip opens on 6 to 10. */
     const openRows = async () => {
       await open();
-      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
       await screen.findByRole("button", { name: "Reps –" });
       const { start } = StyleSheet.flatten(reps(7)?.props.style);
       step = start - StyleSheet.flatten(reps(6)?.props.style).start;
@@ -1410,7 +1417,7 @@ describe("active workout", () => {
     async (check) => {
       await open();
       await fireEvent.press(
-        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 sets logged` }),
+        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
       );
       await fireEvent.press(
         await screen.findByRole("checkbox", { name: check }),
@@ -2202,8 +2209,8 @@ describe("active workout", () => {
       net.server.workouts[1]?.entries.splice(0, 1 - above);
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 sets/);
-      if (above) await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 set/);
+      if (above) await press(`${ROW_NAME}, 0 of 1 set logged`);
       await screen.findByRole("button", { name: ROW_NAME });
       await press("Set 1, Normal");
       await press("Delete set");
@@ -2237,7 +2244,7 @@ describe("active workout", () => {
       await net.changed();
       await act(() => expoRouter.back());
       expect(
-        await screen.findByRole("button", { name: /^Pullups, 0 of 1 sets/ }),
+        await screen.findByRole("button", { name: /^Pullups, 0 of 1 set/ }),
       ).toBeTruthy();
       expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
       await fireEvent.changeText(await add(), "barbell curl");
@@ -2575,7 +2582,7 @@ describe("active workout", () => {
     await later(30_000);
     expect(inView()).toBe("the weight");
     // Another exercise keeps it open too.
-    await press(`${ROW_NAME}, 0 of 1 sets logged`);
+    await press(`${ROW_NAME}, 0 of 1 set logged`);
     await screen.findByRole("button", { name: "Weight – kg" });
     await later(10_000);
     expect(inView()).toBe("the weight");
@@ -2974,7 +2981,7 @@ describe("active workout", () => {
     await press("Show fewer controls");
     expect(inView()).toBe("one row");
     // It stays closed in another exercise.
-    await press(`${ROW_NAME}, 0 of 1 sets logged`);
+    await press(`${ROW_NAME}, 0 of 1 set logged`);
     await screen.findByRole("button", { name: "Weight – kg" });
     await later(10_000);
     expect(inView()).toBe("one row");
@@ -4597,7 +4604,7 @@ describe("active workout", () => {
       await wait(100);
       await logDeck();
       await waitFor(() => expect(stored(CURL_1)).toMatchObject({ done: 1 }));
-      await press(`${ROW_NAME}, 0 of 1 sets logged`);
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
       const closed = await screen.findByRole("button", {
         name: "Dumbbell Bicep Curl, 0 of 2 sets logged",
       });
@@ -4880,7 +4887,7 @@ describe("active workout", () => {
       ];
       await open();
       // The last logged set is in the rows, so that's what's open.
-      await press("Side Bridge, 0 of 1 sets logged");
+      await press("Side Bridge, 0 of 1 set logged");
       expect(
         await screen.findByRole("button", { name: "Time 0 seconds" }),
       ).toBeTruthy();
@@ -5624,7 +5631,7 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: /^Barbell Curl, / }),
     );
     const curl = await screen.findByRole("button", {
-      name: "Barbell Curl, 0 of 1 sets logged",
+      name: "Barbell Curl, 0 of 1 set logged",
     });
     await fireEvent(curl, "layout", layout(493, 61));
     await act(() => jest.advanceTimersByTimeAsync(50));
@@ -5758,7 +5765,7 @@ describe("active workout", () => {
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 0 of 1 sets/)).toBeTruthy();
+    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalledWith(
       "Couldn't save",
       expect.anything(),

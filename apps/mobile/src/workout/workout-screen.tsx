@@ -1050,7 +1050,7 @@ export function WorkoutScreen({
     if (sheet?.kind === "workout")
       return {
         title: view.title.trim() || "Workout",
-        subtitle: `${p.done} of ${p.total} sets done`,
+        subtitle: `${p.done} of ${countLabel(p.total, "set")} done`,
         actions: [
           // An empty workout has its own button in the list.
           ...(view.entries.length > 0
@@ -1280,7 +1280,7 @@ export function WorkoutScreen({
             }
           />
           <Text role="small">
-            {elapsed}, {p.done} of {p.total} sets
+            {elapsed}, {p.done} of {countLabel(p.total, "set")}
             {view.private ? ", private" : ""}
             {notSynced}
           </Text>
@@ -2028,7 +2028,7 @@ function ClosedEntry(props: {
         feedback="dim"
         onPress={props.onOpen}
         accessibilityRole="button"
-        accessibilityLabel={`${name}, ${countDone(groups)} of ${groups.length} sets logged`}
+        accessibilityLabel={`${name}, ${countDone(groups)} of ${countLabel(groups.length, "set")} logged`}
         style={styles.closedMain}
       >
         <View style={styles.grow}>
@@ -3092,7 +3092,7 @@ function Deck(props: {
             ofSide +
             (in3D
               ? `Reps ${shown("reps", reps)}`
-              : `${shown("reps", reps)} reps`)
+              : `${shown("reps", reps)} ${shown("reps", reps) === "1" ? "rep" : "reps"}`)
           }
           accessibilityHint={
             direct || field === "reps"

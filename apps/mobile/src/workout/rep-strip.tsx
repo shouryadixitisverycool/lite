@@ -7,6 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { countLabel } from "@/friends/stats";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
@@ -162,7 +163,7 @@ export function RepStrip(props: {
             onPress={() => void pick(n)}
             accessibilityRole="button"
             accessibilityState={{ selected: n === reps }}
-            accessibilityLabel={`${n} reps`}
+            accessibilityLabel={countLabel(n, "rep")}
           >
             <Text
               style={[styles.repText, n === reps && styles.repTextOn]}
