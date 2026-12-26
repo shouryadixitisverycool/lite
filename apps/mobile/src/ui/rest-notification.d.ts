@@ -39,6 +39,18 @@ export function hideRestNotifications(): void;
 /** Vibrates once at this time (epoch ms) if the app isn't in front then. Replaces the one before. */
 export function setStartAlarm(at: number): void;
 export function cancelStartAlarm(): void;
+/**
+ * Quiets other apps with lite's own Do Not Disturb. Calls, alarms and lite's own alerts get through.
+ * Does nothing until the user allowed it. Call it again when the app comes to the front or leaves
+ * it: it ends by itself an hour after the last call away from the front.
+ */
+export function setQuiet(on: boolean): void;
+/** Only Android 11 and later can. */
+export function quietSupported(): boolean;
+/** The user allowed lite to use Do Not Disturb. */
+export function quietAllowed(): boolean;
+/** Opens the system screen that allows it. */
+export function openQuietSettings(): void;
 /** What Stop or "+1 min" on the notification did to a rest, all presses since the last one read. */
 export interface RestChange {
   id: string;
