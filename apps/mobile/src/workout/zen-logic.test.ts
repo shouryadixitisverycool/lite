@@ -91,7 +91,13 @@ describe("the level", () => {
   });
 
   it("runs out at a timed set's plan, and stays full without one", () => {
-    const run = { workoutId: "w", setId: "s", startedAt: 5_000, targetS: 60 };
+    const run = {
+      workoutId: "w",
+      setId: "s",
+      startedAt: 5_000,
+      targetS: 60,
+      askAtS: 600,
+    };
     const level = holdLevel(run);
     if (!level) throw new Error("no level");
     expect(levelAt(level, 0)).toBe(1);

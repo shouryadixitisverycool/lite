@@ -1,6 +1,6 @@
 import Storage from "expo-sqlite/kv-store";
 import { inOrder } from "./saved-rest";
-import { COUNTDOWN_S, type Stopwatch } from "./stopwatch";
+import { COUNTDOWN_S, firstAskS, type Stopwatch } from "./stopwatch";
 
 // On this phone only, like the rest. Only the logged time syncs.
 const KEY = "stopwatch";
@@ -21,15 +21,18 @@ function parse(json: string | null, nowMs: number): Stopwatch | null {
   } catch {
     return null;
   }
-  const { workoutId, setId, startedAt, targetS } = value ?? {};
+  const { workoutId, setId, startedAt, askAtS } = value ?? {};
   if (typeof workoutId !== "string" || typeof setId !== "string") return null;
   if (typeof startedAt !== "number") return null;
   // Further off than the countdown only when the phone's clock went back.
   if (startedAt > nowMs + COUNTDOWN_S * 1000) return null;
+  const targetS = typeof value?.targetS === "number" ? value.targetS : null;
   return {
     workoutId,
     setId,
     startedAt,
-    targetS: typeof targetS === "number" ? targetS : null,
+    targetS,
+    // Older versions didn't save it.
+    askAtS: typeof askAtS === "number" ? askAtS : firstAskS(targetS, null),
   };
 }
