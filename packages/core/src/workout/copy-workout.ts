@@ -35,6 +35,7 @@ import {
   routineLeftLift,
   routineRightLift,
 } from "./planned-sides.ts";
+import { computeNextRoutinePosition } from "./routines.ts";
 import { canHaveSides } from "./set-actions.ts";
 import { isAnySideLogged } from "./split-sets.ts";
 
@@ -590,21 +591,7 @@ export async function saveFriendWorkoutAsRoutine(
     sourceWorkoutId,
   );
 
-  const maxPosRow =
-    folderId === null
-      ? await db.get<{ max_position: number | null }>(
-          "SELECT MAX(position) AS max_position FROM routines INDEXED BY routines_owner WHERE owner_id = ? AND folder_id IS NULL",
-          [ownerId],
-        )
-      : await db.get<{ max_position: number | null }>(
-          "SELECT MAX(position) AS max_position FROM routines INDEXED BY routines_owner WHERE owner_id = ? AND folder_id = ?",
-          [ownerId, folderId],
-        );
-
-  const position =
-    maxPosRow?.max_position === null || maxPosRow?.max_position === undefined
-      ? 0
-      : Number(maxPosRow.max_position) + 1;
+  const position = await computeNextRoutinePosition(db, ownerId, folderId);
 
   const routineName = options.name ?? sourceWorkout.title;
   const keptEntries = entries.slice(0, MAX_ROUTINE_EXERCISES);

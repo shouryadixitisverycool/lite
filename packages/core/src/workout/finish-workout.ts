@@ -1,15 +1,23 @@
 import type { NewAchievement } from "../achievements/index.ts";
-import type { Timestamp, Uuid } from "../protocol/types.ts";
+import type { SetType, Timestamp, Uuid } from "../protocol/types.ts";
 import { readAchievementsEarnedByWorkout } from "../sqlite/achievements.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import type { SqliteSyncStore } from "../sqlite/sqlite-store.ts";
-import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
+import type {
+  LocalWriter,
+  StoredWorkoutSet,
+  SyncStoreTx,
+} from "../sync/store.ts";
+import { groupSets } from "./drops.ts";
+import { compareByPosition } from "./order.ts";
 import { recountAfterUnsplit } from "./recount.ts";
 import { closeOpenSide, isAnySideLogged, isSplit } from "./split-sets.ts";
+import { setSetType } from "./workout-edits.ts";
 
 /**
  * Finishes a workout (decision 11): deletes every set with nothing logged,
- * drops the open side of a half-done one, then writes `finishedAt`. Returns
+ * drops the open side of a half-done one, keeps a drop whose set wasn't logged
+ * as a set of its own, then writes `finishedAt`. Returns
  * false, and writes nothing, when it already was finished (a double tap, a
  * retry).
  */
@@ -21,7 +29,32 @@ export async function finishWorkout(
 ): Promise<boolean> {
   const workout = await tx.getWorkout(workoutId);
   if (workout?.finishedAt) return false;
+  // A drop logged without its set takes its place, or it would join the set above.
+  const promoted: { drop: StoredWorkoutSet; type: SetType }[] = [];
+  for (const entry of await tx.listEntriesByWorkout(workoutId)) {
+    const sets = await tx.listSetsByEntry(entry.id);
+    for (const group of groupSets(sets.toSorted(compareByPosition))) {
+      const [head] = group;
+      const kept = group.find(isAnySideLogged);
+      if (head && kept?.type === "drop" && kept !== head)
+        promoted.push({
+          drop: kept,
+          type:
+            head.type === "warmup"
+              ? "warmup"
+              : head.type === "failure"
+                ? "failure"
+                : "normal",
+        });
+    }
+  }
   await dropOpenSets(tx, writer, workoutId);
+  for (const { drop, type } of promoted)
+    await setSetType(tx, writer, null, {
+      ownerId: drop.ownerId,
+      setId: drop.id,
+      type,
+    });
   await writer.patchWorkout(tx, workoutId, { finishedAt });
   return true;
 }

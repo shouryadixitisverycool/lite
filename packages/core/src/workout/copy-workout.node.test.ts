@@ -761,6 +761,47 @@ describe("copyFriendWorkoutToActiveWorkout", () => {
 });
 
 describe("saveFriendWorkoutAsRoutine", () => {
+  it("goes after a routine whose folder was deleted", async () => {
+    const h = await openHarness();
+    const sourceWorkoutId = h.friendNextId();
+    const result = await h.store.transaction(async (tx) => {
+      // The list shows it with the routines in no folder.
+      await h.selfWriter.createRoutine(tx, h.selfNextId(), {
+        name: "Orphan",
+        folderId: h.selfNextId(),
+        position: 2,
+        exercises: [],
+      });
+      await h.friendWriter.createWorkout(tx, sourceWorkoutId, {
+        title: "Upper Pull",
+        startedAt: "2026-12-10T09:00:00.000Z",
+        finishedAt: "2026-12-10T10:00:00.000Z",
+      });
+      const entryId = h.friendNextId();
+      await h.friendWriter.createEntry(tx, entryId, {
+        workoutId: sourceWorkoutId,
+        exerciseId: EX_BENCH,
+        position: 0,
+      });
+      await h.friendWriter.createSet(tx, h.friendNextId(), {
+        workoutId: sourceWorkoutId,
+        entryId,
+        position: 0,
+        weightG: 70_000,
+        reps: 8,
+        completedAt: "2026-12-10T09:10:00.000Z",
+      });
+      return saveFriendWorkoutAsRoutine(tx, h.selfWriter, h.driver, {
+        ownerId: SELF,
+        sourceWorkoutId,
+        routineId: h.selfNextId(),
+        nextId: h.selfNextId,
+      });
+    });
+    expect(result.position).toBe(3);
+    h.raw.close();
+  });
+
   it("saves completed entries/sets as a routine, appends to folder position, clones custom exercises, and survives unfriend", async () => {
     const h = await openHarness();
     const folderA = h.selfNextId();
@@ -774,6 +815,11 @@ describe("saveFriendWorkoutAsRoutine", () => {
         title: "Active Now",
         startedAt: "2026-12-15T07:00:00.000Z",
         finishedAt: null,
+      });
+
+      await h.selfWriter.createRoutineFolder(tx, folderA, {
+        name: "Folder A",
+        position: 0,
       });
 
       // Existing routines for SELF and FRIEND to verify position calculation.
