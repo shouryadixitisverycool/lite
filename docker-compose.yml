@@ -26,6 +26,7 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
+      start_interval: 500ms
     # No published port. Only the server talks to the database.
 
   server:
@@ -67,6 +68,13 @@ services:
     ports:
       - "${LITE_PORT:-8080}:8080"
       # - "127.0.0.1:6060:6060"
+    healthcheck:
+      test: ["CMD", "/lite-server", "healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 500ms
     stop_grace_period: 20s
 
 volumes:
