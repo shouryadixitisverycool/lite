@@ -353,7 +353,7 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"otherReps": 12, "prKinds": []string{"reps"}}))
 	w.want("second side corrected after the finish", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
-	// Unticking the second side sends the first one's records again.
+	// Unticking the second side sends the first one's records along, but it's no new lift.
 	x = quietStart()
 	set = uuid.New()
 	w.do(w.alice, x.set(set, w.ago(time.Minute)))
