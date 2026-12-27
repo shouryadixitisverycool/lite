@@ -33,7 +33,6 @@ export interface WireRecord {
   /** performance.now() when the response body had been read. */
   endMs: number;
   contentEncoding: string | null;
-  contentType: string | null;
   /** Number of ops in a push request body. */
   pushOps: number | null;
   /** Parsed JSON request body, for replaying a push. */
@@ -77,7 +76,6 @@ export class WireLog {
           ms: performance.now() - started,
           endMs: performance.now(),
           contentEncoding: null,
-          contentType: null,
           body: undefined,
           error: error instanceof Error ? error.message : String(error),
         });
@@ -103,7 +101,6 @@ export class WireLog {
           ms: endMs - started,
           endMs,
           contentEncoding: res.headers.get("content-encoding"),
-          contentType: res.headers.get("content-type"),
           body,
           error: null,
         });
@@ -287,7 +284,6 @@ function nodeLiveSocket(
 
 export interface DeviceOptions {
   pullLimit?: number;
-  protocolVersion?: number;
   /**
    * Origin for HTTP and the live socket. Defaults to the server's own URL;
    * the chaos suite points it at a fault-injecting proxy.
@@ -317,7 +313,6 @@ export class Device {
   /** Every live text frame as it came off the socket, before LiveClient sees it. */
   readonly frames: Array<{ data: string; atMs: number }> = [];
   readonly terminal: Array<{ reason: LiveTerminalReason; code: number }> = [];
-  readonly liveStatuses: LiveClientStatus[] = [];
   /** Every live status change with performance.now(), for recovery timing. */
   readonly liveStatusLog: Array<{ status: LiveClientStatus; atMs: number }> =
     [];
@@ -353,9 +348,6 @@ export class Device {
       selfUserId: session.user.id,
       ...(options.pullLimit !== undefined
         ? { pullLimit: options.pullLimit }
-        : {}),
-      ...(options.protocolVersion !== undefined
-        ? { protocolVersion: options.protocolVersion }
         : {}),
       // Keep retry timers short and deterministic so a failed cycle
       // never stalls the suite.
@@ -433,7 +425,6 @@ export class Device {
       onAlive: () => this.engine.noteServerReachable(),
       onTerminalClose: (reason, code) => this.terminal.push({ reason, code }),
       onStatusChange: (status) => {
-        this.liveStatuses.push(status);
         this.liveStatusLog.push({ status, atMs: performance.now() });
       },
     });

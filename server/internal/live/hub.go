@@ -190,12 +190,6 @@ func (h *Hub) SetFriend(a, b uuid.UUID, isFriend bool, u1Rev int64) {
 	}
 }
 
-// AddFriend unconditionally records a mutual friendship in the cache.
-func (h *Hub) AddFriend(a, b uuid.UUID) { h.SetFriend(a, b, true, 0) }
-
-// RemoveFriend unconditionally removes a mutual friendship from the cache.
-func (h *Hub) RemoveFriend(a, b uuid.UUID) { h.SetFriend(a, b, false, 0) }
-
 // CloseDevice closes any live WebSocket connections belonging to the revoked
 // device with close code 4401 so it stops receiving nudges immediately.
 func (h *Hub) CloseDevice(userID, deviceID uuid.UUID) {

@@ -14,27 +14,26 @@ const maxRecordedErrors = 5
 
 // Summary holds latency distribution and throughput statistics for one run.
 type Summary struct {
-	TotalRequests   int           `json:"totalRequests"`
-	Successes       int           `json:"successes"`
-	Errors          int           `json:"errors"`
-	ErrorRate       float64       `json:"errorRate"`
-	Duration        time.Duration `json:"durationNs"`
-	DurationMS      float64       `json:"durationMs"`
-	Throughput      float64       `json:"throughputReqPerSec"`
-	Min             time.Duration `json:"minNs"`
-	Mean            time.Duration `json:"meanNs"`
-	P50             time.Duration `json:"p50Ns"`
-	P95             time.Duration `json:"p95Ns"`
-	P99             time.Duration `json:"p99Ns"`
-	Max             time.Duration `json:"maxNs"`
-	MinMS           float64       `json:"minMs"`
-	MeanMS          float64       `json:"meanMs"`
-	P50MS           float64       `json:"p50Ms"`
-	P95MS           float64       `json:"p95Ms"`
-	P99MS           float64       `json:"p99Ms"`
-	MaxMS           float64       `json:"maxMs"`
-	AllocBytesPerOp *uint64       `json:"allocBytesPerOp,omitempty"`
-	SampleErrors    []string      `json:"sampleErrors,omitempty"`
+	TotalRequests int           `json:"totalRequests"`
+	Successes     int           `json:"successes"`
+	Errors        int           `json:"errors"`
+	ErrorRate     float64       `json:"errorRate"`
+	Duration      time.Duration `json:"durationNs"`
+	DurationMS    float64       `json:"durationMs"`
+	Throughput    float64       `json:"throughputReqPerSec"`
+	Min           time.Duration `json:"minNs"`
+	Mean          time.Duration `json:"meanNs"`
+	P50           time.Duration `json:"p50Ns"`
+	P95           time.Duration `json:"p95Ns"`
+	P99           time.Duration `json:"p99Ns"`
+	Max           time.Duration `json:"maxNs"`
+	MinMS         float64       `json:"minMs"`
+	MeanMS        float64       `json:"meanMs"`
+	P50MS         float64       `json:"p50Ms"`
+	P95MS         float64       `json:"p95Ms"`
+	P99MS         float64       `json:"p99Ms"`
+	MaxMS         float64       `json:"maxMs"`
+	SampleErrors  []string      `json:"sampleErrors,omitempty"`
 }
 
 // Collector gathers request latencies and error counts for a scenario run.
@@ -55,19 +54,6 @@ func NewCollector(capHint int) *Collector {
 	return &Collector{
 		samples: make([]time.Duration, 0, capHint),
 	}
-}
-
-// Record adds one completed operation. Errors are counted separately and
-// excluded from the latency percentiles so fast failures never skew p95 down.
-func (c *Collector) Record(d time.Duration, err error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if err != nil {
-		c.errors++
-		c.addErrorSampleLocked(err.Error())
-		return
-	}
-	c.samples = append(c.samples, d)
 }
 
 // Merge appends a worker's collected latencies and error count in one lock.
@@ -91,17 +77,9 @@ func (c *Collector) addErrorSampleLocked(msg string) {
 	c.sampleErrors = append(c.sampleErrors, msg)
 }
 
-// TotalRequests returns the number of recorded successes plus errors without
-// sorting samples.
-func (c *Collector) TotalRequests() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.samples) + c.errors
-}
-
 // Summary computes the final statistics without mutating the collector's
 // stored sample order.
-func (c *Collector) Summary(wallDuration time.Duration, allocBytesPerOp *uint64) Summary {
+func (c *Collector) Summary(wallDuration time.Duration) Summary {
 	c.mu.Lock()
 	copied := slices.Clone(c.samples)
 	errCount := c.errors
@@ -110,10 +88,6 @@ func (c *Collector) Summary(wallDuration time.Duration, allocBytesPerOp *uint64)
 
 	s := ComputeSummary(copied, errCount, wallDuration)
 	s.SampleErrors = errMsgs
-	if allocBytesPerOp != nil {
-		v := *allocBytesPerOp
-		s.AllocBytesPerOp = &v
-	}
 	return s
 }
 

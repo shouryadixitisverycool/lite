@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -87,10 +86,6 @@ type RunConfig struct {
 	Duration time.Duration
 	// Timeout bounds each individual RunOne call when positive.
 	Timeout time.Duration
-	// MeasureAllocs records heap bytes allocated per operation via
-	// runtime.ReadMemStats. Intended for single-process runs; concurrent
-	// background activity is included in the process-wide counter.
-	MeasureAllocs bool
 	// Budget is an optional latency and error threshold checked after the run.
 	Budget *Budget
 }
@@ -166,8 +161,8 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 		perWorkerCap = max(cfg.Samples/cfg.Concurrency+1, 16)
 	}
 
-	// Use a start barrier so wall-clock duration, cfg.Duration, and allocation
-	// tracking exclude goroutine spawn and slice pre-allocation.
+	// Use a start barrier so wall-clock duration and cfg.Duration exclude
+	// goroutine spawn and slice pre-allocation.
 	ready := make(chan struct{}, cfg.Concurrency)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -228,11 +223,6 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 		defer stopTimer.Stop()
 	}
 
-	var memBefore, memAfter runtime.MemStats
-	if cfg.MeasureAllocs {
-		runtime.ReadMemStats(&memBefore)
-	}
-
 	wallStart := time.Now()
 	close(start)
 	wg.Wait()
@@ -242,17 +232,7 @@ func RunScenario(ctx context.Context, sc Scenario, cfg RunConfig) (res ScenarioR
 		return ScenarioResult{}, ctx.Err()
 	}
 
-	var allocBytesPerOp *uint64
-	if cfg.MeasureAllocs {
-		runtime.ReadMemStats(&memAfter)
-		totalOps := collector.TotalRequests()
-		if totalOps > 0 && memAfter.TotalAlloc >= memBefore.TotalAlloc {
-			v := (memAfter.TotalAlloc - memBefore.TotalAlloc) / uint64(totalOps)
-			allocBytesPerOp = &v
-		}
-	}
-
-	summary := collector.Summary(wallDuration, allocBytesPerOp)
+	summary := collector.Summary(wallDuration)
 	var budgetCopy *Budget
 	if cfg.Budget != nil {
 		b := *cfg.Budget

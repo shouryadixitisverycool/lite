@@ -60,8 +60,14 @@ func TestStampBucketsAndSafeguards(t *testing.T) {
 		if len(sqls) != 1 || !strings.Contains(sqls[0], "rev = $1, updated_at = $2, friend_rev = $3") {
 			t.Fatalf("got workout SQLs %v, want 1 combined rev+updated_at+friend_rev update", sqls)
 		}
-		if !res.toFriends || res.rev != 6 {
-			t.Fatalf("res=%+v, want rev=6 toFriends=true", res)
+		var workoutRev int64
+		for _, q := range b.QueuedQueries {
+			if strings.HasPrefix(q.SQL, "UPDATE workouts") {
+				workoutRev = q.Arguments[0].(int64)
+			}
+		}
+		if !res.toFriends || workoutRev != 6 {
+			t.Fatalf("res=%+v workoutRev=%d, want workoutRev=6 toFriends=true", res, workoutRev)
 		}
 		cs := counterUpdates(b)
 		if cs[me] != (counters{rev: 6, friendRev: 4}) {

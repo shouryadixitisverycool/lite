@@ -85,12 +85,11 @@ type simpleRowState struct {
 }
 
 type reactionState struct {
-	id            uuid.UUID
-	ownerID       uuid.UUID
-	targetOwnerID uuid.UUID
-	workoutID     uuid.UUID
-	setID         *uuid.UUID // nil for a reaction on the whole workout
-	removed       bool
+	id        uuid.UUID
+	ownerID   uuid.UUID
+	workoutID uuid.UUID
+	setID     *uuid.UUID // nil for a reaction on the whole workout
+	removed   bool
 }
 
 type commentState struct {
@@ -619,9 +618,9 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 	}
 	if len(reactionIDSet) > 0 {
 		b.Queue(
-			`SELECT id, owner_id, target_owner_id, workout_id, set_id, removed FROM reactions WHERE id = ANY($1)
+			`SELECT id, owner_id, workout_id, set_id, removed FROM reactions WHERE id = ANY($1)
 			 UNION ALL
-			 SELECT id, owner_id, target_owner_id, workout_id, NULL, removed FROM workout_reactions WHERE id = ANY($1)`,
+			 SELECT id, owner_id, workout_id, NULL, removed FROM workout_reactions WHERE id = ANY($1)`,
 			setToSlice(reactionIDSet))
 		steps = append(steps, stepReactions)
 	}
@@ -785,7 +784,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 			}
 			for rows.Next() {
 				var r reactionState
-				if err := rows.Scan(&r.id, &r.ownerID, &r.targetOwnerID, &r.workoutID, &r.setID, &r.removed); err != nil {
+				if err := rows.Scan(&r.id, &r.ownerID, &r.workoutID, &r.setID, &r.removed); err != nil {
 					rows.Close()
 					_ = br.Close()
 					return nil, err
@@ -2475,7 +2474,7 @@ func applyReactionUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeR
 		emoji = &e
 	}
 	state.reactions[op.id] = &reactionState{
-		id: op.id, ownerID: userID, targetOwnerID: workout.ownerID, workoutID: workoutID, setID: setID, removed: removed,
+		id: op.id, ownerID: userID, workoutID: workoutID, setID: setID, removed: removed,
 	}
 	if setID != nil {
 		batch.Queue(

@@ -220,16 +220,16 @@ func TestPushBatchesValidAndOrdered(t *testing.T) {
 	ds := defaultDataset()
 	userID := ds.Users[0].ID
 
-	batches, err := ds.PushBatchesForUser(userID)
+	batches, err := BuildPushBatches(userID, ds.PushOpsForUser(userID), MaxPushBatchOps, MaxPushBatchBytes)
 	if err != nil {
-		t.Fatalf("PushBatchesForUser: %v", err)
+		t.Fatalf("BuildPushBatches: %v", err)
 	}
 	if len(batches) < 50 {
 		t.Fatalf("expected many batches for 3 years of data, got %d", len(batches))
 	}
 
 	// Verify determinism of push batch payloads.
-	batches2, err := ds.PushBatchesForUser(userID)
+	batches2, err := BuildPushBatches(userID, ds.PushOpsForUser(userID), MaxPushBatchOps, MaxPushBatchBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,9 @@ func TestPushBatchesValidAndOrdered(t *testing.T) {
 			t.Fatalf("batch %d bytes = %d > %d", bi, len(batch.Payload), MaxPushBatchBytes)
 		}
 
-		var decoded PushRequest
+		var decoded struct {
+			Ops []PushOp `json:"ops"`
+		}
 		if err := json.Unmarshal(batch.Payload, &decoded); err != nil {
 			t.Fatalf("batch %d invalid JSON: %v", bi, err)
 		}
@@ -335,7 +337,7 @@ func TestPushBatchesValidAndOrdered(t *testing.T) {
 	}
 }
 
-func TestReplayPushBatchesCrossUserOrder(t *testing.T) {
+func TestPushOpsCrossUserOrder(t *testing.T) {
 	t.Parallel()
 	// Use a small 2-user, 1-year config to keep the full replay validation fast under -race.
 	cfg := DefaultDatasetConfig()
@@ -344,9 +346,20 @@ func TestReplayPushBatchesCrossUserOrder(t *testing.T) {
 	cfg.WorkoutsPerWeek = 1.0
 	ds := GenerateDataset(cfg)
 
-	batches, err := ds.ReplayPushBatches()
-	if err != nil {
-		t.Fatalf("ReplayPushBatches: %v", err)
+	var batches []EncodedPushBatch
+	for _, u := range ds.Users {
+		b, err := BuildPushBatches(u.ID, ds.EntityPushOpsForUser(u.ID), MaxPushBatchOps, MaxPushBatchBytes)
+		if err != nil {
+			t.Fatalf("entity batches for %s: %v", u.Username, err)
+		}
+		batches = append(batches, b...)
+	}
+	for _, u := range ds.Users {
+		b, err := BuildPushBatches(u.ID, ds.ReactionPushOpsForUser(u.ID), MaxPushBatchOps, MaxPushBatchBytes)
+		if err != nil {
+			t.Fatalf("reaction batches for %s: %v", u.Username, err)
+		}
+		batches = append(batches, b...)
 	}
 	if len(batches) == 0 {
 		t.Fatal("expected non-empty replay batches")

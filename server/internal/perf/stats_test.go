@@ -3,7 +3,6 @@ package perf
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -93,27 +92,28 @@ func TestCollectorConcurrent(t *testing.T) {
 	var wg sync.WaitGroup
 	for g := range 8 {
 		wg.Go(func() {
+			var samples []time.Duration
+			var errCount int
+			var errMsgs []string
 			for i := range 25 {
 				if i == 0 && g%2 == 0 {
-					c.Record(time.Millisecond, errors.New("boom"))
+					errCount++
+					errMsgs = append(errMsgs, "boom")
 					continue
 				}
-				c.Record(time.Duration(i+1)*time.Millisecond, nil)
+				samples = append(samples, time.Duration(i+1)*time.Millisecond)
 			}
+			c.Merge(samples, errCount, errMsgs)
 		})
 	}
 	wg.Wait()
 
-	alloc := uint64(1024)
-	s := c.Summary(time.Second, &alloc)
+	s := c.Summary(time.Second)
 	if s.TotalRequests != 200 || s.Errors != 4 || s.Successes != 196 {
 		t.Fatalf("unexpected counts: %+v", s)
 	}
 	if len(s.SampleErrors) != 1 || s.SampleErrors[0] != "boom" {
 		t.Fatalf("sampleErrors = %v", s.SampleErrors)
-	}
-	if s.AllocBytesPerOp == nil || *s.AllocBytesPerOp != 1024 {
-		t.Fatalf("allocBytesPerOp = %v", s.AllocBytesPerOp)
 	}
 }
 
@@ -128,10 +128,10 @@ func TestEvaluateBudgetAndReport(t *testing.T) {
 	if budgets["sync-push-set"].MaxP95 != 15*time.Millisecond {
 		t.Fatalf("sync-push-set target = %s, want 15ms", budgets["sync-push-set"].MaxP95)
 	}
-	if budgets["sync-push-import"].MaxP95 != 150*time.Millisecond || !budgets["sync-push-import"].Exempt50ms {
+	if budgets["sync-push-import"].MaxP95 != 150*time.Millisecond {
 		t.Fatalf("sync-push-import = %+v", budgets["sync-push-import"])
 	}
-	if budgets["sync-pull-first-sync"].MaxP95 != 150*time.Millisecond || !budgets["sync-pull-first-sync"].Exempt50ms {
+	if budgets["sync-pull-first-sync"].MaxP95 != 150*time.Millisecond {
 		t.Fatalf("sync-pull-first = %+v", budgets["sync-pull-first-sync"])
 	}
 
