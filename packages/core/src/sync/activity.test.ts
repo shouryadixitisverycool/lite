@@ -217,3 +217,49 @@ describe("selectFriendActivity", () => {
     }
   });
 });
+
+describe("a timestamp that doesn't parse", () => {
+  it("never makes a workout the latest", () => {
+    const dated = makeWorkout({
+      id: "0193c8a1-0000-7000-8000-000000000011",
+      startedAt: "2026-12-10T09:00:00.000Z",
+      finishedAt: "2026-12-10T10:00:00.000Z",
+    });
+    const odd = makeWorkout({
+      id: "0193c8a1-0000-7000-8000-000000000012",
+      startedAt: "not-a-date",
+      finishedAt: "2026-12-09T10:00:00.000Z",
+    });
+    for (const workouts of [
+      [dated, odd],
+      [odd, dated],
+    ])
+      expect(
+        selectFriendActivity(
+          workouts.map((workout) => ({ workout, entries: [], sets: [] })),
+          Date.parse("2026-12-15T10:00:00.000Z"),
+          0,
+        ),
+      ).toEqual({ kind: "last_workout", workout: dated });
+  });
+
+  it("never makes a set the latest", () => {
+    const odd = makeSet({
+      id: "0193c8a1-0000-7000-8000-000000000031",
+      completedAt: "not-a-date",
+    });
+    expect(
+      selectFriendActivity(
+        [
+          {
+            workout: makeWorkout(),
+            entries: [makeEntry()],
+            sets: [odd, makeSet()],
+          },
+        ],
+        Date.parse("2026-12-15T09:31:00.000Z"),
+        0,
+      ),
+    ).toMatchObject({ latestCompletedAt: "2026-12-15T09:10:00.000Z" });
+  });
+});

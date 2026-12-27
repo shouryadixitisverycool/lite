@@ -9,6 +9,7 @@ import {
   createRoutine,
   deleteSet,
   dropOpenSets,
+  finishWorkout,
   type LocalWriter,
   libraryExerciseId,
   MemorySyncStore,
@@ -952,6 +953,32 @@ describe("finishing with a side open", () => {
         otherReps: null,
         otherCompletedAt: null,
       });
+    });
+  });
+});
+
+describe("finishing with a drop logged but not its set", () => {
+  it("puts the drop in the place of its set", async () => {
+    await onBothStores(async (store) => {
+      const w = await log(
+        store,
+        sam,
+        5,
+        LUNGE,
+        [[[60_000, 8]], PLANNED, [[50_000, 8]]],
+        { open: true },
+      );
+      const [first, , drop] = w.setIds;
+      await store.transaction(async (tx) => {
+        await sam.patchSet(tx, drop as Uuid, { type: "drop" });
+        await finishWorkout(tx, sam, w.workoutId, at(5, 30));
+      });
+      expect(
+        (await setsOf(store, w.workoutId)).map((s) => [s.id, s.type]),
+      ).toEqual([
+        [first, "normal"],
+        [drop, "normal"],
+      ]);
     });
   });
 });

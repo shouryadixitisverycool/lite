@@ -2088,8 +2088,16 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
         transport,
         selfUserId: SAM,
       });
+      const succeeded: SyncEngineEvent[] = [];
+      engine.subscribe((e) => {
+        if (e.type === "cycle_succeeded") succeeded.push(e);
+      });
       const res = await engine.runCycle();
       expect(res.status).toBe("ok");
+      // Screens re-read on this count, so the row's "Not synced" shows.
+      expect(succeeded).toEqual([
+        expect.objectContaining({ rejectedOps: 1, pulledRows: 0 }),
+      ]);
       // 6 -> 3 -> 1 (dropped with sync_error!), then remaining 5 -> 2 (ok), 3 -> 1 (ok), 2 (ok)!
       expect(pushBatchSizes).toEqual([6, 3, 1, 5, 2, 3, 1, 2]);
       expect(store413.getOutbox()).toHaveLength(0);

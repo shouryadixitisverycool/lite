@@ -509,7 +509,8 @@ async function assertOwnedFolder(
   return folder;
 }
 
-async function computeNextRoutinePosition(
+/** The position after the last routine in a folder, or in the unfiled list. */
+export async function computeNextRoutinePosition(
   db: SqlDatabase,
   ownerId: Uuid,
   folderId: Uuid | null,

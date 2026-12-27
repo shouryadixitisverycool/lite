@@ -1815,6 +1815,7 @@ export class SyncEngine {
                       throw new SyncAbortedError();
                     }
                   });
+                  this.unreportedRejectedOps += 1;
                 }
                 batchDone = true;
                 continue;

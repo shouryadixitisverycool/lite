@@ -61,6 +61,7 @@ export interface FriendNoActivityStatus {
 export type FriendActivityStatus =
   FriendTrainingNowStatus | FriendLastWorkoutStatus | FriendNoActivityStatus;
 
+/** Latest first. One that doesn't parse goes after every one that does. */
 function compareTimestampsDesc(
   a: Timestamp,
   aId: Uuid,
@@ -69,7 +70,10 @@ function compareTimestampsDesc(
 ): number {
   const aMs = Date.parse(a);
   const bMs = Date.parse(b);
-  if (!Number.isNaN(aMs) && !Number.isNaN(bMs) && aMs !== bMs) {
+  if (Number.isNaN(aMs) !== Number.isNaN(bMs)) {
+    return Number.isNaN(aMs) ? 1 : -1;
+  }
+  if (!Number.isNaN(aMs) && aMs !== bMs) {
     return bMs - aMs;
   }
   if (a !== b) {
