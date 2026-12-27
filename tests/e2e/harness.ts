@@ -12,7 +12,7 @@
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createWriteStream, type WriteStream } from "node:fs";
+import { createWriteStream, rmSync, type WriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -57,17 +57,39 @@ export interface StackOptions {
   serverBin?: string;
 }
 
-async function buildServer(outDir: string): Promise<string> {
+let sharedServerBin: Promise<string> | null = null;
+let sharedServerDir: string | null = null;
+
+function cleanupSharedServerDir(): void {
+  if (!sharedServerDir) return;
+  const dir = sharedServerDir;
+  sharedServerDir = null;
+  rmSync(dir, { recursive: true, force: true });
+}
+
+async function buildServer(): Promise<string> {
   const prebuilt = process.env.LITE_E2E_SERVER_BIN;
   if (prebuilt) {
     return resolve(prebuilt);
   }
-  const bin = join(outDir, "lite-server");
-  await execFileAsync("go", ["build", "-o", bin, "./cmd/lite-server"], {
-    cwd: serverDir,
-    env: process.env,
-  });
-  return bin;
+  if (!sharedServerBin) {
+    sharedServerBin = (async () => {
+      const dir = await mkdtemp(join(tmpdir(), "lite-e2e-bin-"));
+      sharedServerDir = dir;
+      process.once("exit", cleanupSharedServerDir);
+      const bin = join(dir, "lite-server");
+      await execFileAsync("go", ["build", "-o", bin, "./cmd/lite-server"], {
+        cwd: serverDir,
+        env: process.env,
+      });
+      return bin;
+    })().catch((err) => {
+      sharedServerBin = null;
+      cleanupSharedServerDir();
+      throw err;
+    });
+  }
+  return sharedServerBin;
 }
 
 function databaseUrlFor(base: string, name: string): string {
@@ -302,7 +324,7 @@ export async function startStack(
   try {
     let bin = options.serverBin
       ? resolve(options.serverBin)
-      : await buildServer(workDir);
+      : await buildServer();
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       LITE_HTTP_ADDR: "127.0.0.1:0",
@@ -381,7 +403,7 @@ export async function startStack(
       port,
       restart,
       async upgrade() {
-        bin = await buildServer(workDir);
+        bin = await buildServer();
         await restart();
       },
       databaseUrl,
