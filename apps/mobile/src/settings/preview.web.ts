@@ -20,8 +20,16 @@ const settingsMode = () =>
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+let api: AccountApi | null = null;
+
+/** One for the whole visit, since Settings asks again on each call and a change has to stick. */
 export function previewAccountApi(session: Session): AccountApi | null {
   if (!isPreview(session)) return null;
+  api ??= createPreviewApi(session);
+  return api;
+}
+
+function createPreviewApi(session: Session): AccountApi {
   const now = Date.now();
   let devices: AccountDevice[] = [
     {

@@ -282,10 +282,20 @@ export function AppStoreProvider({
       },
       refreshProfile: () => refreshUnit.current(),
     };
+    let active = true;
     openAppStore(local, session, hooks, previewSync).then(
-      setApp,
-      (e: unknown) => setError(String(e)),
+      (opened) => {
+        if (active) setApp(opened);
+        // Nothing else will stop it: the effect below only sees a store that was set.
+        else opened.sync.stop();
+      },
+      (e: unknown) => {
+        if (active) setError(String(e));
+      },
     );
+    return () => {
+      active = false;
+    };
   }, [local, session, resumeProfile, previewSync]);
   useEffect(() => {
     if (!app) return;

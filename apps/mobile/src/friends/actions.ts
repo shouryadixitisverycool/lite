@@ -233,7 +233,6 @@ export async function acceptInvite(app: AppStore, token: string) {
   if (result.ok) {
     // Friends again: don't keep hiding them while a pull catches up.
     unhideFriend(app.sync, result.friend.userId);
-    app.sync.trigger("foreground");
     void app.sync.engine.requestCycle("manual_refresh");
   }
   return result;
