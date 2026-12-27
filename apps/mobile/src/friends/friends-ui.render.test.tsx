@@ -57,6 +57,8 @@ let mockSqliteDb: DatabaseSync | null = null;
 let mockOverviewGate: Promise<void> | null = null;
 // The same for the line on Home. A rejected one makes that read fail.
 let mockBoostsGate: Promise<void> | null = null;
+// Holds the last saved setting the store reads as it opens, so a test can leave before that.
+let mockZenGate: Promise<void> | null = null;
 
 jest.mock("@lite/core", () => {
   const actual = jest.requireActual<typeof import("@lite/core")>("@lite/core");
@@ -86,7 +88,10 @@ jest.mock("expo-sqlite", () => ({
 jest.mock("expo-sqlite/kv-store", () => ({
   __esModule: true,
   default: {
-    getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
+    getItem: jest.fn(async (key: string) => {
+      if (key === "zen" && mockZenGate) await mockZenGate;
+      return mockKvStore.get(key) ?? null;
+    }),
     setItem: jest.fn(async (key: string, value: string) => {
       mockKvStore.set(key, value);
     }),
@@ -564,6 +569,7 @@ describe("friends and live follow-along", () => {
   beforeEach(() => {
     mockOverviewGate = null;
     mockBoostsGate = null;
+    mockZenGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -860,6 +866,32 @@ describe("friends and live follow-along", () => {
     expect(
       await screen.findByRole("button", { name: "Noa's profile" }),
     ).toBeTruthy();
+  });
+
+  it("doesn't sync when the app closed while its store was opening", async () => {
+    let release = () => {};
+    mockZenGate = new Promise((r) => {
+      release = r;
+    });
+    await open("/friends");
+    await cleanup();
+    expect(sockets).toHaveLength(0);
+    release();
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(sockets.filter((s) => !s.closed)).toHaveLength(0);
+  });
+
+  it("syncs once for an accepted invite", async () => {
+    await open(
+      `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
+    );
+    const accept = await screen.findByRole("button", { name: "Accept invite" });
+    await act(() => jest.advanceTimersByTimeAsync(5_000));
+    const before = net.pulls();
+    await fireEvent.press(accept);
+    await waitFor(() => expect(net.pulls()).toBeGreaterThan(before));
+    await act(() => jest.advanceTimersByTimeAsync(1_000));
+    expect(net.pulls()).toBe(before + 1);
   });
 
   it("keeps a removed friend hidden until the friends list has re-read after the sync", async () => {

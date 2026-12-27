@@ -284,8 +284,9 @@ def close_fingers(co, names, w, ways):
     """The source spreads its fingers. Bring them most of the way together."""
     out = co.copy()
     aim = np.array(FINGERS["f2"][2]) - np.array(FINGERS["f2"][0])
+    spread = dict(FINGERS)  # the left pass moves FINGERS, and the right starts from the same place
     for s, k in ((1, "L"), (-1, "R")):
-        for name, pts in FINGERS.items():
+        for name, pts in spread.items():
             root = Vector((pts[0][0] * s, pts[0][1], pts[0][2]))
             now = Vector(((pts[2][0] - pts[0][0]) * s, pts[2][1] - pts[0][1], pts[2][2] - pts[0][2])).normalized()
             to = Vector((aim[0] * s, aim[1], aim[2])).normalized()
