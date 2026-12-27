@@ -353,6 +353,14 @@ func TestPRs(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"otherReps": 12, "prKinds": []string{"reps"}}))
 	w.want("second side corrected after the finish", w.after(6*time.Minute), "bob friendPr", "carol friendPr")
 
+	// Unticking the second side sends the first one's records along, but it's no new lift.
+	x = quietStart()
+	set = uuid.New()
+	w.do(w.alice, x.set(set, w.ago(time.Minute)))
+	w.do(w.alice, op("set", set, fields{"side": "left", "otherWeightG": 100000, "otherReps": 8, "otherCompletedAt": w.ago(0)}))
+	w.do(w.alice, op("set", set, fields{"otherCompletedAt": nil, "prKinds": []string{"weight"}}))
+	w.want("second side unticked", w.after(6*time.Minute))
+
 	// The held PR is undone, and a set ticked before it is corrected into one.
 	x = quietStart()
 	early, late := uuid.New(), uuid.New()
