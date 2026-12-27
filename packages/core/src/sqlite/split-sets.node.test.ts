@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
+  assertSideOf,
   chooseSetSides,
-  completeSetReturningPrs,
   copyFriendWorkoutToActiveWorkout,
   createLocalWriter,
   createNodeSqliteDriver,
@@ -12,8 +12,10 @@ import {
   finishWorkout,
   type LocalWriter,
   libraryExerciseId,
+  logSide,
   MemorySyncStore,
   migrateSqliteSchema,
+  patchSetAndRecomputeExercisePrs,
   readExerciseProgress,
   readFriendCompare,
   readFriendProfile,
@@ -22,11 +24,13 @@ import {
   readLastSetWasSplit,
   readSelfHome,
   readSelfWorkoutDetail,
+  readSide,
   recomputeAllPrs,
   removeExerciseEntry,
   SetStaysEvenError,
   SideLoggedError,
   SideMissingError,
+  type SideName,
   type Sides,
   type SplitFields,
   SQLITE_MIGRATIONS,
@@ -38,6 +42,7 @@ import {
   startWorkoutFromRoutine,
   type Uuid,
 } from "../index.ts";
+import { createPrLoaders } from "../workout/recount.ts";
 
 const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const RIA: Uuid = "0193c8a1-0000-7000-8000-000000000002";
@@ -393,15 +398,20 @@ describe("records with split sets", () => {
       const expected = [[], [], ["oneRm", "volume", "reps"]];
       expect(await kinds(store, w.workoutId)).toEqual(expected);
       expect(await recompute(store)).toBe(0);
-      const left = {
-        ownerId: SAM,
-        setId: w.setIds[1] as Uuid,
-        side: "left" as const,
-        completedAt: at(2, 30),
-      };
-      await store.transaction((tx) =>
-        completeSetReturningPrs(tx, sam, db, left),
-      );
+      await store.transaction(async (tx) => {
+        const set = await tx.getSet(w.setIds[1] as Uuid);
+        if (!set) throw new Error("missing set");
+        const own = readSide(set, "left") ?? set;
+        await patchSetAndRecomputeExercisePrs(tx, sam, set, {
+          patch: logSide(set, "left", {
+            weightG: own.weightG,
+            reps: own.reps,
+            completedAt: at(2, 30),
+          }),
+          alwaysIncludePrKinds: true,
+          ...createPrLoaders(db),
+        });
+      });
       expect(await kinds(store, w.workoutId)).toEqual(expected);
       expect(await recompute(store)).toBe(0);
     });
@@ -445,15 +455,17 @@ describe("records with split sets", () => {
         },
       ]);
       const next = await log(store, sam, 3, CURL, [PLANNED], { open: true });
-      const done = await store.transaction((tx) =>
-        completeSetReturningPrs(tx, sam, db, {
-          ownerId: SAM,
-          setId: next.setIds[0] as Uuid,
-          completedAt: at(3, 1),
-        }),
-      );
+      const earnedPrKinds = await store.transaction(async (tx) => {
+        const set = await tx.getSet(next.setIds[0] as Uuid);
+        if (!set) throw new Error("missing set");
+        return patchSetAndRecomputeExercisePrs(tx, sam, set, {
+          patch: { completedAt: at(3, 1) },
+          alwaysIncludePrKinds: true,
+          ...createPrLoaders(db),
+        });
+      });
       const all = ["weight", "oneRm", "volume", "reps"];
-      expect(done.earnedPrKinds).toEqual(all);
+      expect(earnedPrKinds).toEqual(all);
       await recompute(store);
       expect(await kinds(store, next.workoutId)).toEqual([all]);
       // 126 kg on one side isn't more than 102 kg on both.
@@ -479,7 +491,7 @@ describe("records with split sets", () => {
     });
   });
 
-  it("completeSetReturningPrs logs one side and says what it earned", async () => {
+  it("patchSetAndRecomputeExercisePrs logs one side and says what it earned", async () => {
     await onBothStores(async (store, db) => {
       await log(store, sam, 1, CURL, [[[20_000, 8]]]);
       const { workoutId, setIds } = await log(
@@ -491,21 +503,29 @@ describe("records with split sets", () => {
         { open: true },
       );
       const setId = setIds[0] as Uuid;
-      const complete = (side: "left" | "right" | null, minute: number) =>
-        store.transaction((tx) =>
-          completeSetReturningPrs(tx, sam, db, {
-            ownerId: SAM,
-            setId,
-            side,
-            completedAt: at(2, minute),
-          }),
-        );
+      const complete = (side: SideName | null, minute: number) =>
+        store.transaction(async (tx) => {
+          const set = await tx.getSet(setId);
+          if (!set) throw new Error("missing set");
+          assertSideOf(set, side);
+          const own = (side === null ? null : readSide(set, side)) ?? set;
+          return patchSetAndRecomputeExercisePrs(tx, sam, set, {
+            patch:
+              side === null
+                ? { completedAt: at(2, minute) }
+                : logSide(set, side, {
+                    weightG: own.weightG,
+                    reps: own.reps,
+                    completedAt: at(2, minute),
+                  }),
+            alwaysIncludePrKinds: true,
+            ...createPrLoaders(db),
+          });
+        });
       await expect(complete(null, 1)).rejects.toThrow(SideMissingError);
-      expect((await complete("left", 1)).earnedPrKinds).toEqual([]);
+      expect(await complete("left", 1)).toEqual([]);
       const records = ["weight", "oneRm", "volume"];
-      expect((await complete("right", 2)).earnedPrKinds).toEqual(records);
-      // A second tap keeps the time.
-      expect((await complete("right", 9)).earnedPrKinds).toEqual(records);
+      expect(await complete("right", 2)).toEqual(records);
       expect((await setsOf(store, workoutId))[0]).toMatchObject({
         side: "left",
         completedAt: at(2, 1),

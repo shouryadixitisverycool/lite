@@ -444,11 +444,6 @@ export class CheckpointScheduler {
     }
   }
 
-  /** Estimated pages since the last complete checkpoint. For tests. */
-  get estimatedPendingPages(): number {
-    return this.pendingPages;
-  }
-
   /** Call when a write transaction finishes so idle waits for write quietness. */
   noteWriteActivity(): void {
     this.lastWriteAt = this.now();

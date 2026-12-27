@@ -19,7 +19,6 @@ export const PROTOCOL_HEADER = "X-Lite-Protocol" as const;
 
 export const MAX_PUSH_OPS = 200;
 export const TARGET_PUSH_BYTES = 256 * 1024;
-export const MAX_PUSH_BYTES = 1024 * 1024;
 export const MAX_OP_FIELDS_BYTES = 16 * 1024;
 
 export const MAX_TITLE_LENGTH = 100;

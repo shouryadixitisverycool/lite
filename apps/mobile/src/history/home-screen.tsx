@@ -61,8 +61,6 @@ export function HomeScreen({
         // Monday is at most six days back, so a week of days covers the strip.
         calendarDays: 7,
         recentWorkoutsLimit: RECENT_READ,
-        // The activity below has them, with comments.
-        incomingReactionsLimit: 0,
       }),
       incoming: await readIncomingActivity(db, { ownerId: app.ownerId }),
       routines: await readRoutines(db, { ownerId: app.ownerId }),

@@ -449,19 +449,6 @@ export interface EntityPatchMap {
   exerciseNote: ExerciseNoteFields;
 }
 
-export interface EntityCreateFieldsMap {
-  workout: WorkoutCreateFields;
-  exerciseEntry: ExerciseEntryCreateFields;
-  set: SetCreateFields;
-  customExercise: CustomExerciseCreateFields;
-  routineFolder: RoutineFolderCreateFields;
-  routine: RoutineCreateFields;
-  bodyWeight: BodyWeightCreateFields;
-  reaction: ReactionCreateFields;
-  comment: CommentCreateFields;
-  exerciseNote: ExerciseNoteFields;
-}
-
 // ---------------------------------------------------------------------------
 // Push & Pull wire messages
 // ---------------------------------------------------------------------------

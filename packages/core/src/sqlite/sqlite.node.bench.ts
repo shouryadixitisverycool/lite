@@ -28,7 +28,6 @@ import {
   readGroupExerciseLeaderboard,
   readGroupRecap,
   readIncomingActivity,
-  readIncomingReactions,
   readPriorExercisePrBests,
   readRecap,
   readRecentExerciseIds,
@@ -59,7 +58,6 @@ const BUDGET_SELF_HOME_MS = 100;
 const BUDGET_SELF_HISTORY_PAGE_MS = 25;
 const BUDGET_EXERCISE_PROGRESS_MS = 25;
 const BUDGET_RECENT_FRIEND_ACTIVITY_MS = 50;
-const BUDGET_INCOMING_REACTIONS_MS = 20;
 const BUDGET_INCOMING_ACTIVITY_MS = 20;
 const BUDGET_WORKOUT_SOCIAL_MS = 10;
 const BUDGET_COMPARE_30D_MS = 20;
@@ -620,12 +618,11 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
     expect(p95(samples)).toBeLessThan(BUDGET_FRIENDS_SCREEN_MS);
   });
 
-  it(`loads a friend profile, paginated history, recent activity, and incoming reactions within budgets`, async () => {
+  it(`loads a friend profile, paginated history, and recent activity within budgets`, async () => {
     const friendId = FRIENDS[0] as Uuid;
     const profileSamples: number[] = [];
     const pageSamples: number[] = [];
     const recentSamples: number[] = [];
-    const reactionsSamples: number[] = [];
 
     const firstProfile = await store.getFriendProfile({
       friendId,
@@ -664,25 +661,15 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       });
       recentSamples.push(performance.now() - t2);
       expect(recent.items).toHaveLength(20);
-
-      const t3 = performance.now();
-      const incoming = await store.getIncomingReactions({
-        ownerId: SELF,
-        limit: 30,
-      });
-      reactionsSamples.push(performance.now() - t3);
-      expect(incoming).toHaveLength(30);
     }
 
     timings.friendProfileMs = Number(p95(profileSamples).toFixed(3));
     timings.friendHistoryPageMs = Number(p95(pageSamples).toFixed(3));
     timings.recentFriendActivityMs = Number(p95(recentSamples).toFixed(3));
-    timings.incomingReactionsMs = Number(p95(reactionsSamples).toFixed(3));
 
     expect(p95(profileSamples)).toBeLessThan(BUDGET_FRIEND_PROFILE_MS);
     expect(p95(pageSamples)).toBeLessThan(BUDGET_FRIEND_HISTORY_PAGE_MS);
     expect(p95(recentSamples)).toBeLessThan(BUDGET_RECENT_FRIEND_ACTIVITY_MS);
-    expect(p95(reactionsSamples)).toBeLessThan(BUDGET_INCOMING_REACTIONS_MS);
   });
 
   it(`loads self home, paginated self history, and exercise progress on 50k sets within budgets`, async () => {
@@ -709,7 +696,6 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       await readRoutines(driver, { ownerId: SELF });
       selfHomeSamples.push(performance.now() - t0);
       expect(home.stats.totalWorkouts).toBeGreaterThan(500);
-      expect(home.activeWorkout).not.toBeNull();
 
       const t1 = performance.now();
       const page = await readSelfWorkouts(driver, {
@@ -1202,10 +1188,6 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       days: 14,
       limit: 20,
     });
-    await readIncomingReactions(profileRecording, {
-      ownerId: SELF,
-      limit: 30,
-    });
     await readRoutines(profileRecording, { ownerId: SELF });
     await readRoutine(profileRecording, {
       ownerId: SELF,
@@ -1286,9 +1268,6 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
         if (detail.includes("workouts_owner_in_progress")) {
           expect(detail, sql).toContain("updated_at_ms>?");
-        }
-        if (sql.includes("reactions_target_active")) {
-          expect(detail, sql).not.toContain("TEMP B-TREE FOR ORDER BY");
         }
         if (
           sql.includes("workouts_owner_finished") &&

@@ -180,7 +180,6 @@ describe("readSelfHome", () => {
     const home = await readSelfHome(driver, { ownerId: SAM, nowMs: NOW_MS });
     expect(home).toEqual({
       serverClockOffsetMs: 0,
-      activeWorkout: null,
       streak: { currentStreakWeeks: 0, longestStreakWeeks: 0 },
       trainedDays: [],
       stats: {
@@ -190,7 +189,6 @@ describe("readSelfHome", () => {
         totalCompletedSets: 0,
       },
       recentWorkouts: [],
-      incomingReactions: [],
     });
   });
 
@@ -201,7 +199,7 @@ describe("readSelfHome", () => {
     ).rejects.toThrow(RangeError);
   });
 
-  it("loads active workout, weekly streak, calendar days, aggregate stats, recent workouts, and incoming reactions", async () => {
+  it("loads weekly streak, calendar days, aggregate stats, and recent workouts", async () => {
     const { driver, store } = await openMemory();
     const mondayNow = new Date(2026, 11, 21, 9, 0, 0, 0).getTime(); // Mon Dec 21
     const serverOffsetMs = 3_600_000; // +1h
@@ -433,18 +431,9 @@ describe("readSelfHome", () => {
       nowMs: mondayNow,
       calendarDays: 90,
       recentWorkoutsLimit: 2,
-      incomingReactionsLimit: 5,
     });
 
     expect(home.serverClockOffsetMs).toBe(serverOffsetMs);
-    expect(home.activeWorkout).toEqual({
-      id: wActiveNewest,
-      title: "Morning Session",
-      startedAt: localIso(2026, 12, 21, 8),
-      doneSets: 1,
-      totalSets: 3,
-      exerciseCount: 2,
-    });
     // Mon Dec 21 with W-1 (Dec 16) and W-2 (Dec 10) trained -> 2-week active streak
     expect(home.streak).toEqual({
       currentStreakWeeks: 2,
@@ -465,9 +454,6 @@ describe("readSelfHome", () => {
       wWeekPrev1,
       wWeekPrev2,
     ]);
-    expect(home.incomingReactions).toHaveLength(1);
-    expect(home.incomingReactions[0]?.reactorId).toBe(RIA);
-    expect(home.incomingReactions[0]?.displayName).toBe("Ria");
   });
 });
 
@@ -1762,7 +1748,7 @@ describe("EXPLAIN QUERY PLAN for self-history queries", () => {
       nowMs: NOW_MS,
       recentWorkoutsLimit: 5,
     });
-    expect(home.activeWorkout?.id).toBe(wActive);
+    expect(home.recentWorkouts.length).toBeGreaterThan(0);
 
     const page1 = await readSelfWorkouts(recording, {
       ownerId: SAM,

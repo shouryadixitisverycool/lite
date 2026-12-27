@@ -30,7 +30,6 @@ import {
 import { type HevyCsvFormatError, parseHevyCsv } from "./csv.ts";
 import {
   type HevyImportOptions,
-  type HevyImportRunOptions,
   type PreparedHevyImport,
   prepareHevyImport,
 } from "./ingest.ts";
@@ -38,7 +37,6 @@ import { createHevyLibraryMapper } from "./library-mapper.ts";
 import type {
   HevyExerciseMapper,
   HevyImportCounts,
-  HevyImportResult,
   ImportedSetForPr,
   PrKindsUpdate,
 } from "./types.ts";
@@ -457,18 +455,6 @@ export type PreviewHevyCsvImportResult =
       ok: true;
       counts: HevyImportCounts;
       prepared: PreparedHevyImport;
-      hasImperialWeight: boolean;
-      hasImperialDistance: boolean;
-    }
-  | { ok: false; error: HevyCsvFormatError };
-
-export type RunHevyCsvImportResult =
-  | {
-      ok: true;
-      counts: HevyImportCounts;
-      result: HevyImportResult;
-      hasImperialWeight: boolean;
-      hasImperialDistance: boolean;
     }
   | { ok: false; error: HevyCsvFormatError };
 
@@ -507,30 +493,5 @@ export async function previewHevyCsvImport(
     ok: true,
     counts: prepared.counts,
     prepared,
-    hasImperialWeight: parsed.hasImperialWeight,
-    hasImperialDistance: parsed.hasImperialDistance,
-  };
-}
-
-/**
- * One-shot helper that parses a Hevy CSV string, previews counts, imports all
- * eligible workouts in chunked SQLite transactions, and recomputes affected
- * PR flags across existing and imported workouts.
- */
-export async function runHevyCsvImport(
-  csvText: string,
-  options: HevyCsvImportOptions,
-  runOptions?: HevyImportRunOptions,
-): Promise<RunHevyCsvImportResult> {
-  const preview = await previewHevyCsvImport(csvText, options);
-  if (!preview.ok) return preview;
-
-  const result = await preview.prepared.run(runOptions);
-  return {
-    ok: true,
-    counts: preview.counts,
-    result,
-    hasImperialWeight: preview.hasImperialWeight,
-    hasImperialDistance: preview.hasImperialDistance,
   };
 }

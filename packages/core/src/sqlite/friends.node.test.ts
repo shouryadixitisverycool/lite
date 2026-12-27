@@ -1300,13 +1300,6 @@ describe("EXPLAIN QUERY PLAN", () => {
       [CUSTOM_SEAL_ROW]: "Seal Row",
     });
 
-    const dataTables = [
-      "workouts",
-      "exercise_entries",
-      "sets",
-      "reactions",
-      "custom_exercises",
-    ];
     expect(statements.some((s) => s.includes("custom_exercises"))).toBe(true);
     for (const sql of new Set(statements)) {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
@@ -1314,10 +1307,10 @@ describe("EXPLAIN QUERY PLAN", () => {
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...placeholders) as { detail: string }[];
       for (const { detail: planDetail } of plan) {
-        const scansDataTable = dataTables.some((table) =>
-          new RegExp(`^SCAN ${table}\\b`).test(planDetail),
-        );
-        expect(scansDataTable, `${planDetail}\n  in ${sql}`).toBe(false);
+        const isForbiddenScan =
+          /^SCAN\s+/.test(planDetail) &&
+          !/^SCAN\s+(?:owners|sync_meta)\b/.test(planDetail);
+        expect(isForbiddenScan, `${planDetail}\n  in ${sql}`).toBe(false);
         expect(
           planDetail.includes("workouts_owner_started (owner_id=?)"),
           `${planDetail}\n  in ${sql}`,

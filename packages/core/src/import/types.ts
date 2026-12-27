@@ -1,10 +1,4 @@
-import type {
-  ExerciseKind,
-  PrKind,
-  SetType,
-  Timestamp,
-  Uuid,
-} from "../protocol/types.ts";
+import type { PrKind, SetType, Timestamp, Uuid } from "../protocol/types.ts";
 
 /**
  * One CSV data row from a Hevy export, already split into raw string fields
@@ -48,8 +42,6 @@ export interface ImportedSetForPr {
   workoutId: Uuid;
   entryId: Uuid;
   exerciseId: Uuid;
-  /** Kind of the custom exercise, or `null` for a library exercise (look it up in the library). */
-  customExerciseKind: ExerciseKind | null;
   workoutStartedAt: Timestamp;
   completedAt: Timestamp;
   type: SetType;

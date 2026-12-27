@@ -60,8 +60,6 @@ export type ParseHevyCsvResult =
   | {
       ok: true;
       rows: HevyCsvRow[];
-      hasImperialWeight: boolean;
-      hasImperialDistance: boolean;
     }
   | {
       ok: false;
@@ -156,7 +154,6 @@ function tokenizeCsv(input: string): TokenizeResult {
         finishRecord();
       } else {
         state = STATE.InUnquoted;
-        fieldStartLine = line;
         segmentStart = i;
         chunks = null;
       }
@@ -393,7 +390,5 @@ export function parseHevyCsv(csvText: string): ParseHevyCsvResult {
   return {
     ok: true,
     rows,
-    hasImperialWeight: weightLbsIdx !== undefined,
-    hasImperialDistance: distanceMilesIdx !== undefined,
   };
 }

@@ -1,24 +1,13 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatWeight,
-  gramsToUnit,
-  kgToGrams,
-  stepSizes,
-  unitToGrams,
-} from "./index.ts";
-
-describe("kgToGrams", () => {
-  it("rounds to whole grams", () => {
-    expect(kgToGrams(37.5)).toBe(37500);
-    expect(kgToGrams(0.1 + 0.2)).toBe(300);
-    expect(kgToGrams(102.4999)).toBe(102500);
-  });
-});
+import { formatWeight, gramsToUnit, stepSizes, unitToGrams } from "./index.ts";
 
 describe("gramsToUnit and unitToGrams", () => {
-  it("keeps kilograms exact to the gram", () => {
+  it("keeps kilograms exact to the gram and rounds to whole grams", () => {
     expect(gramsToUnit(62_500, "kg")).toBe(62.5);
     expect(unitToGrams(62.5, "kg")).toBe(62_500);
+    expect(unitToGrams(37.5, "kg")).toBe(37_500);
+    expect(unitToGrams(0.1 + 0.2, "kg")).toBe(300);
+    expect(unitToGrams(102.4999, "kg")).toBe(102_500);
   });
 
   it("round-trips pounds through whole grams", () => {

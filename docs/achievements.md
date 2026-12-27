@@ -48,9 +48,7 @@ Nothing counts days in a row, and nothing uses body weight, so no achievement pa
 
 ### When to celebrate
 
-Only finishing a workout reports something as new. `finishWorkoutReturningAchievements` commits the finish, then works out the list with that workout and without it, and returns the difference, the highest new tier per achievement. Imported and pulled history is on both sides, so it can't show up. Cheers a friend gave during the workout do count as part of it. A second tap on Finish returns nothing. Until the first sync is done it returns nothing at all, because with half the history missing a hundredth workout looks like a first one.
-
-After `WatchRelay.finishWorkout` resolves to `true`, call `readAchievementsEarnedByWorkout` to get the same list.
+Only finishing a workout reports something as new. Commit the finish (`finishWorkout` or `WatchRelay.finishWorkout`), and when it resolves to `true`, call `readAchievementsEarnedByWorkout` to work out the list with that workout and without it, returning the difference, the highest new tier per achievement. Imported and pulled history is on both sides, so it can't show up. Cheers a friend gave during the workout do count as part of it. A second tap on Finish returns `false`, so nothing is reported again. Until the first sync is done it returns nothing at all, because with half the history missing a hundredth workout looks like a first one.
 
 ### Editing and deleting
 

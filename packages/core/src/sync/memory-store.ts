@@ -463,16 +463,6 @@ export class MemorySyncStore implements SyncStore {
     return out;
   }
 
-  listExerciseNotes(ownerId?: Uuid): StoredExerciseNote[] {
-    const out: StoredExerciseNote[] = [];
-    for (const row of this.state.exerciseNotes?.values() ?? []) {
-      if (ownerId === undefined || row.ownerId === ownerId) {
-        out.push(cloneJson(row));
-      }
-    }
-    return out;
-  }
-
   listReactions(ownerId?: Uuid): StoredReaction[] {
     const out: StoredReaction[] = [];
     for (const row of this.state.reactions.values()) {

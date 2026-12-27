@@ -21,7 +21,6 @@ import {
   type HevyImportOptions,
   importHevyRows,
   prepareHevyImport,
-  readHevyDeletedSkippedCount,
 } from "./ingest.ts";
 import { hevyRow, syntheticHevyFile } from "./testing.ts";
 import type { HevyCsvRow, ImportedSetForPr, PrKindsUpdate } from "./types.ts";
@@ -580,7 +579,6 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
       ]);
       expect(calls[0]).toMatchObject({
         exerciseId: BENCH,
-        customExerciseKind: null,
         workoutStartedAt: "2024-01-01T07:00:00.000Z",
       });
       const prs = store
@@ -715,13 +713,13 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
           syncError: false,
         }),
       );
-      const calls: ImportedSetForPr[] = [];
       const result = await importHevyRows(
         [hevyRow({ exercise_title: "Cable Fly" })],
-        baseOptions(store, { computePrKinds: weightPrJudge(calls) }),
+        baseOptions(store),
       );
-      // The file says weightReps, but the stored kind is immutable and wins.
-      expect(calls.map((c) => c.customExerciseKind)).toEqual(["duration"]);
+      expect(
+        await store.transaction((tx) => tx.getCustomExercise(customId)),
+      ).toMatchObject({ kind: "duration" });
       expect(result).toMatchObject({
         customExercisesCreated: 0,
         customExercisesReused: 1,
@@ -939,7 +937,6 @@ export function defineImportSuite(harness: EngineSuiteHarness): void {
       expect(phoneB.getOutbox()).toEqual([]);
       expect(phoneB.getSyncErrors()).toEqual([]);
       expect(phoneB.getMetadata().hevyDeletedSkippedIds).toEqual([deletedId]);
-      expect(await readHevyDeletedSkippedCount(phoneB)).toBe(1);
       expect(eventsB.some((e) => e.type === "workoutDeletedElsewhere")).toBe(
         false,
       );

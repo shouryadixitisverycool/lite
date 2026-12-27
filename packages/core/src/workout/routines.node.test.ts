@@ -18,11 +18,9 @@ import {
   type RoutineExerciseTemplate,
   RoutineFolderNotFoundError,
   RoutineNotFoundError,
-  RoutineValidationError,
   readRoutine,
   readRoutines,
   renameRoutineFolder,
-  reorderRoutines,
   type SqlDatabase,
   SqliteSyncStore,
   startWorkoutFromRoutine,
@@ -309,8 +307,8 @@ describe("routine folder CRUD", () => {
   });
 });
 
-describe("routine CRUD, duplicate, and reorder", () => {
-  it("creates, updates, duplicates, reorders, and deletes routines with proper positions and outbox ops", async () => {
+describe("routine CRUD and duplicate", () => {
+  it("creates, updates, duplicates, and deletes routines with proper positions and outbox ops", async () => {
     const h = await openHarness();
     const folderId = h.selfNextId();
     const r1 = h.selfNextId();
@@ -379,22 +377,6 @@ describe("routine CRUD, duplicate, and reorder", () => {
     });
     expect(dupDetail?.notes).toBe("Heavy pressing");
     expect(dupDetail?.exercises).toEqual(sampleExercises());
-
-    // Reorder [rDup, r2, r1]: rDup (2->0), r2 (1->1 unchanged!), r1 (0->2).
-    const outboxBeforeReorder = h.inspector.getOutbox().length;
-    const reordered = await h.store.transaction((tx) =>
-      reorderRoutines(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        orderedRoutineIds: [rDup, r2, r1],
-      }),
-    );
-    expect(reordered.updatedRoutineIds).toEqual([rDup, r1]);
-    const reorderOps = h.inspector.getOutbox().slice(outboxBeforeReorder);
-    expect(reorderOps).toHaveLength(2);
-    expect(reorderOps.map((o) => [o.rowId, o.fields])).toEqual([
-      [rDup, { position: 0 }],
-      [r1, { position: 2 }],
-    ]);
 
     // Update routine: move rDup to unfiled (folderId: null) -> auto-assigned position 0 among unfiled.
     const moved = await h.store.transaction((tx) =>
@@ -586,22 +568,7 @@ describe("routine CRUD, duplicate, and reorder", () => {
     expect(renamedDangling.folderId).toBeNull();
     expect(renamedDangling.position).toBe(0);
 
-    // Reordering a subset of the displayed Unfiled group (dangling + null) must not collide.
-    await h.store.transaction((tx) =>
-      reorderRoutines(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        orderedRoutineIds: [dangling2, dangling1],
-      }),
-    );
-    const unfiledAfter = (await readRoutines(h.driver, { ownerId: SELF }))
-      .routines;
-    expect(unfiledAfter.map((r) => [r.id, r.folderId, r.position])).toEqual([
-      [dangling2, null, 0],
-      [dangling1, null, 1],
-      [newUnfiled, null, 2],
-    ]);
-
-    // Seed two routines each in Folder A and Folder B, then pass a mixed-folder reorder list.
+    // Seed two routines each in Folder A and Folder B.
     await h.store.transaction(async (tx) => {
       await createRoutine(tx, h.selfWriter, h.driver, {
         ownerId: SELF,
@@ -643,31 +610,6 @@ describe("routine CRUD, duplicate, and reorder", () => {
       }),
     );
     expect(h.inspector.getOutbox().length).toBe(outboxBeforeSameFolder);
-
-    // Mixed-folder reorder [inFolderA2, inFolderB2] promotes each to position 0 in its own folder
-    // and shifts untouched siblings (inFolderA1, inFolderB1) to position 1 without collision.
-    await h.store.transaction((tx) =>
-      reorderRoutines(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        orderedRoutineIds: [inFolderA2, inFolderB2],
-      }),
-    );
-    const allRoutines = (await readRoutines(h.driver, { ownerId: SELF }))
-      .routines;
-    const folderARoutines = allRoutines.filter(
-      (r) => r.folderId === liveFolderA,
-    );
-    const folderBRoutines = allRoutines.filter(
-      (r) => r.folderId === liveFolderB,
-    );
-    expect(folderARoutines.map((r) => [r.id, r.position])).toEqual([
-      [inFolderA2, 0],
-      [inFolderA1, 1],
-    ]);
-    expect(folderBRoutines.map((r) => [r.id, r.position])).toEqual([
-      [inFolderB2, 0],
-      [inFolderB1, 1],
-    ]);
 
     h.raw.close();
   });
@@ -1183,76 +1125,6 @@ describe("routine CRUD, duplicate, and reorder", () => {
       ),
     ).rejects.toBeInstanceOf(RoutineNotFoundError);
 
-    await expect(
-      h.store.transaction((tx) =>
-        reorderRoutines(tx, h.selfWriter, h.driver, {
-          ownerId: SELF,
-          orderedRoutineIds: [selfRoutineId, otherRoutineId],
-        }),
-      ),
-    ).rejects.toBeInstanceOf(RoutineNotFoundError);
-
-    await expect(
-      h.store.transaction((tx) =>
-        reorderRoutines(tx, h.selfWriter, h.driver, {
-          ownerId: SELF,
-          orderedRoutineIds: [selfRoutineId, selfRoutineId],
-        }),
-      ),
-    ).rejects.toBeInstanceOf(RoutineValidationError);
-
-    h.raw.close();
-  });
-
-  it("reorderRoutines preserves omitted same-folder routines cleanly without position collisions", async () => {
-    const h = await openHarness();
-    const r1 = h.selfNextId();
-    const r2 = h.selfNextId();
-    const r3 = h.selfNextId();
-
-    await h.store.transaction(async (tx) => {
-      // Simulate concurrent tie at position 0 for r3.
-      await createRoutine(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        routineId: r1,
-        name: "R1",
-        exercises: [],
-      });
-      await createRoutine(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        routineId: r2,
-        name: "R2",
-        exercises: [],
-      });
-      await tx.upsertRoutine({
-        id: r3,
-        ownerId: SELF,
-        updatedAt: null,
-        name: "R3",
-        folderId: null,
-        position: 0,
-        weekdays: [],
-        rightSides: [],
-        notes: null,
-        exercises: [],
-        syncError: false,
-      });
-    });
-
-    await h.store.transaction((tx) =>
-      reorderRoutines(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        orderedRoutineIds: [r2, r1],
-      }),
-    );
-
-    const view = await readRoutines(h.driver, { ownerId: SELF });
-    expect(view.routines.map((r) => [r.id, r.position])).toEqual([
-      [r2, 0],
-      [r1, 1],
-      [r3, 2],
-    ]);
-
     h.raw.close();
   });
 });
@@ -1639,10 +1511,6 @@ describe("startWorkoutFromRoutine", () => {
         routineId: r2,
         folderId: null,
       });
-      await reorderRoutines(tx, selfWriter, recording, {
-        ownerId: SELF,
-        orderedRoutineIds: [r2, rUnfiled],
-      });
       await deleteRoutineFolder(tx, selfWriter, {
         ownerId: SELF,
         folderId: deleteFolderId,
@@ -1717,10 +1585,6 @@ describe("routine weekdays", () => {
 
     await h.store.transaction(async (tx) => {
       await deleteRoutineFolder(tx, h.selfWriter, { ownerId: SELF, folderId });
-      await reorderRoutines(tx, h.selfWriter, h.driver, {
-        ownerId: SELF,
-        orderedRoutineIds: [second, id],
-      });
       await duplicateRoutine(tx, h.selfWriter, h.driver, {
         ownerId: SELF,
         sourceRoutineId: id,

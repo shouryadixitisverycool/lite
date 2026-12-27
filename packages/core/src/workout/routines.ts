@@ -90,8 +90,7 @@ export type RoutineValidationReason =
   | "invalid_set"
   | "invalid_position"
   | "invalid_weekdays"
-  | "invalid_right_sides"
-  | "duplicate_routine_id";
+  | "invalid_right_sides";
 
 /**
  * Thrown when routine or routine-folder input violates domain or protocol
@@ -180,16 +179,6 @@ export interface DuplicateRoutineResult {
   position: number;
   exerciseCount: number;
   setCount: number;
-}
-
-export interface ReorderRoutinesOptions {
-  /** Owner reordering routines (must match `writer`'s owner). */
-  ownerId: Uuid;
-  orderedRoutineIds: readonly Uuid[];
-}
-
-export interface ReorderRoutinesResult {
-  updatedRoutineIds: Uuid[];
 }
 
 export interface CreateRoutineFolderOptions {
@@ -802,108 +791,6 @@ export async function duplicateRoutine(
     exerciseCount: exercises.length,
     setCount: countSets(exercises),
   };
-}
-
-/**
- * Reorders `orderedRoutineIds` for `ownerId`, patching only routines whose
- * `position` actually changed.
- *
- * Routines are grouped by their effective folder (treating missing/deleted
- * folder references as unfiled, matching `readRoutines`). Within each touched
- * folder group, explicitly listed routines are placed first in the given order
- * and any remaining routines in that same group follow in their existing
- * `(position, id)` order so positions never collide.
- */
-export async function reorderRoutines(
-  tx: SyncStoreTx,
-  writer: LocalWriter,
-  db: SqlDatabase,
-  options: ReorderRoutinesOptions,
-): Promise<ReorderRoutinesResult> {
-  const { ownerId, orderedRoutineIds } = options;
-  if (orderedRoutineIds.length === 0) {
-    return { updatedRoutineIds: [] };
-  }
-
-  const seen = new Set<Uuid>();
-  for (const id of orderedRoutineIds) {
-    if (seen.has(id)) {
-      throw new RoutineValidationError(
-        "duplicate_routine_id",
-        `Duplicate routineId in orderedRoutineIds: ${id}`,
-      );
-    }
-    seen.add(id);
-  }
-
-  const [ownedFolderIds, rows] = await Promise.all([
-    loadOwnedFolderIds(db, ownerId),
-    db.all<{
-      id: string;
-      folder_id: string | null;
-      position: number;
-    }>(
-      "SELECT id, folder_id, position FROM routines INDEXED BY routines_owner WHERE owner_id = ?",
-      [ownerId],
-    ),
-  ]);
-
-  const byId = new Map<
-    Uuid,
-    { id: Uuid; effectiveFolderId: Uuid | null; position: number }
-  >();
-  for (const row of rows) {
-    const id = String(row.id);
-    const rawFolderId =
-      row.folder_id === null || row.folder_id === undefined
-        ? null
-        : String(row.folder_id);
-    byId.set(id, {
-      id,
-      effectiveFolderId: resolveEffectiveFolderId(rawFolderId, ownedFolderIds),
-      position: Number(row.position),
-    });
-  }
-
-  const orderedByGroup = new Map<Uuid | null, Uuid[]>();
-  for (const id of orderedRoutineIds) {
-    const item = byId.get(id);
-    if (!item) {
-      throw new RoutineNotFoundError(id);
-    }
-    const list = orderedByGroup.get(item.effectiveFolderId);
-    if (list) {
-      list.push(id);
-    } else {
-      orderedByGroup.set(item.effectiveFolderId, [id]);
-    }
-  }
-
-  const updatedRoutineIds: Uuid[] = [];
-  for (const [groupFolderId, explicitIds] of orderedByGroup.entries()) {
-    const remaining: Array<{ id: Uuid; position: number }> = [];
-    for (const item of byId.values()) {
-      if (item.effectiveFolderId === groupFolderId && !seen.has(item.id)) {
-        remaining.push(item);
-      }
-    }
-    remaining.sort(compareByPosition);
-
-    const groupOrder: Uuid[] = [
-      ...explicitIds,
-      ...remaining.map((item) => item.id),
-    ];
-    for (let index = 0; index < groupOrder.length; index++) {
-      const id = groupOrder[index];
-      if (id === undefined) continue;
-      const existing = byId.get(id);
-      if (!existing || existing.position === index) continue;
-      await writer.patchRoutine(tx, id, { position: index });
-      updatedRoutineIds.push(id);
-    }
-  }
-
-  return { updatedRoutineIds };
 }
 
 /**

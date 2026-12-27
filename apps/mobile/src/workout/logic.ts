@@ -220,7 +220,7 @@ export function progress(
   };
 }
 
-/** How many sets are done, each with its drops as one. Home counts the same in SQL, in `readSelfHome`. With drops, one that's done is enough, but a split set needs its own sides too. */
+/** How many sets are done, each with its drops as one. With drops, one that's done is enough, but a split set needs its own sides too. */
 export const countDone = (groups: readonly (readonly Checkable[])[]): number =>
   groups.filter((g) => g.some(isDone) && !g.some((s) => s.side && !isDone(s)))
     .length;

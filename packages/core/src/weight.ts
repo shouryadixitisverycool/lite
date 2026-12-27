@@ -1,10 +1,5 @@
 import type { WeightUnit } from "./protocol/types.ts";
 
-/** Weights are stored as integer grams (data-model.md). Converts on commit. */
-export function kgToGrams(kg: number): number {
-  return Math.round(kg * 1000);
-}
-
 export const GRAMS_PER_LB = 453.59237;
 
 /**

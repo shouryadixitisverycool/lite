@@ -6,7 +6,7 @@ import {
   createNodeSqliteDriver,
   createSetActions,
   discardWorkout,
-  finishWorkoutReturningAchievements,
+  finishWorkout,
   getLibraryExercise,
   loadedWeight,
   readAchievements,
@@ -353,12 +353,20 @@ describe("finishing a workout", () => {
     h: Awaited<ReturnType<typeof open>>,
     workoutId: string,
   ) {
-    return finishWorkoutReturningAchievements(h.store, h.writerFor(SAM), {
-      ownerId: SAM,
-      workoutId,
-      finishedAt,
-      nowMs: NOW_MS,
-    });
+    const finished = await h.store.transaction((tx) =>
+      finishWorkout(tx, h.writerFor(SAM), workoutId, finishedAt),
+    );
+    if (!finished) return { finished, newAchievements: [] };
+    return {
+      finished,
+      newAchievements: await h.store.read((db) =>
+        readAchievementsEarnedByWorkout(db, {
+          ownerId: SAM,
+          workoutId,
+          nowMs: NOW_MS,
+        }),
+      ),
+    };
   }
 
   it("returns what that workout added, one item per achievement, once", async () => {
@@ -408,32 +416,6 @@ describe("finishing a workout", () => {
       finished: true,
       newAchievements: [],
     });
-  });
-
-  it("keeps the finish when reading achievements fails", async () => {
-    const h = await open();
-    const today = await h.add({ at: "2026-12-16T10:00:00Z", minutes: null });
-    const boom = new Error("disk");
-    const errors: unknown[] = [];
-    h.store.read = () => Promise.reject(boom);
-    const result = await finishWorkoutReturningAchievements(
-      h.store,
-      h.writerFor(SAM),
-      {
-        ownerId: SAM,
-        workoutId: today.id,
-        finishedAt,
-        nowMs: NOW_MS,
-        onAchievementsError: (error) => errors.push(error),
-      },
-    );
-    expect(result).toEqual({ finished: true, newAchievements: [] });
-    expect(errors).toEqual([boom]);
-    const row = await h.db.get(
-      "SELECT finished_at FROM workouts WHERE id = ?",
-      [today.id],
-    );
-    expect(row?.finished_at).toBe(finishedAt);
   });
 
   it("works after a finish made through SetActions", async () => {

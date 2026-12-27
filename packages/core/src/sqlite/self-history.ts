@@ -27,12 +27,7 @@ import { compareByPosition } from "../workout/order.ts";
 import { exerciseRulesFrom, setPrMetrics } from "../workout/pr-detection.ts";
 import { liftsOf, type SplitFields, setReps } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
-import {
-  computeWeeklyStreak,
-  type IncomingReaction,
-  readIncomingReactions,
-  type WeeklyStreak,
-} from "./friend-profile.ts";
+import { computeWeeklyStreak, type WeeklyStreak } from "./friend-profile.ts";
 import { localDayBoundaries } from "./friends.ts";
 import {
   addAuthorNames,
@@ -60,8 +55,6 @@ import {
   readExerciseRules,
   readFinishedSetTotals,
   readWorkoutSetTotals,
-  SET_DONE_SQL,
-  SET_GROUP_SQL,
 } from "./volume.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -82,15 +75,6 @@ const PROGRESS_RANGE_DAYS: Readonly<
 export interface SelfWorkoutCursor {
   startedAtMs: number;
   id: Uuid;
-}
-
-export interface SelfActiveWorkoutSummary {
-  id: Uuid;
-  title: string;
-  startedAt: Timestamp;
-  doneSets: number;
-  totalSets: number;
-  exerciseCount: number;
 }
 
 export interface SelfHomeStats {
@@ -147,13 +131,10 @@ export interface ReadSelfHomeOptions {
   calendarDays?: number | undefined;
   /** Maximum number of recent finished workouts to return. Defaults to 5. */
   recentWorkoutsLimit?: number | undefined;
-  /** Maximum number of incoming reactions to return. Defaults to `readIncomingReactions`'s default (30). */
-  incomingReactionsLimit?: number | undefined;
 }
 
 export interface SelfHome {
   serverClockOffsetMs: number;
-  activeWorkout: SelfActiveWorkoutSummary | null;
   streak: WeeklyStreak;
   /**
    * Deduplicated `YYYY-MM-DD` dates (ascending, in the viewer's device time
@@ -163,7 +144,6 @@ export interface SelfHome {
   trainedDays: string[];
   stats: SelfHomeStats;
   recentWorkouts: SelfWorkoutSummary[];
-  incomingReactions: IncomingReaction[];
 }
 
 export interface ReadSelfWorkoutsOptions {
@@ -341,10 +321,6 @@ function compareBinaryAsc(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function compareBinaryDesc(a: string, b: string): number {
-  return a < b ? 1 : a > b ? -1 : 0;
-}
-
 function scaledEpley1RM(weightG: number, reps: number): number {
   return reps === 1 ? weightG * 30 : weightG * (30 + reps);
 }
@@ -358,25 +334,6 @@ function computeDurationMs(
   const finishedMs = Date.parse(finishedAt);
   const diff = finishedMs - startedMs;
   return Number.isNaN(diff) ? null : diff;
-}
-
-interface ActiveWorkoutRow {
-  id: string;
-  title: string;
-  started_at: string;
-  started_at_ms: number | null;
-  [column: string]: unknown;
-}
-
-interface ActiveEntryCountRow {
-  exercise_count: number;
-  [column: string]: unknown;
-}
-
-interface ActiveSetCountRow {
-  total_sets: number;
-  done_sets: number;
-  [column: string]: unknown;
 }
 
 interface PreviousWorkoutRow {
@@ -394,52 +351,6 @@ interface ExerciseProgressSetRow extends SqlRow {
   set_type: string;
   duration_s: number | null;
   distance_m: number | null;
-}
-
-function pickMostRecentActiveWorkout(
-  rows: readonly ActiveWorkoutRow[],
-): ActiveWorkoutRow | null {
-  if (rows.length === 0) return null;
-  let best = rows[0] as ActiveWorkoutRow;
-  for (let i = 1; i < rows.length; i++) {
-    const candidate = rows[i] as ActiveWorkoutRow;
-    const bestMs =
-      best.started_at_ms === null || best.started_at_ms === undefined
-        ? null
-        : Number(best.started_at_ms);
-    const candMs =
-      candidate.started_at_ms === null || candidate.started_at_ms === undefined
-        ? null
-        : Number(candidate.started_at_ms);
-
-    let candidateWins = false;
-    if (bestMs !== null && candMs !== null) {
-      if (candMs > bestMs) {
-        candidateWins = true;
-      } else if (
-        candMs === bestMs &&
-        compareBinaryDesc(String(candidate.id), String(best.id)) < 0
-      ) {
-        candidateWins = true;
-      }
-    } else if (candMs !== null) {
-      candidateWins = true;
-    } else if (bestMs === null) {
-      const strCmp = compareBinaryDesc(
-        String(candidate.started_at),
-        String(best.started_at),
-      );
-      if (
-        strCmp < 0 ||
-        (strCmp === 0 &&
-          compareBinaryDesc(String(candidate.id), String(best.id)) < 0)
-      ) {
-        candidateWins = true;
-      }
-    }
-    if (candidateWins) best = candidate;
-  }
-  return best;
 }
 
 async function summarizeSelfWorkoutsBatch(
@@ -654,9 +565,9 @@ export async function readSelfWorkouts(
 }
 
 /**
- * Loads the signed-in user's Home screen snapshot: active in-progress workout,
- * viewer-local Mon-Sun weekly streak, calendar trained days, aggregate stats,
- * recent finished workouts, and incoming friend reactions.
+ * Loads the signed-in user's Home screen snapshot: viewer-local Mon-Sun
+ * weekly streak, calendar trained days, aggregate stats, and recent finished
+ * workouts.
  */
 export async function readSelfHome(
   db: SqlDatabase,
@@ -677,52 +588,7 @@ export async function readSelfHome(
   const serverClockOffsetMs = await readServerClockOffsetMs(db);
   const adjustedNowMs = nowMs + serverClockOffsetMs;
 
-  // 1. Active in-progress workout (most recently started if multiple exist).
-  const inProgressRows = await db.all<ActiveWorkoutRow>(
-    `SELECT id, title, started_at, started_at_ms
-     FROM workouts INDEXED BY workouts_owner_in_progress
-     WHERE owner_id = ?
-       AND finished_at IS NULL`,
-    [ownerId],
-  );
-  const pickedActive = pickMostRecentActiveWorkout(inProgressRows);
-  let activeWorkout: SelfActiveWorkoutSummary | null = null;
-  if (pickedActive) {
-    const activeId = String(pickedActive.id);
-    const [entryCountRow, setCountRow] = await Promise.all([
-      db.get<ActiveEntryCountRow>(
-        `SELECT COUNT(*) AS exercise_count
-         FROM exercise_entries INDEXED BY exercise_entries_workout
-         WHERE workout_id = ?
-           AND +owner_id = ?`,
-        [activeId, ownerId],
-      ),
-      db.get<ActiveSetCountRow>(
-        // As the workout's header counts them: with drops, one that's done is enough, but a
-        // split set needs its own sides too. So groups with an open split set are taken off.
-        // The rule is `countDone` in the app's workout/logic.ts.
-        `SELECT
-           COUNT(DISTINCT ${SET_GROUP_SQL}) AS total_sets,
-           COUNT(DISTINCT CASE WHEN ${SET_DONE_SQL} OR s.side IS NOT NULL THEN ${SET_GROUP_SQL} END)
-             - COUNT(DISTINCT CASE WHEN s.side IS NOT NULL AND NOT ${SET_DONE_SQL} THEN ${SET_GROUP_SQL} END)
-             AS done_sets
-         FROM sets s INDEXED BY sets_workout
-         WHERE s.workout_id = ?
-           AND +s.owner_id = ?`,
-        [activeId, ownerId],
-      ),
-    ]);
-    activeWorkout = {
-      id: activeId,
-      title: String(pickedActive.title),
-      startedAt: String(pickedActive.started_at),
-      doneSets: Number(setCountRow?.done_sets ?? 0),
-      totalSets: Number(setCountRow?.total_sets ?? 0),
-      exerciseCount: Number(entryCountRow?.exercise_count ?? 0),
-    };
-  }
-
-  // 2. All finished workout start timestamps via covering index workouts_owner_finished.
+  // 1. All finished workout start timestamps via covering index workouts_owner_finished.
   const finishedStartRows = await db.all<{ started_at_ms: number | null }>(
     `SELECT started_at_ms
      FROM workouts INDEXED BY workouts_owner_finished
@@ -763,7 +629,7 @@ export async function readSelfHome(
   const streak = computeWeeklyStreak(startedAtMsList, adjustedNowMs);
   const trainedDays = Array.from(trainedDaySet).sort(compareBinaryAsc);
 
-  // 3. Aggregate completed sets & volume across finished workouts.
+  // 2. Aggregate completed sets & volume across finished workouts.
   const totals = await readFinishedSetTotals(db, ownerId);
   const stats: SelfHomeStats = {
     totalWorkouts,
@@ -772,25 +638,18 @@ export async function readSelfHome(
     totalCompletedSets: totals.completedSets,
   };
 
-  // 4. Recent finished workouts & incoming reactions.
-  const [recentPage, incomingReactions] = await Promise.all([
-    readSelfWorkouts(db, { ownerId, limit: recentWorkoutsLimit }),
-    readIncomingReactions(db, {
-      ownerId,
-      ...(options.incomingReactionsLimit !== undefined
-        ? { limit: options.incomingReactionsLimit }
-        : {}),
-    }),
-  ]);
+  // 3. Recent finished workouts.
+  const recentPage = await readSelfWorkouts(db, {
+    ownerId,
+    limit: recentWorkoutsLimit,
+  });
 
   return {
     serverClockOffsetMs,
-    activeWorkout,
     streak,
     trainedDays,
     stats,
     recentWorkouts: recentPage.workouts,
-    incomingReactions,
   };
 }
 

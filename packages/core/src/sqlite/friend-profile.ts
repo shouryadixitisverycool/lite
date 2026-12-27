@@ -1,17 +1,10 @@
 import {
-  getLibraryExerciseName,
   getTimedLibraryExerciseIds,
   resolveExerciseName,
 } from "../library/catalog.ts";
 import { epley1RM } from "../one-rep-max.ts";
 import { TRAINING_NOW_WINDOW_MS } from "../protocol/constants.ts";
-import type {
-  OpenString,
-  PrKind,
-  PullOwner,
-  Timestamp,
-  Uuid,
-} from "../protocol/types.ts";
+import type { PullOwner, Timestamp, Uuid } from "../protocol/types.ts";
 import {
   type FriendActivityStatus,
   selectFriendActivity,
@@ -62,7 +55,6 @@ const DEFAULT_CALENDAR_DAYS = 90;
 const DEFAULT_TOP_PR_LIMIT = 10;
 const DEFAULT_RECENT_ACTIVITY_DAYS = 14;
 const DEFAULT_RECENT_ACTIVITY_LIMIT = 20;
-const DEFAULT_INCOMING_REACTIONS_LIMIT = 30;
 
 export interface WeeklyStreak {
   /**
@@ -206,32 +198,6 @@ export interface RecentFriendActivity {
   items: RecentFriendActivityItem[];
   customExerciseNames: Record<Uuid, string>;
   ownerNames: Record<Uuid, string>;
-}
-
-export interface ReadIncomingReactionsOptions {
-  /** Signed-in user ID whose workouts received the reactions. */
-  ownerId: Uuid;
-  /** Maximum number of incoming reactions to return. Defaults to 30. */
-  limit?: number | undefined;
-}
-
-export interface IncomingReaction {
-  id: Uuid;
-  reactorId: Uuid;
-  /** Display name of the friend who reacted, or null if missing from `owners`. */
-  displayName: string | null;
-  workoutId: Uuid;
-  workoutTitle: string;
-  workoutStartedAt: Timestamp;
-  setId: Uuid;
-  exerciseId: Uuid;
-  exerciseName: string | null;
-  weightG: number | null;
-  reps: number | null;
-  durationS: number | null;
-  distanceM: number | null;
-  prKinds: OpenString<PrKind>[];
-  updatedAt: Timestamp | null;
 }
 
 function localWeekIndex(ms: number): number {
@@ -835,124 +801,4 @@ export async function readRecentFriendActivity(
     customExerciseNames,
     ownerNames,
   };
-}
-
-interface IncomingReactionRow extends SqlRow {
-  reaction_id: string;
-  reactor_id: string;
-  reaction_updated_at: string | null;
-  reactor_display_name: string | null;
-  workout_id: string;
-  workout_title: string;
-  workout_started_at: string;
-  set_id: string;
-  exercise_id: string;
-  custom_exercise_name: string | null;
-  duration_s: number | null;
-  distance_m: number | null;
-  pr_kinds_json: string;
-}
-
-function parsePrKinds(raw: unknown): OpenString<PrKind>[] {
-  if (typeof raw !== "string") return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === "string");
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Reads active (`removed = 0`) incoming reactions from friends on `ownerId`'s
- * own completed sets, ordered newest first (`updated_at_ms DESC, id DESC`) via
- * `reactions_target_active`. Filters out self-reactions and reactions whose
- * set is missing/uncompleted (per docs/sync/data-model.md) or whose parent
- * exercise entry / workout is missing locally.
- */
-export async function readIncomingReactions(
-  db: SqlDatabase,
-  options: ReadIncomingReactionsOptions,
-): Promise<IncomingReaction[]> {
-  const { ownerId } = options;
-  const safeLimit = Math.floor(
-    options.limit ?? DEFAULT_INCOMING_REACTIONS_LIMIT,
-  );
-  if (!Number.isFinite(safeLimit) || safeLimit <= 0) {
-    return [];
-  }
-
-  const rows = await db.all<IncomingReactionRow>(
-    `SELECT
-       r.id AS reaction_id,
-       r.owner_id AS reactor_id,
-       r.updated_at AS reaction_updated_at,
-       o.display_name AS reactor_display_name,
-       w.id AS workout_id,
-       w.title AS workout_title,
-       w.started_at AS workout_started_at,
-       s.id AS set_id,
-       e.exercise_id AS exercise_id,
-       ce.name AS custom_exercise_name,
-       ${SPLIT_COLUMNS_SQL},
-       s.duration_s AS duration_s,
-       s.distance_m AS distance_m,
-       s.pr_kinds_json AS pr_kinds_json
-     FROM reactions r INDEXED BY reactions_target_active
-     JOIN sets s ON s.id = r.set_id
-     JOIN exercise_entries e ON e.id = s.entry_id
-     JOIN workouts w ON w.id = r.workout_id
-     LEFT JOIN owners o ON o.user_id = r.owner_id
-     LEFT JOIN custom_exercises ce ON ce.id = e.exercise_id
-     WHERE r.target_owner_id = ?
-       AND r.removed = 0
-       AND LOWER(r.owner_id) != LOWER(?)
-       AND +w.owner_id = ?
-       AND +s.workout_id = r.workout_id
-       AND +e.workout_id = r.workout_id
-       AND s.completed_at IS NOT NULL
-     ORDER BY r.updated_at_ms DESC, r.id DESC
-     LIMIT ?`,
-    [ownerId, ownerId, ownerId, safeLimit],
-  );
-
-  return rows.map((row) => {
-    const exerciseId = String(row.exercise_id);
-    const customName =
-      row.custom_exercise_name === null ||
-      row.custom_exercise_name === undefined
-        ? null
-        : String(row.custom_exercise_name);
-    return {
-      id: String(row.reaction_id),
-      reactorId: String(row.reactor_id),
-      displayName:
-        row.reactor_display_name === null ||
-        row.reactor_display_name === undefined
-          ? null
-          : String(row.reactor_display_name),
-      workoutId: String(row.workout_id),
-      workoutTitle: String(row.workout_title),
-      workoutStartedAt: String(row.workout_started_at),
-      setId: String(row.set_id),
-      exerciseId,
-      exerciseName: getLibraryExerciseName(exerciseId) ?? customName,
-      ...betterLift(splitFieldsOf(row)),
-      durationS:
-        row.duration_s === null || row.duration_s === undefined
-          ? null
-          : Number(row.duration_s),
-      distanceM:
-        row.distance_m === null || row.distance_m === undefined
-          ? null
-          : Number(row.distance_m),
-      prKinds: parsePrKinds(row.pr_kinds_json),
-      updatedAt:
-        row.reaction_updated_at === null ||
-        row.reaction_updated_at === undefined
-          ? null
-          : String(row.reaction_updated_at),
-    };
-  });
 }

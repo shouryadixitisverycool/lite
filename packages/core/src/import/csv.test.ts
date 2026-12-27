@@ -20,8 +20,6 @@ describe("parseHevyCsv", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.hasImperialWeight).toBe(false);
-    expect(result.hasImperialDistance).toBe(false);
     expect(result.rows).toEqual([
       {
         title: "Push Day",
@@ -100,8 +98,6 @@ describe("parseHevyCsv", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
-    expect(result.hasImperialWeight).toBe(true);
-    expect(result.hasImperialDistance).toBe(true);
     expect(result.rows).toEqual([
       {
         title: "Morning Run",

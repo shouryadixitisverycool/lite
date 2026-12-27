@@ -59,8 +59,7 @@ export interface HevyImportOptions {
    * of the same workout) is already in `tx`. Same contract as live logging:
    * sets that start later than this one are also in `tx` and must be ignored.
    * So must sets of a different workout with the same `startedAt`: file
-   * order is not history. `customExerciseKind` is the stored kind when the
-   * custom exercise already exists locally.
+   * order is not history.
    */
   computePrKinds: (
     tx: SyncStoreTx,
@@ -490,7 +489,7 @@ async function runImport(
           const existing = await tx.getCustomExercise(ex.id);
           if (existing !== null) {
             // `kind` is immutable, so the stored one wins over this file's
-            // guess, for the PR hook too.
+            // guess (including for `isAssisted`).
             ex.customKind = existing.kind as ExerciseKind;
             r.customExisting.push(ex.id);
             continue;
@@ -544,7 +543,6 @@ async function runImport(
                 workoutId,
                 entryId: e.id,
                 exerciseId: ex.id,
-                customExerciseKind: ex.customKind,
                 workoutStartedAt: startedAt,
                 completedAt: startedAt,
                 type: s.type,
@@ -636,13 +634,4 @@ async function runImport(
   progress.phase = "done";
   runOptions.onProgress?.({ ...progress });
   return result;
-}
-
-/** Settings' "N workouts skipped because you deleted them". */
-export async function readHevyDeletedSkippedCount(
-  store: SyncStore,
-): Promise<number> {
-  return store.transaction(
-    async (tx) => (await tx.getMetadata()).hevyDeletedSkippedIds.length,
-  );
 }
