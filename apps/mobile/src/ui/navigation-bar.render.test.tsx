@@ -1,7 +1,11 @@
-import { expect, it, jest } from "@jest/globals";
+import { afterEach, expect, it, jest } from "@jest/globals";
 import { act, render } from "@testing-library/react-native";
 import { AppState } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
 
 const mockPaint = jest.fn();
 jest.mock("expo", () => ({

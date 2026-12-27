@@ -28,7 +28,7 @@ The harness builds `server/cmd/lite-server` into a temp directory, creates a dat
 
 The suite prints push, pull and live round-trip latencies at the end.
 
-`live-latency.e2e.test.ts` runs on its own server and accounts. One of Eli's four friends completes a set and pushes, 40 times, and it times push start to the set landing in Eli's store. It prints p50/p95 for that, for the `changed` frame, for the pull and for applying the page, then fails if p50 is over 50 ms or p95 is over 120 ms, or if any sample cost Eli more than one pull. Each sample waits out the server's 1 s throttle for its owner so it measures the first `changed`, which is what a set every few minutes gets. The friends take turns, so a round of four samples waits out one window and the 40 samples take about 10 s. `LITE_E2E_LIVE_ITERATIONS`, `LITE_E2E_LIVE_P50_BUDGET_MS` and `LITE_E2E_LIVE_P95_BUDGET_MS` override the count and the budgets.
+`live-latency.e2e.test.ts` runs on its own server and accounts. One of Eli's four friends completes a set and pushes, 20 times, and it times push start to the set landing in Eli's store. It prints p50/p95 for that, for the `changed` frame, for the pull and for applying the page, then fails if p50 is over 50 ms or p95 is over 120 ms, or if any sample cost Eli more than one pull. Each sample waits out the server's 1 s throttle for its owner so it measures the first `changed`, which is what a set every few minutes gets. The friends take turns, so a round of four samples waits out one window and the 20 samples take about 5 s. `LITE_E2E_LIVE_ITERATIONS`, `LITE_E2E_LIVE_P50_BUDGET_MS` and `LITE_E2E_LIVE_P95_BUDGET_MS` override the count and the budgets.
 
 `pnpm test:chaos` runs the chaos suite (below). It needs the same variables.
 

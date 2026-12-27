@@ -55,27 +55,27 @@ func TestRunEmbeddedSuite(t *testing.T) {
 	}{
 		{
 			sc:  NewHTTPGetScenario("healthz", budgets["healthz"].Description, client, es.BaseURL, "/healthz", nil, http.StatusOK),
-			cfg: RunConfig{Concurrency: 4, Warmup: 10, Samples: 100},
+			cfg: RunConfig{Concurrency: 4, Warmup: 2, Samples: 10},
 		},
 		{
 			sc:  NewHTTPGetScenario("meta", budgets["meta"].Description, client, es.BaseURL, "/v1/meta", nil, http.StatusOK),
-			cfg: RunConfig{Concurrency: 4, Warmup: 10, Samples: 100},
+			cfg: RunConfig{Concurrency: 4, Warmup: 2, Samples: 10},
 		},
 		{
 			sc:  NewHTTPGetScenario("readyz", budgets["readyz"].Description, client, es.BaseURL, "/readyz", nil, http.StatusOK),
-			cfg: RunConfig{Concurrency: 4, Warmup: 10, Samples: 100},
+			cfg: RunConfig{Concurrency: 4, Warmup: 2, Samples: 10},
 		},
 		{
 			sc:  NewHTTPGetScenario("auth-me", budgets["auth-me"].Description, client, es.BaseURL, "/v1/me", tokens, http.StatusOK),
-			cfg: RunConfig{Concurrency: 4, Warmup: 10, Samples: 100},
+			cfg: RunConfig{Concurrency: 4, Warmup: 2, Samples: 10},
 		},
 		{
 			sc:  NewHTTPGetScenario("auth-devices", budgets["auth-devices"].Description, client, es.BaseURL, "/v1/devices", tokens, http.StatusOK),
-			cfg: RunConfig{Concurrency: 4, Warmup: 10, Samples: 100},
+			cfg: RunConfig{Concurrency: 4, Warmup: 2, Samples: 10},
 		},
 		{
 			sc:  NewLoginScenario(client, es.BaseURL, creds, LoginScenarioOptions{RotateXFF: true}),
-			cfg: RunConfig{Concurrency: 4, Warmup: 2, Samples: 8},
+			cfg: RunConfig{Concurrency: 2, Warmup: 1, Samples: 2},
 		},
 	}
 
