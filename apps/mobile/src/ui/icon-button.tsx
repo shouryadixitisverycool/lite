@@ -11,7 +11,6 @@ export function IconButton({
   color = "muted",
   small = false,
   haptic = "tap",
-  accessibilityHint,
 }: {
   icon: IconName;
   label: string;
@@ -22,7 +21,6 @@ export function IconButton({
   small?: boolean;
   /** "none" when `onPress` plays its own. */
   haptic?: "tap" | "none";
-  accessibilityHint?: string;
 }) {
   const styles = useStyles();
   return (
@@ -33,7 +31,6 @@ export function IconButton({
       hitSlop={small ? 6 : 0}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled }}
       style={[
         styles.button,

@@ -84,7 +84,6 @@ export default function FriendProfileScreen() {
   // page with the profile, and these stay as long as the first page's last
   // workout still matches where they started.
   const [older, setOlder] = useState<{
-    after: FriendWorkoutCursor;
     workouts: FriendWorkoutSummary[];
     next: FriendWorkoutCursor | null;
     names: Record<string, string>;
@@ -171,7 +170,6 @@ export default function FriendProfileScreen() {
           )
             return;
           setOlder((o) => ({
-            after: o?.after ?? cursor,
             workouts: [...(o?.workouts ?? []), ...page.workouts],
             next: page.nextCursor,
             names: { ...o?.names, ...page.customExerciseNames },
@@ -744,7 +742,6 @@ function WorkoutRow({
 
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
-  muted: { color: c.muted, fontSize: 14 },
   menu: {
     minWidth: 48,
     minHeight: 48,

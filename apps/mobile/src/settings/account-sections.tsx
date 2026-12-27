@@ -91,7 +91,7 @@ export function DevicesSection() {
       )}
       {state.kind === "error" && (
         <Block>
-          <Note tone="warn" text={state.message} />
+          <Note text={state.message} />
           <View style={styles.actions}>
             <Button label="Retry" kind="secondary" onPress={reload} />
           </View>

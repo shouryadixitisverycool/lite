@@ -222,19 +222,6 @@ export function prBannerTitle(kinds: readonly string[]): string {
   return `${names.length} new PRs`;
 }
 
-/** A short pill for one PR kind on a set row: "e1RM", "Weight". */
-export function prPillLabel(kind: string): string {
-  const name = PR_NAMES[kind];
-  if (!name) return "PR";
-  return name === "e1RM" ? name : name.charAt(0).toUpperCase() + name.slice(1);
-}
-
-/** A set row's PR badge: "e1RM PR", "Weight PR". */
-export function prBadgeLabel(kind: string): string {
-  // A kind from a newer app has no name yet, so it's just "PR".
-  return PR_NAMES[kind] ? `${prPillLabel(kind)} PR` : "PR";
-}
-
 export const SET_TYPES = ["normal", "warmup", "drop", "failure"] as const;
 export type KnownSetType = (typeof SET_TYPES)[number];
 

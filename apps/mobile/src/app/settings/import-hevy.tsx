@@ -332,10 +332,7 @@ function NotReady({ onReady }: { onReady: () => void }) {
             workouts already on the server.
           </Text>
           {stillWaiting && (
-            <Note
-              tone="warn"
-              text="Still waiting on the server. Check your connection and try again."
-            />
+            <Note text="Still waiting on the server. Check your connection and try again." />
           )}
           <View style={styles.actions}>
             <Button

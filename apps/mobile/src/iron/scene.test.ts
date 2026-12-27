@@ -390,10 +390,9 @@ describe("the tray", () => {
 });
 
 describe("the shelf", () => {
-  const run = (stage: Stage, seconds: number, each = () => {}) => {
+  const run = (stage: Stage, seconds: number) => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       stage.advance(1 / 60);
-      each();
     }
   };
   const live = () => {

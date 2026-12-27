@@ -413,10 +413,7 @@ function RankRow({
       </Text>
       <Avatar name={name} size={36} highlight={self} />
       <View style={styles.rankBody}>
-        <Text
-          style={[styles.rankName, self && styles.selfName]}
-          numberOfLines={1}
-        >
+        <Text style={styles.rankName} numberOfLines={1}>
           {name}
         </Text>
         <Text role="small" numberOfLines={2}>
@@ -468,7 +465,6 @@ const useStyles = themedStyles((c) => ({
   top: { color: c.text },
   rankBody: { flex: 1, gap: 2 },
   rankName: { fontWeight: "600" },
-  selfName: { fontWeight: "600" },
   rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
   rankValue: { fontSize: 20, fontWeight: "600" },
 }));

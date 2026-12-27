@@ -89,6 +89,5 @@ function withReleaseSigning(config) {
 }
 
 withReleaseSigning.addReleaseSigning = addReleaseSigning;
-withReleaseSigning.RELEASE_SIGNING_PROPS = RELEASE_SIGNING_PROPS;
 
 module.exports = withReleaseSigning;

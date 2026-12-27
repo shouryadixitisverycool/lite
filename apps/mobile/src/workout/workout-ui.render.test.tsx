@@ -3159,7 +3159,9 @@ describe("active workout", () => {
     for (const key of ["0", "0", "0"]) await press(key);
     expect(drawn()).toBe(saved);
     await press(/^Weight 60000/);
-    expect(await screen.findByRole("button", { name: "Weight 90 kg" }));
+    expect(
+      await screen.findByRole("button", { name: "Weight 90 kg" }),
+    ).toBeTruthy();
     expect(drawn()).toBe(saved);
   });
 
@@ -3258,7 +3260,6 @@ describe("active workout", () => {
   });
 
   it("forgets the bars when you sign out before a plate is saved", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     mockKvStore.set("splashSeen", "1");
     await open();
     await press("Weight 90 kg");

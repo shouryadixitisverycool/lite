@@ -8,7 +8,6 @@ import { glyphs } from "../src/ui/icon-glyphs.ts";
 
 // The chosen direction (SPEC call 98). The others are "barbell" and "cell".
 const MARK = "wordmark";
-const DIRECTIONS = ["barbell", "cell", "wordmark"];
 const BG = "#F2F2F2";
 const INK = "#111111";
 const INK_DARK = "#EFEFEF";
@@ -75,16 +74,3 @@ for (const scale of [1, 2, 3, 4]) {
   write(`images/back-dark${suffix}.png`, back(INK_DARK), 24 * scale);
 }
 write("images/back-web.png", back(INK), 96);
-
-// All directions side by side as round launcher icons, for the PR and SPEC.
-const tiles = DIRECTIONS.map(
-  (name, i) =>
-    `<g transform="translate(${i * 88} 0)"><clipPath id="c${i}"><circle cx="40" cy="40" r="36"/></clipPath><g clip-path="url(#c${i})"><rect width="80" height="80" fill="${BG}"/><svg x="4" y="4" width="72" height="72" viewBox="${VISIBLE}">${body(name)}</svg></g></g>`,
-);
-writeFileSync(
-  new URL("icon/directions.png", assets),
-  render(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 80">${tiles.join("")}</svg>`,
-    768,
-  ),
-);
