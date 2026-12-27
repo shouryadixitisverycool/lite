@@ -1,7 +1,8 @@
 """Builds assets/fonts/LiteSymbols.ttf, the few Material Symbols the app uses.
 
 Reads the icon list from src/ui/icon-glyphs.ts and cuts Google's variable font
-down to those glyphs at one weight and optical size. Needs fonttools:
+down to those glyphs at one weight and optical size. Caches the pinned upstream
+files under $ICON_CACHE (or $XDG_CACHE_HOME/lite-icons). Needs fonttools:
 
     python3 -m venv /tmp/icons && /tmp/icons/bin/pip install fonttools==4.69.1
     /tmp/icons/bin/python scripts/build-icon-font.py
@@ -11,7 +12,9 @@ Then run `pnpm icons`, which draws the header's back arrow from the font.
 
 import hashlib
 import io
+import os
 import re
+import secrets
 import urllib.request
 from pathlib import Path
 
@@ -21,6 +24,7 @@ from fontTools.varLib.instancer import instantiateVariableFont
 
 COMMIT = "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7"
 SHA256 = "f7837ba8573d9a7a74931618ced8307bc81f96d49af296bf6c8052c772ed5282"
+CODEPOINTS_SHA256 = "a7404d9e5a1b63f496cf05ace45d386075886b5a7f123fba9f29527cb6006fde"
 URL = (
     f"https://raw.githubusercontent.com/google/material-design-icons/{COMMIT}"
     "/variablefont/MaterialSymbolsOutlined%5BFILL%2CGRAD%2Copsz%2Cwght%5D"
@@ -40,19 +44,55 @@ listed = {
 }
 
 
+def cache_dir() -> Path:
+    root = os.environ.get("ICON_CACHE")
+    if root:
+        return Path(root) / COMMIT
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".cache"
+    return base / "lite-icons" / COMMIT
+
+
 def fetch(url: str) -> bytes:
     with urllib.request.urlopen(url) as response:
         return response.read()
 
 
-upstream = dict(line.split() for line in fetch(f"{URL}.codepoints").decode().splitlines())
+def fetch_cached(url: str, filename: str, expected_sha256: str) -> bytes:
+    target = cache_dir() / filename
+    try:
+        cached = target.read_bytes()
+        if hashlib.sha256(cached).hexdigest() == expected_sha256:
+            return cached
+    except OSError:
+        pass
+
+    data = fetch(url)
+    if hashlib.sha256(data).hexdigest() != expected_sha256:
+        raise SystemExit(f"The downloaded {filename} doesn't match SHA256")
+
+    tmp = target.with_name(f"{filename}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    return data
+
+
+codepoints_raw = fetch_cached(
+    f"{URL}.codepoints", "MaterialSymbolsOutlined.codepoints", CODEPOINTS_SHA256
+)
+upstream = dict(line.split() for line in codepoints_raw.decode().splitlines())
 for name, code in listed.items():
     if name not in upstream or int(upstream[name], 16) != code:
         raise SystemExit(f"{name}: Material Symbols has {upstream.get(name)}, not {code:x}")
 
-source = fetch(f"{URL}.ttf")
-if hashlib.sha256(source).hexdigest() != SHA256:
-    raise SystemExit("The downloaded font doesn't match SHA256")
+source = fetch_cached(f"{URL}.ttf", "MaterialSymbolsOutlined.ttf", SHA256)
 
 font = TTFont(io.BytesIO(source), recalcTimestamp=False)
 options = subset.Options()

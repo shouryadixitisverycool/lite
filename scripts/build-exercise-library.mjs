@@ -2,13 +2,24 @@
 /**
  * Generates `packages/core/library/exercises.json` from a pinned commit of
  * `yuhonas/free-exercise-db` (Unlicense, public domain — data only, no images).
+ * Caches the pinned JSON under $EXERCISE_LIBRARY_CACHE (or
+ * $XDG_CACHE_HOME/lite-exercise-library) and verifies its SHA256.
  *
  * Usage:
  *   node scripts/build-exercise-library.mjs
  *   node scripts/build-exercise-library.mjs --input /path/to/free-exercise-db.json
  *   node scripts/build-exercise-library.mjs --check [--input /path/to/free-exercise-db.json]
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { libraryExerciseId } from "../packages/core/src/protocol/ids.ts";
@@ -16,6 +27,8 @@ import { libraryExerciseId } from "../packages/core/src/protocol/ids.ts";
 export const FREE_EXERCISE_DB_REPO = "yuhonas/free-exercise-db";
 export const FREE_EXERCISE_DB_COMMIT =
   "a304abf2afcf2d2e89db658431f2a1ae52b5ebf1";
+export const FREE_EXERCISE_DB_SHA256 =
+  "92bc8e1dc8f083023edfdf3e10eae7e829e9f64d3d3631d7d268b438b38dc248";
 export const FREE_EXERCISE_DB_URL = `https://raw.githubusercontent.com/${FREE_EXERCISE_DB_REPO}/${FREE_EXERCISE_DB_COMMIT}/dist/exercises.json`;
 export const LIBRARY_VERSION = 2;
 
@@ -657,17 +670,60 @@ function parseArgs(argv) {
   return { input, check };
 }
 
+function exerciseCachePath() {
+  const root =
+    process.env.EXERCISE_LIBRARY_CACHE ||
+    resolve(
+      process.env.XDG_CACHE_HOME || resolve(homedir(), ".cache"),
+      "lite-exercise-library",
+    );
+  return resolve(root, `${FREE_EXERCISE_DB_COMMIT}.json`);
+}
+
+function sha256Hex(buf) {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
 async function loadRawExercises(inputPath) {
   if (inputPath) {
     return JSON.parse(readFileSync(resolve(inputPath), "utf8"));
   }
+  const cachePath = exerciseCachePath();
+  try {
+    const cached = readFileSync(cachePath);
+    if (sha256Hex(cached) === FREE_EXERCISE_DB_SHA256) {
+      return JSON.parse(cached.toString("utf8"));
+    }
+  } catch {
+    // Cache miss or unreadable cache directory; fall through to network fetch.
+  }
+
   const response = await fetch(FREE_EXERCISE_DB_URL);
   if (!response.ok) {
     throw new Error(
       `Failed to fetch ${FREE_EXERCISE_DB_URL}: ${response.status} ${response.statusText}`,
     );
   }
-  return response.json();
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (sha256Hex(bytes) !== FREE_EXERCISE_DB_SHA256) {
+    throw new Error(
+      `Downloaded ${FREE_EXERCISE_DB_URL} does not match expected SHA256`,
+    );
+  }
+
+  const tmpPath = `${cachePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    mkdirSync(dirname(cachePath), { recursive: true });
+    writeFileSync(tmpPath, bytes);
+    renameSync(tmpPath, cachePath);
+  } catch {
+    try {
+      rmSync(tmpPath, { force: true });
+    } catch {
+      // Ignore cleanup failures in read-only environments.
+    }
+  }
+  return JSON.parse(bytes.toString("utf8"));
 }
 
 /**
