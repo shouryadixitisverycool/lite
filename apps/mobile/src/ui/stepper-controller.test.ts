@@ -327,6 +327,13 @@ describe("sync", () => {
     expect(ctl.valueGrams).toBe(70_000);
   });
 
+  it("doesn't report a weight it already shows", () => {
+    // It runs on mount too, where a set without a weight comes in as 0.
+    const { ctl, values } = setup(0);
+    ctl.sync(0);
+    expect(values).toEqual([]);
+  });
+
   it("takes a new committed weight without echoing it back", () => {
     const { ctl, commits } = setup(50_000);
     ctl.sync(70_000);

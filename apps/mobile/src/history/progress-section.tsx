@@ -17,7 +17,7 @@ import {
   type ProgressMetric,
 } from "./chart";
 import { ProgressChart } from "./components";
-import { compactVolume, roundOneRm, weightOrDash } from "./logic";
+import { compactVolume, roundOneRm, spaceUnit, weightOrDash } from "./logic";
 
 // The four ranges from Ischys (docs/UI.md, "Progress").
 const RANGES: readonly { value: ExerciseProgressRange; label: string }[] = [
@@ -133,7 +133,7 @@ export function ExerciseProgress({
             accessibilityLabel={`${c.label}: ${c.value}`}
           >
             <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
-              {c.value}
+              {spaceUnit(c.value)}
             </Text>
             <Text role="small">{c.label}</Text>
           </View>

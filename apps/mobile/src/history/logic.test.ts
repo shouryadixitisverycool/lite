@@ -21,6 +21,7 @@ import {
   roundOneRm,
   shortDateLabel,
   signed,
+  spaceUnit,
   vsLastTimeItems,
   weekStrip,
 } from "./logic";
@@ -204,6 +205,13 @@ describe("numbers", () => {
     expect(compactVolume(820_000, "kg")).toBe("820 kg");
     expect(compactVolume(12_400_000, "kg")).toBe("12.4k kg");
     expect(compactVolume(0, "lb")).toBe("0 lb");
+  });
+
+  it("widens only the space between k or M and the unit", () => {
+    expect(spaceUnit("140.8k kg")).toBe("140.8k\u00a0 kg");
+    expect(spaceUnit("1.2M lb")).toBe("1.2M\u00a0 lb");
+    expect(spaceUnit("820 kg")).toBe("820 kg");
+    expect(spaceUnit("38 h 20 min")).toBe("38 h 20 min");
   });
 
   it("rounds an e1RM to half kilos", () => {

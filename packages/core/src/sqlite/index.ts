@@ -21,4 +21,8 @@ export {
   type SqliteSyncStoreOptions,
 } from "./sqlite-store.ts";
 export * from "./sync-diagnostics.ts";
-export { readLastEntrySides, readLastSetWasSplit } from "./volume.ts";
+export {
+  ANY_SIDE_LOGGED_SQL,
+  readLastEntrySides,
+  readLastSetWasSplit,
+} from "./volume.ts";

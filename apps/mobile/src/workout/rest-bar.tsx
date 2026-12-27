@@ -225,11 +225,13 @@ export function RestBar(props: {
         animationType="slide"
         onRequestClose={() => setPresetsOpen(false)}
       >
-        <NativePressable
-          style={styles.backdrop}
-          onPress={() => setPresetsOpen(false)}
-          accessibilityLabel="Close"
-        >
+        <View style={styles.sheetRoot}>
+          <NativePressable
+            style={styles.backdrop}
+            onPress={() => setPresetsOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close"
+          />
           <View style={styles.sheet}>
             <Text role="heading">Rest</Text>
             <View style={styles.sheetRow}>
@@ -245,7 +247,7 @@ export function RestBar(props: {
               ))}
             </View>
           </View>
-        </NativePressable>
+        </View>
       </Modal>
     </View>
   );
@@ -355,9 +357,13 @@ const useStyles = themedStyles((c) => ({
     fontWeight: "600",
     color: c.onAccent,
   },
+  sheetRoot: { flex: 1, justifyContent: "flex-end" },
   backdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     backgroundColor: "rgba(0,0,0,0.3)",
   },
   sheet: {

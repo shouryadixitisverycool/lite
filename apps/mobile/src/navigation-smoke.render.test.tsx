@@ -9,11 +9,14 @@ import {
   jest,
 } from "@jest/globals";
 import {
+  createLocalWriter,
+  createNodeSqliteDriver,
   type LiveSocket,
   PROTOCOL_VERSION,
   type PullResponse,
   type PushRequest,
   type PushResponse,
+  SqliteSyncStore,
   type Uuid,
 } from "@lite/core";
 import {
@@ -26,6 +29,7 @@ import {
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, Linking, TextInput } from "react-native";
 import { redirectSystemPath } from "@/app/+native-intent";
+import { confirmAction } from "@/settings/confirm";
 import { PALETTES } from "@/ui/palettes";
 
 const mockSecureStore = new Map<string, string>();
@@ -65,6 +69,14 @@ jest.mock("expo-sqlite/kv-store", () => ({
     }),
   },
 }));
+
+jest.mock("@/settings/confirm", () => {
+  const actual =
+    jest.requireActual<typeof import("@/settings/confirm")>(
+      "@/settings/confirm",
+    );
+  return { ...actual, confirmAction: jest.fn(actual.confirmAction) };
+});
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(
@@ -322,6 +334,56 @@ describe("navigation render smoke test", () => {
         `Unhandled fetch requests during render test:\n${unhandledFetches.join("\n")}`,
       );
     }
+  });
+
+  it("asks about unsynced changes with a dialog that works in a browser", async () => {
+    const other: Uuid = "0193c8a1-0000-7000-8000-0000000000b9";
+    mockKvStore.set(
+      "localDataOwner",
+      JSON.stringify({ userId: other, serverUrl: SERVER_URL, username: "sam" }),
+    );
+    if (!mockSqliteDb) throw new Error("no database");
+    const store = await SqliteSyncStore.open(
+      createNodeSqliteDriver(mockSqliteDb),
+    );
+    const writer = createLocalWriter({
+      ownerId: other,
+      generateId: () => "0193c8a1-0000-7000-8000-0000000000c9",
+    });
+    await store.transaction((tx) =>
+      writer.createWorkout(tx, "0193c8a1-0000-7000-8000-0000000000d9", {
+        title: "Push",
+        startedAt: "2026-06-14T12:00:00.000Z",
+      }),
+    );
+    // As in a browser: Alert.alert does nothing there, and this one answers.
+    const confirm = jest.mocked(confirmAction).mockResolvedValueOnce(true);
+    await renderRouter("./src/app");
+    // Someone signed in here before, so it opens on the sign-in form.
+    const start = await screen.findByRole("button", { name: "Get started" });
+    await fireEvent.press(start);
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Create an account" }),
+    );
+    for (const [label, text] of [
+      ["Invite link or code", "INVITE-1"],
+      ["Server URL", SERVER_URL],
+      ["Username", "alex"],
+      ["Password", "correct-horse-battery"],
+    ] as const)
+      await fireEvent.changeText(await screen.findByLabelText(label), text);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Create account" }),
+    );
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith({
+        title: "Sign in to a different account?",
+        message: "1 change hasn't synced and will be lost.",
+        confirm: "Sign in",
+        destructive: true,
+      }),
+    );
+    expect(await screen.findByText("About you")).toBeTruthy();
   });
 
   it("walks first launch -> onboarding -> home -> workout -> friends -> friend workout without render or console errors", async () => {

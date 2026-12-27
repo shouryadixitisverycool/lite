@@ -1,6 +1,7 @@
 import { REACTION_EMOJI, type ReactionEmoji } from "@lite/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
+import { spaceUnit } from "@/history/logic";
 import { Icon, type IconName } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
@@ -409,7 +410,7 @@ export function StatRow({
           accessibilityLabel={`${s.label}: ${s.value}`}
         >
           <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
-            {s.value}
+            {spaceUnit(s.value)}
           </Text>
           <Text role="small" numberOfLines={1}>
             {s.label}

@@ -90,6 +90,10 @@ describe("periods", () => {
     expect(recapTitle({ period: december, status: "partial" }, NOW)).toBe(
       "December so far",
     );
+    const january = { kind: "month", year: 2027, month: 1 } as const;
+    expect(recapTitle({ period: january, status: "upcoming" }, NOW)).toBe(
+      "January 2027",
+    );
     expect(recapTitle({ period: november, status: "complete" }, NOW)).toBe(
       "November",
     );
@@ -153,6 +157,23 @@ describe("recapStats", () => {
 });
 
 describe("comparedWith", () => {
+  it("stays in the period at midnight on its first day", () => {
+    const at = (bounds: Partial<NonNullable<Recap["previous"]>>) =>
+      comparedWith({ previous: previous({}, bounds), status: "partial" }, NOW);
+    const november1 = new Date(2026, 10, 1).getTime();
+    expect(at({ startMs: november1, endMs: november1 })).toBe(
+      "Compared with 1 November",
+    );
+    const year = {
+      period: { kind: "year", year: 2025 },
+      startMs: new Date(2025, 0, 1).getTime(),
+    } as const;
+    for (const hour of [0, 12])
+      expect(at({ ...year, endMs: new Date(2025, 0, 1, hour).getTime() })).toBe(
+        "Compared with 1 January 2025",
+      );
+  });
+
   it("names the days while the period lasts", () => {
     const at = (endMs: number) =>
       comparedWith(
