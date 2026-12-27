@@ -300,5 +300,17 @@ describe("a split set with only its other side logged", () => {
     expect(entry?.ownWeightsG.toSorted((a, b) => a - b)).toEqual([
       18_000, 20_000,
     ]);
+    expect(entry?.sets[0]?.side).toBeTruthy(); // Starts split, like last time.
+  });
+
+  it("counts as not synced yet", async () => {
+    const t = await setup();
+    const { setId } = await t.start(CURL);
+    await t.choose(setId, "both");
+    await t.log(setId, "left", 20, 8, 1);
+    await t.log(setId, "right", 18, 7, 2);
+    const set = await t.get(setId);
+    await t.run((tx) => tx.upsertSet({ ...set, completedAt: null }));
+    expect((await t.read())?.unsynced).toBe(1);
   });
 });

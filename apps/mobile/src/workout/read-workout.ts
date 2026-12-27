@@ -1,4 +1,10 @@
-import type { Sides, SplitFields, SqlDatabase, Uuid } from "@lite/core";
+import {
+  ANY_SIDE_LOGGED_SQL,
+  type Sides,
+  type SplitFields,
+  type SqlDatabase,
+  type Uuid,
+} from "@lite/core";
 import { type LastSet, readLastTime } from "./last-time";
 import type { SetTime } from "./logic";
 
@@ -97,7 +103,7 @@ export async function readActiveWorkout(
   );
   const unsynced = await db.get<{ n: number }>(
     `SELECT COUNT(DISTINCT o.row_id) AS n FROM outbox o JOIN sets s ON s.id = o.row_id
-     WHERE o.entity = 'set' AND s.workout_id = ? AND s.completed_at IS NOT NULL`,
+     WHERE o.entity = 'set' AND s.workout_id = ? AND ${ANY_SIDE_LOGGED_SQL}`,
     [workout.id],
   );
   // One statement at a time: expo-sqlite gives no ordering promise for overlapping calls on one connection.
