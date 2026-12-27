@@ -878,7 +878,7 @@ export function defineRelaySuite(create: () => Promise<RelayTestStore>): void {
         reason: null,
         handledAt: i,
       }));
-      const out = buildHandled(entries.slice(20), []);
+      const out = buildHandled(entries, []);
       expect(out).toHaveLength(100);
       expect(nth(out, 0).msgId).toBe(id(3, 20));
       expect(nth(out, -1).msgId).toBe(id(3, 119));

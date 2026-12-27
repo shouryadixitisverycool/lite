@@ -257,7 +257,6 @@ describe("SQLite exercise read helpers", () => {
     await readRecentExerciseIds(recording, SAM, 20);
     expect(statements).toHaveLength(3);
 
-    const dataTables = ["workouts", "exercise_entries", "custom_exercises"];
     for (const sql of statements) {
       const placeholders = (sql.match(/\?/g) ?? []).map((_, i, arr) =>
         i === arr.length - 1 && sql.includes("LIMIT ?") ? 20 : "x",
@@ -268,10 +267,7 @@ describe("SQLite exercise read helpers", () => {
       const details = plan.map((p) => p.detail);
 
       for (const detail of details) {
-        const scansDataTable = dataTables.some((table) =>
-          new RegExp(`^SCAN ${table}\\b`).test(detail),
-        );
-        expect(scansDataTable, `${detail}\n  in ${sql}`).toBe(false);
+        expect(/^SCAN\s+/.test(detail), `${detail}\n  in ${sql}`).toBe(false);
       }
 
       if (sql.includes("custom_exercises")) {

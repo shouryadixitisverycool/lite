@@ -610,9 +610,12 @@ describe("settings and Hevy import", () => {
     });
 
     it("keeps the username as the name when a choice comes before the first sync", async () => {
-      net.server.offline = true;
+      net.server.failPulls = true;
       await open("/settings");
       const choice = await screen.findByLabelText("Who can see your workouts");
+      expect(sql("SELECT first_sync_done FROM sync_meta")).toEqual([
+        { first_sync_done: 0 },
+      ]);
       expect(sql("SELECT id FROM profiles")).toEqual([]);
       await fireEvent.press(
         within(choice).getByRole("tab", { name: "Only me" }),

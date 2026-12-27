@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -62,7 +63,7 @@ func dialTestHubVerify(t *testing.T, h *Hub, userID, deviceID uuid.UUID, verify 
 				return
 			}
 			if typ != websocket.MessageText {
-				r.closed <- err
+				r.closed <- fmt.Errorf("unexpected websocket frame type %v", typ)
 				return
 			}
 			if len(data) > 1024 {

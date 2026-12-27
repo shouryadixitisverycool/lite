@@ -86,9 +86,7 @@ describe("SQLite PR history query & migration v3", () => {
       const details = plan.map((p) => p.detail);
 
       for (const detail of details) {
-        expect(/^SCAN (workouts|exercise_entries|sets)\b/.test(detail)).toBe(
-          false,
-        );
+        expect(/^SCAN\s+/.test(detail), `${detail}\n  in ${sql}`).toBe(false);
       }
       expect(
         details.some((d) => d.includes("exercise_entries_owner_exercise")),
