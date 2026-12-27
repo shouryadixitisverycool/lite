@@ -981,6 +981,36 @@ describe("finishing with a drop logged but not its set", () => {
       ]);
     });
   });
+
+  it.each(["warmup", "failure"] as const)("keeps a %s's type", async (type) => {
+    await onBothStores(async (store) => {
+      const w = await log(
+        store,
+        sam,
+        5,
+        LUNGE,
+        [[[60_000, 8]], PLANNED, [[50_000, 8]]],
+        { open: true },
+      );
+      const [first, head, drop] = w.setIds;
+      await store.transaction(async (tx) => {
+        await sam.patchSet(tx, head as Uuid, { type });
+        await sam.patchSet(tx, drop as Uuid, {
+          type: "drop",
+          prKinds: ["weight"],
+        });
+        await finishWorkout(tx, sam, w.workoutId, at(5, 30));
+      });
+      expect(
+        (await setsOf(store, w.workoutId)).map((s) => [s.id, s.type]),
+      ).toEqual([
+        [first, "normal"],
+        [drop, type],
+      ]);
+      const kept = (await setsOf(store, w.workoutId))[1];
+      expect(kept?.prKinds).toEqual(type === "warmup" ? [] : ["weight"]);
+    });
+  });
 });
 
 describe("starting split again", () => {
