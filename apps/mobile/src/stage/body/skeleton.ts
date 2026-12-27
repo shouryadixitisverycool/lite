@@ -65,6 +65,7 @@ export const ANKLE = 0.09;
  * on the bar while the body moves under it. A hand is the middle of its grip. It
  * turns so the thumb points along `g`, the way a held bar runs, and its fingers
  * follow the forearm unless `w` points them somewhere else. `c` closes the fist.
+ * A foot points where its knee does, and `y` turns it away from that.
  */
 export const POSE_KEYS = [
   "px",
@@ -118,6 +119,8 @@ export const POSE_KEYS = [
   "wrz",
   "cl",
   "cr",
+  "yl",
+  "yr",
 ] as const;
 export type PoseKey = (typeof POSE_KEYS)[number];
 export type Pose = Record<PoseKey, number>;
@@ -175,6 +178,8 @@ const REST: Pose = {
   wrz: 0,
   cl: 0.18,
   cr: 0.18,
+  yl: 0,
+  yr: 0,
 };
 
 /** A pose from the few numbers that differ from standing. Side values given as `hand`, `foot`, `elbow`, `knee`, `thumb` and `fingers` mirror. */
@@ -516,6 +521,7 @@ function solveLeg(
   foot: Vec3,
   pole: Vec3,
   tilt: number,
+  turned: number,
   skin: Mat4[],
 ) {
   const body = turnOf(pelvis);
@@ -524,7 +530,7 @@ function solveLeg(
   const thigh = after(axes(v3.sub(hip, s.mid), s.side), r.thigh);
   const shin = after(axes(v3.sub(s.mid, s.end), s.side), r.shin);
   // Feet point where the knees do, flattened to the floor unless the body lies down.
-  const heading = Math.atan2(pole[0], Math.max(0.2, pole[2])) * 0.8;
+  const heading = Math.atan2(pole[0], Math.max(0.2, pole[2])) * 0.8 + turned;
   const sole = turnOf(euler([0, 0, 0], tilt, heading - r.splay, 0));
   const ball = v3.add(s.end, apply(sole, v3.sub(r.ball, r.ankle)));
   // Toes stay on the floor while the heel lifts, and hang free in the air.
@@ -608,6 +614,7 @@ export function solveRig(p: Pose, figure: Figure): Rig {
     [p.flx, p.fly, p.flz],
     [p.klx, p.kly, p.klz],
     p.tl,
+    p.yl,
     skin,
   );
   solveLeg(
@@ -617,6 +624,7 @@ export function solveRig(p: Pose, figure: Figure): Rig {
     [p.frx, p.fry, p.frz],
     [p.krx, p.kry, p.krz],
     p.tr,
+    p.yr,
     skin,
   );
   return {

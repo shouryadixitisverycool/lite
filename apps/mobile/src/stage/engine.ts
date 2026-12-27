@@ -32,6 +32,7 @@ import {
   type Vec3,
   v3,
 } from "./math";
+import { formOf, type MotionSpec, motionOf, poseAt } from "./motion";
 import {
   type MoveName,
   moveOf,
@@ -57,6 +58,8 @@ export interface FigureSpec {
   yaw?: number | undefined;
   scale?: number | undefined;
   move?: MoveName | undefined;
+  /** A recorded movement to do instead of the drawn one. `move` still says what equipment there is. */
+  recorded?: MotionSpec | undefined;
   /** "reps" keeps lifting, "still" only breathes. Default still. */
   motion?: "still" | "reps" | undefined;
   /** Where in the rep a still figure holds. */
@@ -144,6 +147,8 @@ const lookOf = (s: Scene): string =>
 interface Actor {
   spec: FigureSpec;
   pose: Float32Array;
+  /** The pose it was in when it took up a recorded movement. */
+  from: Float32Array;
   /** 0 right after a change of move, 1 once settled into it. */
   settle: number;
   // Position, turn, scale and lift, each with a velocity.
@@ -392,9 +397,14 @@ export class StageEngine implements Layer {
         this.actors.set(spec.id, a);
       }
       a.leaving = false;
+      const other =
+        a.spec.recorded?.name !== spec.recorded?.name ||
+        a.spec.recorded?.form !== spec.recorded?.form;
       if (a.spec.move !== spec.move) a.since = a.clock;
-      if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
+      if (a.spec.move !== spec.move || a.spec.motion !== spec.motion || other) {
         a.settle = 0;
+        a.from.set(a.pose);
+      }
       a.spec = spec;
       a.x.to = spec.at[0];
       a.z.to = spec.at[1];
@@ -432,6 +442,7 @@ export class StageEngine implements Layer {
     const a: Actor = {
       spec,
       pose,
+      from: Float32Array.from(pose),
       settle: 1,
       x: spring(spec.at[0]),
       z: spring(spec.at[1]),
@@ -597,6 +608,20 @@ export class StageEngine implements Layer {
     into: number,
     out: Float32Array,
   ) {
+    if (spec.recorded) {
+      const motion = motionOf(spec.recorded.name);
+      const reps = spec.motion === "reps";
+      // Without motion they hold the far end of the rep, which says the most.
+      const u =
+        reps && !this.calm
+          ? (clock / motion.seconds) % 1
+          : (spec.hold ?? (reps ? 0.5 : 0));
+      const form = formOf(motion, spec.recorded.form);
+      const p = poseAt(motion, form, spec.person.figure, u);
+      for (let i = 0; i < POSE_SIZE; i++)
+        out[i] = p[POSE_KEYS[i] as keyof Pose];
+      return;
+    }
     const move = moveOf(spec.move ?? "idle");
     let t: number;
     const seconds = move.seconds ?? 2.8;
@@ -660,11 +685,20 @@ export class StageEngine implements Layer {
       }
       a.settle = Math.min(1, a.settle + dt * 1.7);
       this.target(a.spec, a.clock, a.clock - a.since, this.want);
-      const k = jump ? 1 : 1 - Math.exp(-dt * lerp(5, 26, a.settle * a.settle));
-      for (let i = 0; i < POSE_SIZE; i++)
-        a.pose[i] =
-          (a.pose[i] as number) +
-          ((this.want[i] as number) - (a.pose[i] as number)) * k;
+      if (a.spec.recorded) {
+        // Exactly the recorded pose once it's there, since trailing behind it takes hands off the bar.
+        const k = jump ? 1 : a.settle * a.settle * (3 - 2 * a.settle);
+        for (let i = 0; i < POSE_SIZE; i++)
+          a.pose[i] = lerp(a.from[i] as number, this.want[i] as number, k);
+      } else {
+        const k = jump
+          ? 1
+          : 1 - Math.exp(-dt * lerp(5, 26, a.settle * a.settle));
+        for (let i = 0; i < POSE_SIZE; i++)
+          a.pose[i] =
+            (a.pose[i] as number) +
+            ((this.want[i] as number) - (a.pose[i] as number)) * k;
+      }
       if (a.settle < 1) busy = true;
       for (let m = 0; m < HEAT_SLOTS * 2; m++) {
         const to = heatAt(a.spec.heat, m);

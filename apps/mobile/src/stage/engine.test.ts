@@ -10,6 +10,7 @@ vi.mock("./body/body-binary-source", () => ({
 import { POSE_KEYS } from "./body";
 import { seedBodyBinary } from "./body/body-binary";
 import { type Scene, StageEngine } from "./engine";
+import { formOf, motionOf, poseAt } from "./motion";
 import { moveOf } from "./moves";
 import { castCrew, type Room } from "./people";
 import { Renderer } from "./renderer";
@@ -350,5 +351,51 @@ describe("the people on stage", () => {
     stage.paint();
     expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore + 1);
     stage.detach();
+  });
+});
+
+describe("a recorded movement", () => {
+  const recorded = { name: "squat", form: "good" } as const;
+  const moving = { move: "squat", motion: "reps", recorded };
+  const poseOf = (stage: StageEngine) => Array.from(inside(stage)?.pose ?? []);
+  const run = (stage: StageEngine, from: number, frames: number) => {
+    for (let i = 0; i < frames; i++) stage.step(from + i * 16);
+  };
+
+  it("holds one pose with reduced motion", async () => {
+    seedBodyBinary(REAL_BIN);
+    const stage = new StageEngine();
+    stage.calm = true;
+    stage.setScene(scene(moving));
+    run(stage, 1000, 2);
+    const held = poseOf(stage);
+    run(stage, 2000, 60);
+    expect(poseOf(stage)).toEqual(held);
+    const deep = poseAt(
+      motionOf("squat"),
+      formOf(motionOf("squat"), "good"),
+      person.figure,
+      0.5,
+    );
+    POSE_KEYS.forEach((k, i) => {
+      expect(held[i]).toBeCloseTo(deep[k], 4);
+    });
+  });
+
+  it("changes form without a jump", () => {
+    seedBodyBinary(REAL_BIN);
+    const stage = new StageEngine();
+    stage.setScene(scene(moving));
+    run(stage, 1000, 60);
+    const before = poseOf(stage);
+    stage.setScene(
+      scene({ ...moving, recorded: { name: "squat", form: "lean" } }),
+    );
+    stage.step(1000 + 60 * 16);
+    const after = poseOf(stage);
+    const most = Math.max(
+      ...after.map((v, i) => Math.abs(v - (before[i] as number))),
+    );
+    expect(most).toBeLessThan(0.08);
   });
 });

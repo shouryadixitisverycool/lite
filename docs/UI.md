@@ -264,6 +264,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - It draws only while something moves. A still screen costs nothing.
 - Don't animate the box's size. Android can't resize a GL view's drawing, so each new size makes a new GL view.
 - `/dev/stage` shows all the equipment, to check it on a phone.
+- `/dev/motion` shows five drawn lifts beside recorded ones, with common mistakes. It is a trial. `src/stage/motion` has the format and the player, and `scripts/motion` makes the data.
 
 ## Rest timer
 

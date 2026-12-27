@@ -43,6 +43,7 @@ const ROUTES = [
   "/routines/edit",
   "/exercises/edit",
   "/achievements/workouts",
+  "/dev/motion",
   "/dev/stage",
   "/dev/stepper",
   "/_sitemap",
