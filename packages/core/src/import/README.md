@@ -31,7 +31,7 @@ const result = await prepared.run({
 });
 ```
 
-`prepareHevyImport` throws `HevyImportNotReadyError` until `firstSyncDone` is true, and each chunk checks it again. Settings' "N workouts skipped because you deleted them" is `readHevyDeletedSkippedCount(store)`.
+`prepareHevyImport` throws `HevyImportNotReadyError` until `firstSyncDone` is true, and each chunk checks it again. Settings' "N workouts skipped because you deleted them" comes from `readSyncDiagnostics` (`hevyDeletedSkippedCount`).
 
 ## Resuming
 

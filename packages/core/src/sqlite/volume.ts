@@ -17,10 +17,6 @@ export const OTHER_SIDE_DONE_SQL =
 /** `isAnySideLogged` for a query over `sets s`. The second half is a row `settleSides` hasn't swapped yet. */
 export const ANY_SIDE_LOGGED_SQL = `(s.completed_at IS NOT NULL OR (${OTHER_SIDE_DONE_SQL}))`;
 
-/** True when a set has nothing left to log: `isSetDone` for a query over `sets s`. */
-export const SET_DONE_SQL = `(s.completed_at IS NOT NULL
-  AND (s.side IS NULL OR s.side NOT IN ('left', 'right') OR s.other_completed_at IS NOT NULL))`;
-
 /**
  * The higher value of a set's logged sides, for a query over `sets s`. `expr`
  * builds a side's value from its weight and reps columns, and may give NULL.

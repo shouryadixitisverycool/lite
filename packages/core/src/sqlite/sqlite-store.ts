@@ -19,15 +19,12 @@ import type { SqlDatabase, SqlRow, SqlRunResult, SqlValue } from "./driver.ts";
 import {
   type FriendProfile,
   type FriendWorkoutsPage,
-  type IncomingReaction,
   type ReadFriendProfileOptions,
   type ReadFriendWorkoutsOptions,
-  type ReadIncomingReactionsOptions,
   type ReadRecentFriendActivityOptions,
   type RecentFriendActivity,
   readFriendProfile,
   readFriendWorkouts,
-  readIncomingReactions,
   readRecentFriendActivity,
 } from "./friend-profile.ts";
 import {
@@ -371,13 +368,6 @@ export class SqliteSyncStore implements SyncStore {
     options: ReadRecentFriendActivityOptions,
   ): Promise<RecentFriendActivity> {
     return this.read((db) => readRecentFriendActivity(db, options));
-  }
-
-  /** Active incoming reactions from friends on the signed-in user's sets. */
-  getIncomingReactions(
-    options: ReadIncomingReactionsOptions,
-  ): Promise<IncomingReaction[]> {
-    return this.read((db) => readIncomingReactions(db, options));
   }
 
   /** Reactions and comments on one workout, with names. */

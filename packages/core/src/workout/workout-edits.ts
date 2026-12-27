@@ -3,10 +3,8 @@ import type {
   CustomExercisePatch,
   ExerciseEntryPatch,
   PrKind,
-  SetPatch,
   SetType,
   Sides,
-  Timestamp,
   Uuid,
   WorkoutPatch,
 } from "../protocol/types.ts";
@@ -27,25 +25,15 @@ import {
   recomputeExercisePrsFromWorkout,
   recomputeWorkoutExercisePrs,
 } from "./pr-detection.ts";
-import {
-  type FillableValues,
-  type LookupPreviousPerformance,
-  planSetCompletion,
-} from "./previous-performance.ts";
 import { createPrLoaders, recountAfterUnsplit } from "./recount.ts";
 import { canHaveSides } from "./set-actions.ts";
 import {
-  assertSideOf,
   chooseSides,
-  editSide,
   hasTwoSides,
   isAnySideLogged,
   isSplit,
-  logSide,
-  readSide,
   SetStaysEvenError,
   type SideChoice,
-  type SideName,
 } from "./split-sets.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
@@ -797,138 +785,4 @@ export async function chooseSetSides(
     });
   }
   return { updatedSetIds, turnedToBothSides };
-}
-
-export interface CompleteSetReturningPrsOptions {
-  ownerId: Uuid;
-  setId: Uuid;
-  /** The side to log. A split set needs one, and `weightG` and `reps` are that side's. */
-  side?: SideName | null | undefined;
-  completedAt: Timestamp;
-  /** Optional field overrides written atomically with `completedAt` (e.g., filled previous-performance hints). */
-  weightG?: number | null | undefined;
-  reps?: number | null | undefined;
-  durationS?: number | null | undefined;
-  distanceM?: number | null | undefined;
-  rpe?: number | null | undefined;
-  /**
-   * Optional previous-performance lookup matching `SetActions.completeSet`.
-   * When provided and the set is not yet completed, any still-null `weightG`
-   * or `reps`, or a timed set's missing time (after applying explicit overrides
-   * above), is filled from the previous workout's matching set before PR
-   * detection.
-   */
-  lookupPreviousPerformance?: LookupPreviousPerformance | undefined;
-}
-
-export interface CompleteSetReturningPrsResult {
-  completed: true;
-  earnedPrKinds: PrKind[];
-}
-
-/**
- * Completes a set (optionally filling empty weight, reps or time from
- * `lookupPreviousPerformance` or explicit field overrides in the same outbox
- * op) via `patchSetAndRecomputeExercisePrs` and immediately returns the newly
- * earned `PrKind[]` so the mobile UI can trigger the PR moment banner and
- * `Haptic.success()` without an extra read.
- *
- * Idempotent on already-completed sets: preserves the existing `completedAt`
- * (so retries/double-taps never shift same-workout PR order) and writes no
- * outbox op when no override fields changed. On a split set that holds for the
- * side it logs.
- */
-export async function completeSetReturningPrs(
-  tx: SyncStoreTx,
-  writer: LocalWriter,
-  db: SqlDatabase | null | undefined,
-  options: CompleteSetReturningPrsOptions,
-): Promise<CompleteSetReturningPrsResult> {
-  const { ownerId, setId, completedAt, lookupPreviousPerformance } = options;
-  const side = options.side ?? null;
-  const set = await tx.getSet(setId);
-  if (!set) {
-    throw new Error(`Set ${setId} not found locally`);
-  }
-  assertOwned("set", set.ownerId, ownerId);
-  assertSideOf(set, side);
-  const own = (side === null ? null : readSide(set, side)) ?? set;
-
-  let values: FillableValues = {
-    weightG: options.weightG !== undefined ? options.weightG : own.weightG,
-    reps: options.reps !== undefined ? options.reps : own.reps,
-    durationS:
-      options.durationS !== undefined ? options.durationS : set.durationS,
-  };
-  if (own.completedAt === null && lookupPreviousPerformance !== undefined) {
-    values = await planSetCompletion(
-      lookupPreviousPerformance,
-      tx,
-      set,
-      side,
-      values,
-    );
-  }
-  const { weightG, reps, durationS } = values;
-
-  const lift = {
-    ...(weightG !== own.weightG ? { weightG } : {}),
-    ...(reps !== own.reps ? { reps } : {}),
-  };
-  const otherFields: SetPatch = {
-    ...(durationS !== set.durationS ? { durationS } : {}),
-    ...(options.distanceM !== undefined && options.distanceM !== set.distanceM
-      ? { distanceM: options.distanceM }
-      : {}),
-    ...(options.rpe !== undefined && options.rpe !== set.rpe
-      ? { rpe: options.rpe }
-      : {}),
-  };
-
-  if (own.completedAt !== null) {
-    const fieldPatch: SetPatch = {
-      ...(side === null || Object.keys(lift).length === 0
-        ? lift
-        : editSide(set, side, lift)),
-      ...otherFields,
-    };
-    if (Object.keys(fieldPatch).length === 0) {
-      return {
-        completed: true,
-        earnedPrKinds: filterValidPrKinds(set.prKinds),
-      };
-    }
-    const earnedPrKinds = await patchSetAndRecomputeExercisePrs(
-      tx,
-      writer,
-      set,
-      {
-        patch: fieldPatch,
-        alwaysIncludePrKinds: false,
-        ...createPrLoaders(db),
-      },
-    );
-    return {
-      completed: true,
-      earnedPrKinds,
-    };
-  }
-
-  const patch: SetPatch = {
-    ...(side === null
-      ? { completedAt, ...lift }
-      : logSide(set, side, { weightG, reps, completedAt })),
-    ...otherFields,
-  };
-
-  const earnedPrKinds = await patchSetAndRecomputeExercisePrs(tx, writer, set, {
-    patch,
-    alwaysIncludePrKinds: true,
-    ...createPrLoaders(db),
-  });
-
-  return {
-    completed: true,
-    earnedPrKinds,
-  };
 }

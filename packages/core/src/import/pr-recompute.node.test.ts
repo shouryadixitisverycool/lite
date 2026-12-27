@@ -13,11 +13,21 @@ import {
   HevyImportNotReadyError,
   previewHevyCsvImport,
   recomputeAllPrs,
-  runHevyCsvImport,
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
 } from "../index.ts";
+import type { HevyCsvImportOptions } from "./pr-recompute.ts";
+
+async function runHevyCsvImport(
+  csvText: string,
+  options: HevyCsvImportOptions,
+) {
+  const preview = await previewHevyCsvImport(csvText, options);
+  if (!preview.ok) return preview;
+  const result = await preview.prepared.run();
+  return { ok: true as const, counts: preview.counts, result };
+}
 
 const SAM: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const RIA: Uuid = "0193c8a1-0000-7000-8000-000000000002";

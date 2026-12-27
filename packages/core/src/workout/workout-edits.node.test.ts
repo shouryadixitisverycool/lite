@@ -1,12 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  completeSetReturningPrs,
   createLocalWriter,
   createNodeSqliteDriver,
   deleteSet,
   discardWorkout,
   MemorySyncStore,
+  patchSetAndRecomputeExercisePrs,
+  planSetCompletion,
   removeExerciseEntry,
   reorderExerciseEntries,
   SqliteSyncStore,
@@ -17,6 +18,7 @@ import {
 } from "../index.ts";
 import { inspectSqliteStore } from "../sqlite/testing.ts";
 import { EVEN_SET } from "../sync/store.ts";
+import { createPrLoaders } from "./recount.ts";
 
 const dbs: { db: DatabaseSync; store: SqliteSyncStore }[] = [];
 
@@ -648,7 +650,7 @@ describe("removeExerciseEntry", () => {
   });
 });
 
-describe("deleteSet, setSetType & completeSetReturningPrs", () => {
+describe("deleteSet, setSetType & patchSetAndRecomputeExercisePrs", () => {
   it("deleteSet recomputes same-workout and later-workout PRs when deleting a completed non-warmup set", async () => {
     const { driver, store, writer, inspect } = await openSqliteHarness();
     const w1 = nextId();
@@ -999,7 +1001,7 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
     ).rejects.toThrow(RangeError);
   });
 
-  it("completeSetReturningPrs returns earnedPrKinds immediately and works with MemorySyncStore fallback", async () => {
+  it("patchSetAndRecomputeExercisePrs returns earnedPrKinds and works with MemorySyncStore fallback", async () => {
     const memStore = new MemorySyncStore();
     const writer = createLocalWriter({
       ownerId: SAM,
@@ -1059,40 +1061,37 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
       });
     });
 
+    const complete = (
+      setId: Uuid,
+      patch: Parameters<typeof patchSetAndRecomputeExercisePrs>[3]["patch"],
+    ) =>
+      memStore.transaction(async (tx) => {
+        const set = await tx.getSet(setId);
+        if (!set) throw new Error(`missing set ${setId}`);
+        return patchSetAndRecomputeExercisePrs(tx, writer, set, {
+          patch,
+          alwaysIncludePrKinds: true,
+        });
+      });
+
     // Baseline completion -> no PR
-    const baseRes = await memStore.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, undefined, {
-        ownerId: SAM,
-        setId: sBaseline,
-        completedAt: "2026-12-01T10:15:00.000Z",
-      }),
-    );
-    expect(baseRes).toEqual({ completed: true, earnedPrKinds: [] });
+    expect(
+      await complete(sBaseline, { completedAt: "2026-12-01T10:15:00.000Z" }),
+    ).toEqual([]);
 
     // Warmup completion -> never earns PR
-    const warmupRes = await memStore.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, undefined, {
-        ownerId: SAM,
-        setId: sWarmup,
-        completedAt: "2026-12-05T10:05:00.000Z",
-      }),
-    );
-    expect(warmupRes).toEqual({ completed: true, earnedPrKinds: [] });
+    expect(
+      await complete(sWarmup, { completedAt: "2026-12-05T10:05:00.000Z" }),
+    ).toEqual([]);
 
     // Working set filled from hints beats prior bests -> returns earnedPrKinds immediately!
-    const prRes = await memStore.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, undefined, {
-        ownerId: SAM,
-        setId: sPr,
+    expect(
+      await complete(sPr, {
         completedAt: "2026-12-05T10:15:00.000Z",
         weightG: 110_000,
         reps: 6,
       }),
-    );
-    expect(prRes).toEqual({
-      completed: true,
-      earnedPrKinds: ["weight", "oneRm", "volume", "reps"],
-    });
+    ).toEqual(["weight", "oneRm", "volume", "reps"]);
     const saved = memStore.listSets(w2).find((s) => s.id === sPr);
     expect(saved).toMatchObject({
       weightG: 110_000,
@@ -1101,25 +1100,7 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
       prKinds: ["weight", "oneRm", "volume", "reps"],
     });
 
-    // Double-tap on already-completed set preserves original completedAt and emits 0 outbox ops
-    const outboxBeforeDoubleTap = memStore.getOutbox().length;
-    const doubleTap = await memStore.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, undefined, {
-        ownerId: SAM,
-        setId: sPr,
-        completedAt: "2026-12-05T10:99:00.000Z",
-      }),
-    );
-    expect(doubleTap).toEqual({
-      completed: true,
-      earnedPrKinds: ["weight", "oneRm", "volume", "reps"],
-    });
-    expect(memStore.getOutbox()).toHaveLength(outboxBeforeDoubleTap);
-    expect(memStore.listSets(w2).find((s) => s.id === sPr)?.completedAt).toBe(
-      "2026-12-05T10:15:00.000Z",
-    );
-
-    // Completing an empty set with lookupPreviousPerformance fills missing values while letting explicit overrides win
+    // Completing an empty set with planSetCompletion fills missing values while letting explicit overrides win
     const sHinted = nextId();
     await memStore.transaction(async (tx) => {
       await writer.createSet(tx, sHinted, {
@@ -1130,13 +1111,11 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
         reps: null,
       });
     });
-    const hintedRes = await memStore.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, undefined, {
-        ownerId: SAM,
-        setId: sHinted,
-        completedAt: "2026-12-05T10:20:00.000Z",
-        reps: 8, // explicit override wins over lookup's 5
-        lookupPreviousPerformance: async (_tx, _wid, queries) =>
+    const hintedPrs = await memStore.transaction(async (tx) => {
+      const set = await tx.getSet(sHinted);
+      if (!set) throw new Error("missing sHinted");
+      const filled = await planSetCompletion(
+        async (_tx, _wid, queries) =>
           new Map(
             queries.map((q) => [
               q.setId,
@@ -1149,12 +1128,21 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
               },
             ]),
           ),
-      }),
-    );
-    expect(hintedRes).toEqual({
-      completed: true,
-      earnedPrKinds: ["weight", "oneRm", "volume", "reps"],
+        tx,
+        set,
+        null,
+        { weightG: set.weightG, reps: 8, durationS: set.durationS },
+      );
+      return patchSetAndRecomputeExercisePrs(tx, writer, set, {
+        patch: {
+          completedAt: "2026-12-05T10:20:00.000Z",
+          weightG: filled.weightG,
+          reps: filled.reps,
+        },
+        alwaysIncludePrKinds: true,
+      });
     });
+    expect(hintedPrs).toEqual(["weight", "oneRm", "volume", "reps"]);
     expect(memStore.listSets(w2).find((s) => s.id === sHinted)).toMatchObject({
       weightG: 120_000,
       reps: 8,
@@ -1178,12 +1166,11 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
         position: 0,
       });
     });
-    await memStore.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, undefined, {
-        ownerId: SAM,
-        setId: sPlank,
-        completedAt: "2026-12-05T10:25:00.000Z",
-        lookupPreviousPerformance: async (_tx, _wid, queries) =>
+    await memStore.transaction(async (tx) => {
+      const set = await tx.getSet(sPlank);
+      if (!set) throw new Error("missing sPlank");
+      const filled = await planSetCompletion(
+        async (_tx, _wid, queries) =>
           new Map(
             queries.map((q) => [
               q.setId,
@@ -1196,8 +1183,19 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
               },
             ]),
           ),
-      }),
-    );
+        tx,
+        set,
+        null,
+        { weightG: set.weightG, reps: set.reps, durationS: set.durationS },
+      );
+      await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+        patch: {
+          completedAt: "2026-12-05T10:25:00.000Z",
+          durationS: filled.durationS,
+        },
+        alwaysIncludePrKinds: true,
+      });
+    });
     expect(memStore.listSets(w2).find((s) => s.id === sPlank)).toMatchObject({
       weightG: null,
       reps: null,
@@ -1206,7 +1204,7 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
     });
   });
 
-  it("completeSetReturningPrs on a historical workout clears beaten PRs in later workouts and enforces ownership across all write ops", async () => {
+  it("completing a set in a historical workout clears beaten PRs in later workouts and enforces ownership across all write ops", async () => {
     const { driver, store, writer, inspect } = await openSqliteHarness();
     const w1 = nextId();
     const w2 = nextId();
@@ -1257,13 +1255,15 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
     });
 
     // Completing heavy s1 (130kg) in w1 clears stale PR on w2's s2 (110kg)
-    await store.transaction((tx) =>
-      completeSetReturningPrs(tx, writer, driver, {
-        ownerId: SAM,
-        setId: s1,
-        completedAt: "2026-12-01T10:15:00.000Z",
-      }),
-    );
+    await store.transaction(async (tx) => {
+      const set = await tx.getSet(s1);
+      if (!set) throw new Error("missing s1");
+      await patchSetAndRecomputeExercisePrs(tx, writer, set, {
+        patch: { completedAt: "2026-12-01T10:15:00.000Z" },
+        alwaysIncludePrKinds: true,
+        ...createPrLoaders(driver),
+      });
+    });
     expect(inspect.listSets(w2)[0]?.prKinds).toEqual([]);
 
     // Foreign-owner guards on every mutation op
@@ -1297,15 +1297,6 @@ describe("deleteSet, setSetType & completeSetReturningPrs", () => {
           ownerId: RIA,
           setId: s1,
           type: "warmup",
-        }),
-      ),
-    ).rejects.toThrow("another user");
-    await expect(
-      store.transaction((tx) =>
-        completeSetReturningPrs(tx, writer, driver, {
-          ownerId: RIA,
-          setId: s1,
-          completedAt: "2026-12-01T10:20:00.000Z",
         }),
       ),
     ).rejects.toThrow("another user");

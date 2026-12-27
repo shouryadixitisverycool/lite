@@ -191,8 +191,6 @@ describe("a set and its drops count as one", () => {
         ],
       ],
     });
-    const home = await readSelfHome(h.db, { ownerId: SAM, nowMs: NOW_MS });
-    expect(home.activeWorkout).toMatchObject({ doneSets: 2, totalSets: 3 });
     expect(
       await readSelfWorkoutDetail(h.db, { ownerId: SAM, workoutId: id }),
     ).toMatchObject({ completedSetCount: 2, totalSetCount: 3 });
@@ -211,18 +209,14 @@ describe("a set and its drops count as one", () => {
       fields: Parameters<ReturnType<typeof h.writerFor>["patchSet"]>[2],
     ) =>
       h.store.transaction((tx) => h.writerFor(SAM).patchSet(tx, split, fields));
-    const home = async () =>
-      (await readSelfHome(h.db, { ownerId: SAM, nowMs: NOW_MS })).activeWorkout;
     const logged = async () =>
       (await readSelfWorkoutDetail(h.db, { ownerId: SAM, workoutId: id }))
         ?.completedSetCount;
 
     // The left side and the drop are logged, the right side is open.
     await patch({ side: "left", otherWeightG: 10_000, otherReps: 10 });
-    expect(await home()).toMatchObject({ doneSets: 1, totalSets: 2 });
     expect(await logged()).toBe(2);
     await patch({ otherCompletedAt: at });
-    expect(await home()).toMatchObject({ doneSets: 2, totalSets: 2 });
     expect(await logged()).toBe(2);
   });
 

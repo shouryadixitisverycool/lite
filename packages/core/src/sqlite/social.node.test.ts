@@ -879,6 +879,86 @@ describe("social reads", () => {
     expect((await read()).unreadCount).toBe(0);
   });
 
+  it("filters uncompleted, missing-set, removed, and foreign-workout reactions, ties by id DESC, and leaves unknown names null", async () => {
+    const { store } = await openSqlite();
+    const mine = workout(0x200, CAL);
+    const friendWorkout = workout(0x210, BEN);
+    const setDone = mine.entries[0]?.sets[0]?.id as Uuid;
+    const setOpen = u(0x209);
+    const setMissing = u(0x20a);
+    const stranger = u(0x999);
+    const rTieHigh = u(0x222);
+    const rTieLow = u(0x221);
+
+    await applyPage(store, page({ workouts: [mine, friendWorkout] }), true);
+    await store.transaction(async (tx) => {
+      await tx.upsertSet({
+        id: setOpen,
+        ownerId: CAL,
+        workoutId: mine.id,
+        entryId: mine.entries[0]?.id as Uuid,
+        position: 1,
+        type: "normal",
+        weightG: 100_000,
+        reps: 5,
+        durationS: null,
+        distanceM: null,
+        rpe: null,
+        completedAt: null,
+        side: null,
+        otherWeightG: null,
+        otherReps: null,
+        otherCompletedAt: null,
+        prKinds: [],
+        syncError: false,
+      });
+      const base = {
+        targetOwnerId: CAL,
+        workoutId: mine.id,
+        setId: setDone,
+        emoji: "👏",
+        updatedAt: at(-2),
+        removed: false,
+        syncError: false,
+      };
+      await tx.upsertReaction({ ...base, id: rTieLow, ownerId: BEN });
+      await tx.upsertReaction({ ...base, id: rTieHigh, ownerId: stranger });
+      // Filtered out: uncompleted set, missing set, removed, foreign workout.
+      await tx.upsertReaction({
+        ...base,
+        id: u(0x223),
+        ownerId: BEN,
+        setId: setOpen,
+      });
+      await tx.upsertReaction({
+        ...base,
+        id: u(0x224),
+        ownerId: BEN,
+        setId: setMissing,
+      });
+      await tx.upsertReaction({
+        ...base,
+        id: u(0x225),
+        ownerId: BEN,
+        removed: true,
+      });
+      await tx.upsertReaction({
+        ...base,
+        id: u(0x226),
+        ownerId: BEN,
+        workoutId: friendWorkout.id,
+        setId: friendWorkout.entries[0]?.sets[0]?.id as Uuid,
+      });
+    });
+
+    const activity = await store.getIncomingActivity({ ownerId: CAL });
+    expect(activity.items.map((i) => [i.id, i.displayName])).toEqual([
+      [rTieHigh, null],
+      [rTieLow, "Ben"],
+    ]);
+    expect(activity.unreadCount).toBe(2);
+  });
+
   it("reads through indexes only", async () => {
     const { raw, db } = await seeded();
     const statements: string[] = [];
@@ -903,6 +983,9 @@ describe("social reads", () => {
       for (const { detail } of plan) {
         if (/^SCAN (owners|people|sync_meta|CONSTANT)/.test(detail)) continue;
         expect(detail, sql).not.toMatch(/^SCAN/);
+        if (sql.includes("reactions_target_active")) {
+          expect(detail, sql).not.toContain("TEMP B-TREE FOR ORDER BY");
+        }
       }
     }
   });

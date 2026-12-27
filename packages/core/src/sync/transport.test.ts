@@ -289,11 +289,9 @@ const EMPTY_PULL = JSON.stringify({
 
 describe("createFetchSyncTransport timeouts", () => {
   /** A fetch whose calls hang until the test answers them. Ignores abort. */
-  function setup(overrides: Record<string, number> = {}) {
+  function setup() {
     const scheduler = new ManualScheduler();
     const calls: Array<{
-      url: string;
-      body: string | undefined;
       signal: { aborted: boolean } | undefined;
       answer: (res: FetchResponseLike) => void;
     }> = [];
@@ -301,16 +299,13 @@ describe("createFetchSyncTransport timeouts", () => {
       baseUrl: "https://lite.example.com",
       getToken: () => "tok",
       scheduler,
-      fetch: (url, init) =>
+      fetch: (_url, init) =>
         new Promise((resolve) => {
           calls.push({
-            url,
-            body: init?.body,
             signal: init?.signal as { aborted: boolean } | undefined,
             answer: resolve,
           });
         }),
-      ...overrides,
     });
     return { scheduler, calls, transport };
   }

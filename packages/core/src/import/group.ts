@@ -52,7 +52,6 @@ export interface HevyWorkoutPlan {
   /** `null` when `start_time` doesn't parse or the ID collides; such workouts are never written. */
   id: Uuid | null;
   rawTitle: string;
-  rawStartTime: string;
   occurrence: number;
   /** Position of the workout's first row among workouts in the file. */
   fileOrder: number;
@@ -155,7 +154,6 @@ export async function groupHevyRows(
       const plan: HevyWorkoutPlan = {
         id: hevyWorkoutId(userId, row.start_time, row.title, occurrence),
         rawTitle: row.title,
-        rawStartTime: row.start_time,
         occurrence,
         fileOrder: workouts.length,
         startedAtMs: null,

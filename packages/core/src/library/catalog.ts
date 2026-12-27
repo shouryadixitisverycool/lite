@@ -47,9 +47,6 @@ export interface ExerciseItem {
   readonly sides: Sides;
 }
 
-/** Alias for {@link ExerciseItem}. */
-export type ExerciseSummary = ExerciseItem;
-
 export interface MergeExerciseCatalogOptions {
   /** Include archived custom exercises. Defaults to `false`. */
   includeArchived?: boolean | undefined;

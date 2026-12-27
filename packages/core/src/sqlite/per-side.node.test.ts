@@ -501,7 +501,6 @@ describe("volume PRs", () => {
           workoutId: c.workoutId,
           entryId: c.entryIds[0] as Uuid,
           exerciseId,
-          customExerciseKind: null,
           workoutStartedAt: "2026-12-07T09:00:00.000Z",
           completedAt: "2026-12-07T09:00:00.000Z",
           type: "normal",
