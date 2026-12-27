@@ -46,6 +46,7 @@ import {
   signupCode,
 } from "@/friends/invite-link";
 import { forgetBars } from "@/iron/gym";
+import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { askNotificationPermission } from "@/ui/rest-notification";
@@ -383,23 +384,13 @@ function askToUseInvite(
   );
 }
 
-function confirmDataLoss(pending: number): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(
-      "Sign in to a different account?",
-      `${pending} ${pending === 1 ? "change hasn't" : "changes haven't"} synced and will be lost.`,
-      [
-        { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
-        {
-          text: "Sign in",
-          style: "destructive",
-          onPress: () => resolve(true),
-        },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
-}
+const confirmDataLoss = (pending: number): Promise<boolean> =>
+  confirmAction({
+    title: "Sign in to a different account?",
+    message: `${pending} ${pending === 1 ? "change hasn't" : "changes haven't"} synced and will be lost.`,
+    confirm: "Sign in",
+    destructive: true,
+  });
 
 /** Two questions, written as a profile patch through the store and outbox like any local change. */
 function Profile({

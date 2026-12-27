@@ -129,6 +129,7 @@ describe("labels", () => {
     expect(entityLabel("set")).toBe("Set");
     expect(entityLabel("customExercise")).toBe("Custom exercise");
     expect(entityLabel("exerciseNote")).toBe("Exercise note");
+    expect(entityLabel("comment")).toBe("Comment");
     expect(entityLabel("hologram")).toBe("Change");
   });
 

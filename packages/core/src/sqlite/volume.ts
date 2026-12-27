@@ -298,7 +298,7 @@ JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
 WHERE e.owner_id = ?
   AND e.exercise_id = ?
   AND +w.owner_id = ?
-  AND s.completed_at IS NOT NULL
+  AND ${ANY_SIDE_LOGGED_SQL}
   AND s.type != 'drop'
 ORDER BY w.started_at_ms DESC, w.id DESC, ${LAST_LOGGED_MS_SQL} DESC,
   e.position DESC, e.id DESC, s.position DESC, s.id DESC

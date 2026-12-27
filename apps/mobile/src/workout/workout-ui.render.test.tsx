@@ -3314,6 +3314,18 @@ describe("active workout", () => {
     expect(screen.queryByText("Rest")).toBeNull();
   });
 
+  it("keeps the rest presets open on a tap inside their sheet", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await fireEvent.press(
+      await screen.findByRole("button", { name: /^Resting / }),
+    );
+    await fireEvent.press(screen.getByText("Rest"));
+    expect(screen.getByText("Rest")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Rest")).toBeNull();
+  });
+
   const restTime = (name: RegExp) => screen.getByRole("button", { name });
   const tick = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
 

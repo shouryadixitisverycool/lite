@@ -5,7 +5,7 @@ import { ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { LinkRow } from "@/friends/components";
 import { useFocusedRead } from "@/friends/use-focused-read";
-import { MONTHS_LONG, MONTHS_SHORT } from "@/history/logic";
+import { MONTHS_LONG, MONTHS_SHORT, spaceUnit } from "@/history/logic";
 import {
   Block,
   FactRow,
@@ -106,7 +106,7 @@ export default function RecapScreen() {
                   accessibilityLabel={`${s.value} ${s.label}`}
                 >
                   <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
-                    {s.value}
+                    {spaceUnit(s.value)}
                   </Text>
                   <Text role="small">{s.label}</Text>
                 </View>

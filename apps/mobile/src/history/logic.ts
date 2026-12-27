@@ -310,6 +310,13 @@ export function compactVolume(grams: number, unit: WeightUnit): string {
   return `${(value / 1_000_000).toFixed(1)}M ${unit}`;
 }
 
+/**
+ * For a volume in the `date` role. That font's space is so narrow that
+ * "140.8k kg" reads as "140.8kkg", so it gets two.
+ */
+export const spaceUnit = (value: string): string =>
+  value.replace(/([kM]) /, "$1\u00a0 ");
+
 /** An estimated 1RM rounded to 0.5 kg or 1 lb, since Epley's decimals aren't real precision. */
 export function roundOneRm(
   grams: number | null,

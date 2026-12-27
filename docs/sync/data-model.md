@@ -157,7 +157,7 @@ The side logged first gets the old fields because apps older than version 6 read
 
 So logging the right side first writes `side: "right"` and swaps the numbers. Unticking the first side while the other is done swaps them too. A swap writes all seven fields.
 
-A set can still end up with `otherCompletedAt` and no `completedAt`. An old app's untick clears only the field it knows, and one phone can untick a side while another logs the other. Records count it as "the other side is done". Totals and history leave the set out until it's repaired.
+A set can still end up with `otherCompletedAt` and no `completedAt`. An old app's untick clears only the field it knows, and one phone can untick a side while another logs the other. Records count it as "the other side is done". Totals and history leave the set out until it's repaired. Last time's sets, whether the next workout starts split, and the count of sets not synced yet do include it.
 
 A pull repairs such a set by swapping it, and so does the server's copy that comes with a refused push. For your own set the swap is an ordinary edit and goes to the server. If it stayed on the phone, the next edit of one field would land on the wrong side. Two phones that repair the same set write the same values. A friend's set is only swapped in the local copy. If the server has refused a change to the set, which can be the swap itself, the phone waits until a pull brings the set. The repair doesn't recount `prKinds`, because [pulled data never does](#set), so a record the remaining side holds stays off until the next recount.
 

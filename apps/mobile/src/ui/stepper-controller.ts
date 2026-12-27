@@ -127,7 +127,8 @@ export function createStepperController(opts: {
     },
     sync(valueGrams) {
       committed = valueGrams;
-      if (dragging) return;
+      // Also runs on mount, when a set without a weight comes in as 0. That's no change.
+      if (dragging || valueGrams === value) return;
       set(valueGrams);
     },
     hold(by) {

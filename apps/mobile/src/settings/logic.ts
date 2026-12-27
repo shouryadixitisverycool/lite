@@ -135,6 +135,7 @@ const ENTITY_LABELS: Record<string, string> = {
   exerciseNote: "Exercise note",
   profile: "Profile",
   reaction: "Reaction",
+  comment: "Comment",
 };
 
 /** What kind of row a sync error is about, in words. Unknown entities from a newer app read as "Change". */

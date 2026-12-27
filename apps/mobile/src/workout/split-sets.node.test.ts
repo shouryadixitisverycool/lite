@@ -277,3 +277,40 @@ describe("the next workout and Finish", () => {
     await expect(t.get(empty)).rejects.toThrow("no set");
   });
 });
+
+describe("a split set with only its other side logged", () => {
+  // An old app's untick, or two phones, can leave one that sync hasn't repaired.
+  it("counts as last time, and its weight is one of yours", async () => {
+    const t = await setup();
+    const { setId, workoutId } = await t.start(CURL);
+    await t.choose(setId, "both");
+    await t.log(setId, "left", 20, 8, 1);
+    await t.log(setId, "right", 18, 7, 2);
+    const set = await t.get(setId);
+    await t.run(async (tx) => {
+      await tx.upsertSet({ ...set, completedAt: null });
+      const workout = await tx.getWorkout(workoutId);
+      if (workout) await tx.upsertWorkout({ ...workout, finishedAt: at(9) });
+    });
+    await t.start(CURL, at(20));
+    const entry = (await t.read())?.entries[0];
+    expect(entry?.lastTime).toMatchObject([
+      { side: "right", weightG: 18_000, reps: 7, completedAt: at(2) },
+    ]);
+    expect(entry?.ownWeightsG.toSorted((a, b) => a - b)).toEqual([
+      18_000, 20_000,
+    ]);
+    expect(entry?.sets[0]?.side).toBeTruthy(); // Starts split, like last time.
+  });
+
+  it("counts as not synced yet", async () => {
+    const t = await setup();
+    const { setId } = await t.start(CURL);
+    await t.choose(setId, "both");
+    await t.log(setId, "left", 20, 8, 1);
+    await t.log(setId, "right", 18, 7, 2);
+    const set = await t.get(setId);
+    await t.run((tx) => tx.upsertSet({ ...set, completedAt: null }));
+    expect((await t.read())?.unsynced).toBe(1);
+  });
+});

@@ -77,12 +77,12 @@ export function periodName(
     : `${month} ${period.year}`;
 }
 
-/** "December so far" while it lasts, then "December". */
+/** "December so far" while it lasts. "December" before and after. */
 export const recapTitle = (
   { period, status }: Pick<Recap, "period" | "status">,
   nowMs: number,
 ): string =>
-  `${periodName(period, nowMs)}${status === "complete" ? "" : " so far"}`;
+  `${periodName(period, nowMs)}${status === "partial" ? " so far" : ""}`;
 
 /** "December, all of you". Another year's month is short, so it fits the header. */
 export const groupTitle = (period: RecapPeriod, nowMs: number): string =>
@@ -162,11 +162,14 @@ export function comparedWith(
   const { period } = previous;
   if (status === "complete")
     return `Compared with ${periodName(period, nowMs)}`;
-  // `endMs` is where it was cut, so midnight belongs to the day before.
-  const last = new Date(previous.endMs - 1);
+  // `endMs` is where it was cut, so midnight belongs to the day before, except on the first day.
+  const { startMs, endMs } = previous;
+  const last = new Date(endMs === startMs ? startMs : endMs - 1);
   const month = MONTHS_LONG[last.getMonth()] ?? "";
-  if (period.kind === "year")
-    return `Compared with 1 January to ${last.getDate()} ${month} ${period.year}`;
+  if (period.kind === "year") {
+    const first = last.getMonth() === 0 && last.getDate() === 1;
+    return `Compared with 1 January${first ? "" : ` to ${last.getDate()} ${month}`} ${period.year}`;
+  }
   const days = last.getDate() === 1 ? "1" : `1 to ${last.getDate()}`;
   return `Compared with ${days} ${periodName(period, nowMs)}`;
 }
