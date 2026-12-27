@@ -8,14 +8,14 @@
     "node": ">=24"
   },
   "scripts": {
-    "test": "node --test --test-concurrency=4 --test-timeout=300000 ./sync.e2e.test.ts ./social.e2e.test.ts ./version-skew.e2e.test.ts ./import.e2e.test.ts && node --test --test-concurrency=1 --test-timeout=300000 ./live-latency.e2e.test.ts",
+    "test": "node ./run.mjs suite",
     "typecheck": "tsc -p .",
-    "test:chaos": "node --test --test-concurrency=1 --test-timeout=300000 ./chaos.e2e.test.ts"
+    "test:chaos": "node ./run.mjs chaos"
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
-    "typescript": "~6.0.3"
+    "typescript": "~7.1.2"
   }
 }
