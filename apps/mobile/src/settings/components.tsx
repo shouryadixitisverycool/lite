@@ -87,26 +87,12 @@ export function Row({
   );
 }
 
-/** A small tinted note: an info line, or a warning. */
-export function Note({
-  text,
-  tone = "info",
-}: {
-  text: string;
-  tone?: "info" | "warn" | "error";
-}) {
+/** A small tinted note. */
+export function Note({ text }: { text: string }) {
   const styles = useStyles();
   return (
-    <View
-      style={[
-        styles.note,
-        tone === "warn" && styles.noteWarn,
-        tone === "error" && styles.noteError,
-      ]}
-    >
-      <Text style={[styles.noteText, tone === "error" && styles.noteErrorText]}>
-        {text}
-      </Text>
+    <View style={styles.note}>
+      <Text style={styles.noteText}>{text}</Text>
     </View>
   );
 }
@@ -247,10 +233,7 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 10,
     backgroundColor: c.secondary,
   },
-  noteWarn: { backgroundColor: c.secondary },
-  noteError: { backgroundColor: c.secondary },
   noteText: { fontSize: 14, lineHeight: 20 },
-  noteErrorText: { fontWeight: "500" },
   track: {
     height: 8,
     borderRadius: 4,

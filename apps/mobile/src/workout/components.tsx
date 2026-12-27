@@ -93,18 +93,10 @@ export function ActionSheet({
         />
         <View style={[styles.sheet, { paddingBottom: 16 + bottom }]}>
           <View style={styles.grabber} />
-          <Text
-            role="heading"
-            style={styles.sheetTitle}
-            accessibilityRole="header"
-          >
+          <Text role="heading" accessibilityRole="header">
             {title}
           </Text>
-          {subtitle ? (
-            <Text role="small" style={styles.sheetSubtitle}>
-              {subtitle}
-            </Text>
-          ) : null}
+          {subtitle ? <Text role="small">{subtitle}</Text> : null}
           {children}
           <ScrollView
             style={styles.actions}
@@ -128,11 +120,7 @@ export function ActionSheet({
                   disabled: a.disabled === true,
                   selected: a.selected === true,
                 }}
-                style={[
-                  styles.action,
-                  a.selected && styles.actionSelected,
-                  a.disabled && styles.disabled,
-                ]}
+                style={[styles.action, a.disabled && styles.disabled]}
               >
                 {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
                 <View style={styles.flex}>
@@ -323,8 +311,9 @@ function useDraft({
   const mounted = useRef(true);
   const latest = useRef({ draft, value, pending, onCommit });
   latest.current = { draft, value, pending, onCommit };
-  // The text last sent to `onCommit`. Until `value` catches up, a second save
-  // of the same text (flush then unmount, Done then blur) is skipped.
+  // The text last sent to `onCommit`. `pending` must return null when `draft`
+  // matches its comparison value; until `value` catches up, that skips a second
+  // save of the same text (flush then unmount, Done then blur).
   const committed = useRef<string | null>(null);
   // Follow the saved text (another device or screen changed it) unless there's
   // unsaved typing. A field can keep its focus while another screen is on top.
@@ -349,7 +338,6 @@ function useDraft({
         setDraft(value);
       return;
     }
-    if (text === committed.current) return;
     committed.current = text;
     void Promise.resolve(onCommit(text)).then((ok) => {
       if (ok !== false) return;
@@ -514,8 +502,6 @@ const useStyles = themedStyles((c, dark) => ({
     backgroundColor: c.line,
     marginBottom: 8,
   },
-  sheetTitle: {},
-  sheetSubtitle: {},
   actions: { flexGrow: 0, flexShrink: 1, marginTop: 8 },
   action: {
     flexDirection: "row",
@@ -526,7 +512,6 @@ const useStyles = themedStyles((c, dark) => ({
     borderBottomWidth: 1,
     borderBottomColor: c.line,
   },
-  actionSelected: {},
   actionMark: { minWidth: 28, alignItems: "center" },
   actionText: { fontSize: 16, fontWeight: "600" },
   actionHint: { fontSize: 14, color: c.muted, marginTop: 1 },

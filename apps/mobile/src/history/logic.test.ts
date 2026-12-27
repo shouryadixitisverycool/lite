@@ -15,7 +15,6 @@ import {
   moveEntry,
   nextSetType,
   otherMonthLabel,
-  prBadgeLabel,
   prBannerTitle,
   restLabel,
   roundOneRm,
@@ -159,17 +158,11 @@ describe("vs last time", () => {
 describe("PR labels", () => {
   it("names one, two or many records", () => {
     expect(prBannerTitle(["oneRm"])).toBe("New e1RM PR");
+    expect(prBannerTitle(["duration"])).toBe("New time PR");
     expect(prBannerTitle(["weight", "oneRm"])).toBe("New weight and e1RM PRs");
     expect(prBannerTitle(["weight", "oneRm", "volume"])).toBe("3 new PRs");
     expect(prBannerTitle(["fromTheFuture"])).toBe("New personal PR");
     expect(prBannerTitle([])).toBe("New PR");
-  });
-
-  it("badges a set row by kind", () => {
-    expect(prBadgeLabel("oneRm")).toBe("e1RM PR");
-    expect(prBadgeLabel("weight")).toBe("Weight PR");
-    expect(prBadgeLabel("duration")).toBe("Time PR");
-    expect(prBadgeLabel("fromTheFuture")).toBe("PR");
   });
 });
 

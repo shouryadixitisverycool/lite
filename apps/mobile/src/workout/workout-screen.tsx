@@ -230,7 +230,6 @@ type PadPhase = "closed" | "open" | "saving";
 
 /** The deck's number pad, for a check, Finish or another set that comes before its Done. */
 interface PadHandle {
-  setId: Uuid;
   /** Saves a typed number. False when it isn't one that can be saved, or the save failed. */
   save(): Promise<boolean>;
   /** Saves a valid number, drops any other, and closes the pad. */
@@ -2670,7 +2669,6 @@ const spokenValue: typeof valueText = (weightG, reps, app, assisted) => {
  */
 function useDeckPad(o: {
   ref: Ref<PadHandle>;
-  setId: Uuid;
   /** What the pad types, for the alert. */
   what: "number" | "time";
   valid(draft: string): boolean;
@@ -2745,7 +2743,6 @@ function useDeckPad(o: {
     return false;
   }
   useImperativeHandle(o.ref, () => ({
-    setId: o.setId,
     save: savePad,
     close: closePad,
   }));
@@ -2933,7 +2930,6 @@ function Deck(props: {
     isSaving,
   } = useDeckPad({
     ref: props.ref,
-    setId: set.id,
     what: "number",
     valid: (text) =>
       text !== "." &&
@@ -3246,7 +3242,6 @@ function TimedDeck(props: {
   const { pad, setPad, draftValid, checkOff, donePad, closePad, padHaptic } =
     useDeckPad({
       ref: props.ref,
-      setId: set.id,
       what: "time",
       valid: (digits) => {
         const seconds = digitsToSeconds(digits);

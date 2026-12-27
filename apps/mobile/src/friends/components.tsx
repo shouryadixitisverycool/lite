@@ -311,15 +311,6 @@ export function WorkoutReactions({
   );
 }
 
-export function PrBadge({ children }: { children: string }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.badge}>
-      <Text style={styles.badgeText}>{children}</Text>
-    </View>
-  );
-}
-
 /** A friend's initial in a radius 8 square, or yours in the accent colour. */
 export function Avatar({
   name,
@@ -362,17 +353,11 @@ export function Tag({
   tone = "plain",
 }: {
   label: string;
-  tone?: "plain" | "ink" | "pr";
+  tone?: "plain" | "ink";
 }) {
   const styles = useStyles();
   return (
-    <View
-      style={[
-        styles.tag,
-        tone === "ink" && styles.tagInk,
-        tone === "pr" && styles.tagPr,
-      ]}
-    >
+    <View style={[styles.tag, tone === "ink" && styles.tagInk]}>
       <Text
         style={[styles.tagText, tone === "ink" && styles.tagInkText]}
         numberOfLines={1}
@@ -541,7 +526,6 @@ const useStyles = themedStyles((c, dark) => ({
     flexShrink: 1,
   },
   tagInk: { backgroundColor: c.primary },
-  tagPr: { backgroundColor: c.secondary },
   tagText: { fontSize: 13, fontWeight: "600" },
   tagInkText: { color: c.onPrimary },
   statRow: { flexDirection: "row", gap: 16 },
@@ -630,11 +614,4 @@ const useStyles = themedStyles((c, dark) => ({
   pickerEmojiOn: { backgroundColor: c.secondary },
   pickerText: { fontSize: 26, lineHeight: 34 },
   pickerNames: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 },
-  badge: {
-    borderRadius: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    backgroundColor: c.secondary,
-  },
-  badgeText: { fontSize: 13, fontWeight: "600" },
 }));

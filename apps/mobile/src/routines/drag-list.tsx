@@ -109,7 +109,6 @@ export interface RoutineDrag {
   onCardUnmount: (id: Uuid, section: SectionKey) => void;
   /** What a section is called on screen. */
   nameOf: (key: SectionKey) => string | undefined;
-  putBack: () => void;
 }
 
 function getWebElement(node: unknown): HTMLElement | null {
@@ -625,7 +624,6 @@ export function useRoutineDrag(
     onCardLayout,
     onCardUnmount,
     nameOf,
-    putBack: cancel,
   };
 }
 

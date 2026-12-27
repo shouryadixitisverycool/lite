@@ -34,7 +34,7 @@ export function NotificationsSection() {
     return (
       <Section title="Notifications">
         <Block>
-          <Note tone="warn" text={state.message} />
+          <Note text={state.message} />
           <Button label="Retry" kind="secondary" onPress={reload} />
         </Block>
       </Section>
@@ -44,10 +44,7 @@ export function NotificationsSection() {
     <Section title="Notifications" footer="Applies to all your phones.">
       {!state.allowed && (
         <Block>
-          <Note
-            tone="warn"
-            text="Notifications are off for lite on this phone."
-          />
+          <Note text="Notifications are off for lite on this phone." />
           <Button
             label="Turn on"
             kind="primary"
