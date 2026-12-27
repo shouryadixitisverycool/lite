@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --parallel --if-present typecheck",
     "lint": "biome check",
     "format": "biome check --write",
     "test": "pnpm -r --if-present test",
@@ -17,6 +17,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "typescript": "~6.0.3"
+    "typescript": "~7.1.2"
   }
 }

@@ -53,7 +53,7 @@
     "@types/sql.js": "^1.16.1",
     "jest": "^30.5.2",
     "jest-expo": "~58.0.17",
-    "typescript": "~6.0.3",
+    "typescript": "~7.1.2",
     "vitest": "5.1.2"
   },
   "expo": {
