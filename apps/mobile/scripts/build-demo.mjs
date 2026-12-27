@@ -14,17 +14,17 @@ import { fileURLToPath } from "node:url";
 
 const app = fileURLToPath(new URL("..", import.meta.url));
 const out = join(app, "dist/demo");
+const clearCache = process.argv.includes("--clear");
 
-// --clear, or Metro can reuse modules built without the demo flag.
-execFileSync(
-  "pnpm",
-  ["exec", "expo", "export", "-p", "web", "--clear", "--output-dir", out],
-  {
-    cwd: app,
-    stdio: "inherit",
-    env: { ...process.env, EXPO_PUBLIC_DEMO: "1" },
-  },
-);
+// metro.config.js keys cacheVersion on EXPO_PUBLIC_DEMO, demo.config.json, and
+// EXPO_PUBLIC_WEB_PREVIEW, so repeat builds reuse Metro's cache without --clear.
+const exportArgs = ["exec", "expo", "export", "-p", "web", "--output-dir", out];
+if (clearCache) exportArgs.push("--clear");
+execFileSync("pnpm", exportArgs, {
+  cwd: app,
+  stdio: "inherit",
+  env: { ...process.env, EXPO_PUBLIC_DEMO: "1", EXPO_PUBLIC_WEB_PREVIEW: "" },
+});
 
 // Hosts skip folders that start with a dot, GitHub's Pages upload included, and
 // Expo keeps pnpm's packages in one, with the database's wasm among them.
