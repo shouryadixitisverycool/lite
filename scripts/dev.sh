@@ -98,7 +98,7 @@ else
 fi
 
 say "Installing packages"
-"${pnpm[@]}" install
+"${pnpm[@]}" install --prefer-offline
 
 say "Starting the server and Postgres in Docker"
 docker compose up -d --build --wait || die "The server didn't start. Its log: docker compose logs server" \
