@@ -166,16 +166,18 @@ describe("createFetchSyncTransport", () => {
     });
 
     const r3 = await transport.getMeta();
-    expect(r3.ok).toBe(false);
-    if (!r3.ok && r3.kind === "http") {
-      expect(r3.status).toBe(500);
-    }
+    expect(r3).toMatchObject({
+      ok: false,
+      kind: "http",
+      status: 500,
+    });
 
     const r4 = await transport.getMeta();
-    expect(r4.ok).toBe(false);
-    if (!r4.ok && r4.kind === "network") {
-      expect(r4.message).toBe("ECONNREFUSED");
-    }
+    expect(r4).toMatchObject({
+      ok: false,
+      kind: "network",
+      message: "ECONNREFUSED",
+    });
   });
 });
 

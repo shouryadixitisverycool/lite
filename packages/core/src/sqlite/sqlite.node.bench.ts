@@ -1273,13 +1273,6 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       }
     }
 
-    const dataTables = [
-      "workouts",
-      "exercise_entries",
-      "sets",
-      "reactions",
-      "custom_exercises",
-    ];
     for (const sql of new Set(profileStatements)) {
       const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
       const plan = db
@@ -1311,10 +1304,10 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         .prepare(`EXPLAIN QUERY PLAN ${sql}`)
         .all(...placeholders) as { detail: string }[];
       for (const { detail } of plan) {
-        const scansDataTable = dataTables.some((t) =>
-          new RegExp(`^SCAN ${t}\\b`).test(detail),
-        );
-        expect(scansDataTable, `${detail}\n  in ${sql}`).toBe(false);
+        const isForbiddenScan =
+          /^SCAN\s+/.test(detail) &&
+          !/^SCAN\s+(?:owners|sync_meta)\b/.test(detail);
+        expect(isForbiddenScan, `${detail}\n  in ${sql}`).toBe(false);
         // Seeking workouts_owner_started by owner alone reads a friend's
         // whole history. Only range lookups on it are allowed.
         expect(

@@ -656,7 +656,7 @@ describe("setReps", () => {
   it("saves 1000 for anything above it", async () => {
     const t = await setup();
     const today = await t.workout("2026-12-16T09:00:00.000Z", [
-      [BENCH, [[60_000, 1000, false]]],
+      [BENCH, [[60_000, 8, false]]],
     ]);
     const id = today.setIds[0]?.[0] as Uuid;
 

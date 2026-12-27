@@ -200,11 +200,15 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       scheduler: { setTimeout: () => 1, clearTimeout: () => {} },
       recomputePrs: async () => {},
     });
+    const runCycle = () => {
+      ms += 24 * 60 * 60 * 1000; // past any wait for a retry
+      return engine.runCycle();
+    };
     return {
       store,
+      runCycle,
       sync: async () => {
-        ms += 24 * 60 * 60 * 1000; // past any wait for a retry
-        expect(await engine.runCycle()).toEqual(
+        expect(await runCycle()).toEqual(
           expect.objectContaining({ status: "ok" }),
         );
         expect(store.getSyncErrors()).toEqual([]);
@@ -215,7 +219,7 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
   /** A phone and its server, with one planned curl set that both have. */
   async function setup(version: number) {
     const server = new FakeServer(version);
-    const { store, sync } = await phone(server);
+    const { store, runCycle, sync } = await phone(server);
     const [workoutId, entryId, id] = [newId(), newId(), newId()];
     await store.transaction(async (tx) => {
       await writer.createWorkout(tx, workoutId, {
@@ -253,7 +257,17 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
       });
       await patch({ otherCompletedAt: RIGHT, prKinds: ["volume"] });
     };
-    return { server, store, sync, workoutId, entryId, id, patch, logBoth };
+    return {
+      server,
+      store,
+      runCycle,
+      sync,
+      workoutId,
+      entryId,
+      id,
+      patch,
+      logBoth,
+    };
   }
 
   const setOf = (store: EngineSuiteStore, id: Uuid) =>
@@ -574,7 +588,7 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
     );
 
     it("lets a rejected op's snapshot delete such a set too", async () => {
-      const { server, store, sync, workoutId, entryId, id, logBoth } =
+      const { server, store, runCycle, sync, workoutId, entryId, id, logBoth } =
         await setup(N - 1);
       const gone = newId();
       await store.transaction((tx) =>
@@ -610,14 +624,16 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
         } as Awaited<ReturnType<typeof push>>;
       };
       // Offline for the pull, so only the snapshot can remove the set.
-      server.transport.pull = async () =>
-        ({
-          ok: false,
-          status: 0,
-          error: "network",
-        }) as never;
+      server.transport.pull = async () => ({
+        ok: false,
+        kind: "network",
+        message: "offline",
+      });
       await logBoth();
-      await sync().catch(() => {});
+      expect(await runCycle()).toMatchObject({
+        status: "backoff",
+        reason: "offline",
+      });
       expect(await setOf(store, id)).not.toBeNull();
       expect(await setOf(store, gone)).toBeNull();
       expect(store.getOutbox().some((op) => op.rowId === gone)).toBe(false);
@@ -698,31 +714,45 @@ export function defineSplitSetsSuite(harness: EngineSuiteHarness): void {
         }
         return answer;
       };
-      server.transport.pull = async () =>
-        ({ ok: false, status: 0, error: "network" }) as never;
+      server.transport.pull = async () => ({
+        ok: false,
+        kind: "network",
+        message: "offline",
+      });
       return refused;
     }
 
     it("is repaired from the copy that comes with a refused push", async () => {
-      const { server, store, sync, workoutId, id } = await unticked();
+      const { server, store, runCycle, workoutId, id } = await unticked();
       refuse(server, (op) => op.entity === "workout");
       await store.transaction((tx) =>
         writer.patchWorkout(tx, workoutId, { title: "Legs" }),
       );
-      await sync().catch(() => {});
+      expect(await runCycle()).toMatchObject({
+        status: "backoff",
+        reason: "offline",
+      });
       expect(await setOf(store, id)).toMatchObject(settled);
-      await sync().catch(() => {});
+      expect(await runCycle()).toMatchObject({
+        status: "backoff",
+        reason: "offline",
+      });
       expect(server.sets.get(id)).toMatchObject(settled);
       expect(store.getOutbox()).toEqual([]);
     });
 
     it("isn't repaired over and over when the server refuses that too", async () => {
-      const { server, store, sync, workoutId, id } = await unticked();
+      const { server, store, runCycle, workoutId, id } = await unticked();
       const refused = refuse(server, () => true);
       await store.transaction((tx) =>
         writer.patchWorkout(tx, workoutId, { title: "Legs" }),
       );
-      for (let i = 0; i < 3; i++) await sync().catch(() => {});
+      for (let i = 0; i < 3; i++) {
+        expect(await runCycle()).toMatchObject({
+          status: "backoff",
+          reason: "offline",
+        });
+      }
       expect(refused.map((op) => op.id)).toEqual([
         workoutId,
         ...refused.slice(1).map(() => id),

@@ -1221,9 +1221,7 @@ describe("active workout", () => {
       six.props.onClick({ stopPropagation() {} });
       seven.props.onClick({ stopPropagation() {} });
     });
-    expect(
-      await screen.findAllByRole("button", { name: "7 reps" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Reps 7" })).toBeTruthy();
     expect(row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
       reps: 7,
     });
@@ -5576,7 +5574,9 @@ describe("active workout", () => {
       expect(screen.getByText("1:10")).toBeTruthy();
       await press("Done");
       await waitFor(() => expect(stored()).toEqual({ s: 70, done: 0 }));
-      expect(screen.getByLabelText("Last time 1 minute, 10 s longer"));
+      expect(
+        screen.getByLabelText("Last time 1 minute, 10 s longer"),
+      ).toBeTruthy();
     });
 
     it("saves the typed time on Back and on the check, and refuses 0:00", async () => {
