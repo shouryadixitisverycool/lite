@@ -23,15 +23,13 @@ import pg from "pg";
 const execFileAsync = promisify(execFile);
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const repoRoot = resolve(here, "../..");
+const repoRoot = resolve(here, "../..");
 const serverDir = join(repoRoot, "server");
 
 export interface Stack {
   baseUrl: string;
   /** Loopback port the server listens on, for a proxy in front of it. */
   port: number;
-  /** Connection string for the throwaway database. */
-  databaseUrl: string;
   /** Superuser-ish connection to the throwaway database for direct pokes. */
   db: pg.Client;
   /** Runs `lite-server admin invite` and returns the code. */
@@ -406,7 +404,6 @@ export async function startStack(
         bin = await buildServer();
         await restart();
       },
-      databaseUrl,
       db: conn,
       async adminInvite() {
         const { stdout } = await execFileAsync(bin, ["admin", "invite"], {

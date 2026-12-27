@@ -45,7 +45,6 @@ type Budget struct {
 	MaxP95       time.Duration `json:"maxP95Ns"`
 	MaxP95MS     float64       `json:"maxP95Ms"`
 	MaxErrorRate float64       `json:"maxErrorRate"`
-	Exempt50ms   bool          `json:"exempt50ms,omitempty"`
 }
 
 // DefaultBudgets returns the budget catalog for profile.
@@ -62,10 +61,9 @@ type Budget struct {
 // hot path, and argon2id login semaphore envelope present on main.
 func DefaultBudgets(profile BudgetProfile) map[string]Budget {
 	type spec struct {
-		desc       string
-		targetP95  time.Duration
-		ciP95      time.Duration
-		exempt50ms bool
+		desc      string
+		targetP95 time.Duration
+		ciP95     time.Duration
 	}
 	specs := map[string]spec{
 		// Current server endpoints on main.
@@ -95,10 +93,9 @@ func DefaultBudgets(profile BudgetProfile) map[string]Budget {
 			ciP95:     20 * time.Millisecond,
 		},
 		"auth-login": {
-			desc:       "POST /v1/login argon2id (19 MiB, t=2, sem=2) under contention",
-			targetP95:  450 * time.Millisecond,
-			ciP95:      800 * time.Millisecond,
-			exempt50ms: true,
+			desc:      "POST /v1/login argon2id (19 MiB, t=2, sem=2) under contention",
+			targetP95: 450 * time.Millisecond,
+			ciP95:     800 * time.Millisecond,
 		},
 
 		// Sync and live budgets from docs/sync/server.md, measured against
@@ -119,16 +116,14 @@ func DefaultBudgets(profile BudgetProfile) map[string]Budget {
 			ciP95:     35 * time.Millisecond,
 		},
 		"sync-push-import": {
-			desc:       "POST /v1/sync/push 200 ops (import batch)",
-			targetP95:  150 * time.Millisecond,
-			ciP95:      300 * time.Millisecond,
-			exempt50ms: true,
+			desc:      "POST /v1/sync/push 200 ops (import batch)",
+			targetP95: 150 * time.Millisecond,
+			ciP95:     300 * time.Millisecond,
 		},
 		"sync-pull-first-sync": {
-			desc:       "GET /v1/sync/pull full page of 1,000 rows (first sync)",
-			targetP95:  150 * time.Millisecond,
-			ciP95:      300 * time.Millisecond,
-			exempt50ms: true,
+			desc:      "GET /v1/sync/pull full page of 1,000 rows (first sync)",
+			targetP95: 150 * time.Millisecond,
+			ciP95:     300 * time.Millisecond,
 		},
 		"live-ws-fanout": {
 			desc:      "POST /v1/sync/push 1 set, until a friend's /v1/live socket gets \"changed\"",
@@ -151,7 +146,6 @@ func DefaultBudgets(profile BudgetProfile) map[string]Budget {
 			MaxP95:       maxP95,
 			MaxP95MS:     DurationMS(maxP95),
 			MaxErrorRate: 0,
-			Exempt50ms:   sp.exempt50ms,
 		}
 	}
 	return out
@@ -284,21 +278,8 @@ func FormatMarkdown(r Report) string {
 	fmt.Fprintf(&b, "- Profile: `%s` | Target: `%s` | Runtime: `%s` (`%s/%s`, %d CPUs)\n\n",
 		r.Profile, r.Target, r.GoVersion, r.GOOS, r.GOARCH, r.NumCPU)
 
-	hasAllocs := false
-	for _, res := range r.Results {
-		if res.Summary.AllocBytesPerOp != nil {
-			hasAllocs = true
-			break
-		}
-	}
-
-	if hasAllocs {
-		b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Alloc/op | Budget (p95) | Pi target (p95) | Status |\n")
-		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
-	} else {
-		b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Budget (p95) | Pi target (p95) | Status |\n")
-		b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
-	}
+	b.WriteString("| Scenario | Conc | Reqs | Errs | Min | p50 | p95 | p99 | Max | Req/s | Budget (p95) | Pi target (p95) | Status |\n")
+	b.WriteString("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n")
 
 	for _, res := range r.Results {
 		s := res.Summary
@@ -313,23 +294,11 @@ func FormatMarkdown(r Report) string {
 		if !res.Passed {
 			resStatus = "FAIL"
 		}
-		if hasAllocs {
-			allocStr := "-"
-			if s.AllocBytesPerOp != nil {
-				allocStr = fmt.Sprintf("%d B", *s.AllocBytesPerOp)
-			}
-			fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %s | %s | %s | %s | %s | %.1f | %s | %s | %s | %s |\n",
-				res.Scenario, res.Concurrency, s.TotalRequests, s.Errors,
-				FormatDuration(s.Min), FormatDuration(s.P50), FormatDuration(s.P95),
-				FormatDuration(s.P99), FormatDuration(s.Max), s.Throughput,
-				allocStr, budgetStr, targetStr, resStatus)
-		} else {
-			fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %s | %s | %s | %s | %s | %.1f | %s | %s | %s |\n",
-				res.Scenario, res.Concurrency, s.TotalRequests, s.Errors,
-				FormatDuration(s.Min), FormatDuration(s.P50), FormatDuration(s.P95),
-				FormatDuration(s.P99), FormatDuration(s.Max), s.Throughput,
-				budgetStr, targetStr, resStatus)
-		}
+		fmt.Fprintf(&b, "| `%s` | %d | %d | %d | %s | %s | %s | %s | %s | %.1f | %s | %s | %s |\n",
+			res.Scenario, res.Concurrency, s.TotalRequests, s.Errors,
+			FormatDuration(s.Min), FormatDuration(s.P50), FormatDuration(s.P95),
+			FormatDuration(s.P99), FormatDuration(s.Max), s.Throughput,
+			budgetStr, targetStr, resStatus)
 	}
 
 	var lowSampleScenarios []string

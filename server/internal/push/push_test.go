@@ -144,7 +144,7 @@ func (w *world) ago(d time.Duration) string { return w.now.Add(-d).Format(time.R
 // workout is a started workout with one exercise.
 type workout struct{ id, entry uuid.UUID }
 
-func (w *world) start(u user, extra fields) (workout, []syncsvc.RawOp) {
+func (w *world) start(extra fields) (workout, []syncsvc.RawOp) {
 	x := workout{id: uuid.New(), entry: uuid.New()}
 	f := fields{"title": "Push day", "startedAt": w.ago(0)}
 	maps.Copy(f, extra)
@@ -195,7 +195,7 @@ func (w *world) want(what string, got []string, want ...string) {
 
 func TestStartedAndFinished(t *testing.T) {
 	w := newWorld(t)
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.want("right away", w.after(30*time.Second))
 	w.push.saveInbox()
@@ -230,30 +230,30 @@ func TestStartedAndFinished(t *testing.T) {
 func TestNotWorthAnAlert(t *testing.T) {
 	w := newWorld(t)
 
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.do(w.alice, op("workout", x.id, nil))
 	w.want("discarded within the minute", w.after(2*time.Minute))
 
-	x, ops = w.start(w.alice, fields{"startedAt": w.ago(4 * time.Hour)})
+	x, ops = w.start(fields{"startedAt": w.ago(4 * time.Hour)})
 	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(3*time.Hour), "weight"),
 		op("workout", x.id, fields{"finishedAt": w.ago(2 * time.Hour)}))...)
 	w.want("trained offline, synced hours later", w.after(10*time.Minute))
 
-	x, ops = w.start(w.alice, fields{"source": "hevy", "finishedAt": w.ago(0)})
+	x, ops = w.start(fields{"source": "hevy", "finishedAt": w.ago(0)})
 	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0), "weight"))...)
 	w.want("Hevy import", w.after(10*time.Minute))
 
-	x, ops = w.start(w.alice, nil)
+	x, ops = w.start(nil)
 	w.do(w.alice, append(ops, op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
 	w.want("finished with no sets", w.after(10*time.Minute))
 
-	_, ops = w.start(w.alice, fields{"startedAt": w.now.Add(time.Hour).Format(time.RFC3339Nano)})
+	_, ops = w.start(fields{"startedAt": w.now.Add(time.Hour).Format(time.RFC3339Nano)})
 	w.do(w.alice, ops...)
 	w.want("clock an hour ahead", w.after(10*time.Minute))
 
 	// Last week's workout: a recompute, then a set added in the history editor.
-	x, ops = w.start(w.alice, fields{"startedAt": w.ago(7 * 24 * time.Hour)})
+	x, ops = w.start(fields{"startedAt": w.ago(7 * 24 * time.Hour)})
 	set := uuid.New()
 	w.do(w.alice, append(ops, x.set(set, w.ago(7*24*time.Hour)), op("workout", x.id, fields{"finishedAt": w.ago(6 * 24 * time.Hour)}))...)
 	w.do(w.alice, op("set", set, fields{"prKinds": []string{"weight"}}))
@@ -264,7 +264,7 @@ func TestNotWorthAnAlert(t *testing.T) {
 func TestPRs(t *testing.T) {
 	w := newWorld(t)
 	quietStart := func() workout {
-		x, ops := w.start(w.alice, nil)
+		x, ops := w.start(nil)
 		w.do(w.alice, ops...)
 		w.after(2 * time.Minute)
 		return x
@@ -460,7 +460,7 @@ func TestPRs(t *testing.T) {
 
 func TestReactions(t *testing.T) {
 	w := newWorld(t)
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	s1, s2 := uuid.New(), uuid.New()
 	w.do(w.alice, append(ops, x.set(s1, w.ago(0), "weight"), x.set(s2, w.ago(0), "reps"))...)
 	w.after(10 * time.Minute)
@@ -480,7 +480,7 @@ func TestReactions(t *testing.T) {
 	whole := func(removed bool) syncsvc.RawOp {
 		return op("reaction", syncsvc.WorkoutReactionID(w.bob.id, x.id), fields{"workoutId": x.id, "emoji": "🔥", "removed": removed})
 	}
-	x, ops = w.start(w.alice, nil)
+	x, ops = w.start(nil)
 	s3 := uuid.New()
 	w.do(w.alice, append(ops, x.set(s3, w.ago(0)))...)
 	w.after(10 * time.Minute)
@@ -494,7 +494,7 @@ func TestReactions(t *testing.T) {
 func TestComments(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.after(2 * time.Minute)
 	comment := func(id uuid.UUID) syncsvc.RawOp {
@@ -565,7 +565,7 @@ func TestVisibilityAndSessions(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	begin := func() workout {
-		x, ops := w.start(w.alice, nil)
+		x, ops := w.start(nil)
 		w.do(w.alice, ops...)
 		return x
 	}
@@ -614,7 +614,7 @@ func TestVisibilityAndSessions(t *testing.T) {
 func TestPrivateWorkouts(t *testing.T) {
 	w := newWorld(t)
 	begin := func(extra fields) workout {
-		x, ops := w.start(w.alice, extra)
+		x, ops := w.start(extra)
 		w.do(w.alice, ops...)
 		return x
 	}
@@ -693,7 +693,7 @@ func TestPrivateWorkouts(t *testing.T) {
 func TestRetriesAndDeadTokens(t *testing.T) {
 	w := newWorld(t)
 	begin := func() {
-		_, ops := w.start(w.alice, nil)
+		_, ops := w.start(nil)
 		w.do(w.alice, ops...)
 	}
 	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
@@ -733,7 +733,7 @@ func TestRetriesAndDeadTokens(t *testing.T) {
 // alert sent then could not be recorded, and would go out again and again.
 func TestDatabaseReadOnly(t *testing.T) {
 	w := newWorld(t)
-	_, ops := w.start(w.alice, nil)
+	_, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.push.saveInbox()
 	exec := func(sql string) {
@@ -750,7 +750,7 @@ func TestDatabaseReadOnly(t *testing.T) {
 
 func TestRestart(t *testing.T) {
 	w := newWorld(t)
-	_, ops := w.start(w.alice, nil)
+	_, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.push.saveInbox()
 	w.restart()
@@ -759,7 +759,7 @@ func TestRestart(t *testing.T) {
 	w.want("not sent twice", w.after(time.Minute))
 
 	for i := range 5 {
-		x, ops := w.start(w.alice, fields{"title": fmt.Sprint("Workout ", i)})
+		x, ops := w.start(fields{"title": fmt.Sprint("Workout ", i)})
 		w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0), "weight"), op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
 	}
 	w.push.saveInbox()
@@ -774,7 +774,7 @@ func TestRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { w.push.Run(ctx); close(done) }()
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0)), op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -792,7 +792,7 @@ func TestRun(t *testing.T) {
 	cancel()
 	<-done
 	for range 20 {
-		_, ops = w.start(w.alice, nil)
+		_, ops = w.start(nil)
 		w.do(w.alice, ops...)
 		w.push.Run(ctx) // already cancelled: saves and returns
 	}
@@ -917,7 +917,7 @@ func TestIdleRunAndEmptyQueue(t *testing.T) {
 	}
 
 	// Deliver a finished workout directly through RecordActivity and verify Run wakes up.
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	w.do(w.alice, append(ops, x.set(uuid.New(), w.ago(0)), op("workout", x.id, fields{"finishedAt": w.ago(0)}))...)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -939,7 +939,7 @@ func TestIdleRunAndEmptyQueue(t *testing.T) {
 
 func TestSendDueHoldDuration(t *testing.T) {
 	w := newWorld(t)
-	x, ops := w.start(w.alice, nil)
+	x, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.after(2 * time.Minute)
 
@@ -978,7 +978,7 @@ func TestSendDueEventsPerPassImmediateContinue(t *testing.T) {
 	ctx := context.Background()
 	const total = eventsPerPass + 5
 	for i := range total {
-		x, ops := w.start(w.alice, fields{"title": fmt.Sprintf("Workout %d", i)})
+		x, ops := w.start(fields{"title": fmt.Sprintf("Workout %d", i)})
 		w.do(w.alice, ops...)
 		_ = x
 	}
@@ -1010,7 +1010,7 @@ func TestZeroRecipientsSkipsRetryLater(t *testing.T) {
 	ctx := context.Background()
 
 	// Case 1: private workout has 0 eligible devices.
-	priv, ops := w.start(w.alice, fields{"private": true})
+	priv, ops := w.start(fields{"private": true})
 	w.do(w.alice, ops...)
 	w.want("private workout", w.after(2*time.Minute))
 
@@ -1033,7 +1033,7 @@ func TestZeroRecipientsSkipsRetryLater(t *testing.T) {
 	// Case 2: all friends muted the category.
 	w.check(w.push.SetCategories(ctx, w.bob.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityStarted: false}))
 	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityStarted: false}))
-	muted, ops := w.start(w.alice, nil)
+	muted, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.want("all-muted workout", w.after(2*time.Minute))
 
@@ -1054,7 +1054,7 @@ func TestZeroRecipientsSkipsRetryLater(t *testing.T) {
 	w.want("after unmuting", w.after(10*time.Minute))
 
 	// Sanity check: an event with recipients still increments attempts before sending.
-	pub, ops := w.start(w.alice, nil)
+	pub, ops := w.start(nil)
 	w.do(w.alice, ops...)
 	w.want("public workout", w.after(2*time.Minute), "bob friendStarted", "carol friendStarted")
 	doneAt = nil

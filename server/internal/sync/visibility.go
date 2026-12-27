@@ -107,7 +107,6 @@ func (st *pushState) touchSocial(workoutID uuid.UUID) error {
 
 // stampResult says who has something new to pull after a push.
 type stampResult struct {
-	rev int64 // the caller's new rev
 	// toFriends is set if the caller's friends can see the change.
 	toFriends bool
 	// others are friends whose workouts got a reaction or comment change, and
@@ -120,7 +119,8 @@ type stampResult struct {
 // a state no one could have pulled never leaves a tombstone. Each touched
 // workout gets at most one UPDATE statement, grouped by which columns change.
 func (st *pushState) stamp(userID uuid.UUID, now time.Time, touched map[uuid.UUID]struct{}, sharedEdits bool, b *pgx.Batch) stampResult {
-	res := stampResult{rev: st.counters[userID].rev + 1, others: map[uuid.UUID]bool{}}
+	res := stampResult{others: map[uuid.UUID]bool{}}
+	callerRev := st.counters[userID].rev + 1
 	callerFriendRev := st.counters[userID].friendRev + 1
 
 	var (
@@ -185,11 +185,11 @@ func (st *pushState) stamp(userID uuid.UUID, now time.Time, touched map[uuid.UUI
 
 	if len(revUpdatedFriendRev) > 0 {
 		b.Queue(`UPDATE workouts SET rev = $1, updated_at = $2, friend_rev = $3 WHERE id = ANY($4)`,
-			res.rev, now, callerFriendRev, revUpdatedFriendRev)
+			callerRev, now, callerFriendRev, revUpdatedFriendRev)
 	}
 	if len(revUpdated) > 0 {
 		b.Queue(`UPDATE workouts SET rev = $1, updated_at = $2 WHERE id = ANY($3)`,
-			res.rev, now, revUpdated)
+			callerRev, now, revUpdated)
 	}
 	if len(friendRevOnly) > 0 {
 		b.Queue(`UPDATE workouts SET friend_rev = $1 WHERE id = ANY($2)`,

@@ -257,7 +257,6 @@ class RequestTracker {
 }
 
 interface Conn {
-  id: number;
   client: Socket;
   upstream: Socket;
   up: Pipe;
@@ -307,7 +306,6 @@ export class ChaosProxy {
   private readonly conns = new Set<Conn>();
   private offline: OfflineMode | null = null;
   private pending: Pending[] = [];
-  private nextId = 1;
   port = 0;
   readonly name: string;
   private readonly upstreamPort: number;
@@ -361,10 +359,6 @@ export class ChaosProxy {
     this.offline = null;
   }
 
-  get isOffline(): boolean {
-    return this.offline !== null;
-  }
-
   /** Freeze every open connection without closing it: half-open sockets. */
   freezeAll(filter?: (c: { websocket: boolean }) => boolean): number {
     let n = 0;
@@ -402,10 +396,6 @@ export class ChaosProxy {
     return this.pending.length;
   }
 
-  disarmAll(): void {
-    this.pending = [];
-  }
-
   private accept(client: Socket): void {
     this.stats.connections += 1;
     if (this.offline === "refuse") {
@@ -415,7 +405,6 @@ export class ChaosProxy {
     }
     const upstream = new Socket();
     const conn: Conn = {
-      id: this.nextId++,
       client,
       upstream,
       up: undefined as unknown as Pipe,

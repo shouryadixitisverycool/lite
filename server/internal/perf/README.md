@@ -189,12 +189,7 @@ The rows the test deletes are ones it created, so `-count=2` works on the shared
 - ~15,000 exercise entries and ~50,000 sets across all 7 exercise kinds, with progressive overload PR flags (`weight`, `reps`, `volume`, `oneRm`, `duration`, `distance`)
 - Custom exercises (including archived ones), routines, routine folders, body weight logs, and friend reactions with spec UUIDv5 IDs
 
-Use the struct slices directly for bulk `COPY` / batch inserts into Postgres, or export ordered `POST /v1/sync/push` JSON batches (`<= 200` ops and `<= 256 KiB` per batch, parents before children, all non-reaction entities before cross-user reactions):
-
-```go
-ds := perf.GenerateDataset(perf.DefaultDatasetConfig())
-batches, err := ds.ReplayPushBatches()
-```
+Use the struct slices directly for bulk `COPY` / batch inserts into Postgres, or build `POST /v1/sync/push` JSON batches (`<= 200` ops and `<= 256 KiB` per batch, parents before children, pushing every user's entities before any reactions) with `ds.EntityPushOpsForUser`, `ds.ReactionPushOpsForUser`, and `perf.BuildPushBatches`.
 
 ## Bulk seeding
 

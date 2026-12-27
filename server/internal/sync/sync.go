@@ -23,7 +23,6 @@ const (
 	MaxCursorBytes      = 32 << 10 // a cursor at MaxFriends is about 26 KiB
 	WorkoutChunkSize    = 20
 	EntityChunkSize     = 200
-	StatementTimeoutMS  = 5000
 	FriendInviteTTL     = 7 * 24 * time.Hour
 	AppliedOpsRetention = 90 * 24 * time.Hour
 

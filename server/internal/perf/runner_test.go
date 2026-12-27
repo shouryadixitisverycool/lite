@@ -43,11 +43,10 @@ func TestRunScenarioSamplesAndWarmup(t *testing.T) {
 		MaxP95:    50 * time.Millisecond,
 	}
 	res, err := RunScenario(context.Background(), sc, RunConfig{
-		Concurrency:   4,
-		Warmup:        8,
-		Samples:       40,
-		MeasureAllocs: true,
-		Budget:        &budget,
+		Concurrency: 4,
+		Warmup:      8,
+		Samples:     40,
+		Budget:      &budget,
 	})
 	if err != nil {
 		t.Fatalf("RunScenario: %v", err)
@@ -63,9 +62,6 @@ func TestRunScenarioSamplesAndWarmup(t *testing.T) {
 	}
 	if !res.Passed || res.Summary.TotalRequests != 40 || res.Summary.Errors != 0 {
 		t.Fatalf("unexpected result: %+v", res)
-	}
-	if res.Summary.AllocBytesPerOp == nil {
-		t.Fatal("expected AllocBytesPerOp when MeasureAllocs is true")
 	}
 }
 

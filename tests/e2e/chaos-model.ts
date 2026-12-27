@@ -186,10 +186,6 @@ export class Model {
       friend,
     );
   }
-
-  setCount(): number {
-    return this.sets.size;
-  }
 }
 
 export interface SetSpec {

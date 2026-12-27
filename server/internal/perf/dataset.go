@@ -245,11 +245,6 @@ type PushOp struct {
 	Fields map[string]any `json:"fields,omitempty"`
 }
 
-// PushRequest is the JSON request body for POST /v1/sync/push.
-type PushRequest struct {
-	Ops []PushOp `json:"ops"`
-}
-
 // EncodedPushBatch is a validated POST /v1/sync/push payload ready to send.
 type EncodedPushBatch struct {
 	UserID  uuid.UUID
@@ -1009,7 +1004,8 @@ func (d *Dataset) ReactionPushOpsForUser(userID uuid.UUID) []PushOp {
 // PushOpsForUser converts all records owned by userID (entities followed by
 // reactions) into spec-valid POST /v1/sync/push operations ordered so parents
 // always precede children. For multi-user replay through POST /v1/sync/push,
-// prefer ReplayPushBatches so all users' workouts exist before any reactions.
+// emit EntityPushOpsForUser for every user before ReactionPushOpsForUser so
+// all users' workouts exist before any reactions.
 func (d *Dataset) PushOpsForUser(userID uuid.UUID) []PushOp {
 	return d.pushOpsForUser(userID, true, true)
 }
@@ -1254,52 +1250,6 @@ func (d *Dataset) pushOpsForUser(userID uuid.UUID, includeEntities, includeReact
 	}
 
 	return ops
-}
-
-// PushBatchesForUser exports userID's records as validated POST /v1/sync/push
-// JSON batches honoring MaxPushBatchOps (200) and MaxPushBatchBytes (256 KiB).
-func (d *Dataset) PushBatchesForUser(userID uuid.UUID) ([]EncodedPushBatch, error) {
-	ops := d.PushOpsForUser(userID)
-	return BuildPushBatches(userID, ops, MaxPushBatchOps, MaxPushBatchBytes)
-}
-
-// ReplayPushBatches exports all users' POST /v1/sync/push batches in a valid
-// deterministic replay sequence: Phase 1 emits every user's non-reaction
-// entities (profile, custom exercises, folders, routines, body weights,
-// workouts, entries, sets), and Phase 2 emits every user's cross-user
-// reactions after all referenced workouts and sets exist.
-func (d *Dataset) ReplayPushBatches() ([]EncodedPushBatch, error) {
-	var all []EncodedPushBatch
-	for _, u := range d.Users {
-		batches, err := BuildPushBatches(u.ID, d.EntityPushOpsForUser(u.ID), MaxPushBatchOps, MaxPushBatchBytes)
-		if err != nil {
-			return nil, fmt.Errorf("entity batches for %s: %w", u.Username, err)
-		}
-		all = append(all, batches...)
-	}
-	for _, u := range d.Users {
-		batches, err := BuildPushBatches(u.ID, d.ReactionPushOpsForUser(u.ID), MaxPushBatchOps, MaxPushBatchBytes)
-		if err != nil {
-			return nil, fmt.Errorf("reaction batches for %s: %w", u.Username, err)
-		}
-		all = append(all, batches...)
-	}
-	return all, nil
-}
-
-// AllPushBatches exports validated POST /v1/sync/push batches grouped by user.
-// For multi-user replay through POST /v1/sync/push, use ReplayPushBatches so
-// cross-user reactions run after all users' workouts are created.
-func (d *Dataset) AllPushBatches() (map[uuid.UUID][]EncodedPushBatch, error) {
-	out := make(map[uuid.UUID][]EncodedPushBatch, len(d.Users))
-	for _, u := range d.Users {
-		batches, err := d.PushBatchesForUser(u.ID)
-		if err != nil {
-			return nil, fmt.Errorf("user %s: %w", u.Username, err)
-		}
-		out[u.ID] = batches
-	}
-	return out, nil
 }
 
 // BuildSetLogBatch constructs a small (1-10 op) POST /v1/sync/push batch that
