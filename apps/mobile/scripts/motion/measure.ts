@@ -5,7 +5,7 @@ import type { Figure } from "../../src/stage/body/figure-data";
 import { type Vec3, v3 } from "../../src/stage/math";
 import type { Form, Motion } from "../../src/stage/motion/format";
 import { BENCH, PULLUP_BAR, poseAt } from "../../src/stage/motion/play";
-import { BAR, HIGH_BAR, lowest, PLATE } from "./fit";
+import { BACK, BAR, HIGH_BAR, lowest, PLATE, SEATED } from "./fit";
 import { insideOf, jointsOf, type Part, skinOf } from "./skin";
 
 export interface Errors {
@@ -19,6 +19,8 @@ export interface Errors {
   /** The back over the bench and into it. */
   backGap: number;
   backIn: number;
+  /** Buttocks and thighs into the bench. */
+  seatIn: number;
   /** The bar into the body, hands and forearms left out. */
   bar: number;
   /** Dumbbells into the body. */
@@ -39,6 +41,7 @@ export interface Errors {
 }
 
 const SOLID = new Set<Part>(["trunk", "blade", "leg", "foot"]);
+const NEAR_BAR = new Set<Part>([...SOLID, "arm"]);
 /** How deep a point is, by stepping out of the solid in the nearest of a few directions. */
 function depthOf(
   inside: (x: number, y: number, z: number) => boolean,
@@ -70,6 +73,7 @@ export function measure(
     floorGap: 0,
     backGap: 0,
     backIn: 0,
+    seatIn: 0,
     bar: 0,
     bells: 0,
     arms: 0,
@@ -116,9 +120,10 @@ export function measure(
       up("floorGap", low);
     }
     if (motion.stand === "bench") {
-      const low = lowest(skin);
+      const low = lowest(skin, BACK);
       up("backGap", low - BENCH.top);
       up("backIn", BENCH.top - low);
+      up("seatIn", BENCH.top - lowest(skin, SEATED));
     }
     // Directions against the source's, at the nearest of its steps.
     const f = u * source.length;
@@ -158,7 +163,7 @@ export function measure(
       // Skin inside the bar, then the bar's middle inside the skin.
       let near = Infinity;
       for (let v = 0; v < skin.count; v++) {
-        if (!SOLID.has(skin.parts[v] as Part)) continue;
+        if (!NEAR_BAR.has(skin.parts[v] as Part)) continue;
         near = Math.min(
           near,
           Math.hypot(

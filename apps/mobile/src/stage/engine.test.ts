@@ -10,7 +10,7 @@ vi.mock("./body/body-binary-source", () => ({
 import { POSE_KEYS } from "./body";
 import { seedBodyBinary } from "./body/body-binary";
 import { type Scene, StageEngine } from "./engine";
-import { formOf, motionOf, poseAt } from "./motion";
+import { formOf, motionOf, poseAt, tellingMoment } from "./motion";
 import { moveOf } from "./moves";
 import { castCrew, type Room } from "./people";
 import { Renderer } from "./renderer";
@@ -381,6 +381,35 @@ describe("a recorded movement", () => {
       expect(held[i]).toBeCloseTo(deep[k], 4);
     });
   });
+
+  it.each(["back", "squat", "over"])(
+    "shows the deadlift mistake %s with reduced motion",
+    (form) => {
+      seedBodyBinary(REAL_BIN);
+      const [good, wrong] = ["good", form].map((id) => {
+        const stage = new StageEngine();
+        stage.calm = true;
+        stage.setScene(
+          scene({
+            move: "deadlift",
+            motion: "reps",
+            recorded: { name: "deadlift", form: id },
+          }),
+        );
+        run(stage, 1000, 2);
+        return poseOf(stage);
+      }) as [number[], number[]];
+      const turned = (key: "pitch" | "bend") => {
+        const i = POSE_KEYS.indexOf(key);
+        const motion = motionOf("deadlift");
+        const u = tellingMoment(motion, formOf(motion, form));
+        const same = poseAt(motion, formOf(motion, "good"), person.figure, u);
+        return Math.abs((wrong[i] as number) - same[key]);
+      };
+      expect(wrong).not.toEqual(good);
+      expect(turned("pitch") + turned("bend")).toBeGreaterThan(0.05);
+    },
+  );
 
   it("changes form without a jump", () => {
     seedBodyBinary(REAL_BIN);

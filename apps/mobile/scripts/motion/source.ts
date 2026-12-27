@@ -70,7 +70,7 @@ export function rowsOf(
 ): Float32Array[] {
   const path = clip.paths[form];
   if (!path) throw new Error(`There is no ${form}`);
-  const depth = clip.timings[form] ?? clip.depth;
+  const { depth } = clip;
   const poses = path.map((p) => row(p, ankleZ));
   const steps = Math.min(250, path.length > 1 ? path.length - 1 : 1);
   const both = Array.from({ length: steps }, (_, i) => {

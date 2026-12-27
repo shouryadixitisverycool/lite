@@ -59,7 +59,6 @@ export interface Clip {
   fps: number;
   /** Where each frame is on the path, 0 to 1. */
   depth: Float32Array;
-  timings: Record<string, Float32Array>;
   paths: Record<string, SourcePose[]>;
 }
 
@@ -89,19 +88,18 @@ export function readClip(file: string): Clip {
     const poses = floats(name);
     const each = JOINTS.length * 12;
     const bars = header.layout[`${name}Bar`] ? floats(`${name}Bar`) : null;
-    paths[form] = Array.from({ length: poses.length / each }, (_, i) =>
+    const many = poses.length / each;
+    if (many % 1 !== 0 || (bars && bars.length !== many * 3))
+      throw new Error(`${file} has a ${name} that is cut short`);
+    paths[form] = Array.from({ length: many }, (_, i) =>
       sourcePose(
         poses.subarray(i * each, (i + 1) * each),
         bars && ([...bars.subarray(i * 3, i * 3 + 3)] as Vec3),
       ),
     );
   }
-  const timings: Record<string, Float32Array> = {};
-  for (const [form, name] of Object.entries(
-    (header.timings ?? {}) as Record<string, string>,
-  ))
-    timings[form] = floats(name);
-  return { fps: header.fps, depth: floats("depth"), timings, paths };
+  if (!(header.fps > 0)) throw new Error(`${file} has no speed`);
+  return { fps: header.fps, depth: floats("depth"), paths };
 }
 
 function sourcePose(m: Float32Array, bar: Vec3 | null): SourcePose {

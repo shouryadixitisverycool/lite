@@ -32,7 +32,13 @@ import {
   type Vec3,
   v3,
 } from "./math";
-import { formOf, type MotionSpec, motionOf, poseAt } from "./motion";
+import {
+  formOf,
+  type MotionSpec,
+  motionOf,
+  poseAt,
+  tellingMoment,
+} from "./motion";
 import {
   type MoveName,
   moveOf,
@@ -611,12 +617,11 @@ export class StageEngine implements Layer {
     if (spec.recorded) {
       const motion = motionOf(spec.recorded.name);
       const reps = spec.motion === "reps";
-      // Without motion they hold the far end of the rep, which says the most.
+      const form = formOf(motion, spec.recorded.form);
       const u =
         reps && !this.calm
           ? (clock / motion.seconds) % 1
-          : (spec.hold ?? (reps ? 0.5 : 0));
-      const form = formOf(motion, spec.recorded.form);
+          : (spec.hold ?? (reps ? tellingMoment(motion, form) : 0));
       const p = poseAt(motion, form, spec.person.figure, u);
       for (let i = 0; i < POSE_SIZE; i++)
         out[i] = p[POSE_KEYS[i] as keyof Pose];

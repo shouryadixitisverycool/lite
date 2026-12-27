@@ -66,11 +66,14 @@ describe("the recorded movements", () => {
           ...POSE_KEYS.map((k) => Math.abs((p?.[k] ?? 0) - (q?.[k] ?? 0))),
         );
       };
-      // As small a step over the end as any other place in the rep has.
-      let most = 0;
-      for (let i = 1; i < 199; i++)
-        most = Math.max(most, moved(i / 200, (i + 1) / 200));
-      expect(moved(199.5 / 200, 0.5 / 200)).toBeLessThanOrEqual(most * 1.1);
+      // A tenth of the time moves about a tenth as far. A jump stays as big.
+      const most = (steps: number) =>
+        Math.max(
+          ...Array.from({ length: steps }, (_, i) =>
+            moved((i - 0.5) / steps, (i + 0.5) / steps),
+          ),
+        );
+      expect(most(1000)).toBeLessThan(most(100) * 0.2);
     },
   );
 });

@@ -16,6 +16,8 @@ export const HIGH_BAR = 0.016;
 export const PLATE = 0.225;
 /** How deep a back or a chest gives way, in metres. */
 const SOFT = 0.004;
+/** The same for buttocks and thighs on a bench. As deep as in the drawn bench press. */
+const SEAT = 0.011;
 const GAP = 0.003;
 
 const SOLID = new Set<Part>(["trunk", "blade", "leg", "foot"]);
@@ -62,8 +64,14 @@ function ease(push: readonly number[]): number[] {
  * that makes the arm. The collarbone lifts with the arm, so this looks again
  * from where the shoulder went.
  */
-function arm(hands: Hands, figure: Figure, row: Float32Array, back = 0.12) {
-  const fit = Float32Array.of(0, 0, 0, 0, back);
+function arm(
+  hands: Hands,
+  figure: Figure,
+  row: Float32Array,
+  back = 0.12,
+  tilt = 0,
+) {
+  const fit = Float32Array.of(0, 0, 0, tilt, back);
   const free = { ...hands, hands: "free" } as const;
   // A body that hangs is held by its hands, so its hips can start anywhere.
   if (hands.stand === "bar") fit.fill(0);
@@ -122,7 +130,8 @@ export function bellOut(skin: Skin): number {
       const d = v3.sub(p, [at[0] + out, at[1], at[2]]);
       const x = Math.abs(v3.dot(d, along));
       const r = Math.sqrt(Math.max(0, v3.dot(d, d) - x * x));
-      if (x < BELL.from || x > BELL.to || r > BELL.r) break;
+      // A little air, since the phone plays fewer moments than this looks at.
+      if (x < BELL.from - GAP || x > BELL.to + GAP || r > BELL.r + GAP) break;
       most = out + 0.002;
     }
   }
@@ -134,8 +143,8 @@ export const BELL = { from: 0.06, r: 0.0575, to: 0.06 + 0.0575 * 1.4 };
 /** Tries the same grip a little wider until the arms clear the body. */
 export function fitForm(...all: Parameters<typeof fitAt>): Float32Array[] {
   const [hands, figure, rows, good, clip, form, wants] = all;
-  let best = fitAt(...all);
-  if (hands.hands === "free" || hands.hands === "fixed") return best;
+  if (hands.hands === "free" || hands.hands === "fixed") return fitAt(...all);
+  let best: Float32Array[] = [];
   let least = Infinity;
   for (let wider = 0; wider <= 0.08 && least > 0; wider += 0.016) {
     const fits = fitAt(hands, figure, rows, good, clip, form, {
@@ -182,16 +191,32 @@ function fitAt(
   const fits = rows.map(() => new Float32Array(FIT));
 
   // Sinks the back into the pad a little, by its lowest skin over the pad at that moment.
-  const backOf = (r: Float32Array) => {
-    if (hands.stand !== "bench") return 0;
-    const f = Float32Array.of(0, 0, 0, 0, 0.12);
-    const low = lowest(
-      skinOf(solvePose({ ...hands, hands: "free" }, figure, r, f), figure),
-    );
-    return 0.12 - (low - BENCH.top) - SOFT;
+  const lying = (r: Float32Array, tilt: number) => {
+    const f = Float32Array.of(0, 0, 0, tilt, 0.12);
+    return skinOf(solvePose({ ...hands, hands: "free" }, figure, r, f), figure);
   };
+  const backOf = (r: Float32Array, tilt: number) =>
+    hands.stand === "bench"
+      ? 0.12 - (lowest(lying(r, tilt), BACK) - BENCH.top) - SOFT
+      : 0;
+  // One tilt for the whole rep that brings the hips up until they rest on the pad.
+  const tiltOf = (all: readonly Float32Array[]) => {
+    if (hands.stand !== "bench") return 0;
+    for (let tilt = 0; tilt > -0.2; tilt -= 0.005) {
+      const deep = all.some((r, i) => {
+        if (i % 6 !== 0) return false;
+        const skin = lying(r, tilt);
+        return lowest(skin, BACK) - (SEAT - SOFT) > lowest(skin, SEATED);
+      });
+      if (!deep) return tilt;
+    }
+    throw new Error(`${form} sinks into the bench`);
+  };
+  const tilt = tiltOf(rows);
+  const goodTilt = tiltOf(good);
   fits.forEach((f, i) => {
-    f[4] = backOf(row(i));
+    f[3] = tilt;
+    f[4] = backOf(row(i), tilt);
   });
 
   if (hands.hands === "shoulders") {
@@ -216,6 +241,25 @@ function fitAt(
         );
       }
       z -= deepest - SOFT;
+    }
+    // The back bulges when it leans, so the deepest moment of the real rep decides.
+    for (let round = 0; round < 3; round++) {
+      let near = Infinity;
+      for (let i = 0; i < n; i += 2) {
+        const p = pose(i, Float32Array.of(grip, y, z, 0, 0));
+        const skin = skinOf(p, figure);
+        for (let v = 0; v < skin.count; v++) {
+          if (!SOLID.has(skin.parts[v] as Part)) continue;
+          near = Math.min(
+            near,
+            Math.hypot(
+              (skin.at[v * 3 + 1] as number) - p.hly,
+              (skin.at[v * 3 + 2] as number) - p.hlz,
+            ),
+          );
+        }
+      }
+      z -= Math.max(0, BAR - near - SOFT);
     }
     return fits.map(() => Float32Array.of(grip, y, z, 0, 0));
   }
@@ -275,11 +319,13 @@ function fitAt(
   }
 
   // A bar that moves. Its height runs between the same two ends as theirs.
-  const goodArms = good.map((r) => arm(hands, figure, r, backOf(r)).hand);
+  const goodArms = good.map(
+    (r) => arm(hands, figure, r, backOf(r, goodTilt), goodTilt).hand,
+  );
   const theirs = (clip.paths.good ?? []).map((p) => p.bar?.[1] as number);
   const [low, high] = [Math.min(...theirs), Math.max(...theirs)];
   const top = Math.max(...goodArms.map((h) => h[1]));
-  const reach = rows.map((r, i) => arm(hands, figure, r, fits[i]?.[4]));
+  const reach = rows.map((r, i) => arm(hands, figure, r, fits[i]?.[4], tilt));
   const barY = rows.map((_, i) => {
     const at = (i / n) * (source.length - 1);
     const a = source[Math.floor(at)]?.bar?.[1] as number;
@@ -307,8 +353,8 @@ function fitAt(
       grip,
       top,
       0,
-      0,
-      backOf(good[goodRow] as Float32Array),
+      goodTilt,
+      backOf(good[goodRow] as Float32Array, goodTilt),
     );
     f[2] = goodArms[goodRow]?.[2] as number;
     const skin = skinOf(
@@ -370,11 +416,14 @@ function fitAt(
   return fits;
 }
 
-/** The lowest skin of the trunk over the bench. */
-export function lowest(skin: Skin): number {
+/** What lies on a bench. */
+export const BACK = new Set<Part>(["trunk"]);
+export const SEATED = new Set<Part>(["leg"]);
+/** The lowest skin of these parts over the bench. */
+export function lowest(skin: Skin, among: ReadonlySet<Part>): number {
   let low = Infinity;
   for (let i = 0; i < skin.count; i++) {
-    if (skin.parts[i] !== "trunk") continue;
+    if (!among.has(skin.parts[i] as Part)) continue;
     const [x, y, z] = [0, 1, 2].map(
       (k) => skin.at[i * 3 + k] as number,
     ) as Vec3;
