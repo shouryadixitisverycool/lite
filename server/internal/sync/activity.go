@@ -146,7 +146,7 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 // changesSet reports whether a set operation changes what was lifted, or turns
 // a warm-up into a set that counts.
 func changesSet(op *parsedOp) bool {
-	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM", "side", "otherWeightG", "otherReps", "otherCompletedAt"} {
+	for _, f := range []string{"type", "weightG", "reps", "durationS", "distanceM", "side", "otherWeightG", "otherReps"} {
 		if _, ok := op.fields[f]; ok {
 			return true
 		}
