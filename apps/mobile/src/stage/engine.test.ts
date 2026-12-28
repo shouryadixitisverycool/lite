@@ -375,4 +375,19 @@ describe("the people on stage", () => {
       ...(inside(third)?.pose ?? []),
     ]);
   });
+
+  it("handles React Native globals where window exists without window.location", () => {
+    const prev = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {};
+    try {
+      const stage = new StageEngine();
+      expect(() => stage.setScene(scene({ move: "bench" }))).not.toThrow();
+    } finally {
+      if (prev === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prev;
+      }
+    }
+  });
 });

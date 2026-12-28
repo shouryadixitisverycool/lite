@@ -1140,8 +1140,10 @@ export function deterministicClock(id: string, seed: string): number {
 }
 
 function readStageSeed(): string | null {
-  if (typeof window === "undefined") return null;
-  const seed = new URLSearchParams(window.location.search).get("seed")?.trim();
+  const search =
+    typeof window !== "undefined" ? window.location?.search : undefined;
+  if (!search) return null;
+  const seed = new URLSearchParams(search).get("seed")?.trim();
   return seed ? seed : null;
 }
 
