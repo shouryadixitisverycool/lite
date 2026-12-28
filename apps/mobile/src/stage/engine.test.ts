@@ -351,4 +351,28 @@ describe("the people on stage", () => {
     expect(vi.mocked(Renderer).mock.calls.length).toBe(rendererCallsBefore + 1);
     stage.detach();
   });
+
+  it("starts actors at a repeatable animation phase when seeded", () => {
+    const first = new StageEngine();
+    first.seed = "launch-take-1";
+    first.setScene(scene({ move: "squat", motion: "reps" }));
+    frame(first);
+
+    const second = new StageEngine();
+    second.seed = "launch-take-1";
+    second.setScene(scene({ move: "squat", motion: "reps" }));
+    frame(second);
+
+    const third = new StageEngine();
+    third.seed = "launch-take-2";
+    third.setScene(scene({ move: "squat", motion: "reps" }));
+    frame(third);
+
+    expect([...(inside(first)?.pose ?? [])]).toEqual([
+      ...(inside(second)?.pose ?? []),
+    ]);
+    expect([...(inside(first)?.pose ?? [])]).not.toEqual([
+      ...(inside(third)?.pose ?? []),
+    ]);
+  });
 });

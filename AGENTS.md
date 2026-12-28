@@ -27,6 +27,14 @@ Before you change a screen, read [docs/UI.md](docs/UI.md). Before you change syn
 
 After you change `apps/mobile/src/ui/icon-glyphs.ts`, rebuild the font with `apps/mobile/scripts/build-icon-font.py`, then run `pnpm --filter @lite/mobile icons`. The first lines of the script show how to install the `fonttools` it needs.
 
+## Visual verification and tooling
+
+- Tests and typechecks are the floor, not proof. For UI or motion changes, reproduce on the running surface before editing and verify the result visually with `scripts/drive/run.mjs` (`scripts/drive/README.md`).
+- Pass `?now=<iso-or-ms>&seed=<string>` in web preview / demo URLs so seeded timestamps and 3D stage figure phases are repeatable across runs.
+- Use `scripts/review-board` (`scripts/review-board/README.md`) when comparing visual variants or iterating on launch-video cuts with pinned notes.
+- Use `scripts/verify-media.py` to check video codecs, frame grids, and `-14 LUFS` loudness rather than eyeballing.
+- When benchmarking speed changes, alternate before/after in ABBA order across rounds and report medians and worsts.
+
 ## Commits and pull requests
 
 - Branch from `origin/main` and open a pull request. Don't push to `main`.

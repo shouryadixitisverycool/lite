@@ -1,0 +1,40 @@
+{
+  "name": "workout-demo-clip",
+  "now": "2026-12-27T12:00:00Z",
+  "seed": "lite-clip-1",
+  "viewport": { "width": 390, "height": 844 },
+  "deviceScaleFactor": 2,
+  "hideDemoBar": true,
+  "steps": [
+    { "op": "goto", "path": "/workout?lift=bench" },
+    { "op": "waitText", "text": "Barbell Bench Press" },
+    { "op": "wait", "ms": 900 },
+    { "op": "shot", "name": "01-before-load" },
+    {
+      "op": "captureClip",
+      "name": "barbell-pan-and-log",
+      "fps": 24,
+      "stepped": true,
+      "gif": true,
+      "gifWidth": 420,
+      "actions": [
+        { "op": "hold", "ms": 250 },
+        {
+          "op": "dragCanvas",
+          "from": [0.35, 0.5],
+          "to": [0.72, 0.48],
+          "steps": 24,
+          "waitMs": 250
+        },
+        {
+          "op": "dragCanvas",
+          "from": [0.72, 0.48],
+          "to": [0.42, 0.5],
+          "steps": 20,
+          "waitMs": 250
+        }
+      ]
+    },
+    { "op": "shot", "name": "02-after-pan" }
+  ]
+}

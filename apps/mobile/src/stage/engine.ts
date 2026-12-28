@@ -258,6 +258,8 @@ export class StageEngine implements Layer {
   private look = "";
   /** Skips springs and loops. Set from the system's reduced-motion switch. */
   private still = false;
+  /** Optional deterministic seed for actor idle/rep phases (used by capture scripts and tests). */
+  seed: string | null = null;
 
   request: () => void = () => {};
 
@@ -427,7 +429,9 @@ export class StageEngine implements Layer {
 
   private enter(spec: FigureSpec, yaw: number, instantly: boolean): Actor {
     const pose = new Float32Array(POSE_SIZE);
-    const clock = Math.random() * 3;
+    const seed = this.seed ?? readStageSeed();
+    const clock =
+      seed !== null ? deterministicClock(spec.id, seed) : Math.random() * 3;
     this.target(spec, 0, 0, pose);
     const a: Actor = {
       spec,
@@ -1122,6 +1126,23 @@ export class StageEngine implements Layer {
         );
       }
   }
+}
+
+/** FNV-1a hash mapped to [0, 3) seconds so seeded captures start every figure in the same phase. */
+export function deterministicClock(id: string, seed: string): number {
+  const input = `${seed}:${id}`;
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) / 0x1_0000_0000) * 3;
+}
+
+function readStageSeed(): string | null {
+  if (typeof window === "undefined") return null;
+  const seed = new URLSearchParams(window.location.search).get("seed")?.trim();
+  return seed ? seed : null;
 }
 
 /** The people on screen. The director draws them. */
