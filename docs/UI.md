@@ -508,9 +508,9 @@ The Hevy import is its own screen: pick the CSV, check the counts (with a switch
 
 ## Code we can reuse
 
-lite is MITNC-1.0 (`LicenseRef-MITNC-1.0`), so copyleft (GPL/AGPL) code cannot be copied in — take ideas only, not code:
+lite is MIT licensed, so copyleft (GPL/AGPL) code cannot be copied in — take ideas only, not code:
 
-- **LiftLog (AGPL-3.0)** is incompatible with MITNC-1.0, so we take ideas, not code. It runs Expo 58 with `@expo/ui` and `.android.tsx` twins, the same layout as ours. The useful reference parts are the rest timer notification module and the "training now" and week strip pieces.
+- **LiftLog (AGPL-3.0)** is incompatible with MIT, so we take ideas, not code. It runs Expo 58 with `@expo/ui` and `.android.tsx` twins, the same layout as ours. The useful reference parts are the rest timer notification module and the "training now" and week strip pieces.
 - **Ischys (MIT)** for `haptics.ts` (keep the upstream MIT notice if copying). It's an Expo app with a Wear OS bridge too.
 - **Kenko (GPL-3.0)** is incompatible (and written in Kotlin Compose), so we take ideas, not code. It's maintained on Codeberg (`codeberg.org/iamlooker/kenko`). The GitHub repo is a mirror.
 
