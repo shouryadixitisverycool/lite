@@ -71,7 +71,6 @@ import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
-import { Icon } from "@/ui/icon";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -578,14 +577,6 @@ function EntryCard({
                   onPress={() => setOpen(open === set.id ? null : set.id)}
                 />
               )}
-              {/* Every set a friend shares is logged, so the check only shows it. */}
-              <View
-                style={styles.check}
-                importantForAccessibility="no"
-                accessibilityElementsHidden
-              >
-                <Icon name="check" color="onAccent" />
-              </View>
             </View>
             {open === set.id && (
               <ReactionPicker
@@ -608,7 +599,7 @@ function EntryCard({
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles(() => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
@@ -630,14 +621,6 @@ const useStyles = themedStyles((c) => ({
     flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
-  },
-  check: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.accent,
   },
   footer: { alignItems: "center", marginTop: 4 },
   actions: { flexDirection: "row", gap: 10 },
