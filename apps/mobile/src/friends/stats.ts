@@ -9,7 +9,7 @@ import {
   type SharedExerciseLifterStats,
   type WeightUnit,
 } from "@lite/core";
-import { roundOneRm } from "../history/logic";
+import { MONTHS_SHORT, roundOneRm } from "../history/logic";
 import { durationLabel } from "./logic";
 
 /** "1,234" for whole numbers, so big totals read at a glance. Hermes' Intl support varies by build, so no toLocaleString. */
@@ -152,22 +152,7 @@ export function calendarWeeks(
 /** Short month name for the calendar's first day of each month. */
 export function monthLabel(dateKey: string): string {
   const month = Number(dateKey.slice(5, 7));
-  return (
-    [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ][month - 1] ?? ""
-  );
+  return MONTHS_SHORT[month - 1] ?? "";
 }
 
 export const COMPARE_RANGES: readonly { value: CompareRange; label: string }[] =

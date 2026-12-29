@@ -89,7 +89,7 @@ export function syncSummary(
           ? "They upload on the next sync."
           : diag.heldOutboxCount === diag.pendingOutboxCount
             ? "Waiting for a server update."
-            : `${diag.heldOutboxCount} waiting for a server update.`),
+            : `${groupDigits(diag.heldOutboxCount)} waiting for a server update.`),
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   return { title: "Synced", detail, tone: "ok" };
