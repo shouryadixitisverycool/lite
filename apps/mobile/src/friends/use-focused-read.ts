@@ -9,8 +9,8 @@ export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
   data: T | undefined;
   /**
-   * `data` came from an older `read`, and a newer one failed, so nothing is
-   * coming to replace it. False while the newer one is still running.
+   * A newer `read` than the one `data` came from has failed. Stays true until
+   * a read succeeds, so data that was dropped doesn't come back in between.
    */
   outdated: boolean;
   /** The device clock when `data` was read. */
