@@ -1311,7 +1311,10 @@ describe("settings and Hevy import", () => {
         name: "Also import 1 workout from after you started using lite",
       });
       expect(toggle.props.accessibilityState.checked).toBe(false);
+      const haptic = jest.spyOn(Haptic, "toggle");
       await fireEvent.press(screen.getByText(/^Also import 1 workout/));
+      expect(screen.getByRole("switch")).toBeChecked();
+      expect(haptic.mock.calls).toEqual([[true]]);
       const go = screen.getByRole("button", { name: "Will import 3 workouts" });
       await fireEvent.press(go);
       // A second tap while it runs does nothing.

@@ -249,7 +249,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 - Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
 - Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
-- A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button.
+- A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
 - The check pops when you tick a set. A set another device logged fills in without it.
 - With the system's reduced motion setting on, nothing shrinks or pops. It only dims.
 

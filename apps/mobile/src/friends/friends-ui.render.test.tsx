@@ -2446,8 +2446,17 @@ describe("friends and live follow-along", () => {
         "Change exercise, ",
         "",
       );
+      // One target: no second button for the word at its end.
+      expect(screen.getAllByRole("button", { name: /^Change/ })).toHaveLength(
+        1,
+      );
+      const buzz = jest.spyOn(Haptic, "tap");
       await fireEvent.press(within(pick).getByText(name));
+      expect(buzz).toHaveBeenCalledTimes(1);
       expect(screen.getByLabelText("Search exercises")).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: /^Cancel/ })).toHaveLength(
+        1,
+      );
       await fireEvent.press(screen.getByText("Cancel"));
       expect(screen.queryByLabelText("Search exercises")).toBeNull();
       await fireEvent.press(screen.getByText("Change"));

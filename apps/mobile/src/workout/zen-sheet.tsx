@@ -103,7 +103,7 @@ function SheetSwitch(props: {
     <SwitchRow {...props} style={styles.row}>
       <View style={styles.grow}>
         <Text style={styles.strong}>{props.title}</Text>
-        {props.subtitle && <Text role="small">{props.subtitle}</Text>}
+        {props.subtitle ? <Text role="small">{props.subtitle}</Text> : null}
       </View>
     </SwitchRow>
   );
