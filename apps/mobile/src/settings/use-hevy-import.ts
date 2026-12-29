@@ -148,7 +148,7 @@ export function useHevyImport() {
           kind: "failed",
           file,
           message:
-            "Any workouts imported so far are saved. Try again to add the rest.",
+            "Any workouts imported so far are saved. Try again to finish.",
         });
       } finally {
         busy.current = false;

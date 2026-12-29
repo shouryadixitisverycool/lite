@@ -293,7 +293,7 @@ export function AppStoreProvider({
       },
       (e: unknown) => {
         if (!active) return;
-        console.warn("Couldn't open the database", e);
+        console.warn("Couldn't set up the local data", e);
         setFailed(true);
       },
     );

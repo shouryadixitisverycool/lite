@@ -606,6 +606,64 @@ describe("home, history and progress", () => {
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
+  it("says to come back only when that would re-read the history", async () => {
+    for (let d = 1; d <= 26; d++)
+      net.server.workouts.push(
+        finished(`Session ${d}`, d, [[BENCH, 60 + d, 5]]),
+      );
+    await open("/history");
+    const more = await screen.findByRole("button", { name: "Load more" });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await fireEvent.press(more);
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't load history",
+        undefined,
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load history",
+      expect.objectContaining({ message: expect.stringMatching(/workouts/) }),
+    );
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await act(async () => {});
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Load more" }),
+    );
+    expect(
+      await screen.findByText("26 workouts. That's all of them."),
+    ).toBeTruthy();
+  });
+
+  it("says nothing changed when a delete fails, and keeps the workout", async () => {
+    const { push } = seedHistory();
+    const router = await open(`/history/${push.id}`);
+    await openMenu();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Delete workout" }),
+    );
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec(
+      "CREATE TRIGGER full BEFORE DELETE ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await pressAlert(alertSpy, "Delete");
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't delete workout",
+        "Nothing changed. Try again.",
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't delete workout",
+      expect.objectContaining({ message: expect.stringMatching(/disk full/) }),
+    );
+    expect(router.getPathname()).toBe(`/history/${push.id}`);
+    expect(
+      db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
+    ).toBeTruthy();
+  });
+
   it("takes a volume record from a later workout when an earlier one counts both sides", async () => {
     const { push } = seedHistory();
     const old = net.server.workouts.find((w) => w.title === "Old bench");

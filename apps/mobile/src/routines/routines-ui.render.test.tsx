@@ -1322,6 +1322,44 @@ describe("routines, folders and the tab bar", () => {
     }
   });
 
+  it("says why core refused a copy, and that nothing changed when the write fails", async () => {
+    await openRoutines();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const duplicatePush = async () => {
+      await fireEvent.press(button("More for Push"));
+      await fireEvent.press(await findButton("Duplicate"));
+    };
+    const before = routineRows().length;
+
+    mockSqliteDb?.exec(
+      "CREATE TRIGGER full BEFORE INSERT ON routines BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await duplicatePush();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't duplicate the routine",
+        "Nothing changed. Try again.",
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't duplicate the routine",
+      expect.objectContaining({ message: expect.stringMatching(/disk full/) }),
+    );
+    mockSqliteDb?.exec("DROP TRIGGER full");
+
+    mockSqliteDb
+      ?.prepare("UPDATE routines SET notes = ? WHERE id = ?")
+      .run("a".repeat(20_000), PUSH);
+    await duplicatePush();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't duplicate the routine",
+        expect.stringMatching(/^Notes can be up to /),
+      ),
+    );
+    expect(routineRows()).toHaveLength(before);
+  });
+
   it("duplicates, moves and deletes routines from the card menu", async () => {
     await openRoutines();
 

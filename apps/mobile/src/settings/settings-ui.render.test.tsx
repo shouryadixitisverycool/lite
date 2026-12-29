@@ -1397,7 +1397,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(go);
       expect(
         await screen.findByText(
-          "Any workouts imported so far are saved. Try again to add the rest.",
+          "Any workouts imported so far are saved. Try again to finish.",
         ),
       ).toBeTruthy();
       expect(screen.queryByText(/disk full/)).toBeNull();
