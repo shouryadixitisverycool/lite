@@ -47,6 +47,7 @@ import {
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
+import { PALETTES } from "@/ui/palettes";
 import { whenLabel } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -2687,6 +2688,16 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(screen.getByLabelText("You: 1 workout")).toBeTruthy();
       expect(screen.getByLabelText(`${long}: 1 workout`)).toBeTruthy();
+      // Only your bar is accent. Friends' are the grey Compare uses.
+      const barColor = (label: string) =>
+        StyleSheet.flatten(
+          within(screen.getByLabelText(label)).getByTestId("person-bar").props
+            .style,
+        ).backgroundColor;
+      const { accent, muted } = PALETTES.lite.light;
+      expect(barColor("You: 1 workout")).toBe(accent);
+      expect(barColor("Jun: 1 workout")).toBe(muted);
+      expect(barColor(`${long}: 1 workout`)).toBe(muted);
       // With the private one you would have 2,600 kg.
       expect(
         screen.getByLabelText("Weight lifted: Jun, 2,400 kg"),

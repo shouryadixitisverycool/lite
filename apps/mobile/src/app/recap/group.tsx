@@ -130,6 +130,7 @@ export default function GroupRecapScreen() {
               <PersonBar
                 key={owner.userId}
                 name={owner.userId === app.ownerId ? "You" : owner.displayName}
+                self={owner.userId === app.ownerId}
                 count={r.totals.workouts}
                 max={max}
               />
