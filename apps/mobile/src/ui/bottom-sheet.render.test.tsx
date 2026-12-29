@@ -1,6 +1,6 @@
 import { expect, it, jest } from "@jest/globals";
-import { fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet, Text } from "react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { DeviceEventEmitter, StyleSheet, Text } from "react-native";
 import * as SafeArea from "react-native-safe-area-context";
 import { BottomSheet, WindowBottomInset } from "./bottom-sheet";
 
@@ -18,7 +18,7 @@ it("closes on a tap outside and on back, and not on a tap inside", async () => {
   expect(onClose).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledTimes(1);
-  await fireEvent(screen.getByTestId("sheet"), "requestClose");
+  await fireEvent(screen.root as never, "requestClose");
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
@@ -60,3 +60,41 @@ it("keeps clear of the system bar, also over the in-progress bar", async () => {
     insets.mockReturnValue(none);
   }
 });
+
+it("lets a sheet replace the frame's padding, so its own list can pad itself", async () => {
+  await render(
+    <BottomSheet testID="sheet" style={{ paddingBottom: 0 }} onClose={() => {}}>
+      <Text>Inside</Text>
+    </BottomSheet>,
+  );
+  expect(paddingBottom()).toBe(0);
+});
+
+it.each([
+  [true, 300],
+  [false, 0],
+])(
+  "moves above the keyboard only when asked (%s)",
+  async (avoidsKeyboard, room) => {
+    await render(
+      <BottomSheet
+        testID="sheet"
+        avoidsKeyboard={avoidsKeyboard}
+        onClose={() => {}}
+      >
+        <Text>Inside</Text>
+      </BottomSheet>,
+    );
+    const frame = () => screen.getByTestId("sheet").parent;
+    await fireEvent(frame() as never, "layout", {
+      persist() {},
+      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } },
+    });
+    await act(async () => {
+      DeviceEventEmitter.emit("keyboardDidShow", {
+        endCoordinates: { screenX: 0, screenY: 500, width: 400, height: 300 },
+      });
+    });
+    expect(StyleSheet.flatten(frame()?.props.style).paddingBottom).toBe(room);
+  },
+);

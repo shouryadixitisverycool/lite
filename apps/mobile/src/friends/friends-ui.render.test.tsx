@@ -1610,6 +1610,16 @@ describe("friends and live follow-along", () => {
     expect(net.calls.some((c) => c.includes("/accept"))).toBe(false);
   });
 
+  it("gives the Add friend sheet no padding of the frame's, so the two of you stand across all of it", async () => {
+    await open("/add-friend");
+    const sheet = await screen.findByTestId("add-friend-sheet");
+    expect(StyleSheet.flatten(sheet.props.style)).toMatchObject({
+      paddingHorizontal: 0,
+      paddingTop: 0,
+      paddingBottom: 0,
+    });
+  });
+
   it("drops the old error when the same invite works the second time", async () => {
     const error =
       "Couldn't reach the server. Check your connection and try again.";
