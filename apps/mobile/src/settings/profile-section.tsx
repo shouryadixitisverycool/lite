@@ -160,7 +160,7 @@ const useStyles = themedStyles((c) => ({
     color: c.text,
     backgroundColor: c.background,
   },
-  title: { fontSize: 16, fontWeight: "500" },
+  title: { flexShrink: 1, fontSize: 16, fontWeight: "500" },
   muted: { fontSize: 13, color: c.muted },
   error: { fontSize: 14, color: c.error },
   saved: { fontSize: 13, color: c.text },

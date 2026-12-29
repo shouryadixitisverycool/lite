@@ -6686,6 +6686,9 @@ describe("active workout", () => {
         const allow = await screen.findByRole("button", {
           name: "Allow Do Not Disturb",
         });
+        expect(
+          screen.getByText("Android has to allow Do Not Disturb"),
+        ).toBeTruthy();
         // The text has the card's width, so Allow is under it and not beside it.
         const app = "Pick Lite in the list. Zen works without it.";
         let around = allow.parent;
