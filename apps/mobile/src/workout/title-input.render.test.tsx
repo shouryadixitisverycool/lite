@@ -17,10 +17,11 @@ const OTHER = "Another made-up session, also long";
 // Jest has no Android text field, so nothing here shows the scrolling itself.
 // These check when the title asks for its start, and that it never does while
 // someone is typing.
-const { setSelection } = (
+const { setSelection, isFocused } = (
   TextInput as unknown as {
     prototype: {
       setSelection: jest.Mock<(start: number, end: number) => void>;
+      isFocused: jest.Mock<() => boolean>;
     };
   }
 ).prototype;
@@ -62,6 +63,14 @@ describe("TitleInput", () => {
       expect(setSelection).toHaveBeenLastCalledWith(0, 0);
       await screen.rerender(show(text));
     }
+  });
+
+  it("leaves a tapped cursor alone before the focus has rendered", async () => {
+    await render(show());
+    setSelection.mockClear();
+    isFocused.mockReturnValueOnce(true);
+    await sizeChanged();
+    expect(setSelection).not.toHaveBeenCalled();
   });
 
   it("shows the start of a rename from another device", async () => {

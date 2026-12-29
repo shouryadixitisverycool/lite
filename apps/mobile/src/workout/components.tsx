@@ -405,12 +405,14 @@ export function TitleInput({
   }, [field.draft]);
   // Android puts the cursor after text set from JS and scrolls to it, so a
   // title wider than its field loses its first letters. Don't use the
-  // `selection` prop for this: a tap reports its cursor before its focus, so
-  // the prop would pull the cursor back to the start.
+  // `selection` prop for this: a tap can report its cursor before `onFocus`
+  // runs, and the prop would then pull the cursor back to the start.
   const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const [editing, setEditing] = useState(false);
   const showStart = useCallback(() => {
-    if (Platform.OS === "android" && !editing) ref.current?.setSelection(0, 0);
+    if (Platform.OS !== "android" || editing) return;
+    // `editing` waits for a render. The field knows about its focus sooner.
+    if (!ref.current?.isFocused()) ref.current?.setSelection(0, 0);
   }, [editing]);
   // After a blur, and after a rename or a reset while nobody is typing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new title moves the cursor
@@ -428,7 +430,7 @@ export function TitleInput({
         setEditing(false);
         field.onBlur();
       }}
-      // On mount the effect can run before Android has the text. This comes after.
+      // On mount the effect can run before Android has the text. Its layout comes after.
       onContentSizeChange={showStart}
       onSubmitEditing={field.onBlur}
       returnKeyType="done"
