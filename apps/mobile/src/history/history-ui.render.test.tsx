@@ -1025,6 +1025,8 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByLabelText(/^Time chart, 2 sessions/),
     ).toBeTruthy();
+    // Under the chart, a day in another year says which.
+    expect(screen.getByText(/^\d+ [A-Z][a-z]{2} \d{4}$/)).toBeTruthy();
     expect(screen.getByLabelText("Best time: 1:35")).toBeTruthy();
   });
 

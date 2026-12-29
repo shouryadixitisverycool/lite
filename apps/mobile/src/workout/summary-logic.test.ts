@@ -143,6 +143,7 @@ describe("records", () => {
         oneRmLabel(epley1RM(100_000, 5), unit),
       );
     expect(row("kg")).toBe("116.5");
+    expect(row("lb")).toBe("257");
   });
 
   it("compares both sides in a volume row once a split set is involved", () => {

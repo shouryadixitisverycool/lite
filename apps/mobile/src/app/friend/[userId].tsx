@@ -48,6 +48,7 @@ import {
   type CalendarCell,
   calendarWeeks,
   countLabel,
+  groupDigits,
   monthLabel,
   muscleTags,
   oneRmLabel,
@@ -352,13 +353,16 @@ export default function FriendProfileScreen() {
       <Card>
         <StatRow
           stats={[
-            { label: "Workouts", value: String(data.stats.totalWorkouts) },
+            { label: "Workouts", value: groupDigits(data.stats.totalWorkouts) },
             {
               label: "Volume",
               // Compact, so six figures fit a third of the width.
               value: compactVolume(data.stats.totalVolumeG, app.weightUnit),
             },
-            { label: "Sets", value: String(data.stats.totalCompletedSets) },
+            {
+              label: "Sets",
+              value: groupDigits(data.stats.totalCompletedSets),
+            },
           ]}
         />
       </Card>

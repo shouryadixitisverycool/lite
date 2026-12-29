@@ -14,10 +14,8 @@ import {
   type WeightUnit,
 } from "@lite/core";
 import { groupDigits } from "../friends/stats";
-import { clockTime, roundOneRm } from "../history/logic";
+import { clockTime, MONTHS_SHORT, roundOneRm } from "../history/logic";
 import { timeLabel } from "./stopwatch";
-
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
 /**
  * "19:00 to 19:41", or "21 Dec 19:00 to 22 Dec 19:18" when the workout ran
@@ -28,7 +26,7 @@ export function timeRange(startMs: number, endMs: number): string {
   const e = new Date(endMs);
   if (s.toDateString() === e.toDateString())
     return `${clockTime(startMs)} to ${clockTime(endMs)}`;
-  const day = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const day = (d: Date) => `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
   return `${day(s)} ${clockTime(startMs)} to ${day(e)} ${clockTime(endMs)}`;
 }
 

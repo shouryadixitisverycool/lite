@@ -61,6 +61,7 @@ import {
 } from "@/friends/logic";
 import {
   countLabel,
+  groupDigits,
   groupSupersets,
   muscleTags,
   noteText,
@@ -444,7 +445,7 @@ function StatusCard({
     <StatRow
       stats={[
         { label: "Volume", value: volumeLabel(detail.totalVolumeG, unit) },
-        { label: "Sets", value: String(detail.completedSetCount) },
+        { label: "Sets", value: groupDigits(detail.completedSetCount) },
         { label: "Exercises", value: String(exercises) },
       ]}
     />

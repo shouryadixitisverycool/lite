@@ -516,6 +516,11 @@ const useStyles = themedStyles((c) => ({
   },
   dotBest: { backgroundColor: c.secondary, borderColor: c.accent },
   dotOn: { borderColor: c.text, borderWidth: 3 },
-  xAxis: { flexDirection: "row", justifyContent: "space-between" },
+  xAxis: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    columnGap: 12,
+  },
   axisText: { fontSize: 13, color: c.muted },
 }));

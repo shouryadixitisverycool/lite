@@ -299,15 +299,21 @@ export function repStart(first: number, current: number | null): number {
   return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
 }
 
-/** When last time was, for a set row: the weekday within the past six days, else "12 Dec", with the year when it isn't this one. Local time. */
+/**
+ * When last time was, to go before its weight in a set row: the weekday within the past six days,
+ * else "12 Dec", or "12 Dec 2025," in another year, so the year and the weight don't run together.
+ * Local time.
+ */
 export function lastTimeLabel(thenMs: number, nowMs: number): string {
   const then = new Date(thenMs);
   const midnight = (d: Date) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((midnight(new Date(nowMs)) - midnight(then)) / 864e5);
-  return days < 7
-    ? (DAYS_SHORT[then.getDay()] ?? "")
-    : dayMonthLabel(thenMs, nowMs);
+  if (days < 7) return DAYS_SHORT[then.getDay()] ?? "";
+  const date = dayMonthLabel(thenMs, nowMs);
+  return then.getFullYear() === new Date(nowMs).getFullYear()
+    ? date
+    : `${date},`;
 }
 
 /** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */
