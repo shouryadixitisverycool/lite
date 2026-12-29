@@ -217,6 +217,13 @@ describe("import helpers", () => {
     expect(missing.body).toBe(
       "It's missing exercise_title. In Hevy, open Settings, then Export & import data, then Export workouts, and pick that file.",
     );
+    expect(
+      csvErrorMessage(
+        new HevyCsvFormatError({ code: "missing_columns", message: "missing" }),
+      ).body,
+    ).toBe(
+      "In Hevy, open Settings, then Export & import data, then Export workouts, and pick that file.",
+    );
     const quote = csvErrorMessage(
       new HevyCsvFormatError({
         code: "unterminated_quote",

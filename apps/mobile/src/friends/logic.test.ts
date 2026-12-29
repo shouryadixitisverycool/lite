@@ -70,7 +70,7 @@ describe("activityDetail", () => {
             id: "s",
             exerciseId: "e",
             exerciseName: "Plank",
-            weightG: null,
+            weightG: 20_000,
             reps: null,
             durationS: 95,
             distanceM: null,
@@ -79,7 +79,7 @@ describe("activityDetail", () => {
         "kg",
         now,
       ),
-    ).toBe("Plank 1:35, Core");
+    ).toBe("Plank 20 kg, 1:35, Core");
   });
 });
 

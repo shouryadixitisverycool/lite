@@ -218,7 +218,9 @@ export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
           key={d.label}
           style={styles.delta}
           accessible
-          accessibilityLabel={`${d.label} ${d.value}`}
+          accessibilityLabel={
+            d.trend === 0 ? `${d.label}, no change` : `${d.label} ${d.value}`
+          }
         >
           <Text
             style={[

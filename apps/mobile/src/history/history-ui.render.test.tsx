@@ -701,8 +701,8 @@ describe("home, history and progress", () => {
     expect(screen.getByLabelText("Mira reacted 💪")).toBeTruthy();
     expect(await screen.findByText("vs last time")).toBeTruthy();
     expect(screen.getByText(/^Same title, Push day, /)).toBeTruthy();
-    expect(screen.getByLabelText(/^Sets ([+−]\d+|0)$/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Volume ([+−]|0 )/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Sets( [+−]\d+|, no change)$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Volume( [+−]|, no change$)/)).toBeTruthy();
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
     expect(
       screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
