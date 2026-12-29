@@ -600,6 +600,7 @@ describe("active workout", () => {
     );
     await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
     const notes = await screen.findByLabelText("Workout notes");
+    expect(notes.props.placeholder).toBe("Notes for this workout");
     await fireEvent.changeText(notes, "Shoulder felt fine");
     await fireEvent(notes, "blur");
     await waitFor(() =>

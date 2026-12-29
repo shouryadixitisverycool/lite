@@ -1172,6 +1172,21 @@ describe("settings and Hevy import", () => {
   });
 
   describe("Hevy import", () => {
+    it("opens from Settings and says what it brings in", async () => {
+      const router = await open("/settings");
+      await fireEvent.press(
+        await screen.findByRole("button", {
+          name: "Import from Hevy (CSV). Workouts, sets and PRs",
+        }),
+      );
+      await waitFor(() =>
+        expect(router.getPathname()).toBe("/settings/import-hevy"),
+      );
+      expect(
+        await screen.findByRole("header", { name: "Import your Hevy history" }),
+      ).toBeTruthy();
+    });
+
     it("asks for the first sync before importing", async () => {
       net.server.failPulls = true;
       await open("/settings/import-hevy");
