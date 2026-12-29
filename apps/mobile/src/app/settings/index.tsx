@@ -64,9 +64,7 @@ export default function SettingsScreen() {
           </Text>
         </View>
         <View style={styles.heroText}>
-          <Text style={styles.heroName} numberOfLines={2}>
-            {name}
-          </Text>
+          <Text style={styles.heroName}>{name}</Text>
           <Text style={styles.heroSub} numberOfLines={1}>
             @{app.session.user.username}
           </Text>

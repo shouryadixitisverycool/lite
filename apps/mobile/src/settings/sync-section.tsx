@@ -158,7 +158,7 @@ function SyncErrors({
         <View style={styles.errorList}>
           {diag.errors.map((e) => (
             <View key={e.id} style={styles.errorItem}>
-              <View style={styles.statusText}>
+              <View style={styles.errorBody}>
                 <Text style={styles.errorEntity}>
                   {entityLabel(e.entity)}
                   <Text style={styles.muted}>
@@ -215,14 +215,17 @@ const useStyles = themedStyles((c) => ({
   },
   errorTitle: { fontSize: 16, fontWeight: "600", color: c.error },
   errorList: { gap: 10 },
+  // With large text, Dismiss drops below the words.
   errorItem: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
     padding: 12,
     borderRadius: 8,
     backgroundColor: c.background,
   },
+  errorBody: { flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 2 },
   errorEntity: { fontSize: 16, fontWeight: "600" },
   errorMessage: { fontSize: 14 },
   code: { fontSize: 13, color: c.muted },

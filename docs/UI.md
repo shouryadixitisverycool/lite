@@ -47,6 +47,10 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - Two accent buttons never sit side by side. On Routines the cards' Start buttons are accent, so New routine is a secondary button.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
 
+## Text sizes
+
+Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
+
 ## Navigation bar
 
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
@@ -55,8 +59,6 @@ Workout, Routines, Friends and Settings have a bar at the bottom. Every other sc
 - **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, as with Material.
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
-
-Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers, emoji and labels inside pictures have a size of their own, fitted to their box.
 
 The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`).
 
