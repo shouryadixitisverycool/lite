@@ -724,7 +724,7 @@ function ExerciseBlock({
   entry: SelfWorkoutDetailEntry;
   name: string;
   unit: WeightUnit;
-  /** In a superset, which draws the one line above all its exercises. */
+  /** In a superset, which draws the lines above and below all its exercises. */
   grouped: boolean;
   /** How many times its sets count toward volume. Null for an exercise without volume. */
   sides: Sides | null;

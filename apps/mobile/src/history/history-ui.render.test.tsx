@@ -538,7 +538,7 @@ describe("home, history and progress", () => {
     expect(screen.queryByText("sets")).toBeNull();
   });
 
-  it("marks where a superset starts and ends with a label and one line", async () => {
+  it("marks where a superset starts and ends with a label and lines", async () => {
     const push = finished("Push", 1, [
       [BENCH, 100, 5],
       [CURL, 30, 10],
@@ -565,12 +565,15 @@ describe("home, history and progress", () => {
       }
       throw new Error(`no block for ${name}`);
     };
-    expect(StyleSheet.flatten(group.props.style)).toMatchObject({
+    const groupStyle = StyleSheet.flatten(group.props.style);
+    expect(groupStyle).toMatchObject({
       borderTopWidth: 1,
       borderBottomWidth: 1,
+      // The next block's top line covers the lower one, so they don't double.
+      marginBottom: -1,
     });
-    expect(group.props.style).not.toHaveProperty("borderLeftWidth");
-    expect(group.props.style).not.toHaveProperty("marginLeft");
+    expect(groupStyle).not.toHaveProperty("borderLeftWidth");
+    expect(groupStyle).not.toHaveProperty("marginLeft");
     expect(lineOver(BENCH_NAME)).toBe(0);
     expect(lineOver("Barbell Curl")).toBe(0);
     expect(lineOver("Bent Over Barbell Row")).toBe(1);
