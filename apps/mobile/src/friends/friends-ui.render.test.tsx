@@ -59,6 +59,8 @@ let mockOverviewGate: Promise<void> | null = null;
 let mockBoostsGate: Promise<void> | null = null;
 // The same for both leaderboards.
 let mockBoardGate: Promise<void> | null = null;
+// The same for both recaps.
+let mockRecapGate: Promise<void> | null = null;
 // Holds the last saved setting the store reads as it opens, so a test can leave before that.
 let mockZenGate: Promise<void> | null = null;
 
@@ -87,6 +89,16 @@ jest.mock("@lite/core", () => {
     ) => {
       if (mockBoardGate) await mockBoardGate;
       return actual.readGroupExerciseLeaderboard(...args);
+    },
+    readRecap: async (...args: Parameters<typeof actual.readRecap>) => {
+      if (mockRecapGate) await mockRecapGate;
+      return actual.readRecap(...args);
+    },
+    readGroupRecap: async (
+      ...args: Parameters<typeof actual.readGroupRecap>
+    ) => {
+      if (mockRecapGate) await mockRecapGate;
+      return actual.readGroupRecap(...args);
     },
   };
 });
@@ -584,6 +596,7 @@ describe("friends and live follow-along", () => {
     mockOverviewGate = null;
     mockBoostsGate = null;
     mockBoardGate = null;
+    mockRecapGate = null;
     mockZenGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
@@ -2856,6 +2869,31 @@ describe("friends and live follow-along", () => {
         screen.queryByRole("button", { name: "June, all of you" }),
       ).toBeNull();
     });
+
+    it.each([
+      ["/recap", "June so far"],
+      ["/recap/group", "June, all of you"],
+    ])(
+      "names no month in the header of %s until it's read",
+      async (path, title) => {
+        let release = () => {};
+        mockRecapGate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const titles = () =>
+          screen.container
+            .queryAll((n) => n.type === "RNSScreenStackHeaderConfig")
+            .map((n) => n.props.title);
+        await open(path);
+        await act(() => jest.advanceTimersByTimeAsync(1_000));
+        const [before] = titles().slice(-1);
+        expect(before.trim()).toBe("");
+        // An empty one would leave Android's later titles 12 dp too far left.
+        expect(before).not.toBe("");
+        await act(async () => release());
+        await waitFor(() => expect(titles()).toContain(title));
+      },
+    );
 
     it("shows no recap until the first sync is done", async () => {
       net.server.failPulls = true;

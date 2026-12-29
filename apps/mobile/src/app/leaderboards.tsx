@@ -446,7 +446,7 @@ const useStyles = themedStyles((c) => ({
   },
   pickName: { flex: 1, fontSize: 18, fontWeight: "600" },
   pickAction: {
-    paddingHorizontal: 12,
+    paddingLeft: 12,
     fontSize: 16,
     fontWeight: "600",
     color: c.primary,

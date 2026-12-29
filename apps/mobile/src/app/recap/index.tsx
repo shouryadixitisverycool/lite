@@ -14,6 +14,7 @@ import {
   YearMonths,
 } from "@/recap/components";
 import {
+  BLANK_TITLE,
   comparedWith,
   groupTitle,
   hasEarlier,
@@ -51,7 +52,7 @@ export default function RecapScreen() {
   const { data } = useFocusedRead(read, {
     errorTitle: "Couldn't load your recap",
   });
-  if (!data) return <Stack.Screen options={{ title: "" }} />;
+  if (!data) return <Stack.Screen options={{ title: BLANK_TITLE }} />;
 
   // What's on screen follows the read, so a title never sits over another month's numbers.
   const { recap, nowMs } = data;

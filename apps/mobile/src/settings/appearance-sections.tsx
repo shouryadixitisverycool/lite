@@ -43,11 +43,7 @@ function Group({
         {title}
       </Text>
       {children}
-      {footer && (
-        <Text role="small" style={styles.footer}>
-          {footer}
-        </Text>
-      )}
+      {footer && <Text role="small">{footer}</Text>}
     </View>
   );
 }
@@ -261,8 +257,7 @@ const ORB = 52;
 
 const useStyles = themedStyles((c) => ({
   group: { gap: 8 },
-  groupTitle: { fontSize: 18, fontWeight: "600", paddingHorizontal: 4 },
-  footer: { paddingHorizontal: 4 },
+  groupTitle: { fontSize: 18, fontWeight: "600" },
   card: {
     borderRadius: 8,
     borderWidth: 2,

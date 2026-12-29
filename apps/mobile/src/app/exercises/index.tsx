@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Keyboard, SectionList, View } from "react-native";
+import { Alert, Keyboard, Platform, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -135,13 +135,15 @@ export default function ExercisePickerScreen() {
         options={{
           title: workoutId ? "Add exercise" : "Exercises",
           headerRight: () => (
-            <Button
-              haptic="none"
-              label="Custom"
-              kind="plain"
-              accessibilityLabel="New custom exercise"
-              onPress={createNew}
-            />
+            <View style={styles.headerAction}>
+              <Button
+                haptic="none"
+                label="Custom"
+                kind="plain"
+                accessibilityLabel="New custom exercise"
+                onPress={createNew}
+              />
+            </View>
           ),
         }}
       />
@@ -285,6 +287,10 @@ export default function ExercisePickerScreen() {
 
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
+  // Lines the label up with the gutter. Android's header ignores taps on the 12
+  // that stick out, so 60 leaves 48 to tap when the label is short.
+  headerAction:
+    Platform.OS === "android" ? { marginRight: -12, minWidth: 60 } : {},
   top: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
   list: { paddingHorizontal: 16 },
   footer: { paddingTop: 24, gap: 12 },
