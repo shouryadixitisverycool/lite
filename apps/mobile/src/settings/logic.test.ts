@@ -139,6 +139,12 @@ describe("labels", () => {
     expect(agoLabel(NOW - 3 * 3_600_000, NOW)).toBe("3 h ago");
     expect(agoLabel(NOW - 26 * 3_600_000, NOW)).toBe("yesterday");
     expect(agoLabel(NOW - 3 * 86_400_000, NOW)).toBe("3 days ago");
+    // Local times, so the tests pass in any time zone.
+    const noon = new Date(2026, 11, 21, 12).getTime();
+    expect(agoLabel(new Date(2026, 11, 9, 12).getTime(), noon)).toBe("9 Dec");
+    expect(agoLabel(new Date(2025, 11, 18, 12).getTime(), noon)).toBe(
+      "18 Dec 2025",
+    );
   });
 
   it("describes a device", () => {

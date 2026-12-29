@@ -8,6 +8,14 @@ The decisions come from a research pass over 15 workout apps: Flexify, Hevy and 
 
 The goal is an app that's minimal and still powerful. Two things decide most cases. Logging a planned set takes one tap. The network is never on the path of logging (see ARCHITECTURE.md, "Local-first logging").
 
+## Dates, times and numbers
+
+- Clock times are 24-hour with two digits for the hour: "09:05". Lengths of time aren't: "1:30".
+- Dates have the day before the month: "18 Dec", with the year when it isn't this one.
+- A friend's workout says "Today", "Yesterday" or "3 days ago" for up to 6 days, then its date.
+- Whole numbers from 1,000 have commas (`groupDigits`). Don't use `toLocaleString`, since Hermes' Intl support varies by build.
+- An estimated 1RM shows to the nearest 0.5 kg or 1 lb on every screen (`roundOneRm`). Only the text is rounded, never what lite stores or compares.
+
 ## The set row
 
 Every app in the research shows the same row: last time's values greyed out, and a check to accept them. lite does the same.

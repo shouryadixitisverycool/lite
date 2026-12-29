@@ -93,11 +93,7 @@ export function weekStrip(
 /** "Mon, 14 Dec", with the year only when it isn't the current one. */
 export function shortDateLabel(ms: number, nowMs: number): string | null {
   if (!Number.isFinite(ms)) return null;
-  const d = new Date(ms);
-  const base = `${DAYS_SHORT[d.getDay()]}, ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
-  return d.getFullYear() === new Date(nowMs).getFullYear()
-    ? base
-    : `${base} ${d.getFullYear()}`;
+  return `${DAYS_SHORT[new Date(ms).getDay()]}, ${dayMonthLabel(ms, nowMs)}`;
 }
 
 /** "Wednesday 16 December", home's title. */
@@ -106,12 +102,18 @@ export function todayTitle(ms: number): string {
   return `${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
 }
 
+/** "09:05". Local time, 24-hour like the rest of the app. */
+export function clockTime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** "Monday, 14 December 2026 at 09:30". */
 export function longDateLabel(ms: number): string | null {
   if (!Number.isFinite(ms)) return null;
   const d = new Date(ms);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${DAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()} at ${time}`;
+  return `${DAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()} at ${clockTime(ms)}`;
 }
 
 /** "December 2026": the History list's section headers. */
@@ -130,10 +132,13 @@ export function otherMonthLabel(ms: number, nowMs: number): string | null {
     : `${month} ${d.getFullYear()}`;
 }
 
-/** "14 Dec" for a chart's x-axis. */
-export function axisDateLabel(ms: number): string {
+/** "14 Dec", with the year only when it isn't the current one. */
+export function dayMonthLabel(ms: number, nowMs: number): string {
   const d = new Date(ms);
-  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  const base = `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  return d.getFullYear() === new Date(nowMs).getFullYear()
+    ? base
+    : `${base} ${d.getFullYear()}`;
 }
 
 export interface MonthSection<T> {

@@ -429,11 +429,11 @@ describe("home, history and progress", () => {
     expect(screen.getByText("On your workouts")).toBeTruthy();
     expect(
       screen.getByRole("button", {
-        name: "Mira reacted 💪. Push, Yesterday, 50 min",
+        name: "Mira reacted 💪. 50 min. Push, Yesterday",
       }),
     ).toBeTruthy();
     const reaction = screen.getByRole("button", {
-      name: `Jun reacted 🔥. ${BENCH_NAME} 100 kg × 5, Push, 59 min`,
+      name: `Jun reacted 🔥. 59 min. ${BENCH_NAME} 100 kg × 5, Push`,
     });
     await fireEvent.press(reaction);
     await waitFor(() =>
@@ -464,7 +464,7 @@ describe("home, history and progress", () => {
     await open("/");
     expect(
       await screen.findByRole("button", {
-        name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
+        name: "Mira reacted 👏. 30 min. Plank 1:35, Core",
       }),
     ).toBeTruthy();
   });

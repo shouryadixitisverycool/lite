@@ -92,6 +92,14 @@ describe("whenLabel", () => {
     expect(whenLabel(at(13, 10), now)).toBe("3 days ago");
   });
 
+  it("gives the date from a week back, with the year when it isn't this one", () => {
+    expect(whenLabel(at(10, 1), now)).toBe("6 days ago");
+    expect(whenLabel(at(9, 23), now)).toBe("9 Dec");
+    const newYear = new Date(2027, 0, 3, 9).getTime();
+    expect(whenLabel(at(28, 9), newYear)).toBe("6 days ago");
+    expect(whenLabel(at(27, 9), newYear)).toBe("27 Dec 2026");
+  });
+
   it("gives null for a start time that didn't parse", () => {
     expect(whenLabel(Number.NaN, now)).toBeNull();
   });

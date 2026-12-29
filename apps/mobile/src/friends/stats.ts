@@ -9,9 +9,10 @@ import {
   type SharedExerciseLifterStats,
   type WeightUnit,
 } from "@lite/core";
+import { roundOneRm } from "../history/logic";
 import { durationLabel } from "./logic";
 
-/** "1,234" for whole numbers, so big totals read at a glance. */
+/** "1,234" for whole numbers, so big totals read at a glance. Hermes' Intl support varies by build, so no toLocaleString. */
 export function groupDigits(n: number): string {
   const sign = n < 0 ? "-" : "";
   const digits = String(Math.round(Math.abs(n)));
@@ -308,9 +309,8 @@ export function totalTimeLabel(ms: number): string {
 
 /** "e1RM 117.5 kg", rounded to the nearest 0.5 kg or 1 lb. */
 export function oneRmLabel(grams: number | null, unit: WeightUnit): string {
-  if (grams === null || !Number.isFinite(grams) || grams <= 0) return "";
-  const step = unit === "kg" ? 500 : 453.59237;
-  return `e1RM ${formatWeight(Math.round(grams / step) * step, unit)}`;
+  const rounded = roundOneRm(grams, unit);
+  return rounded === null ? "" : `e1RM ${formatWeight(rounded, unit)}`;
 }
 
 /** "1st", "2nd", "3rd", "11th". */

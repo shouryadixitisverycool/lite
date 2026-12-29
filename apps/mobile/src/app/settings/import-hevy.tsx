@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, TextInput, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { OwnWeightPicker } from "@/exercises/own-weight";
+import { groupDigits } from "@/friends/stats";
+import { dayMonthLabel } from "@/history/logic";
 import {
   Block,
   CountRow,
@@ -405,11 +407,7 @@ function PreviewStep({
   // that died before it finishes here (docs/sync/import.md).
   const recheck = n === 0 && counts.alreadyImported > 0;
   const since = counts.firstLiteWorkoutStartedAt
-    ? new Date(counts.firstLiteWorkoutStartedAt).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
+    ? dayMonthLabel(Date.parse(counts.firstLiteWorkoutStartedAt), Date.now())
     : null;
 
   return (
@@ -565,7 +563,7 @@ function Running({ progress }: { progress: HevyImportProgress }) {
         </Text>
         <ProgressBar fraction={progressFraction(progress)} label={label} />
         <Text style={styles.body}>
-          {progress.workoutsDone.toLocaleString("en-US")} of{" "}
+          {groupDigits(progress.workoutsDone)} of{" "}
           {plural(progress.workoutsTotal, "workout")},{" "}
           {plural(progress.setsImported, "set")}
         </Text>

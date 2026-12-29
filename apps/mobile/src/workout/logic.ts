@@ -6,6 +6,7 @@ import {
   previousLift,
   type SideName,
 } from "@lite/core";
+import { DAYS_SHORT, dayMonthLabel } from "../history/logic";
 import {
   asSplit,
   type Checkable,
@@ -298,18 +299,15 @@ export function repStart(first: number, current: number | null): number {
   return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
 }
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-
-/** When last time was, for a set row: the weekday within the past six days, else "12 Dec". Local time. */
+/** When last time was, for a set row: the weekday within the past six days, else "12 Dec", with the year when it isn't this one. Local time. */
 export function lastTimeLabel(thenMs: number, nowMs: number): string {
   const then = new Date(thenMs);
   const midnight = (d: Date) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((midnight(new Date(nowMs)) - midnight(then)) / 864e5);
   return days < 7
-    ? (DAYS[then.getDay()] ?? "")
-    : `${then.getDate()} ${MONTHS[then.getMonth()]}`;
+    ? (DAYS_SHORT[then.getDay()] ?? "")
+    : dayMonthLabel(thenMs, nowMs);
 }
 
 /** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */

@@ -13,15 +13,11 @@ import {
   setPrMetrics,
   type WeightUnit,
 } from "@lite/core";
+import { groupDigits } from "../friends/stats";
+import { clockTime, roundOneRm } from "../history/logic";
 import { timeLabel } from "./stopwatch";
 
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-
-/** "19:05". Local time, 24-hour like the rest of the app. */
-export function clockTime(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
 
 /**
  * "19:00 to 19:41", or "21 Dec 19:00 to 22 Dec 19:18" when the workout ran
@@ -52,10 +48,6 @@ export function dialCentre(minutes: number): { value: string; unit: string } {
   const m = String(minutes % 60).padStart(2, "0");
   return { value: `${Math.floor(minutes / 60)}:${m}`, unit: "hours" };
 }
-
-/** "4,720". Hermes' Intl support varies by build, so no toLocaleString. */
-export const thousands = (n: number) =>
-  String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 /** The record kinds the summary draws, in core's order. Distance has no UI yet. */
 const SHOWN: readonly PrKind[] = [
@@ -146,8 +138,12 @@ export function recordRows(
     if (v === null) return null;
     if (kind === "reps") return String(v);
     if (kind === "duration") return timeLabel(v);
-    if (kind === "oneRm") return String(Math.round(gramsToUnit(v / 30, unit)));
-    if (kind === "volume") return thousands(gramsToUnit(v, unit));
+    // Core scales an estimated 1RM by 30 to keep it whole.
+    if (kind === "oneRm") {
+      const rounded = roundOneRm(v / 30, unit);
+      return rounded === null ? null : String(gramsToUnit(rounded, unit));
+    }
+    if (kind === "volume") return groupDigits(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
   /** A weight of help beside one without: "20 help" and "no help". On its own the row's unit says it. */

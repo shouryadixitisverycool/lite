@@ -9,7 +9,9 @@ import {
   rangeChange,
 } from "./chart";
 import {
+  clockTime,
   compactVolume,
+  dayMonthLabel,
   groupByMonth,
   longDateLabel,
   moveEntry,
@@ -91,6 +93,18 @@ describe("date labels", () => {
     expect(longDateLabel(local(2026, 12, 16, 7, 5))).toBe(
       "Wednesday, 16 December 2026 at 07:05",
     );
+  });
+
+  it("puts the day before the month, with the year when it isn't this one", () => {
+    const now = local(2027, 1, 3);
+    expect(dayMonthLabel(local(2027, 1, 2), now)).toBe("2 Jan");
+    expect(dayMonthLabel(local(2026, 12, 18), now)).toBe("18 Dec 2026");
+  });
+
+  it("gives a clock time two digits for the hour", () => {
+    expect(clockTime(local(2026, 12, 16, 9, 5))).toBe("09:05");
+    expect(clockTime(local(2026, 12, 16, 0, 0))).toBe("00:00");
+    expect(clockTime(local(2026, 12, 16, 19, 41))).toBe("19:41");
   });
 
   it("names the month only when it isn't this one", () => {

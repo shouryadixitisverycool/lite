@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
+import { groupDigits } from "@/friends/stats";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -264,7 +265,7 @@ export function CountRow({
         {hint ? <Text style={styles.rowSubtitle}>{hint}</Text> : null}
       </View>
       <Text style={[styles.countValue, strong && styles.countStrong]}>
-        {value.toLocaleString("en-US")}
+        {groupDigits(value)}
       </Text>
     </View>
   );

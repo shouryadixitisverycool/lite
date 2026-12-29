@@ -410,6 +410,9 @@ describe("lastTimeLabel", () => {
     expect(lastTimeLabel(new Date(2026, 11, 9, 23, 0).getTime(), wed)).toBe(
       "9 Dec",
     );
+    expect(lastTimeLabel(new Date(2025, 11, 9, 18, 0).getTime(), wed)).toBe(
+      "9 Dec 2025",
+    );
   });
 });
 
