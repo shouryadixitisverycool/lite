@@ -56,7 +56,7 @@ export function ExerciseProgress({
 
   if (summary.totalSessions === 0) {
     return (
-      <View style={styles.section}>
+      <View style={styles.summary}>
         <Text role="heading" accessibilityRole="header">
           Progress
         </Text>
@@ -121,65 +121,75 @@ export function ExerciseProgress({
 
   return (
     <View style={styles.section}>
-      <Text role="heading" accessibilityRole="header">
-        Progress
-      </Text>
-      <View style={styles.cards}>
-        {cards.map((c) => (
-          <View
-            key={c.label}
-            style={styles.stat}
-            accessible
-            accessibilityLabel={`${c.label}: ${c.value}`}
-          >
-            <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
-              {spaceUnit(c.value)}
-            </Text>
-            <Text role="small">{c.label}</Text>
-          </View>
-        ))}
-      </View>
-      <Segmented
-        label="Time range"
-        options={RANGES}
-        value={range}
-        onChange={onRange}
-      />
-      {metrics.length > 1 && (
-        <View style={styles.metrics}>
-          {metrics.map((m) => (
-            <Chip
-              key={m}
-              label={METRIC_LABELS[m]}
-              selected={m === metric}
-              onPress={() => setPicked(m)}
-            />
+      <View style={styles.summary}>
+        <Text role="heading" accessibilityRole="header">
+          Progress
+        </Text>
+        <View style={styles.cards}>
+          {cards.map((c) => (
+            <View
+              key={c.label}
+              style={styles.stat}
+              accessible
+              accessibilityLabel={`${c.label}: ${c.value}`}
+            >
+              <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
+                {spaceUnit(c.value)}
+              </Text>
+              <Text role="small">{c.label}</Text>
+            </View>
           ))}
         </View>
-      )}
-      {metric && points.length > 0 ? (
-        <ProgressChart
-          points={points}
-          metric={metric}
-          unit={unit}
-          nowMs={nowMs}
-        />
-      ) : (
-        <View>
-          <Text role="small">
-            {points.length > 0
-              ? // Sessions in range, but only warm-ups: nothing counts toward a chart.
-                `Only warm-up sets in ${RANGE_NAMES[range]}, so there's nothing to chart yet.`
-              : `No sessions in ${RANGE_NAMES[range]}. Pick a longer range to see all ${countLabel(summary.totalSessions, "session")}.`}
-          </Text>
+      </View>
+      <View style={styles.trend}>
+        <View style={styles.controls}>
+          <Segmented
+            label="Time range"
+            options={RANGES}
+            value={range}
+            onChange={onRange}
+          />
+          {metrics.length > 1 && (
+            <View style={styles.metrics}>
+              {metrics.map((m) => (
+                <Chip
+                  key={m}
+                  label={METRIC_LABELS[m]}
+                  selected={m === metric}
+                  onPress={() => setPicked(m)}
+                />
+              ))}
+            </View>
+          )}
         </View>
-      )}
+        {metric && points.length > 0 ? (
+          <ProgressChart
+            points={points}
+            metric={metric}
+            unit={unit}
+            nowMs={nowMs}
+          />
+        ) : (
+          <View>
+            <Text role="small">
+              {points.length > 0
+                ? // Sessions in range, but only warm-ups: nothing counts toward a chart.
+                  `Only warm-up sets in ${RANGE_NAMES[range]}, so there's nothing to chart yet.`
+                : `No sessions in ${RANGE_NAMES[range]}. Pick a longer range to see all ${countLabel(summary.totalSessions, "session")}.`}
+            </Text>
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
 const useStyles = themedStyles(() => ({
-  section: { gap: 12 },
+  // The range changes only the chart, so the controls sit closer to it than to the all-time bests.
+  section: { gap: 24 },
+  summary: { gap: 12 },
+  trend: { gap: 16 },
+  controls: { gap: 12 },
   emptyTitle: { fontWeight: "600" },
   cards: { flexDirection: "row", flexWrap: "wrap", rowGap: 12, columnGap: 16 },
   stat: { flexGrow: 1, flexBasis: "40%" },
