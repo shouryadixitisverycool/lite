@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { View } from "react-native";
+import { BottomSheet } from "./bottom-sheet";
 import { NumberPad } from "./number-pad";
 import { Text, themedStyles } from "./theme";
 
@@ -19,50 +20,28 @@ export function PadSheet({
 }) {
   const styles = useStyles();
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.root}>
-        <Pressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        />
-        <View style={styles.sheet}>
-          <View style={styles.head}>
-            <Text role="heading">{title}</Text>
-            <Text
-              role="readout"
-              accessibilityLabel={readoutLabel}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-            >
-              {readout}
-            </Text>
-          </View>
-          <NumberPad {...pad} />
-        </View>
+    <BottomSheet style={styles.sheet} onClose={onClose}>
+      <View style={styles.head}>
+        <Text role="heading">{title}</Text>
+        <Text
+          role="readout"
+          accessibilityLabel={readoutLabel}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+        >
+          {readout}
+        </Text>
       </View>
-    </Modal>
+      <View style={styles.pad}>
+        <NumberPad {...pad} />
+      </View>
+    </BottomSheet>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  root: { flex: 1, justifyContent: "flex-end" },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: "rgba(0,0,0,0.3)",
-  },
-  sheet: {
-    backgroundColor: c.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingTop: 16,
-    paddingBottom: 20,
-    gap: 16,
-  },
-  head: { paddingHorizontal: 16, gap: 8 },
+const useStyles = themedStyles(() => ({
+  sheet: { gap: 16 },
+  head: { gap: 8 },
+  // The pad brings its own space at the sides and the bottom.
+  pad: { marginHorizontal: -16, marginBottom: -12 },
 }));

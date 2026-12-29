@@ -1,13 +1,6 @@
 import { restState } from "@lite/core";
 import { usePathname } from "expo-router";
-import {
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useReducer,
-  useState,
-} from "react";
+import { type ReactNode, useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import {
   SafeAreaInsetsContext,
@@ -16,6 +9,7 @@ import {
 import { useBannerShown } from "@/data/app-store";
 import { durationLabel } from "@/friends/logic";
 import { useAppearance } from "@/ui/appearance";
+import { WindowBottomInset } from "@/ui/bottom-sheet";
 import { Icon } from "@/ui/icon";
 import { NavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
@@ -38,15 +32,6 @@ import { spokenTime, timeLabel } from "./stopwatch";
 
 /** Routes that hide the bar: the workout itself, and the add-friend sheet, which covers everything. */
 const NO_BAR = new Set(["/workout", "/add-friend"]);
-
-/** The window's bottom inset, which the frame hides from screens while the bar shows. */
-const WindowBottomInset = createContext<number | null>(null);
-
-/** For a modal sheet, which covers the bar and so needs the real bottom inset. */
-export function useWindowBottomInset(): number {
-  const own = useSafeAreaInsets().bottom;
-  return useContext(WindowBottomInset) ?? own;
-}
 
 /**
  * Lays the screens out above the in-progress bar while a workout runs off

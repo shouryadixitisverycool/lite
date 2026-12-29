@@ -6,7 +6,8 @@ import {
   startRest,
 } from "@lite/core";
 import { useEffect, useReducer, useState } from "react";
-import { Modal, Pressable as NativePressable, View } from "react-native";
+import { View } from "react-native";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
@@ -219,36 +220,25 @@ export function RestBar(props: {
           {buttons}
         </View>
       )}
-      <Modal
+      <BottomSheet
         visible={presetsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPresetsOpen(false)}
+        style={styles.sheet}
+        onClose={() => setPresetsOpen(false)}
       >
-        <View style={styles.sheetRoot}>
-          <NativePressable
-            style={styles.backdrop}
-            onPress={() => setPresetsOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          />
-          <View style={styles.sheet}>
-            <Text role="heading">Rest</Text>
-            <View style={styles.sheetRow}>
-              {PRESETS.map((s) => (
-                <View key={s} style={styles.grow}>
-                  <Button
-                    label={`${s / 60}:00`}
-                    accessibilityLabel={presetLabel(s)}
-                    haptic="tick"
-                    onPress={() => pickPreset(s)}
-                  />
-                </View>
-              ))}
+        <Text role="heading">Rest</Text>
+        <View style={styles.sheetRow}>
+          {PRESETS.map((s) => (
+            <View key={s} style={styles.grow}>
+              <Button
+                label={`${s / 60}:00`}
+                accessibilityLabel={presetLabel(s)}
+                haptic="tick"
+                onPress={() => pickPreset(s)}
+              />
             </View>
-          </View>
+          ))}
         </View>
-      </Modal>
+      </BottomSheet>
     </View>
   );
 }
@@ -357,22 +347,6 @@ const useStyles = themedStyles((c) => ({
     fontWeight: "600",
     color: c.onAccent,
   },
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "rgba(0,0,0,0.3)",
-  },
-  sheet: {
-    backgroundColor: c.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    paddingBottom: 32,
-    gap: 16,
-  },
+  sheet: { gap: 16 },
   sheetRow: { flexDirection: "row", gap: 8 },
 }));

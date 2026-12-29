@@ -44,8 +44,6 @@ import {
   type GestureResponderEvent,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
-  Modal,
-  Pressable as NativePressable,
   ScrollView,
   useWindowDimensions,
   View,
@@ -72,6 +70,7 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
 import { useAppearance } from "@/ui/appearance";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -1704,76 +1703,61 @@ function FinishSheet(props: {
   onCancel(): void;
 }) {
   const styles = useStyles();
-  const insets = useSafeAreaInsets();
   const n = props.toDrop;
   const half = props.halfDone;
   return (
-    <Modal
+    <BottomSheet
       visible={props.visible}
-      transparent
-      animationType="slide"
-      onRequestClose={props.onCancel}
-      statusBarTranslucent
+      testID="finish-sheet"
+      closeLabel="Keep going"
+      onClose={props.onCancel}
     >
-      <View style={styles.sheetRoot}>
-        <NativePressable
-          style={styles.scrim}
-          onPress={props.onCancel}
-          accessibilityRole="button"
-          accessibilityLabel="Keep going"
-        />
-        <View
-          testID="finish-sheet"
-          style={[styles.sheet, { paddingBottom: insets.bottom + 8 }]}
-        >
-          <Text role="title">Finish {props.title}?</Text>
-          {n > 0 && (
-            <Text role="small" style={styles.sheetLine}>
-              {n === 1
-                ? "1 planned set wasn't done and will be dropped."
-                : `${n} planned sets weren't done and will be dropped.`}
-            </Text>
-          )}
-          {half > 0 && (
-            <Text role="small" style={styles.sheetLine}>
-              {half === 1
-                ? "1 set has one side done. The other side will be dropped."
-                : `${half} sets have one side done. Their other sides will be dropped.`}
-            </Text>
-          )}
-          {props.askPrivacy ? (
-            <View style={styles.sheetPrivacy}>
-              <Text role="small">Who can see it</Text>
-              <Segmented
-                label="Who can see it"
-                value={props.isPrivate ? "me" : "friends"}
-                onChange={(v) => props.onPrivate(v === "me")}
-                options={[
-                  { value: "friends", label: "Friends" },
-                  { value: "me", label: "Only me", icon: "lock" },
-                ]}
-              />
-            </View>
-          ) : (
-            props.isPrivate && (
-              <View style={styles.sheetPrivate}>
-                <Icon name="lock" size="small" color="muted" />
-                <Text role="small">Only you can see this</Text>
-              </View>
-            )
-          )}
-          <View style={styles.sheetButtons}>
-            <Button
-              label="Finish"
-              kind="primary"
-              haptic="none"
-              onPress={props.onFinish}
-            />
-            <Button label="Keep going" kind="plain" onPress={props.onCancel} />
-          </View>
+      <Text role="title">Finish {props.title}?</Text>
+      {n > 0 && (
+        <Text role="small" style={styles.sheetLine}>
+          {n === 1
+            ? "1 planned set wasn't done and will be dropped."
+            : `${n} planned sets weren't done and will be dropped.`}
+        </Text>
+      )}
+      {half > 0 && (
+        <Text role="small" style={styles.sheetLine}>
+          {half === 1
+            ? "1 set has one side done. The other side will be dropped."
+            : `${half} sets have one side done. Their other sides will be dropped.`}
+        </Text>
+      )}
+      {props.askPrivacy ? (
+        <View style={styles.sheetPrivacy}>
+          <Text role="small">Who can see it</Text>
+          <Segmented
+            label="Who can see it"
+            value={props.isPrivate ? "me" : "friends"}
+            onChange={(v) => props.onPrivate(v === "me")}
+            options={[
+              { value: "friends", label: "Friends" },
+              { value: "me", label: "Only me", icon: "lock" },
+            ]}
+          />
         </View>
+      ) : (
+        props.isPrivate && (
+          <View style={styles.sheetPrivate}>
+            <Icon name="lock" size="small" color="muted" />
+            <Text role="small">Only you can see this</Text>
+          </View>
+        )
+      )}
+      <View style={styles.sheetButtons}>
+        <Button
+          label="Finish"
+          kind="primary"
+          haptic="none"
+          onPress={props.onFinish}
+        />
+        <Button label="Keep going" kind="plain" onPress={props.onCancel} />
       </View>
-    </Modal>
+    </BottomSheet>
   );
 }
 
@@ -3538,22 +3522,6 @@ const useStyles = themedStyles((c, dark) => ({
   checkDone: { backgroundColor: c.accent },
   addSet: { paddingHorizontal: 4, flexDirection: "row", alignItems: "center" },
   addExercise: { padding: 4, alignItems: "flex-start" },
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  scrim: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  sheet: {
-    backgroundColor: c.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 24,
-  },
   sheetLine: { marginTop: 8 },
   sheetPrivacy: { marginTop: 18, gap: 8 },
   sheetPrivate: {

@@ -8,20 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Animated,
-  Modal,
-  Pressable as NativePressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
+import { Animated, ScrollView, TextInput, View } from "react-native";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Icon, type IconName } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { PrMark } from "./pr-mark";
-import { useWindowBottomInset } from "./workout-bar";
 
 export interface SheetAction {
   label: string;
@@ -54,9 +47,9 @@ export function privacyAction(
 }
 
 /**
- * A bottom sheet of choices. A plain RN Modal, so it looks the same on
- * Android, iOS and web, where `Alert` has no buttons. Picking an action
- * closes the sheet first, so the action can open an alert or another sheet.
+ * A bottom sheet of choices, also on web, where `Alert` has no buttons.
+ * Picking an action closes the sheet first, so the action can open an alert or
+ * another sheet.
  */
 export function ActionSheet({
   visible,
@@ -75,93 +68,72 @@ export function ActionSheet({
   children?: ReactNode;
 }) {
   const styles = useStyles();
-  const bottom = useWindowBottomInset();
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <View style={styles.sheetRoot}>
-        <NativePressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        />
-        <View style={[styles.sheet, { paddingBottom: 16 + bottom }]}>
-          <View style={styles.grabber} />
-          <Text role="heading" accessibilityRole="header">
-            {title}
-          </Text>
-          {subtitle ? <Text role="small">{subtitle}</Text> : null}
-          {children}
-          <ScrollView
-            style={styles.actions}
-            bounces={false}
-            // Long lists, like the rest picker, scroll instead of running off a small screen.
-          >
-            {actions.map((a) => (
-              <Pressable
-                haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
-                feedback="dim"
-                key={a.label}
-                disabled={a.disabled}
-                onPress={() => {
-                  onClose();
-                  a.onPress();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={a.accessibilityLabel ?? a.label}
-                accessibilityHint={a.hint}
-                accessibilityState={{
-                  disabled: a.disabled === true,
-                  selected: a.selected === true,
-                }}
-                style={[styles.action, a.disabled && styles.disabled]}
-              >
-                {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
-                <View style={styles.flex}>
-                  <Text
-                    style={[
-                      styles.actionText,
-                      a.danger && styles.danger,
-                      a.selected && styles.selectedText,
-                    ]}
-                  >
-                    {a.label}
-                  </Text>
-                  {a.hint ? (
-                    <Text
-                      style={[
-                        styles.actionHint,
-                        a.selected && styles.selectedText,
-                      ]}
-                    >
-                      {a.hint}
-                    </Text>
-                  ) : null}
-                </View>
-                {a.icon && <Icon name={a.icon} size="small" />}
-                {a.selected && <Icon name="check" />}
-              </Pressable>
-            ))}
-          </ScrollView>
+    <BottomSheet visible={visible} style={styles.sheet} onClose={onClose}>
+      <Text role="heading" accessibilityRole="header">
+        {title}
+      </Text>
+      {subtitle ? <Text role="small">{subtitle}</Text> : null}
+      {children}
+      <ScrollView
+        style={styles.actions}
+        bounces={false}
+        // Long lists, like the rest picker, scroll instead of running off a small screen.
+      >
+        {actions.map((a) => (
           <Pressable
-            haptic="tap"
+            haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
             feedback="dim"
-            onPress={onClose}
+            key={a.label}
+            disabled={a.disabled}
+            onPress={() => {
+              onClose();
+              a.onPress();
+            }}
             accessibilityRole="button"
-            accessibilityLabel="Cancel"
-            style={styles.cancel}
+            accessibilityLabel={a.accessibilityLabel ?? a.label}
+            accessibilityHint={a.hint}
+            accessibilityState={{
+              disabled: a.disabled === true,
+              selected: a.selected === true,
+            }}
+            style={[styles.action, a.disabled && styles.disabled]}
           >
-            <Text style={styles.cancelText}>Cancel</Text>
+            {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
+            <View style={styles.flex}>
+              <Text
+                style={[
+                  styles.actionText,
+                  a.danger && styles.danger,
+                  a.selected && styles.selectedText,
+                ]}
+              >
+                {a.label}
+              </Text>
+              {a.hint ? (
+                <Text
+                  style={[styles.actionHint, a.selected && styles.selectedText]}
+                >
+                  {a.hint}
+                </Text>
+              ) : null}
+            </View>
+            {a.icon && <Icon name={a.icon} size="small" />}
+            {a.selected && <Icon name="check" />}
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+        ))}
+      </ScrollView>
+      <Pressable
+        haptic="tap"
+        feedback="dim"
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        style={styles.cancel}
+      >
+        <Text style={styles.cancelText}>Cancel</Text>
+      </Pressable>
+    </BottomSheet>
   );
 }
 
@@ -476,32 +448,7 @@ export function NotesInput({
 const useStyles = themedStyles((c, dark) => ({
   flex: { flex: 1 },
   disabled: { opacity: 0.4 },
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  sheet: {
-    maxHeight: "88%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    gap: 4,
-    backgroundColor: c.surface,
-  },
-  grabber: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.line,
-    marginBottom: 8,
-  },
+  sheet: { maxHeight: "90%", gap: 4 },
   actions: { flexGrow: 0, flexShrink: 1, marginTop: 8 },
   action: {
     flexDirection: "row",
