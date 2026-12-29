@@ -32,6 +32,8 @@ import {
   Alert,
   type AlertButton,
   AppState,
+  Dimensions,
+  StyleSheet,
 } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
@@ -717,6 +719,53 @@ describe("settings and Hevy import", () => {
       );
       expect(sql("SELECT id FROM sync_errors")).toHaveLength(0);
     });
+
+    it.each([
+      [1, "row"],
+      [2, "column"],
+    ])(
+      "at %sx text, lays a sync error and Dismiss out in a %s",
+      async (fontScale, direction) => {
+        const real = Dimensions.get;
+        const get = jest.spyOn(Dimensions, "get").mockImplementation((of) => ({
+          ...real.call(Dimensions, of),
+          fontScale,
+        }));
+        try {
+          await open("/settings");
+          await screen.findByText("Synced");
+          mockSqliteDb
+            ?.prepare(
+              "INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            )
+            .run(
+              "0193c8a1-0000-7000-8000-0000000000e1",
+              "0193c8a1-0000-7000-8000-0000000000f1",
+              "set",
+              "0193c8a1-0000-7000-8000-0000000000c1",
+              "invalid_field",
+              "reps must be between 0 and 1000",
+              NOW,
+            );
+          await fireEvent.press(
+            screen.getByRole("button", { name: "Sync now" }),
+          );
+          await fireEvent.press(
+            await screen.findByRole("button", {
+              name: "1 change couldn't sync",
+            }),
+          );
+          const item = screen.getByRole("button", {
+            name: /^Dismiss Set/,
+          }).parent;
+          expect(StyleSheet.flatten(item?.props.style).flexDirection).toBe(
+            direction,
+          );
+        } finally {
+          get.mockRestore();
+        }
+      },
+    );
 
     it("invites someone new through the add-friend sheet", async () => {
       const router = await open("/settings");
