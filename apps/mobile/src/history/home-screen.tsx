@@ -290,7 +290,7 @@ const useStyles = themedStyles((c) => ({
   recentHead: { alignItems: "center", marginTop: 14, marginBottom: -6 },
   stats: { marginTop: 14 },
   links: { marginTop: 14 },
-  // Two link rows share the line between them.
+  // Link rows share the line between them.
   joined: { marginTop: -1 },
   firstRun: { gap: 16, alignItems: "flex-start", paddingTop: 4 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
