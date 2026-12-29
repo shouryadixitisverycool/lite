@@ -7046,7 +7046,7 @@ describe("active workout", () => {
       await press("Done");
       expect(await screen.findByText("sets done")).toBeTruthy();
       expect(screen.getByText("2")).toBeTruthy();
-      expect(screen.getByText("1 record is waiting for you.")).toBeTruthy();
+      expect(screen.getByText("1 new record")).toBeTruthy();
       expect(level()).toBe(1);
       await press("Finish");
       const sheet = within(screen.getByTestId("finish-sheet"));
