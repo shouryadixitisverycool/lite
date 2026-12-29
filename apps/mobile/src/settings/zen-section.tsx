@@ -59,7 +59,9 @@ function QuietRows() {
         <>
           <Block>
             <View style={styles.text}>
-              <Text style={styles.title}>Android has to allow it</Text>
+              <Text style={styles.title}>
+                Android has to allow Do Not Disturb
+              </Text>
               <Text style={styles.muted}>
                 Pick Lite in the list. Zen works without it.
               </Text>

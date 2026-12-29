@@ -202,20 +202,21 @@ const NAVS: readonly {
   nav: NavStyle;
   label: string;
   about: string;
-  /** What a screen reader adds to `about`. */
-  more: string;
+  /** What a screen reader says in place of `about`, for someone who can't see the bar. */
+  spoken: string;
 }[] = [
   {
     nav: "material",
     label: "Material",
     about: "Names under the icons",
-    more: "in a bar along the bottom",
+    spoken: "A bar along the bottom, with a name under each icon.",
   },
   {
     nav: "one-ui",
     label: "One UI",
-    about: "Floating icons, with a start button",
-    more: "for a workout",
+    about: "Floating icons and a Start workout button",
+    spoken:
+      "A floating bar of icons, with a separate button that starts a workout.",
   },
 ];
 
@@ -236,7 +237,7 @@ export function NavSection() {
                 feedback="dim"
                 onPress={() => choose({ nav: n.nav })}
                 accessibilityRole="radio"
-                accessibilityLabel={`${n.label}. ${n.about} ${n.more}`}
+                accessibilityLabel={`${n.label}. ${n.spoken}`}
                 accessibilityState={{ checked: selected }}
                 style={styles.nav}
               >

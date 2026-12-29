@@ -6683,13 +6683,19 @@ describe("active workout", () => {
         expect(openQuietSettings).toHaveBeenCalledTimes(1);
 
         await act(async () => expoRouter.push("/settings"));
-        await fireEvent.press(
-          await screen.findByRole("button", { name: "Allow Do Not Disturb" }),
-        );
-        expect(screen.getByText("Android has to allow it")).toBeTruthy();
-        expect(
-          screen.getByText("Pick Lite in the list. Zen works without it."),
-        ).toBeTruthy();
+        const allow = await screen.findByRole("button", {
+          name: "Allow Do Not Disturb",
+        });
+        // The text has the card's width, so Allow is under it and not beside it.
+        const app = "Pick Lite in the list. Zen works without it.";
+        let around = allow.parent;
+        while (around && !within(around).queryByText(app))
+          around = around.parent;
+        expect(around).toBeTruthy();
+        expect(StyleSheet.flatten(around?.props.style)).not.toMatchObject({
+          flexDirection: "row",
+        });
+        await fireEvent.press(allow);
         expect(openQuietSettings).toHaveBeenCalledTimes(2);
         setQuiet.mockClear();
         await fireEvent.press(

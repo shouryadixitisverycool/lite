@@ -726,6 +726,9 @@ describe("settings and Hevy import", () => {
       expect(screen.queryByText(/lite\.example\.test$/)?.props.children).toBe(
         SERVER_URL,
       );
+      // The button says it all.
+      expect(screen.queryByText(/^Invite someone to/)).toBeNull();
+      expect(screen.queryByText(/need an invite/)).toBeNull();
       await fireEvent.press(
         screen.getByRole("button", { name: "Invite someone new" }),
       );

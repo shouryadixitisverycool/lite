@@ -160,11 +160,18 @@ const useStyles = themedStyles((c) => ({
     color: c.text,
     backgroundColor: c.background,
   },
-  title: { flex: 1, fontSize: 16, fontWeight: "500" },
+  title: { fontSize: 16, fontWeight: "500" },
   muted: { fontSize: 13, color: c.muted },
   error: { fontSize: 14, color: c.error },
   saved: { fontSize: 13, color: c.text },
   actions: { flexDirection: "row", gap: 8, alignItems: "center" },
-  unitRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  // With large text the chips go under the title.
+  unitRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
   chips: { flexDirection: "row", gap: 6 },
 }));
