@@ -295,7 +295,6 @@ const useStyles = themedStyles((c) => ({
   checkOn: { backgroundColor: c.primary, borderColor: c.primary },
   checkText: { fontSize: 13, fontWeight: "800", color: c.onPrimary },
   emptyText: {
-    fontSize: 15,
     color: c.muted,
     textAlign: "center",
     paddingTop: 24,

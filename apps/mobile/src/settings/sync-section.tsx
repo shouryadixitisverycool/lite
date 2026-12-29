@@ -202,7 +202,7 @@ function SyncErrors({
 const useStyles = themedStyles((c) => ({
   statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   statusText: { flex: 1, gap: 2 },
-  statusTitle: { fontSize: 17, fontWeight: "600" },
+  statusTitle: { fontSize: 16, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },
   errorHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
   errorBadge: {
@@ -223,7 +223,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     backgroundColor: c.background,
   },
-  errorEntity: { fontSize: 15, fontWeight: "600" },
+  errorEntity: { fontSize: 16, fontWeight: "600" },
   errorMessage: { fontSize: 14 },
   code: { fontSize: 13, color: c.muted },
   clearRow: { flexDirection: "row", justifyContent: "flex-end" },

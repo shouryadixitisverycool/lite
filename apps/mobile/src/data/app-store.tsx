@@ -415,7 +415,7 @@ function SyncBanner({ text }: { text: string }) {
       accessibilityRole="alert"
     >
       <NavigationBar color={c.secondary} layer="sync banner" />
-      <Text style={styles.bannerText}>{text}</Text>
+      <Text>{text}</Text>
     </View>
   );
 }
@@ -426,7 +426,6 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingTop: 12,
   },
-  bannerText: { fontSize: 15 },
 }));
 
 export function useAppStore(): AppStore {

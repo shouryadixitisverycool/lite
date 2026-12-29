@@ -673,7 +673,7 @@ const useStyles = themedStyles((c) => ({
   intro: { gap: 6 },
   h1: { fontSize: 24, fontWeight: "700" },
   h2: { fontSize: 18, fontWeight: "600" },
-  body: { fontSize: 15, lineHeight: 21, color: c.muted },
+  body: { fontSize: 16, lineHeight: 22, color: c.muted },
   error: { fontSize: 14, color: c.error },
   errorTitle: { color: c.error },
   actions: {
@@ -692,7 +692,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   stepNumText: { fontSize: 13, fontWeight: "700" },
-  stepText: { flex: 1, fontSize: 15, lineHeight: 21 },
+  stepText: { flex: 1, fontSize: 16, lineHeight: 22 },
   paste: {
     minHeight: 140,
     maxHeight: 260,
@@ -714,8 +714,8 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.surface,
   },
   helpRow: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
-  helpName: { flexGrow: 1, flexShrink: 1, fontSize: 15, lineHeight: 21 },
-  toggleText: { flex: 1, fontSize: 15, lineHeight: 21 },
+  helpName: { flexGrow: 1, flexShrink: 1, fontSize: 16, lineHeight: 22 },
+  toggleText: { flex: 1, fontSize: 16, lineHeight: 22 },
   doneHero: { alignItems: "center", gap: 8, paddingTop: 8 },
   doneCheck: {
     width: 64,
