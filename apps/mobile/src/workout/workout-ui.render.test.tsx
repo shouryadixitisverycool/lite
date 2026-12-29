@@ -6686,6 +6686,10 @@ describe("active workout", () => {
         await fireEvent.press(
           await screen.findByRole("button", { name: "Allow Do Not Disturb" }),
         );
+        expect(screen.getByText("Android has to allow it")).toBeTruthy();
+        expect(
+          screen.getByText("Pick Lite in the list. Zen works without it."),
+        ).toBeTruthy();
         expect(openQuietSettings).toHaveBeenCalledTimes(2);
         setQuiet.mockClear();
         await fireEvent.press(

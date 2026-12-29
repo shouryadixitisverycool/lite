@@ -128,6 +128,13 @@ describe("the Appearance screen", () => {
 
   it("changes the bottom bar", async () => {
     await open();
+    expect(screen.getByText("Names under the icons")).toBeTruthy();
+    expect(
+      screen.getByText("Floating icons, with a start button"),
+    ).toBeTruthy();
+    // A screen reader also hears where the bar is and what the button starts.
+    radio("Material. Names under the icons in a bar along the bottom");
+    radio("One UI. Floating icons, with a start button for a workout");
     await fireEvent.press(radio(/^One UI\./));
     expect(radio(/^One UI\./)).toBeChecked();
     expect(saved()).toMatchObject({ nav: "one-ui" });

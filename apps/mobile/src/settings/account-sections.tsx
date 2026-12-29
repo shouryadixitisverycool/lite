@@ -27,12 +27,6 @@ export function ServerSection() {
       <Row title="Signed in as" subtitle={`@${user.username}`} />
       <Divider />
       <Block>
-        <Text style={styles.title}>
-          Invite someone to {serverHost(serverUrl)}
-        </Text>
-        <Text style={styles.muted}>
-          They need an invite to make an account.
-        </Text>
         <View style={styles.actions}>
           <Button
             label="Invite someone new"
@@ -87,13 +81,8 @@ export function DevicesSection() {
     notify(`Couldn't revoke ${name}`, r.message);
   };
 
-  const footer =
-    state.kind === "ready" && state.devices.length > 1
-      ? `${plural(state.devices.length, "device")} signed in. Revoke one you no longer use.`
-      : null;
-
   return (
-    <Section title="Devices" footer={footer}>
+    <Section title="Devices">
       {state.kind === "loading" && (
         <View
           accessible
@@ -233,7 +222,6 @@ export function SignOutSection({ pending }: { pending: number }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  title: { fontSize: 16, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },
   actions: {
     flexDirection: "row",

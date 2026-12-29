@@ -10,7 +10,7 @@ import {
 } from "@/settings/account-sections";
 import { Divider, Note, Row, Section } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";
-import { plural, serverHost } from "@/settings/logic";
+import { plural } from "@/settings/logic";
 import { NotificationsSection } from "@/settings/notifications-section";
 import { seedSettingsPreview } from "@/settings/preview";
 import { PrivacySection } from "@/settings/privacy-section";
@@ -68,7 +68,7 @@ export default function SettingsScreen() {
             {name}
           </Text>
           <Text style={styles.heroSub} numberOfLines={1}>
-            @{app.session.user.username} · {serverHost(app.session.serverUrl)}
+            @{app.session.user.username}
           </Text>
         </View>
       </View>

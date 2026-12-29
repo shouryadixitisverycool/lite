@@ -198,17 +198,24 @@ function OrbButton({
   );
 }
 
-const NAVS: readonly { nav: NavStyle; label: string; about: string }[] = [
+const NAVS: readonly {
+  nav: NavStyle;
+  label: string;
+  about: string;
+  /** What a screen reader adds to `about`. */
+  more: string;
+}[] = [
   {
     nav: "material",
     label: "Material",
-    about: "A bar along the bottom, with a name under each icon.",
+    about: "Names under the icons",
+    more: "in a bar along the bottom",
   },
   {
     nav: "one-ui",
     label: "One UI",
-    about:
-      "A floating bar of icons, with a separate button that starts a workout.",
+    about: "Floating icons, with a start button",
+    more: "for a workout",
   },
 ];
 
@@ -229,7 +236,7 @@ export function NavSection() {
                 feedback="dim"
                 onPress={() => choose({ nav: n.nav })}
                 accessibilityRole="radio"
-                accessibilityLabel={`${n.label}. ${n.about}`}
+                accessibilityLabel={`${n.label}. ${n.about} ${n.more}`}
                 accessibilityState={{ checked: selected }}
                 style={styles.nav}
               >

@@ -125,13 +125,7 @@ export function ProfileSection({
       <Divider />
       <Block>
         <View style={styles.unitRow}>
-          <View style={styles.unitText}>
-            <Text style={styles.title}>Weights in</Text>
-            <Text style={styles.muted}>
-              Changes how weights show and how you enter them. Logged sets don't
-              change.
-            </Text>
-          </View>
+          <Text style={styles.title}>Weight unit</Text>
           <View style={styles.chips} accessibilityLabel="Weight unit">
             {(["kg", "lb"] as const).map((u) => (
               <Chip
@@ -144,6 +138,7 @@ export function ProfileSection({
             ))}
           </View>
         </View>
+        <Text style={styles.muted}>Logged sets keep the same weight.</Text>
         {unitError ? (
           <Text style={styles.error} accessibilityRole="alert">
             {unitError}
@@ -165,12 +160,11 @@ const useStyles = themedStyles((c) => ({
     color: c.text,
     backgroundColor: c.background,
   },
-  title: { fontSize: 16, fontWeight: "500" },
+  title: { flex: 1, fontSize: 16, fontWeight: "500" },
   muted: { fontSize: 13, color: c.muted },
   error: { fontSize: 14, color: c.error },
   saved: { fontSize: 13, color: c.text },
   actions: { flexDirection: "row", gap: 8, alignItems: "center" },
   unitRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  unitText: { flex: 1, gap: 2 },
   chips: { flexDirection: "row", gap: 6 },
 }));

@@ -572,6 +572,10 @@ describe("settings and Hevy import", () => {
       ).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
 
+      expect(screen.getByText("Weight unit")).toBeTruthy();
+      expect(
+        screen.getByText("Logged sets keep the same weight."),
+      ).toBeTruthy();
       const pounds = screen.getByRole("button", { name: "Pounds" });
       expect(pounds.props.accessibilityState.selected).toBe(false);
       await fireEvent.press(pounds);
@@ -717,7 +721,11 @@ describe("settings and Hevy import", () => {
     it("invites someone new through the add-friend sheet", async () => {
       const router = await open("/settings");
       expect(await screen.findByText(SERVER_URL)).toBeTruthy();
-      expect(screen.getByText("@alex")).toBeTruthy();
+      // Under your name and in the Server section, and only the section names the server.
+      expect(screen.getAllByText("@alex")).toHaveLength(2);
+      expect(screen.queryByText(/lite\.example\.test$/)?.props.children).toBe(
+        SERVER_URL,
+      );
       await fireEvent.press(
         screen.getByRole("button", { name: "Invite someone new" }),
       );
@@ -751,6 +759,7 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
       expect(screen.getByText("This device")).toBeTruthy();
       expect(screen.getByText("iOS · 3 days ago")).toBeTruthy();
+      expect(screen.queryByText(/devices signed in/)).toBeNull();
       // No revoke button on this device.
       expect(
         screen.queryByRole("button", { name: "Revoke Pixel 8" }),
