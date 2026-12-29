@@ -9,10 +9,10 @@ export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
   data: T | undefined;
   /**
-   * The last read to finish failed. `data` is still what the one before it
-   * brought, which may be for an older `read`.
+   * `data` came from an older `read`, and a newer one failed, so nothing is
+   * coming to replace it. False while the newer one is still running.
    */
-  failed: boolean;
+  outdated: boolean;
   /** The device clock when `data` was read. */
   nowMs: number;
   refresh: () => Promise<void>;
@@ -34,7 +34,8 @@ export function useFocusedRead<T>(
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
   const [refreshing, setRefreshing] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [outdated, setOutdated] = useState(false);
+  const dataFrom = useRef<unknown>(null);
   const failing = useRef(false);
   // A slow read from an older `read` (a range the user already left) must
   // not overwrite a newer one.
@@ -56,14 +57,15 @@ export function useFocusedRead<T>(
         (data) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
-          setFailed(false);
+          dataFrom.current = read;
+          setOutdated(false);
           setState({ data, nowMs });
         },
         (e: unknown) => {
-          if (failing.current || !mounted.current || ticket !== latest.current)
-            return;
+          if (!mounted.current || ticket !== latest.current) return;
+          setOutdated(dataFrom.current !== read);
+          if (failing.current) return;
           failing.current = true;
-          setFailed(true);
           Alert.alert(errorTitle, String(e));
         },
       );
@@ -114,7 +116,7 @@ export function useFocusedRead<T>(
 
   return {
     data: state?.data,
-    failed,
+    outdated,
     nowMs: state?.nowMs ?? 0,
     refresh,
     refreshing,

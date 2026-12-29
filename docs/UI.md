@@ -393,7 +393,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If the read fails, the old numbers go.
+- On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Reactions

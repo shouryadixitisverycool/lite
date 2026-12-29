@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { AccountDevice } from "@/account/client";
+import { thisDevice } from "@/account/this-device";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -41,6 +42,16 @@ export function ServerSection() {
         </View>
       </Block>
     </Section>
+  );
+}
+
+/** The mark on the row of the phone you're holding. */
+function ThisDevice() {
+  const styles = useStyles();
+  return (
+    <View style={styles.thisDevice}>
+      <Text style={styles.thisDeviceText}>This device</Text>
+    </View>
   );
 }
 
@@ -89,12 +100,23 @@ export function DevicesSection() {
           accessibilityLabel="Loading devices…"
           accessibilityState={{ busy: true }}
         >
-          {/* A blank row holds the height of this device's, at any text size. */}
+          {/* This device's own row, unseen, so its text wraps like the one that replaces it. */}
           <View
+            style={styles.unseen}
             importantForAccessibility="no-hide-descendants"
             accessibilityElementsHidden
           >
-            <Row title={"\u00a0"} subtitle={"\u00a0"} />
+            <Row
+              title={thisDevice.name}
+              subtitle={deviceSubtitle(
+                {
+                  platform: thisDevice.platform,
+                  lastSeenAt: new Date().toISOString(),
+                },
+                Date.now(),
+              )}
+              right={<ThisDevice />}
+            />
           </View>
           <View style={styles.loading}>
             <ActivityIndicator color={c.primary} />
@@ -121,9 +143,7 @@ export function DevicesSection() {
                 subtitle={deviceSubtitle(d, Date.now())}
                 right={
                   current ? (
-                    <View style={styles.thisDevice}>
-                      <Text style={styles.thisDeviceText}>This device</Text>
-                    </View>
+                    <ThisDevice />
                   ) : (
                     <Button
                       label="Revoke"
@@ -221,6 +241,7 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
   },
+  unseen: { opacity: 0 },
   loading: {
     position: "absolute",
     top: 0,

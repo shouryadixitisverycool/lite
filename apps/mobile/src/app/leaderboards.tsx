@@ -139,7 +139,7 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
-  const { data, failed, refresh } = useFocusedRead<GroupActivityLeaderboard>(
+  const { data, outdated, refresh } = useFocusedRead<GroupActivityLeaderboard>(
     read,
     { errorTitle: "Couldn't load leaderboard" },
   );
@@ -152,7 +152,7 @@ function ActivityBoard({
   // The last window's board stays until this one's is read, so nothing jumps.
   // If that read fails it goes, or its numbers would pass for this window's.
   const entries =
-    data && (data.days === windowDays || !failed)
+    data && (data.days === windowDays || !outdated)
       ? filterRankedEntries(data.entries, removedIds)
       : null;
   return (
@@ -249,7 +249,7 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, failed, refresh } =
+  const { data, outdated, refresh } =
     useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
     });
@@ -269,7 +269,7 @@ function ExerciseBoard({
   // title comes from the same read, so it names the exercise it's about.
   const shown =
     data &&
-    ((data.exerciseId === exerciseId && data.range === range) || !failed)
+    ((data.exerciseId === exerciseId && data.range === range) || !outdated)
       ? data
       : null;
   const entries = shown ? filterRankedEntries(shown.entries, removedIds) : null;

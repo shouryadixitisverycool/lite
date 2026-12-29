@@ -2630,6 +2630,26 @@ describe("friends and live follow-along", () => {
         expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
       });
 
+      it("keeps the rows after a failed re-read, until the next window is read", async () => {
+        await open("/leaderboards");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        const again = holdBoard();
+        await net.changed(MIRA);
+        await again.fail();
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+
+        const read = holdBoard();
+        await tap("7 days");
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+        // A second failure in a row alerts nobody, and still drops the rows.
+        await read.fail();
+        await waitFor(() =>
+          expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
+        );
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+
       it("titles an exercise's board after the exercise it's about", async () => {
         const title = (name: string) => screen.queryByRole("header", { name });
         await open("/leaderboards");

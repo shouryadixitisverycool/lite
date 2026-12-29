@@ -33,6 +33,7 @@ import {
   type AlertButton,
   AppState,
 } from "react-native";
+import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
 import { Haptic } from "@/ui/haptic";
 
@@ -768,13 +769,14 @@ describe("settings and Hevy import", () => {
       await open("/settings");
       const loading = await screen.findByLabelText("Loading devices…");
       expect(loading.props.accessibilityState).toEqual({ busy: true });
-      // A blank title and subtitle, so it's as tall as the row that replaces it.
-      expect(
-        within(loading).getAllByText("\u00a0", {
-          includeHiddenElements: true,
-          normalizer: (s) => s,
-        }),
-      ).toHaveLength(2);
+      // Jest has no layout, so this checks the texts that give the row its height.
+      const held = [thisDevice.name, "Android · Active now", "This device"];
+      for (const text of held) {
+        expect(
+          within(loading).getByText(text, { includeHiddenElements: true }),
+        ).toBeTruthy();
+        expect(screen.queryByText(text)).toBeNull();
+      }
 
       await release();
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
@@ -1094,6 +1096,10 @@ describe("settings and Hevy import", () => {
           disabled: true,
         });
         expect(row.props.accessibilityState.checked).toBeUndefined();
+        // The switch's track, without a thumb on either side.
+        const track = row.children.at(-1);
+        if (!track || typeof track === "string") throw new Error("no track");
+        expect(track.children).toHaveLength(0);
         await fireEvent.press(screen.getByText(title));
       }
       expect(haptic).not.toHaveBeenCalled();
