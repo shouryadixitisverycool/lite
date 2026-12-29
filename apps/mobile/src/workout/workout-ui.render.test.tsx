@@ -6645,6 +6645,20 @@ describe("active workout", () => {
       expect(screen.queryByRole("button", { name: "Start Zen" })).toBeNull();
     });
 
+    it("flips a switch in its sheet once from a tap on its text", async () => {
+      await open();
+      await press("Zen mode");
+      const every = () => screen.getByRole("switch", { name: "Every workout" });
+      expect(every().props.accessibilityHint).toBe("Open workouts like this.");
+      const haptic = jest.spyOn(Haptic, "toggle");
+      await fireEvent.press(screen.getByText("Open workouts like this."));
+      expect(every()).toBeChecked();
+      expect(haptic.mock.calls).toEqual([[true]]);
+      await fireEvent.press(screen.getByText("Every workout"));
+      expect(every()).not.toBeChecked();
+      expect(haptic.mock.calls).toEqual([[true], [false]]);
+    });
+
     it("asks Android for Do Not Disturb once, after the first Start Zen", async () => {
       const { quietAllowed, openQuietSettings, setQuiet } =
         mockRestNotification;

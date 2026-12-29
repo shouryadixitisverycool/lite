@@ -25,13 +25,7 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
+import { Avatar, Card, SectionTitle, Segmented } from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -269,6 +263,7 @@ function ExerciseBoard({
     setSearching(false);
     setQuery("");
   };
+  const pickedName = exerciseId ? nameOf(exerciseId) : "Pick an exercise";
   const matching =
     data && data.exerciseId === exerciseId && data.range === range
       ? data
@@ -281,20 +276,24 @@ function ExerciseBoard({
     <>
       <Card>
         <Text role="small">Exercise</Text>
-        <View style={styles.pickRow}>
+        <Pressable
+          haptic="tap"
+          feedback="dim"
+          onPress={() => {
+            setSearching((s) => !s);
+            setQuery("");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`${searching ? "Cancel search" : "Change exercise"}, ${pickedName}`}
+          style={styles.pickRow}
+        >
           <Text style={styles.pickName} numberOfLines={2}>
-            {exerciseId ? nameOf(exerciseId) : "Pick an exercise"}
+            {pickedName}
           </Text>
-          <Button
-            kind="plain"
-            label={searching ? "Cancel" : "Change"}
-            accessibilityLabel={searching ? "Cancel search" : "Change exercise"}
-            onPress={() => {
-              setSearching((s) => !s);
-              setQuery("");
-            }}
-          />
-        </View>
+          <Text style={styles.pickAction}>
+            {searching ? "Cancel" : "Change"}
+          </Text>
+        </Pressable>
         {searching ? (
           <>
             <TextField
@@ -437,8 +436,19 @@ function RankRow({
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   caption: { marginTop: -4 },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pickRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   pickName: { flex: 1, fontSize: 18, fontWeight: "600" },
+  pickAction: {
+    paddingHorizontal: 12,
+    fontSize: 16,
+    fontWeight: "600",
+    color: c.primary,
+  },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   result: {
     minHeight: 48,

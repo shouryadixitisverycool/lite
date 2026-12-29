@@ -2438,9 +2438,19 @@ describe("friends and live follow-along", () => {
       expect(screen.getByLabelText(/^Rank 3, Mira, 0 workouts,/)).toBeTruthy();
 
       await fireEvent.press(screen.getByRole("tab", { name: "Exercise" }));
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "Change exercise" }),
+      // The name is part of the button, and "Cancel" closes the search again.
+      const pick = await screen.findByRole("button", {
+        name: /^Change exercise, ./,
+      });
+      const name = String(pick.props.accessibilityLabel).replace(
+        "Change exercise, ",
+        "",
       );
+      await fireEvent.press(within(pick).getByText(name));
+      expect(screen.getByLabelText("Search exercises")).toBeTruthy();
+      await fireEvent.press(screen.getByText("Cancel"));
+      expect(screen.queryByLabelText("Search exercises")).toBeNull();
+      await fireEvent.press(screen.getByText("Change"));
       await fireEvent.changeText(
         screen.getByLabelText("Search exercises"),
         "Barbell Squat",

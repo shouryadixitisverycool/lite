@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { type StyleProp, View, type ViewStyle } from "react-native";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -97,7 +97,68 @@ export function Note({ text }: { text: string }) {
   );
 }
 
-/** An on/off switch in the theme's colours, the same on every platform. */
+/**
+ * A row that is one switch: a tap anywhere on it flips the setting. A screen reader hears the title,
+ * the state, and the subtitle as a hint. `children` replaces the drawn title and subtitle.
+ */
+export function SwitchRow({
+  title,
+  subtitle,
+  value,
+  onValueChange,
+  accessibilityLabel = title,
+  style,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  value: boolean;
+  onValueChange: (value: boolean) => void;
+  accessibilityLabel?: string;
+  /** Replaces the settings row's own layout. */
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      feedback="dim"
+      onPress={() => {
+        Haptic.toggle(!value);
+        onValueChange(!value);
+      }}
+      accessibilityRole="switch"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={subtitle}
+      accessibilityState={{ checked: value }}
+      style={style ?? styles.row}
+    >
+      {children ?? (
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle}>{title}</Text>
+          {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
+        </View>
+      )}
+      <SwitchPicture value={value} />
+    </Pressable>
+  );
+}
+
+/** What a switch looks like. The pressable around it does the work and speaks for it. */
+function SwitchPicture({ value }: { value: boolean }) {
+  const styles = useStyles();
+  return (
+    <View
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={[styles.toggle, value && styles.toggleOn]}
+    >
+      <View style={[styles.thumb, value && styles.thumbOn]} />
+    </View>
+  );
+}
+
+/** A switch on its own, in the theme's colours. For a full row, use `SwitchRow`. */
 export function Toggle({
   value,
   onValueChange,
@@ -107,7 +168,6 @@ export function Toggle({
   onValueChange: (value: boolean) => void;
   accessibilityLabel: string;
 }) {
-  const styles = useStyles();
   return (
     <Pressable
       onPress={() => {
@@ -118,9 +178,8 @@ export function Toggle({
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value }}
-      style={[styles.toggle, value && styles.toggleOn]}
     >
-      <View style={[styles.thumb, value && styles.thumbOn]} />
+      <SwitchPicture value={value} />
     </Pressable>
   );
 }
