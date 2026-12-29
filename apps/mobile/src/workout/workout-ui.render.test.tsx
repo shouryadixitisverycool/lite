@@ -4350,7 +4350,9 @@ describe("active workout", () => {
       write();
       await open();
       await tick(4 * MIN);
-      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /^(Skip rest|Done resting)$/ }),
+      ).toBeNull();
       expect(mockRestNotification.show).not.toHaveBeenCalled();
       // Anything the old rest left on the lock screen goes, with its alarm.
       expect(mockRestNotification.hide).toHaveBeenCalled();
@@ -4534,6 +4536,14 @@ describe("active workout", () => {
       expect(screen.getByLabelText(/^Left, (Ready|Rest over)/)).toBeTruthy();
       expect(rowOf(/^Right, /)).toBeTruthy();
       expect(await themeFaults()).toEqual([]);
+
+      // Once it's over its button says Done, and ends only that side's rest.
+      await wait(90_000);
+      expect(screen.getByLabelText(/^Left, Rest over/)).toBeTruthy();
+      expect(rowOf("Skip rest")).toBeNull();
+      await press("Done resting");
+      expect(screen.queryByLabelText(/^Left, Rest over/)).toBeNull();
+      expect(rowOf(/^Right, /)).toBeTruthy();
     });
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
@@ -5878,7 +5888,7 @@ describe("active workout", () => {
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
     const link = await screen.findByRole("link", {
-      name: "Your server refused to sync. See why",
+      name: "Your server refused to sync. Check Sync in Settings",
     });
     expect(screen.queryByText(/not synced yet/)).toBeNull();
     await fireEvent.press(link);

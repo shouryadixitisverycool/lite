@@ -542,7 +542,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.changeText(again, "nordic");
     expect(await screen.findByText("0 exercises")).toBeTruthy();
     await fireEvent.changeText(again, "");
-    await fireEvent.press(button("Only my custom exercises"));
+    await fireEvent.press(button("Mine, only my custom exercises"));
     expect(await screen.findByText("Archived")).toBeTruthy();
     expect(screen.getByText("0 custom exercises")).toBeTruthy();
 
@@ -567,7 +567,7 @@ describe("exercise picker and custom exercises", () => {
     expect(customRows()).toHaveLength(1);
 
     // Archive it from its details.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Farmer hold"));
     await fireEvent.press(await findButton("Archive"));
     await waitFor(() => expect(customRows()[0]?.archived).toBe(1));
@@ -608,7 +608,7 @@ describe("exercise picker and custom exercises", () => {
     if (!row) throw new Error("not created");
 
     // Open the form on the exercise as it is now.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Zercher carry"));
     await fireEvent.press(await findButton("Edit"));
     const nameField = await screen.findByLabelText("Exercise name");
@@ -736,7 +736,7 @@ describe("exercise picker and custom exercises", () => {
       await fireEvent.press(button("Save"));
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     }
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Farmer hold"));
     await fireEvent.press(await findButton("Archive"));
     await waitFor(() =>
@@ -777,7 +777,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("Bodyweight"));
     await fireEvent.press(button("Primary muscles: Hamstrings"));
     await fireEvent.press(button("Save"));
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     expect(
       await findButton("Nordic curl, custom exercise, Hamstrings, Bodyweight"),
     ).toBeTruthy();
@@ -812,7 +812,7 @@ describe("exercise picker and custom exercises", () => {
     );
 
     // Saved, so the other cards are off.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Machine dip"));
     await fireEvent.press(await findButton("Edit"));
     await screen.findByLabelText("Exercise name");

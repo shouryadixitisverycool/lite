@@ -183,7 +183,7 @@ export default function ExercisePickerScreen() {
           />
           <Chip
             label="Mine"
-            accessibilityLabel="Only my custom exercises"
+            accessibilityLabel="Mine, only my custom exercises"
             selected={filter.mine}
             onPress={() => update({ mine: !filter.mine })}
           />
