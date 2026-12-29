@@ -14,6 +14,7 @@ import {
 import { useAchievements } from "@/achievements/use-achievements";
 import { useAppStore } from "@/data/app-store";
 import { shortDateLabel } from "@/history/logic";
+import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -26,12 +27,20 @@ export default function AchievementScreen() {
     id: string;
     userId?: string;
   }>();
-  const { data, nowMs } = useAchievements(userId);
+  const { data, failure, nowMs } = useAchievements(userId);
   const a = data?.list.find((x) => x.id === id);
   const header = (
     <Stack.Screen options={{ title: a ? nameOf(a) : "Achievement" }} />
   );
-  if (data === undefined) return header;
+  if (data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   if (!data?.synced || !a)
     return (
       <View style={styles.message}>

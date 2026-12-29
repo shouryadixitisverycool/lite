@@ -17,6 +17,7 @@ import {
   serverNow,
 } from "@/recap/logic";
 import { Button } from "@/ui/button";
+import { FailedRead } from "@/ui/message-page";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** What you and your friends did in one month, with names (docs/UI.md, "Recaps"). In the friends' order, not ranked. */
@@ -38,10 +39,17 @@ export default function GroupRecapScreen() {
     }),
     [period],
   );
-  const { data } = useFocusedRead(read, {
+  const { data, failure } = useFocusedRead(read, {
     errorTitle: "Couldn't load this month",
+    failsOnPage: true,
   });
-  if (!data) return <Stack.Screen options={{ title: "" }} />;
+  if (!data)
+    return (
+      <>
+        <Stack.Screen options={{ title: "" }} />
+        {failure && <FailedRead {...failure} />}
+      </>
+    );
 
   const { recap, nowMs } = data;
   const { members } = recap;

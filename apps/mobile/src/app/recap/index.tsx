@@ -24,6 +24,7 @@ import {
   recapTitle,
   serverNow,
 } from "@/recap/logic";
+import { FailedRead } from "@/ui/message-page";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** Your month, or your year when the link has no month (docs/UI.md, "Recaps"). */
@@ -48,10 +49,17 @@ export default function RecapScreen() {
     }),
     [app.ownerId, period],
   );
-  const { data } = useFocusedRead(read, {
+  const { data, failure } = useFocusedRead(read, {
     errorTitle: "Couldn't load your recap",
+    failsOnPage: true,
   });
-  if (!data) return <Stack.Screen options={{ title: "" }} />;
+  if (!data)
+    return (
+      <>
+        <Stack.Screen options={{ title: "" }} />
+        {failure && <FailedRead {...failure} />}
+      </>
+    );
 
   // What's on screen follows the read, so a title never sits over another month's numbers.
   const { recap, nowMs } = data;

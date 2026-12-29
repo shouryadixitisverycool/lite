@@ -33,6 +33,7 @@ import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
 import { useToday } from "@/routines/use-today";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -132,10 +133,11 @@ export default function RoutinesScreen() {
             accessibilityLabel="Loading routines"
           />
         ) : (
-          <View style={styles.errorBox} accessibilityRole="alert">
-            <Text style={styles.errorTitle}>Couldn't load routines</Text>
-            <Button label="Try again" onPress={() => void refresh()} />
-          </View>
+          <FailedRead
+            embedded
+            title="Couldn't load routines"
+            retry={() => void refresh()}
+          />
         )}
       </View>
     );
@@ -479,13 +481,5 @@ const useStyles = themedStyles((c) => ({
   },
   emptyFolderText: { fontSize: 14, fontWeight: "600", color: c.muted },
   loading: { marginTop: 48 },
-  errorBox: {
-    borderRadius: 8,
-    padding: 20,
-    gap: 8,
-    backgroundColor: c.surface,
-    alignItems: "flex-start",
-  },
-  errorTitle: { fontSize: 18, fontWeight: "700" },
   muted: { fontSize: 14, color: c.muted },
 }));

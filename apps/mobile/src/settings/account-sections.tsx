@@ -118,7 +118,7 @@ export function DevicesSection() {
         <Block>
           <Note text={state.message} />
           <View style={styles.actions}>
-            <Button label="Retry" kind="secondary" onPress={reload} />
+            <Button label="Try again" kind="secondary" onPress={reload} />
           </View>
         </Block>
       )}

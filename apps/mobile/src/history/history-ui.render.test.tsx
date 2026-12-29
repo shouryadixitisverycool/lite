@@ -649,6 +649,81 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
+  it("says on the page that a workout didn't load, and tries again from there", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+    // The preset's own mock keeps calls from earlier tests.
+    announce.mockClear();
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push(`/history/${push.id}`));
+    expect(await screen.findByText("Couldn't load workout")).toBeTruthy();
+    // Home, underneath, has alerts of its own.
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.anything(),
+    );
+    expect(announce.mock.calls).toEqual([["Couldn't load workout"]]);
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.objectContaining({ message: expect.stringMatching(/workouts/) }),
+    );
+
+    // Still broken: it says so again.
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Couldn't load workout")).toBeTruthy();
+
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Workout options" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load workout")).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.anything(),
+    );
+  });
+
+  it("keeps a workout on screen when a later read fails, and alerts", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    await screen.findByRole("button", { name: "Workout options" });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await act(() => expoRouter.push("/no/such/screen"));
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.back());
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't load workout",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Workout options" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("keeps the alert for a section that can't load", async () => {
+    seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE sets RENAME TO sets_away");
+    await act(() => expoRouter.push(`/exercises/${BENCH}`));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't load progress",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
   it("says nothing changed when a delete fails, and keeps the workout", async () => {
     const { push } = seedHistory();
     const router = await open(`/history/${push.id}`);

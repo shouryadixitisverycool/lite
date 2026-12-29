@@ -34,7 +34,7 @@ export function NotificationsSection() {
       <Section title="Notifications">
         <Block>
           <Note text={state.message} />
-          <Button label="Retry" kind="secondary" onPress={reload} />
+          <Button label="Try again" kind="secondary" onPress={reload} />
         </Block>
       </Section>
     );

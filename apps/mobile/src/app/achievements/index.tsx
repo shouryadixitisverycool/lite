@@ -10,6 +10,7 @@ import {
   toGo,
 } from "@/achievements/logic";
 import { useAchievements } from "@/achievements/use-achievements";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -18,7 +19,7 @@ export default function AchievementsScreen() {
   const styles = useStyles();
   const router = useRouter();
   const { userId } = useLocalSearchParams<{ userId?: string }>();
-  const { data } = useAchievements(userId);
+  const { data, failure } = useAchievements(userId);
   const header = (
     <Stack.Screen
       options={{
@@ -26,13 +27,25 @@ export default function AchievementsScreen() {
       }}
     />
   );
-  if (data === undefined) return header;
+  if (data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   if (data === null)
     return (
-      <View style={styles.message}>
+      <>
         {header}
-        <Text role="heading">You're no longer friends.</Text>
-      </View>
+        <MessagePage
+          title="You're no longer friends"
+          button="Back to friends"
+          onPress={() => router.dismissTo("/friends")}
+        />
+      </>
     );
   if (!data.synced)
     return (

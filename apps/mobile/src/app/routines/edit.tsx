@@ -81,6 +81,7 @@ import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { MessagePage } from "@/ui/message-page";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -478,26 +479,26 @@ export default function RoutineEditorScreen() {
     );
   if (loaded.status === "missing" || loaded.status === "error")
     return (
-      <View style={styles.missing}>
+      <>
         <Stack.Screen options={{ title }} />
-        <Text style={styles.missingTitle}>
-          {loaded.status === "missing"
-            ? "Routine not found"
-            : "Couldn't load the routine"}
-        </Text>
-        <Text style={styles.muted}>
-          {loaded.status === "missing"
-            ? "It was deleted, maybe on another device."
-            : "Go back and open it again."}
-        </Text>
-        <Button
-          haptic="none"
-          label="Back to routines"
+        <MessagePage
+          failed={loaded.status === "error"}
+          title={
+            loaded.status === "missing"
+              ? "Routine not found"
+              : "Couldn't load the routine"
+          }
+          text={
+            loaded.status === "missing"
+              ? "It was deleted, maybe on another device."
+              : "Go back and open it again."
+          }
+          button="Back to routines"
           onPress={() =>
             router.canGoBack() ? router.back() : router.replace("/routines")
           }
         />
-      </View>
+      </>
     );
 
   if (picking)
@@ -856,5 +857,4 @@ const useStyles = themedStyles((c) => ({
   shrink: { flexShrink: 1 },
   missing: { flex: 1, padding: 24, gap: 12 },
   loading: { marginTop: 48 },
-  missingTitle: { fontSize: 20, fontWeight: "700" },
 }));

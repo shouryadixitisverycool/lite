@@ -64,6 +64,7 @@ import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
@@ -160,7 +161,11 @@ export default function SelfWorkoutScreen() {
     },
     [app.ownerId, id],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
+  const { data, failure, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load workout",
+    { failsOnPage: true },
+  );
   const moment = useMoment(id, !!data);
   const before = useReachedBefore(id, moment.fresh ? null : data);
   const reached = moment.fresh ? moment.reached : before;
@@ -214,11 +219,19 @@ export default function SelfWorkoutScreen() {
     <Stack.Screen
       options={{
         title: "",
-        headerShown: !afterFinish,
+        // A failed read has no Done button, so it needs the back arrow.
+        headerShown: !afterFinish || failure !== null,
         headerRight: data && !afterFinish ? menuButton : noMenu,
       }}
     />
   );
+  if (failure)
+    return (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    );
   if (data === undefined || left.current || training) return header;
   if (data && moment.phase === "waiting") return header;
   if (data && inMoment)
@@ -239,15 +252,17 @@ export default function SelfWorkoutScreen() {
 
   if (data === null) {
     return (
-      <View style={styles.message}>
+      <>
         {header}
-        <Text role="heading">This workout is gone</Text>
-        <Text role="small">It was deleted, maybe on another device.</Text>
-        <UnpostedComments items={unposted} />
-        <View style={styles.messageAction}>
-          <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
-        </View>
-      </View>
+        <MessagePage
+          title="This workout is gone"
+          text="It was deleted, maybe on another device."
+          button="Back"
+          onPress={goBack}
+        >
+          <UnpostedComments items={unposted} />
+        </MessagePage>
+      </>
     );
   }
 
@@ -806,7 +821,6 @@ const useStyles = themedStyles((c) => ({
   private: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { fontWeight: "600" },
   message: { padding: 16, gap: 6 },
-  messageAction: { marginTop: 12, alignItems: "flex-start" },
   hero: {
     flexDirection: "row",
     alignItems: "center",

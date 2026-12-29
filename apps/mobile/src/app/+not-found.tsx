@@ -1,30 +1,18 @@
 import { Stack, useRouter } from "expo-router";
-import { View } from "react-native";
-import { Button } from "@/ui/button";
-import { Text, themedStyles } from "@/ui/theme";
+import { MessagePage } from "@/ui/message-page";
 
 /** A link to a screen that doesn't exist, like a mistyped lite:// link. */
 export default function NotFoundScreen() {
-  const styles = useStyles();
   const router = useRouter();
   return (
-    <View style={styles.screen}>
+    <>
       <Stack.Screen options={{ title: "" }} />
-      <Text role="heading">This link doesn't work</Text>
-      <Text role="small">It may be incomplete or mistyped.</Text>
-      <View style={styles.action}>
-        <Button
-          haptic="none"
-          label="Go to Home"
-          kind="primary"
-          onPress={() => router.dismissTo("/")}
-        />
-      </View>
-    </View>
+      <MessagePage
+        title="This link doesn't work"
+        text="It may be incomplete or mistyped."
+        button="Go to Home"
+        onPress={() => router.dismissTo("/")}
+      />
+    </>
   );
 }
-
-const useStyles = themedStyles((c) => ({
-  screen: { flex: 1, padding: 16, gap: 6, backgroundColor: c.background },
-  action: { marginTop: 12, alignItems: "flex-start" },
-}));

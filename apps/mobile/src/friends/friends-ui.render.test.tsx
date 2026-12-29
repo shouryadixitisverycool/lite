@@ -1002,7 +1002,7 @@ describe("friends and live follow-along", () => {
         ?.onPress?.(),
     );
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect(screen.queryByText("You're no longer friends.")).toBeNull();
+    expect(screen.queryByText("You're no longer friends")).toBeNull();
     net.server.holdPull = null;
     await act(async () => release());
     await waitFor(() =>
@@ -1282,7 +1282,7 @@ describe("friends and live follow-along", () => {
     await fireEvent.press(postButton());
     await net.changed(JUN);
     expect(
-      await screen.findByText("This workout is no longer available."),
+      await screen.findByText("This workout is no longer available"),
     ).toBeTruthy();
     expect(screen.getByText("Not posted")).toBeTruthy();
     expect(screen.getByText(text)).toBeTruthy();
@@ -1301,12 +1301,92 @@ describe("friends and live follow-along", () => {
     );
   });
 
+  describe("a page whose first read fails", () => {
+    const fail = () =>
+      mockSqliteDb?.exec("ALTER TABLE workouts RENAME TO workouts_away");
+    const recover = () =>
+      mockSqliteDb?.exec("ALTER TABLE workouts_away RENAME TO workouts");
+
+    it.each([
+      [`/friend/${JUN}`, "Couldn't load profile"],
+      [`/compare/${JUN}`, "Couldn't compare"],
+      [`/friend-workout/${JUN_WORKOUT}`, "Couldn't load workout"],
+      ["/leaderboards", "Couldn't load leaderboard"],
+      ["/achievements", "Couldn't load achievements"],
+      ["/achievements/workouts", "Couldn't load achievements"],
+      ["/recap", "Couldn't load your recap"],
+      ["/recap/group", "Couldn't load this month"],
+    ] as const)("%s says so and tries again", async (url, title) => {
+      await open("/");
+      await screen.findByRole("button", { name: "Start empty workout" });
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      fail();
+      await act(async () => appRouter.push(url));
+      expect(await screen.findByText(title)).toBeTruthy();
+      expect(warn).toHaveBeenCalledWith(title, expect.anything());
+      // Home, underneath, has alerts of its own.
+      expect(alertSpy).not.toHaveBeenCalledWith(title, expect.anything());
+      recover();
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(alertSpy).not.toHaveBeenCalledWith(title, expect.anything());
+    });
+
+    it("isn't there while the read is slow, and stays put while later ones fail", async () => {
+      let reject = (_: Error) => {};
+      mockBoardGate = new Promise<void>((_, r) => {
+        reject = r;
+      });
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      const announce = jest.spyOn(
+        AccessibilityInfo,
+        "announceForAccessibility",
+      );
+      // The preset's own mock keeps calls from earlier tests.
+      announce.mockClear();
+      await open("/leaderboards");
+      await screen.findByRole("tab", { name: "7 days" });
+      expect(screen.queryByText("Couldn't load leaderboard")).toBeNull();
+      await act(async () => reject(new Error("disk")));
+      expect(await screen.findByText("Couldn't load leaderboard")).toBeTruthy();
+      // A sync reads again on its own, and that fails too.
+      await net.changed(MIRA);
+      expect(screen.getByText("Couldn't load leaderboard")).toBeTruthy();
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+      mockBoardGate = null;
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+    });
+
+    it("keeps a friend's workout on screen when a later read fails", async () => {
+      await open(`/friend-workout/${JUN_WORKOUT}`);
+      await screen.findByRole("button", { name: "Save as routine" });
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      await act(async () => appRouter.push("/no/such/screen"));
+      fail();
+      await act(async () => appRouter.back());
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't load workout",
+          "Leave this screen and come back to try again.",
+        ),
+      );
+      expect(
+        screen.getByRole("button", { name: "Save as routine" }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    });
+  });
+
   it("shows a missing workout without crashing", async () => {
     const router = await open(
       "/friend-workout/0193c8a1-0000-7000-8000-0000000000ff",
     );
     expect(
-      await screen.findByText("This workout is no longer available."),
+      await screen.findByText("This workout is no longer available"),
     ).toBeTruthy();
     // Home sits under a screen opened from a link, so Back lands there.
     await fireEvent.press(screen.getByRole("button", { name: "Back" }));
@@ -1328,7 +1408,7 @@ describe("friends and live follow-along", () => {
       expect(screen.queryByText("Loading workout…")).toBeNull(),
     );
     expect(
-      screen.queryByText("This workout is no longer available."),
+      screen.queryByText("This workout is no longer available"),
     ).toBeNull();
     expect(
       screen.getByRole("button", { name: "Save as routine" }),
@@ -2589,12 +2669,12 @@ describe("friends and live follow-along", () => {
 
       // Navigating directly to Jun's compare, profile or workout treats them as no longer friends.
       await act(async () => appRouter.push(`/compare/${JUN}`));
-      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      expect(await screen.findByText("You're no longer friends")).toBeTruthy();
       await act(async () => appRouter.push(`/friend/${JUN}`));
-      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      expect(await screen.findByText("You're no longer friends")).toBeTruthy();
       await act(async () => appRouter.push(`/friend-workout/${JUN_WORKOUT}`));
       expect(
-        await screen.findByText("This workout is no longer available."),
+        await screen.findByText("This workout is no longer available"),
       ).toBeTruthy();
     });
 
@@ -3135,7 +3215,7 @@ describe("friends and live follow-along", () => {
         net.server.customExercises = [];
         await syncNow();
         expect(
-          await screen.findByText("You're no longer friends."),
+          await screen.findByText("You're no longer friends"),
         ).toBeTruthy();
         expect(screen.queryByText("Reached")).toBeNull();
       });
@@ -3162,7 +3242,7 @@ describe("friends and live follow-along", () => {
       it("shows nothing for someone who isn't a friend", async () => {
         await open("/achievements?userId=0193c8a1-0000-7000-8000-0000000000ff");
         expect(
-          await screen.findByText("You're no longer friends."),
+          await screen.findByText("You're no longer friends"),
         ).toBeTruthy();
       });
 
