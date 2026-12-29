@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { useOpenWorkout } from "@/workout/active-workout";
 import { startOnce } from "@/workout/start-once";
@@ -122,7 +123,7 @@ export function useRoutineActions(
         void onChanged();
         return;
       }
-      Alert.alert(title, String(e));
+      notifyFailure(title, e, NOTHING_CHANGED);
     },
     [mounted, onChanged],
   );

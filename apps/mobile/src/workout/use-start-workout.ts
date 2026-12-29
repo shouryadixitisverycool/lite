@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useCallback } from "react";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { notify } from "@/settings/confirm";
+import { notifyFailure } from "@/settings/failure";
 import { useActiveWorkout } from "./active-workout";
 import { startOnce } from "./start-once";
 
@@ -26,7 +26,7 @@ export function useStartWorkout(): () => Promise<void> {
           await refresh();
           router.push("/workout");
         } catch (e) {
-          notify("Couldn't start workout", String(e));
+          notifyFailure("Couldn't start workout", e);
         }
       }),
     [app, router, refresh],

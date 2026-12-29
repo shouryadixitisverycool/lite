@@ -13,6 +13,7 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
 }
 
 /** Tells the user something happened, with one OK button. */
-export function notify(title: string, message: string): void {
-  if (typeof window !== "undefined") window.alert(`${title}\n\n${message}`);
+export function notify(title: string, message?: string): void {
+  if (typeof window !== "undefined")
+    window.alert(message ? `${title}\n\n${message}` : title);
 }

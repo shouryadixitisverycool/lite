@@ -28,6 +28,6 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
 }
 
 /** Tells the user something happened, with one OK button. */
-export function notify(title: string, message: string): void {
+export function notify(title: string, message?: string): void {
   Alert.alert(title, message);
 }

@@ -3,7 +3,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { notify } from "@/settings/confirm";
+import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 
 export interface SelfRead<T> {
@@ -53,7 +53,7 @@ export function useSelfRead<T>(
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          notify(errorTitle, String(e));
+          notifyFailure(errorTitle, e, COME_BACK);
         },
       );
   }, [app, read, errorTitle]);

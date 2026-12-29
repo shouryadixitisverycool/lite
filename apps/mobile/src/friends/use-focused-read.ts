@@ -1,8 +1,9 @@
 import type { SqlDatabase } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, AppState } from "react-native";
+import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 
 export interface FocusedRead<T> {
@@ -66,7 +67,7 @@ export function useFocusedRead<T>(
           setOutdated(dataFrom.current !== read);
           if (failing.current) return;
           failing.current = true;
-          Alert.alert(errorTitle, String(e));
+          notifyFailure(errorTitle, e, COME_BACK);
         },
       );
   }, [app, read, errorTitle]);

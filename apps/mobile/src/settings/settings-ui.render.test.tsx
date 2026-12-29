@@ -545,6 +545,27 @@ describe("settings and Hevy import", () => {
     await act(async () => choice.onPress?.());
   }
 
+  it("says what to try when the database can't be opened, without the raw error", async () => {
+    mockSqliteDb?.close();
+    mockSqliteDb = null;
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await open("/settings");
+    expect(
+      await screen.findByRole("header", {
+        name: "lite couldn't open your workouts",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText(/^Close lite and open it again\./)).toBeTruthy();
+    expect(
+      screen.getByText(/deletes any workouts that haven't synced/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/not initialized/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't open the database",
+      expect.objectContaining({ message: "test database not initialized" }),
+    );
+  });
+
   describe("settings", () => {
     it("saves the display name and switches kg and lb", async () => {
       await open("/settings");
@@ -1360,6 +1381,32 @@ describe("settings and Hevy import", () => {
       expect(
         await screen.findByRole("button", { name: "Choose CSV file" }),
       ).toBeTruthy();
+    });
+
+    it("says what is saved when the import stops, without the raw error", async () => {
+      await open("/settings/import-hevy");
+      mockPicked = { canceled: false, name: "workouts.csv", text: HEVY_CSV };
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Choose CSV file" }),
+      );
+      const go = await screen.findByRole("button", { name: /^Will import/ });
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      mockSqliteDb?.exec(
+        "CREATE TRIGGER full BEFORE INSERT ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await fireEvent.press(go);
+      expect(
+        await screen.findByText(
+          "Any workouts imported so far are saved. Try again to add the rest.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/disk full/)).toBeNull();
+      expect(warn).toHaveBeenCalledWith(
+        "The Hevy import stopped",
+        expect.objectContaining({
+          message: expect.stringContaining("disk full"),
+        }),
+      );
     });
 
     it("explains a file that isn't a Hevy export", async () => {

@@ -10,7 +10,7 @@ import { useAppStore } from "@/data/app-store";
 import { countLabel } from "@/friends/stats";
 import { WorkoutSummaryRow } from "@/history/components";
 import { groupByMonth } from "@/history/logic";
-import { notify } from "@/settings/confirm";
+import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -67,7 +67,7 @@ export default function HistoryScreen() {
   const fail = useCallback((e: unknown) => {
     if (!mounted.current || failing.current) return;
     failing.current = true;
-    notify("Couldn't load history", String(e));
+    notifyFailure("Couldn't load history", e, COME_BACK);
   }, []);
 
   // Re-reads from the top, keeping as many rows as are already loaded.

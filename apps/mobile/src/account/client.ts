@@ -260,7 +260,8 @@ const SESSION_EXPIRED = "Your session expired. Sign in again.";
 const DEVICE_NOT_FOUND = "That device wasn't found.";
 const SERVER_UNAVAILABLE =
   "The server is temporarily unavailable. Try again shortly.";
-const SERVER_ERROR = "Something went wrong on the server. Try again.";
+const SERVER_ERROR =
+  "The server had a problem. Try again, or tell whoever runs it.";
 const unreachable = (host: string) =>
   `Couldn't reach ${host}. Check the server URL and your connection.`;
 const notLite = (host: string) => `${host} isn't a lite server. Check the URL.`;
@@ -342,7 +343,7 @@ function errorMessage(res: Reply): string {
       return `Too many attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
     }
   }
-  return "Something went wrong on the server. Try again.";
+  return SERVER_ERROR;
 }
 
 interface Reply {

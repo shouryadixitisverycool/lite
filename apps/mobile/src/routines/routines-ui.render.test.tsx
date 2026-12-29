@@ -1797,10 +1797,15 @@ describe("routines, folders and the tab bar", () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
     await findButton("Start empty workout");
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockFailRoutineReads = true;
     await fireEvent.press(tab("Routines"));
     expect(await screen.findByText("Couldn't load routines")).toBeTruthy();
-    expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
+    expect(screen.queryByText(/disk I\/O error/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load routines",
+      expect.objectContaining({ message: "disk I/O error" }),
+    );
     // The inline error says it; no alert on top.
     expect(alertSpy).not.toHaveBeenCalled();
     mockFailRoutineReads = false;
@@ -1812,6 +1817,12 @@ describe("routines, folders and the tab bar", () => {
       expoRouter.push({ pathname: "/routines/edit", params: { id: PUSH } }),
     );
     expect(await screen.findByText("Couldn't load the routine")).toBeTruthy();
+    expect(screen.getByText("Go back and open it again.")).toBeTruthy();
+    expect(screen.queryByText(/disk I\/O error/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load the routine",
+      expect.objectContaining({ message: "disk I/O error" }),
+    );
     mockFailRoutineReads = false;
     await fireEvent.press(button("Back to routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));

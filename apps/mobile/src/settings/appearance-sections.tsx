@@ -16,13 +16,13 @@ import {
   themesFor,
 } from "@/ui/themes";
 import { Divider, Section } from "./components";
-import { notify } from "./confirm";
+import { notifyFailure, UNSAVED_SETTING } from "./failure";
 
 function choose(change: Partial<AppearanceChoice>) {
   try {
     changeAppearance(change);
   } catch (e) {
-    notify("Couldn't save the appearance", String(e));
+    notifyFailure("Couldn't save the appearance", e, UNSAVED_SETTING);
   }
 }
 

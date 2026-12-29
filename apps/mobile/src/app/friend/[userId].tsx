@@ -12,7 +12,7 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, RefreshControl, ScrollView, View } from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
@@ -56,6 +56,7 @@ import {
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { compactVolume } from "@/history/logic";
+import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -182,7 +183,7 @@ export default function FriendProfileScreen() {
             cursorKeyRef.current !== startKey
           )
             return;
-          Alert.alert("Couldn't load workouts", String(e));
+          notifyFailure("Couldn't load workouts", e);
         },
       )
       .finally(() => {

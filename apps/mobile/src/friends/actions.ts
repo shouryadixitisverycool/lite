@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Alert } from "react-native";
 import { type AppStore, useAppStore } from "@/data/app-store";
+import { notifyFailure } from "@/settings/failure";
 import type { SyncLoop } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import { acceptFriendInvite, getFriendInvite, unfriendUser } from "./client";
@@ -45,7 +46,7 @@ export function useToggleReaction(onChanged: () => unknown) {
             app.sync.trigger("local_write");
             return onChanged();
           },
-          (e: unknown) => Alert.alert("Couldn't save reaction", String(e)),
+          (e: unknown) => notifyFailure("Couldn't save reaction", e),
         )
         .finally(() => saving.current.delete(key));
     },

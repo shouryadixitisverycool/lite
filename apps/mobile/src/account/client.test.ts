@@ -344,7 +344,7 @@ describe("signUp", () => {
     [
       "a server error",
       { status: 500, body: { error: "internal" } },
-      "Something went wrong on the server. Try again.",
+      "The server had a problem. Try again, or tell whoever runs it.",
     ],
   ])("maps %s", async (_name, reply, message) => {
     expect(await register(reply).result).toEqual({ ok: false, message });
@@ -460,7 +460,8 @@ describe("listDevices", () => {
       {
         ok: false,
         kind: "server_error",
-        message: "Something went wrong on the server. Try again.",
+        message:
+          "The server had a problem. Try again, or tell whoever runs it.",
       },
     );
 
@@ -475,7 +476,7 @@ describe("listDevices", () => {
     ).toEqual({
       ok: false,
       kind: "server_error",
-      message: "Something went wrong on the server. Try again.",
+      message: "The server had a problem. Try again, or tell whoever runs it.",
     });
 
     const route404 = fakeServer({
@@ -484,7 +485,7 @@ describe("listDevices", () => {
     expect(await listDevices({ ...AUTH_BASE, fetch: route404.fetch })).toEqual({
       ok: false,
       kind: "server_error",
-      message: "Something went wrong on the server. Try again.",
+      message: "The server had a problem. Try again, or tell whoever runs it.",
     });
 
     const unavailable = fakeServer({

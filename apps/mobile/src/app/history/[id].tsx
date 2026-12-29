@@ -53,7 +53,8 @@ import {
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
-import { confirmAction, notify } from "@/settings/confirm";
+import { confirmAction } from "@/settings/confirm";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { heatForExercise } from "@/stage/heat";
 import { me } from "@/stage/people";
@@ -260,7 +261,7 @@ export default function SelfWorkoutScreen() {
       .then(
         () => true,
         (e: unknown) => {
-          notify("Couldn't save", String(e));
+          notifyFailure("Couldn't save", e, NOTHING_CHANGED);
           return false;
         },
       );
@@ -294,7 +295,7 @@ export default function SelfWorkoutScreen() {
         // Still here, so later edits save as usual.
         drafts.keep();
         setDeleting(false);
-        notify("Couldn't delete workout", String(e));
+        notifyFailure("Couldn't delete workout", e, NOTHING_CHANGED);
       },
     );
   };

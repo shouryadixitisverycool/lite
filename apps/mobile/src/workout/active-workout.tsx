@@ -21,7 +21,7 @@ import {
 } from "react";
 import { AppState } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { notify } from "@/settings/confirm";
+import { COME_BACK, notifyFailure, UNSAVED_SETTING } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Haptic } from "@/ui/haptic";
 import {
@@ -142,7 +142,7 @@ const Context = createContext<ActiveWorkoutState | null>(null);
 
 /** Says a read failed. Otherwise a failed re-read after a save would show as "Couldn't save". */
 export const notifyLoadError = (e: unknown) =>
-  notify("Couldn't load your workout", String(e));
+  notifyFailure("Couldn't load your workout", e, COME_BACK);
 
 export function useActiveWorkout(): ActiveWorkoutState {
   const state = useContext(Context);
@@ -311,7 +311,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const setRestDirection = useCallback((d: RestDirection) => {
     setSavedDirection(d);
     saveRestDirection(d).catch((e: unknown) =>
-      notify("Couldn't save the rest timer setting", String(e)),
+      notifyFailure("Couldn't save the rest timer setting", e, UNSAVED_SETTING),
     );
   }, []);
 
@@ -329,7 +329,11 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setSavedSettings(next);
       if (!next.on) clearRests();
       saveRestSettings(next).catch((e: unknown) =>
-        notify("Couldn't save the rest timer setting", String(e)),
+        notifyFailure(
+          "Couldn't save the rest timer setting",
+          e,
+          UNSAVED_SETTING,
+        ),
       );
     },
     [clearRests],

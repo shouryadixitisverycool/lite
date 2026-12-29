@@ -15,7 +15,7 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useRef, useState } from "react";
-import { Alert, FlatList, View } from "react-native";
+import { FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -28,6 +28,7 @@ import {
   whenLabel,
 } from "@/friends/logic";
 import { useSelfRead } from "@/history/use-self-read";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -126,7 +127,7 @@ export default function OldHelpScreen() {
       Haptic.confirm();
       await refresh();
     } catch (e) {
-      Alert.alert("Couldn't save", String(e));
+      notifyFailure("Couldn't save", e, NOTHING_CHANGED);
     } finally {
       inFlight.current = false;
       setBusy(false);

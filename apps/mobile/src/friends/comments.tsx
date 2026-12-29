@@ -18,7 +18,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
-import { notify } from "@/settings/confirm";
+import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -90,7 +90,7 @@ export function Comments({
   const remove = (id: Uuid) =>
     void writeLocal(app, (tx) => deleteComment(tx, app.writer, id)).then(
       onChanged,
-      (e: unknown) => notify("Couldn't delete comment", String(e)),
+      (e: unknown) => notifyFailure("Couldn't delete comment", e),
     );
   return (
     <View>
@@ -249,7 +249,7 @@ export function CommentBar({
           setText((now) => (now === text ? "" : now));
           return onChanged();
         },
-        (e: unknown) => notify("Couldn't post comment", String(e)),
+        (e: unknown) => notifyFailure("Couldn't post comment", e),
       )
       .finally(() => {
         sending.current = false;

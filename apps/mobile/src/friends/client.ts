@@ -363,7 +363,7 @@ function mapError(res: Reply): {
   return {
     ok: false,
     kind: "server_error",
-    message: "Something went wrong on the server. Try again.",
+    message: "The server had a problem. Try again, or tell whoever runs it.",
   };
 }
 

@@ -5666,7 +5666,7 @@ describe("active workout", () => {
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
         "Couldn't save the rest timer setting",
-        "Error: disk full",
+        "It may switch back when you restart lite.",
       ),
     );
     expect(
@@ -6297,7 +6297,10 @@ describe("active workout", () => {
       }),
     );
     await waitFor(() =>
-      expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't save",
+        "Nothing changed. Try again.",
+      ),
     );
     expect(router.getPathname()).toBe("/workout");
     db().exec("DROP TRIGGER full");
@@ -6312,8 +6315,11 @@ describe("active workout", () => {
       .mockRejectedValueOnce(new Error("disk I/O error"));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-    expect(alertSpy.mock.calls.map((c) => c[0])).toEqual([
-      "Couldn't load your workout",
+    expect(alertSpy.mock.calls).toEqual([
+      [
+        "Couldn't load your workout",
+        "Leave this screen and come back to try again.",
+      ],
     ]);
   });
 
