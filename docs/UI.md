@@ -49,7 +49,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 
 ## Text sizes
 
-Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
+Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers and headings, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
 
 ## Navigation bar
 
