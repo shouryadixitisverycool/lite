@@ -52,15 +52,27 @@ export default function AchievementScreen() {
         />
       </>
     );
-  if (!data.synced || !a)
+  if (data.synced && !a)
+    return (
+      <>
+        {header}
+        <MessagePage
+          title="Nothing to show here"
+          button="Back to achievements"
+          onPress={() =>
+            router.dismissTo({
+              pathname: "/achievements",
+              params: userId ? { userId } : {},
+            })
+          }
+        />
+      </>
+    );
+  if (!a || !data.synced)
     return (
       <View style={styles.message}>
         {header}
-        <Text role="heading">
-          {data.synced === false
-            ? "Your history is still syncing"
-            : "Nothing to show here"}
-        </Text>
+        <Text role="heading">Your history is still syncing</Text>
       </View>
     );
   const { next } = a;

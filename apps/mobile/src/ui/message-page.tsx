@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from "react";
-import { AccessibilityInfo, View } from "react-native";
+import { AccessibilityInfo, Platform, View } from "react-native";
 import { Button } from "./button";
 import { Text, themedStyles } from "./theme";
 
@@ -34,7 +34,11 @@ export function MessagePage({
     if (failed) AccessibilityInfo.announceForAccessibility(title);
   }, [failed, title]);
   return (
-    <View style={[styles.message, !embedded && styles.page]}>
+    <View
+      style={[styles.message, !embedded && styles.page]}
+      // The announcement does nothing on web, and both would speak twice on a phone.
+      accessibilityRole={failed && Platform.OS === "web" ? "alert" : undefined}
+    >
       <Text role="heading" accessibilityRole="header">
         {title}
       </Text>
