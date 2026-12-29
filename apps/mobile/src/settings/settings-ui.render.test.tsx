@@ -704,6 +704,9 @@ describe("settings and Hevy import", () => {
 
       await fireEvent.press(screen.getByRole("button", { name: "Clear all" }));
       await answerAlert("Clear all these messages?", "Clear all");
+      expect(alertSpy.mock.lastCall?.[1]).toMatch(
+        /^This only hides the messages\./,
+      );
       await waitFor(() =>
         expect(screen.queryByText(/couldn't sync/)).toBeNull(),
       );

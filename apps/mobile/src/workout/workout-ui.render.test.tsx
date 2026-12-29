@@ -5883,7 +5883,7 @@ describe("active workout", () => {
     );
   });
 
-  it("says when the server rejected a change and opens the refused list", async () => {
+  it("says when the server refuses to sync and opens Settings", async () => {
     await open();
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));

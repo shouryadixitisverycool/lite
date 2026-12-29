@@ -223,7 +223,7 @@ export default function ExerciseDetailsScreen() {
         {oldHelp.data?.any && !oldHelp.data.closed && (
           <View style={styles.offer}>
             <Text style={styles.offerText}>
-              Some sets say added weight. Was it help from a band or machine?
+              Some sets say added weight. Is that help from a band or machine?
             </Text>
             <Button
               haptic="none"

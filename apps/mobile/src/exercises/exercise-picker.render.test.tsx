@@ -1022,6 +1022,12 @@ describe("exercise picker and custom exercises", () => {
     it("offers a check when only a routine has added weight", async () => {
       net.state.routines = [routine(1, "Pull", [20])];
       await openExercise();
+      // The question fits sets you haven't done yet.
+      expect(
+        await screen.findByText(
+          "Some sets say added weight. Is that help from a band or machine?",
+        ),
+      ).toBeTruthy();
       await fireEvent.press(await findButton("Don't ask again"));
       await fireEvent.press(await findButton("Check sets for help"));
       await fireEvent.press(
