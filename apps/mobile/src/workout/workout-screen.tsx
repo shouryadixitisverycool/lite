@@ -1297,12 +1297,12 @@ export function WorkoutScreen({
               }
               hitSlop={4}
               accessibilityRole="link"
-              accessibilityLabel="Sync stopped: the server rejected a change"
-              accessibilityHint="Opens Settings with the changes the server refused"
+              accessibilityLabel="Your server refused to sync. See why"
+              accessibilityHint="Opens Settings with the reason"
               style={styles.syncLink}
             >
               <Text role="small" style={styles.syncTrouble}>
-                Sync stopped: the server rejected a change
+                Your server refused to sync. See why
               </Text>
               <Icon name="chevron_right" size="small" color="error" />
             </Pressable>

@@ -137,9 +137,9 @@ export default function ExercisePickerScreen() {
           headerRight: () => (
             <Button
               haptic="none"
-              label="Custom"
+              label="New"
               kind="plain"
-              accessibilityLabel="New custom exercise"
+              accessibilityLabel="New exercise"
               onPress={createNew}
             />
           ),

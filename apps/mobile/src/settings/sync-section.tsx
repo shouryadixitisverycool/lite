@@ -80,6 +80,9 @@ export function SyncSection({
   );
 }
 
+/** The server's message, or its code if the message is blank. */
+const reason = (e: SyncErrorItem) => e.message.trim() || e.code;
+
 function SyncErrors({
   diag,
   refresh,
@@ -118,9 +121,9 @@ function SyncErrors({
     if (busy || confirming.current) return;
     confirming.current = true;
     const ok = await confirmAction({
-      title: "Clear all sync errors?",
+      title: "Clear all these messages?",
       message:
-        "This hides the messages. The changes stay on this phone as they are, and won't be sent again.",
+        "You won't see them again. The changes stay on this phone as they are, and won't be sent again.",
       confirm: "Clear all",
       destructive: true,
     });
@@ -166,15 +169,14 @@ function SyncErrors({
                     {agoLabel(e.createdAt, Date.now())}
                   </Text>
                 </Text>
-                <Text style={styles.errorMessage}>{e.message}</Text>
-                <Text style={styles.code}>{e.code}</Text>
+                <Text style={styles.errorMessage}>{reason(e)}</Text>
               </View>
               <Button
                 label="Dismiss"
                 kind="plain"
                 busy={busy === e.id}
                 disabled={busy !== null && busy !== e.id}
-                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
+                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${reason(e)}`}
                 onPress={() => dismiss(e)}
               />
             </View>
@@ -225,6 +227,5 @@ const useStyles = themedStyles((c) => ({
   },
   errorEntity: { fontSize: 15, fontWeight: "600" },
   errorMessage: { fontSize: 14 },
-  code: { fontSize: 13, color: c.muted },
   clearRow: { flexDirection: "row", justifyContent: "flex-end" },
 }));

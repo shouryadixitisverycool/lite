@@ -147,8 +147,8 @@ export function RoutineExercisePicker({
             onPress={() => togglePanel("equipment")}
           />
           <Chip
-            label="Custom"
-            accessibilityLabel="Only my custom exercises"
+            label="Mine"
+            accessibilityLabel="Mine, only my custom exercises"
             selected={filter.mine}
             onPress={() => update({ mine: !filter.mine })}
           />

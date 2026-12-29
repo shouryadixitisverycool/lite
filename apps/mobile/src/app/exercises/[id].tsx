@@ -223,9 +223,16 @@ export default function ExerciseDetailsScreen() {
         {oldHelp.data?.any && !oldHelp.data.closed && (
           <View style={styles.offer}>
             <Text style={styles.offerText}>
-              Some sets say added weight. Was it help?
+              Some sets say added weight. Did a machine or band help you
+              instead?
             </Text>
-            <Button haptic="none" label="Check" onPress={openOldHelp} />
+            <Button
+              haptic="none"
+              label="Check"
+              compact
+              accessibilityLabel="Check sets"
+              onPress={openOldHelp}
+            />
             <IconButton
               icon="close"
               label="Don't ask again"
