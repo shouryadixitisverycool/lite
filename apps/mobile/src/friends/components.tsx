@@ -406,7 +406,7 @@ export function StatRow({
   );
 }
 
-/** Workout or exercise notes, set off from the numbers around them. */
+/** Workout or exercise notes, quieter than the numbers around them. */
 export function Note({
   text,
   numberOfLines,
@@ -414,13 +414,10 @@ export function Note({
   text: string;
   numberOfLines?: number;
 }) {
-  const styles = useStyles();
   return (
-    <View style={styles.note}>
-      <Text role="small" numberOfLines={numberOfLines}>
-        {text}
-      </Text>
-    </View>
+    <Text role="small" numberOfLines={numberOfLines}>
+      {text}
+    </Text>
   );
 }
 
@@ -530,12 +527,6 @@ const useStyles = themedStyles((c, dark) => ({
   tagInkText: { color: c.onPrimary },
   statRow: { flexDirection: "row", gap: 16 },
   stat: { flex: 1, gap: 0 },
-  note: {
-    borderLeftWidth: 2,
-    borderLeftColor: c.line,
-    paddingLeft: 10,
-    paddingVertical: 2,
-  },
   segmented: { flexDirection: "row", gap: 8 },
   segment: {
     flex: 1,

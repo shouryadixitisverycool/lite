@@ -188,6 +188,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
 - Neither takes any space until it has text. The exercise's menu in a workout has "Add exercise note" and "Add note for this workout", or "Edit" once there is one. Clearing the text removes it.
 - The exercise's page always has the field for the lasting note, under the name.
+- Every notes field here, and the one for the whole workout, looks like `TextField`, so an empty one still looks like something to type in.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
 ## Timed sets
@@ -321,6 +322,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 ## A finished workout
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
+- A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises, so the next line is where it ends.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
@@ -392,6 +394,8 @@ ARCHITECTURE.md describes the screen. From the research:
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+- A superset in a friend's workout is one block: a "Superset" tag with the number of exercises, no lines between them, and a line after the last.
+- In Compare, "ahead" is written next to the name of whoever leads an exercise. A long name is cut short before it.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Reactions

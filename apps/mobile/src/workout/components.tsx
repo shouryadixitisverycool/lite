@@ -554,15 +554,18 @@ const useStyles = themedStyles((c, dark) => ({
     paddingVertical: 2,
     paddingHorizontal: 0,
   },
+  // `TextField`'s look, so an empty one still reads as a field on `background` and `surface`.
   notesInput: {
-    minHeight: 40,
+    minHeight: 48,
     fontFamily: fonts.regular,
     fontSize: 16,
     color: c.text,
-    borderLeftWidth: 2,
-    borderLeftColor: c.line,
-    paddingLeft: 10,
-    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: dark ? c.secondary : c.line,
+    backgroundColor: dark ? c.secondary : c.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     textAlignVertical: "top",
   },
 }));

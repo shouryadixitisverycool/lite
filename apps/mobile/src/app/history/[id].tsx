@@ -530,6 +530,7 @@ export default function SelfWorkoutScreen() {
                 entry={entry}
                 name={nameOf(entry)}
                 unit={unit}
+                grouped={group.supersetGroup !== null}
                 sides={
                   data.countsSidesIds.has(entry.id)
                     ? entry.effectiveSides
@@ -549,9 +550,14 @@ export default function SelfWorkoutScreen() {
             ));
             if (group.supersetGroup === null) return blocks;
             return (
-              <View key={`superset-${group.items[0]?.id}`} style={styles.block}>
-                <Text role="small">Superset</Text>
-                <View style={styles.superset}>{blocks}</View>
+              <View
+                key={`superset-${group.items[0]?.id}`}
+                style={styles.superset}
+              >
+                <Text role="small" style={styles.supersetLabel}>
+                  Superset, {countLabel(group.items.length, "exercise")}
+                </Text>
+                {blocks}
               </View>
             );
           })}
@@ -709,6 +715,7 @@ function ExerciseBlock({
   entry,
   name,
   unit,
+  grouped,
   sides,
   onSides,
   onSwitchSides,
@@ -717,6 +724,8 @@ function ExerciseBlock({
   entry: SelfWorkoutDetailEntry;
   name: string;
   unit: WeightUnit;
+  /** In a superset, which draws the one line above all its exercises. */
+  grouped: boolean;
   /** How many times its sets count toward volume. Null for an exercise without volume. */
   sides: Sides | null;
   onSides: () => void;
@@ -727,7 +736,7 @@ function ExerciseBlock({
   const labels = setLabels(entry.sets.map((s) => s.type));
   const notes = noteText(entry.notes);
   return (
-    <View style={styles.block}>
+    <View style={[styles.block, grouped && styles.grouped]}>
       <View style={styles.blockHead}>
         <Pressable
           feedback="dim"
@@ -857,7 +866,10 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 2,
   },
   was: { color: c.muted },
-  superset: { borderLeftWidth: 2, borderColor: c.line, marginLeft: -16 },
+  // The next block's top line ends the group, so nothing is drawn between its exercises.
+  superset: { borderTopWidth: 1, borderColor: c.line },
+  supersetLabel: { paddingHorizontal: 16, paddingTop: 12 },
+  grouped: { borderTopWidth: 0 },
   setBlock: { gap: 2 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   cell: {
