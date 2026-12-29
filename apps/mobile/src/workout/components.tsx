@@ -445,6 +445,7 @@ export function NotesInput({
   const c = useColors();
   const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
+  const [focused, setFocused] = useState(false);
   useEffect(() => {
     if (focusRequest === 0) return;
     // After the sheet that asked has finished closing, or focus goes nowhere.
@@ -456,8 +457,12 @@ export function NotesInput({
       ref={ref}
       value={field.draft}
       onChangeText={field.setDraft}
-      onFocus={field.onFocus}
+      onFocus={() => {
+        setFocused(true);
+        field.onFocus();
+      }}
       onBlur={() => {
+        setFocused(false);
         field.onBlur();
         onBlur?.(field.draft);
       }}
@@ -468,7 +473,7 @@ export function NotesInput({
       placeholderTextColor={c.muted}
       selectionColor={c.selection}
       cursorColor={c.primary}
-      style={styles.notesInput}
+      style={[styles.notesInput, focused && styles.notesFocused]}
     />
   );
 }
@@ -567,5 +572,12 @@ const useStyles = themedStyles((c, dark) => ({
     paddingHorizontal: 14,
     paddingVertical: 12,
     textAlignVertical: "top",
+  },
+  // The padding gives up what the border gains, so the text stays put.
+  notesFocused: {
+    borderWidth: 2,
+    borderColor: c.text,
+    paddingHorizontal: 13.5,
+    paddingVertical: 11.5,
   },
 }));

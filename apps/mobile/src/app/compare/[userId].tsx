@@ -374,11 +374,16 @@ function LifterBest({
     >
       {/* Apart from the name, so a long name is cut short and "ahead" isn't. */}
       <View style={styles.lifterHead}>
-        <Text role="small" style={styles.lifterName} numberOfLines={1}>
+        <Text
+          role="small"
+          style={styles.lifterName}
+          numberOfLines={1}
+          maxFontSizeMultiplier={2}
+        >
           {who}
         </Text>
         {leads && (
-          <Text role="small" style={styles.ahead}>
+          <Text role="small" style={styles.ahead} maxFontSizeMultiplier={2}>
             , ahead
           </Text>
         )}
@@ -443,7 +448,7 @@ const useStyles = themedStyles((c) => ({
   sharedRow: { flexDirection: "row", gap: 16 },
   lifter: { flex: 1, gap: 2 },
   lifterHead: { flexDirection: "row" },
-  lifterName: { flexShrink: 1 },
-  ahead: { color: c.text, fontWeight: "600" },
+  lifterName: { flexShrink: 1, minWidth: 0 },
+  ahead: { flexShrink: 0, color: c.text, fontWeight: "600" },
   lifterBest: { fontSize: 20, fontWeight: "600" },
 }));

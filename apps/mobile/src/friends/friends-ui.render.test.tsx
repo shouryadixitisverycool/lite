@@ -1933,6 +1933,7 @@ describe("friends and live follow-along", () => {
       expect(inCard.getByText("2 exercises, back to back")).toBeTruthy();
       expect(inCard.getByText("Slow negatives")).toBeTruthy();
       expect(inCard.getByText("Zercher carry")).toBeTruthy();
+      linesOver("Felt strong today");
       expect(linesOver("Slow negatives")).toHaveLength(1);
       expect(linesOver("Zercher carry")).toHaveLength(1);
       expect(screen.getByText("RPE 8.5")).toBeTruthy();
@@ -2429,6 +2430,14 @@ describe("friends and live follow-along", () => {
         within(screen.getByLabelText(/^Jun: best/)).getByText(", ahead"),
       ).toBeTruthy();
       expect(screen.getAllByText(", ahead")).toHaveLength(1);
+      // The name gives way, so "ahead" still shows beside a long one.
+      const name = within(screen.getByLabelText(/^Jun: best/)).getByText("Jun");
+      expect(name.props.numberOfLines).toBe(1);
+      expect(StyleSheet.flatten(name.props.style).flexShrink).toBe(1);
+      for (const side of [/^You: best/, /^Jun: best/])
+        expect(
+          StyleSheet.flatten(screen.getByLabelText(side).props.style),
+        ).not.toHaveProperty("borderLeftWidth");
 
       await fireEvent.press(screen.getByRole("tab", { name: "All time" }));
       expect(

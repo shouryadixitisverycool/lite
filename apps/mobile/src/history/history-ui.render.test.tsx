@@ -352,6 +352,7 @@ describe("home, history and progress", () => {
     let unhandled: string[] = [];
     try {
       await cleanup();
+      changeAppearance(DEFAULT_APPEARANCE);
       await Promise.resolve();
       await Promise.resolve();
     } finally {
@@ -566,7 +567,10 @@ describe("home, history and progress", () => {
     };
     expect(StyleSheet.flatten(group.props.style)).toMatchObject({
       borderTopWidth: 1,
+      borderBottomWidth: 1,
     });
+    expect(group.props.style).not.toHaveProperty("borderLeftWidth");
+    expect(group.props.style).not.toHaveProperty("marginLeft");
     expect(lineOver(BENCH_NAME)).toBe(0);
     expect(lineOver("Barbell Curl")).toBe(0);
     expect(lineOver("Bent Over Barbell Row")).toBe(1);
@@ -580,17 +584,27 @@ describe("home, history and progress", () => {
       await act(async () => changeAppearance({ ...DEFAULT_APPEARANCE, mode }));
       const field = screen.getByLabelText("Workout notes");
       const style = StyleSheet.flatten(field.props.style);
-      const { background, surface } = PALETTES.lite[mode];
+      const { background, surface, secondary, text } = PALETTES.lite[mode];
       expect(style.borderLeftWidth).toBeUndefined();
       expect(style.borderRadius).toBe(8);
       expect(style.minHeight).toBeGreaterThanOrEqual(48);
+      expect(style.paddingHorizontal).toBeGreaterThanOrEqual(12);
+      expect(style.paddingVertical).toBeGreaterThanOrEqual(12);
+      expect(style.backgroundColor).toBe(mode === "dark" ? secondary : surface);
       // Its edge shows on both grounds it sits on.
+      expect(style.borderWidth).toBeGreaterThan(0);
       expect([background, surface]).not.toContain(style.borderColor);
       expect(
         contrast(field.props.placeholderTextColor, style.backgroundColor),
       ).toBeGreaterThanOrEqual(4.5);
+      const edge = () =>
+        StyleSheet.flatten(screen.getByLabelText("Workout notes").props.style)
+          .borderColor;
+      await fireEvent(field, "focus");
+      expect(edge()).toBe(text);
+      await fireEvent(field, "blur");
+      expect(edge()).toBe(style.borderColor);
     }
-    await act(async () => changeAppearance(DEFAULT_APPEARANCE));
   });
 
   it("says a link to no screen doesn't work, and goes home from it", async () => {

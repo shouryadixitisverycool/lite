@@ -866,8 +866,13 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 2,
   },
   was: { color: c.muted },
-  // The next block's top line ends the group, so nothing is drawn between its exercises.
-  superset: { borderTopWidth: 1, borderColor: c.line },
+  // A line above and below, none between its exercises. The margin puts the next block's top line over the lower one.
+  superset: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    marginBottom: -1,
+    borderColor: c.line,
+  },
   supersetLabel: { paddingHorizontal: 16, paddingTop: 12 },
   grouped: { borderTopWidth: 0 },
   setBlock: { gap: 2 },
