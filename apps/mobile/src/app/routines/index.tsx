@@ -237,7 +237,7 @@ export default function RoutinesScreen() {
               <DropSection drag={drag} section={UNFILED}>
                 {groups.folders.length > 0 && (
                   <SectionLabel
-                    title={`My routines · ${groups.unfiled.length}`}
+                    title={`My routines ${groups.unfiled.length}`}
                   />
                 )}
                 {groups.unfiled.length > 0 ? (

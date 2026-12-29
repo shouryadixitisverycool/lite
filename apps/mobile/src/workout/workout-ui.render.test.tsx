@@ -6138,7 +6138,7 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     expect(await screen.findByText("3 new PRs")).toBeTruthy();
     expect(
-      screen.getByText(`${BENCH_NAME} · 90 kg × 5 · e1RM 105 kg`),
+      screen.getByText(`${BENCH_NAME}, 90 kg × 5, e1RM 105 kg`),
     ).toBeTruthy();
     // The logged set carries the PR mark.
     expect(

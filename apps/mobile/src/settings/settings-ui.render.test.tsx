@@ -699,6 +699,7 @@ describe("settings and Hevy import", () => {
       expect(screen.getByText("reps must be between 0 and 1000")).toBeTruthy();
       expect(screen.getByText("The workout was deleted")).toBeTruthy();
       expect(screen.getByText("invalid_field")).toBeTruthy();
+      expect(screen.getByText(/^Set, \d+ min ago$/)).toBeTruthy();
 
       await fireEvent.press(
         screen.getByRole("button", {
@@ -761,7 +762,7 @@ describe("settings and Hevy import", () => {
 
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
       expect(screen.getByText("This device")).toBeTruthy();
-      expect(screen.getByText("iOS · 3 days ago")).toBeTruthy();
+      expect(screen.getByText("iOS, 3 days ago")).toBeTruthy();
       expect(screen.queryByText(/devices signed in/)).toBeNull();
       // No revoke button on this device.
       expect(
@@ -782,7 +783,7 @@ describe("settings and Hevy import", () => {
       const loading = await screen.findByLabelText("Loading devices…");
       expect(loading.props.accessibilityState).toEqual({ busy: true });
       // Jest has no layout, so this checks the texts that give the row its height.
-      const held = [thisDevice.name, "Android · Active now", "This device"];
+      const held = [thisDevice.name, "Android, active now", "This device"];
       for (const text of held) {
         expect(
           within(loading).getByText(text, { includeHiddenElements: true }),
@@ -1283,6 +1284,11 @@ describe("settings and Hevy import", () => {
       expect(
         await screen.findByRole("button", { name: "Choose CSV file" }),
       ).toBeTruthy();
+      expect(
+        screen.getByText(
+          "In Hevy, open Profile, then Settings, then Export & import data.",
+        ),
+      ).toBeTruthy();
     });
 
     it.each([
@@ -1451,7 +1457,7 @@ describe("settings and Hevy import", () => {
       );
       expect(await screen.findByRole("progressbar")).toBeTruthy();
       expect(screen.getByText("Writing workouts…")).toBeTruthy();
-      expect(screen.getByText(/of 2 workouts/)).toBeTruthy();
+      expect(screen.getByText(/^\d of 2 workouts, \d+ sets?$/)).toBeTruthy();
       // Back is hidden while it runs.
       expect(screen.queryByText("Choose another file")).toBeNull();
       mockImportGate = null;

@@ -292,7 +292,7 @@ describe("setValueLabel", () => {
     expect(setValueLabel({ ...blank, durationS: 125 }, "kg")).toBe("2:05");
     expect(
       setValueLabel({ ...blank, weightG: 20000, durationS: 60 }, "kg"),
-    ).toBe("20 kg · 1:00");
+    ).toBe("20 kg, 1:00");
     expect(setValueLabel({ ...blank, distanceM: 800 }, "kg")).toBe("800 m");
     // An import can store 0 for "none".
     expect(
@@ -313,7 +313,7 @@ describe("setValueLabel", () => {
       otherReps: 8,
       otherCompletedAt: "2026-12-20T10:01:00.000Z",
     };
-    expect(setValueLabel(set, "kg")).toBe("L 20 kg × 8 · R 17.5 kg × 7");
+    expect(setValueLabel(set, "kg")).toBe("L 20 kg × 8, R 17.5 kg × 7");
     expect(spokenSetValue(set, "kg")).toBe("left 20 kg × 8, right 17.5 kg × 7");
     // The left is still planned.
     expect(setValueLabel({ ...set, otherCompletedAt: null }, "kg")).toBe(

@@ -1963,7 +1963,7 @@ function isPartDone(view: WorkoutView, key: string): boolean {
   return set !== undefined && onSide(set, side).completedAt !== null;
 }
 
-/** "Bench Press · 80 kg × 5 · e1RM 93 kg". */
+/** "Bench Press, 80 kg × 5, e1RM 93 kg". */
 function prSubtitle(
   pr: PrMoment,
   view: WorkoutView,
@@ -1989,7 +1989,7 @@ function prSubtitle(
       ? oneRmLabel(epley1RM(set.weightG, set.reps), app.weightUnit)
       : "";
   const side = pr.side && SIDE_NAMES[pr.side];
-  return [name, side, value, e1rm].filter(Boolean).join(" · ");
+  return [name, side, value, e1rm].filter(Boolean).join(", ");
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */

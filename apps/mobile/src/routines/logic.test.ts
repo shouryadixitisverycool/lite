@@ -113,10 +113,10 @@ describe("labels", () => {
 
   it("counts exercises and sets", () => {
     expect(routineCounts({ exerciseCount: 1, setCount: 1 })).toBe(
-      "1 exercise · 1 set",
+      "1 exercise, 1 set",
     );
     expect(routineCounts({ exerciseCount: 4, setCount: 12 })).toBe(
-      "4 exercises · 12 sets",
+      "4 exercises, 12 sets",
     );
   });
 

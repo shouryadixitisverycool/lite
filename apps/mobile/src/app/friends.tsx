@@ -608,7 +608,7 @@ function LiveRow({
   );
 }
 
-/** "5,230 kg · 14 sets", with the volume in the viewer's unit. */
+/** "5,230 kg, 14 sets", with the volume in the viewer's unit. */
 function totalsLine(summary: FriendWorkoutSummary, unit: WeightUnit) {
   return [
     volumeLabel(summary.totalVolumeG, unit),

@@ -75,12 +75,12 @@ export function plural(n: number, noun: string, many = `${noun}s`): string {
   return `${n} ${n === 1 ? noun : many}`;
 }
 
-/** "4 exercises · 12 sets". */
+/** "4 exercises, 12 sets". */
 export function routineCounts(r: {
   exerciseCount: number;
   setCount: number;
 }): string {
-  return `${plural(r.exerciseCount, "exercise")} · ${plural(r.setCount, "set")}`;
+  return `${plural(r.exerciseCount, "exercise")}, ${plural(r.setCount, "set")}`;
 }
 
 /**

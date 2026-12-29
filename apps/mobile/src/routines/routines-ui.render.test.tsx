@@ -623,10 +623,10 @@ describe("routines, folders and the tab bar", () => {
     jest.useFakeTimers({ now: late });
     await renderRouter("./src/app", { initialUrl: "/routines" });
     expect(
-      await findButton("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      await findButton("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
-    expect(button("Pull, Tuesday, 1 exercise · 1 set")).toBeTruthy();
-    expect(button("Travel, Every day, today, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Pull, Tuesday, 1 exercise, 1 set")).toBeTruthy();
+    expect(button("Travel, Every day, today, 1 exercise, 1 set")).toBeTruthy();
     const hidden = { includeHiddenElements: true };
     const color = (text: string) =>
       StyleSheet.flatten(screen.getByText(text, hidden).props.style).color;
@@ -637,8 +637,8 @@ describe("routines, folders and the tab bar", () => {
     expect(color("Every day")).toBe(color("Mon"));
 
     await act(() => jest.advanceTimersByTimeAsync(61_000));
-    expect(button("Push, Monday, Thursday, 2 exercises · 5 sets")).toBeTruthy();
-    expect(button("Pull, Tuesday, today, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Push, Monday, Thursday, 2 exercises, 5 sets")).toBeTruthy();
+    expect(button("Pull, Tuesday, today, 1 exercise, 1 set")).toBeTruthy();
     expect(color("Mon")).toBe(plain);
     expect(color("Tue")).not.toBe(plain);
 
@@ -648,7 +648,7 @@ describe("routines, folders and the tab bar", () => {
       for (const listener of [...appStateListeners]) listener("active");
     });
     expect(
-      button("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
   });
 
@@ -700,7 +700,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(
-      await findButton("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      await findButton("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
     await settle();
     expect(net.pushed).toMatchObject([
@@ -718,14 +718,14 @@ describe("routines, folders and the tab bar", () => {
 
     // Clearing them all makes it unscheduled again.
     await fireEvent.press(
-      button("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     );
     await screen.findByLabelText("Routine name");
     expect(on()).toEqual(["Monday", "Thursday"]);
     await fireEvent.press(day("Monday"));
     await fireEvent.press(day("Thursday"));
     await fireEvent.press(button("Save"));
-    expect(await findButton("Push, 2 exercises · 5 sets")).toBeTruthy();
+    expect(await findButton("Push, 2 exercises, 5 sets")).toBeTruthy();
   });
 
   it("creates a routine with its days", async () => {
@@ -738,7 +738,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Sunday" }));
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Legs, Sunday, 0 exercises · 0 sets")).toBeTruthy();
+    expect(await findButton("Legs, Sunday, 0 exercises, 0 sets")).toBeTruthy();
   });
 
   it("starts today's routine from Home, and hides it while a workout runs", async () => {
@@ -785,13 +785,13 @@ describe("routines, folders and the tab bar", () => {
     // Folder headers with their counts, then unfiled routines.
     expect(button("PPL folder, 2 routines")).toBeTruthy();
     expect(button("Accessories folder, 0 routines")).toBeTruthy();
-    expect(screen.getByText("My routines · 1")).toBeTruthy();
-    expect(button("Push, 2 exercises · 5 sets")).toBeTruthy();
+    expect(screen.getByText("My routines 1")).toBeTruthy();
+    expect(button("Push, 2 exercises, 5 sets")).toBeTruthy();
     expect(screen.getByText(`${BENCH}, ${DB_BENCH}`)).toBeTruthy();
     // Only the first line of notes previews.
     expect(screen.getByText("Heavy first.")).toBeTruthy();
-    expect(button("Pull, 1 exercise · 1 set")).toBeTruthy();
-    expect(button("Travel, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Pull, 1 exercise, 1 set")).toBeTruthy();
+    expect(button("Travel, 1 exercise, 1 set")).toBeTruthy();
     expect(button("New routine in Accessories")).toBeTruthy();
 
     await fireEvent.press(button("PPL folder, 2 routines"));
@@ -848,7 +848,7 @@ describe("routines, folders and the tab bar", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^PPL folder/ })).toBeNull(),
     );
-    expect(screen.getByText("My routines · 3")).toBeTruthy();
+    expect(screen.getByText("My routines 3")).toBeTruthy();
     expect(button(/^Push, /)).toBeTruthy();
     expect(routineRows().map((r) => [r.name, r.folder_id])).toEqual(
       expect.arrayContaining([
@@ -942,6 +942,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 2, Warm-up`)).toBeTruthy());
     await fireEvent.press(button(`${BENCH} set 2, Warm-up`));
+    expect(await screen.findByText(`${BENCH}, Warm-up`)).toBeTruthy();
     await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button(`Remove the last set from ${BENCH}`));
     await fireEvent.press(button(`Add a note for ${BENCH}`));
@@ -968,7 +969,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Push, 2 exercises · 6 sets")).toBeTruthy();
+    expect(await findButton("Push, 2 exercises, 6 sets")).toBeTruthy();
     expect(button("PPL folder, 1 routine")).toBeTruthy();
 
     const row = routineRow("Push");
@@ -1046,8 +1047,8 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("No folder"));
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Push A, 2 exercises · 4 sets")).toBeTruthy();
-    expect(screen.getByText("My routines · 2")).toBeTruthy();
+    expect(await findButton("Push A, 2 exercises, 4 sets")).toBeTruthy();
+    expect(screen.getByText("My routines 2")).toBeTruthy();
     const row = routineRow("Push A");
     expect(row.folder_id).toBeNull();
     expect(row.exercises.map((e) => [e.exerciseId, e.sets.length])).toEqual([
@@ -1328,7 +1329,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("More for Push"));
     await fireEvent.press(button("Duplicate"));
     expect(
-      await findButton(/^Push \(Copy\), 2 exercises · 5 sets/),
+      await findButton(/^Push \(Copy\), 2 exercises, 5 sets/),
     ).toBeTruthy();
     expect(button("PPL folder, 3 routines")).toBeTruthy();
     expect(routineRow("Push (Copy)").exercises).toEqual(
@@ -1441,7 +1442,7 @@ describe("routines, folders and the tab bar", () => {
     await finger.to(260);
     await finger.drop();
     expect(routineRow("Push").folder_id).toBeNull();
-    expect(await screen.findByText("My routines · 2")).toBeTruthy();
+    expect(await screen.findByText("My routines 2")).toBeTruthy();
     await settle();
     expect(moves()).toHaveLength(2);
     expect(alertSpy).not.toHaveBeenCalled();
@@ -1609,7 +1610,7 @@ describe("routines, folders and the tab bar", () => {
     );
     net.deleted.push({ entity: "routineFolder", id: PPL, ownerId: USER_ID });
     await net.changed(USER_ID);
-    expect(await screen.findByText("My routines · 3")).toBeTruthy();
+    expect(await screen.findByText("My routines 3")).toBeTruthy();
     expect(routineRow("Push").folder_id).toBe(PPL);
     const box = (id: string, y: number, height: number) =>
       fireEvent(screen.getByTestId(id), "layout", {
@@ -1652,12 +1653,12 @@ describe("routines, folders and the tab bar", () => {
 
     await layOut();
     const finger = await pickUpPush();
-    expect(screen.getByText("My routines · 0")).toBeTruthy();
+    expect(screen.getByText("My routines 0")).toBeTruthy();
     await layOut();
     await finger.to(550);
     await finger.drop();
     expect(routineRow("Push").folder_id).toBeNull();
-    expect(await screen.findByText("My routines · 1")).toBeTruthy();
+    expect(await screen.findByText("My routines 1")).toBeTruthy();
   });
 
   it("puts the card back and writes nothing on its own folder, off the list, or when cancelled", async () => {
