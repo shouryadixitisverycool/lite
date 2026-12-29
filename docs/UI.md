@@ -52,7 +52,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - An alert's title says what failed. The line under it says what is still safe or what to do next, and only if that's true there. With nothing useful to add, the title stands alone.
 - Never show a raw error. `notifyFailure` in `apps/mobile/src/settings/failure.ts` shows the alert and sends the error to the phone's log. When core or the server gives a known reason, show that reason.
 - A page with nothing to show, because something is missing or its first read failed, uses `MessagePage` in `apps/mobile/src/ui/message-page.tsx`: a heading with no full stop, at most one line, and one button.
-- When a full page's first read fails, the page says what failed and has "Try again", with no alert. A screen reader says the heading. If the page already has data, it stays and an alert reports the failure. A section inside a page always uses the alert.
+- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. A section inside a page always uses the alert.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
 ## Navigation bar

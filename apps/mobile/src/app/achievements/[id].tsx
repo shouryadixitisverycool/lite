@@ -14,7 +14,7 @@ import {
 import { useAchievements } from "@/achievements/use-achievements";
 import { useAppStore } from "@/data/app-store";
 import { shortDateLabel } from "@/history/logic";
-import { FailedRead } from "@/ui/message-page";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -41,12 +41,23 @@ export default function AchievementScreen() {
     ) : (
       header
     );
-  if (!data?.synced || !a)
+  if (data === null)
+    return (
+      <>
+        {header}
+        <MessagePage
+          title="You're no longer friends"
+          button="Back to friends"
+          onPress={() => router.dismissTo("/friends")}
+        />
+      </>
+    );
+  if (!data.synced || !a)
     return (
       <View style={styles.message}>
         {header}
         <Text role="heading">
-          {data?.synced === false
+          {data.synced === false
             ? "Your history is still syncing"
             : "Nothing to show here"}
         </Text>

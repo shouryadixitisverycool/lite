@@ -111,7 +111,7 @@ export default function FriendWorkoutScreen() {
   const [view, setView] = useState<Loaded | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
 
-  const { failed, onSuccess, onFailure, reset } = useReadFailure(
+  const { failureFor, onSuccess, onFailure } = useReadFailure(
     "Couldn't load workout",
     true,
   );
@@ -223,17 +223,12 @@ export default function FriendWorkoutScreen() {
   const title =
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
+  const failure = failureFor(refresh);
   if (view === undefined)
-    return failed ? (
+    return failure ? (
       <>
         {header}
-        <FailedRead
-          title="Couldn't load workout"
-          retry={() => {
-            reset();
-            void refresh();
-          }}
-        />
+        <FailedRead {...failure} />
       </>
     ) : (
       header

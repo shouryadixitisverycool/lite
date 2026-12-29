@@ -31,7 +31,7 @@ export function useSelfRead<T>(
 ): SelfRead<T> {
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
-  const { failed, onSuccess, onFailure, reset } = useReadFailure(
+  const { failureFor, onSuccess, onFailure } = useReadFailure(
     errorTitle,
     failsOnPage,
   );
@@ -80,14 +80,9 @@ export function useSelfRead<T>(
     }, [app, refresh]),
   );
 
-  const retry = () => {
-    reset();
-    void refresh();
-  };
-
   return {
     data: state?.data,
-    failure: failed ? { title: errorTitle, retry } : null,
+    failure: failureFor(refresh),
     nowMs: state?.nowMs ?? 0,
     refresh,
   };

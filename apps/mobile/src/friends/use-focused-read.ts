@@ -44,7 +44,7 @@ export function useFocusedRead<T>(
   const [refreshing, setRefreshing] = useState(false);
   const [outdated, setOutdated] = useState(false);
   const dataFrom = useRef<unknown>(null);
-  const { failed, onSuccess, onFailure, reset } = useReadFailure(
+  const { failureFor, onSuccess, onFailure } = useReadFailure(
     errorTitle,
     failsOnPage,
   );
@@ -123,15 +123,10 @@ export function useFocusedRead<T>(
       });
   };
 
-  const retry = () => {
-    reset();
-    void refresh();
-  };
-
   return {
     data: state?.data,
     outdated,
-    failure: failed ? { title: errorTitle, retry } : null,
+    failure: failureFor(refresh),
     nowMs: state?.nowMs ?? 0,
     refresh,
     refreshing,

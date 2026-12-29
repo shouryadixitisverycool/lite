@@ -839,7 +839,6 @@ const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
   screen: { padding: 16, paddingBottom: 24, gap: 12 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  muted: { fontSize: 14, lineHeight: 20, color: c.muted },
   empty: { paddingVertical: 48, textAlign: "center", color: c.muted },
   // Docked, so Save and Add exercises stay in reach of a thumb.
   footer: {

@@ -27,12 +27,19 @@ export function useReadFailure(title: string, onPage: boolean) {
     },
     [title, onPage],
   );
-  /** Call before "Try again" reads. The page goes until the answer, so the tap shows, and a second failure is announced again. */
-  const reset = useCallback(() => {
-    reported.current = false;
-    setFailed(false);
-  }, []);
-  return { failed, onSuccess, onFailure, reset };
+  const failureFor = (refresh: () => Promise<void>): ReadFailure | null =>
+    failed
+      ? {
+          title,
+          retry: () => {
+            // The page goes until the answer, so the tap shows, and a second failure is announced again.
+            reported.current = false;
+            setFailed(false);
+            void refresh();
+          },
+        }
+      : null;
+  return { failureFor, onSuccess, onFailure };
 }
 
 /** Goes to `FailedRead`. Null unless the first read failed and the screen asked for it. */

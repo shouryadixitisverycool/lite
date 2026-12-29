@@ -688,6 +688,20 @@ describe("home, history and progress", () => {
     );
   });
 
+  it("says on Home that it didn't load, and tries again from there", async () => {
+    await open("/no/such/screen");
+    await screen.findByText("This link doesn't work");
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE routine_folders RENAME TO routine_folders_away");
+    await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
+    expect(await screen.findByText("Couldn't load home")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
+    db().exec("ALTER TABLE routine_folders_away RENAME TO routine_folders");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load home")).toBeNull();
+  });
+
   it("keeps a workout on screen when a later read fails, and alerts", async () => {
     const { push } = seedHistory();
     await open(`/history/${push.id}`);

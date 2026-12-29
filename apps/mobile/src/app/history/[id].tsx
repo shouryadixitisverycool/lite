@@ -215,12 +215,14 @@ export default function SelfWorkoutScreen() {
     ),
     [],
   );
+  // A failed read has no Done button, so it needs the back arrow, also while "Try again" reads.
+  const hasFailed = useRef(false);
+  if (failure) hasFailed.current = true;
   const header = (
     <Stack.Screen
       options={{
         title: "",
-        // A failed read has no Done button, so it needs the back arrow.
-        headerShown: !afterFinish || failure !== null,
+        headerShown: !afterFinish || (data === undefined && hasFailed.current),
         headerRight: data && !afterFinish ? menuButton : noMenu,
       }}
     />
