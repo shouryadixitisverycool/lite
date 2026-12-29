@@ -219,7 +219,10 @@ export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
           style={styles.delta}
           accessible
           accessibilityLabel={
-            d.trend === 0 ? `${d.label}, no change` : `${d.label} ${d.value}`
+            // "Sets 0" sounds like a count. "Change 0%" doesn't.
+            d.trend === 0 && d.label !== "Change"
+              ? `${d.label}, no change`
+              : `${d.label} ${d.value}`
           }
         >
           <Text
