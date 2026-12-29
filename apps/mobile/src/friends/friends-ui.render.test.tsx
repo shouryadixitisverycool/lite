@@ -1124,6 +1124,8 @@ describe("friends and live follow-along", () => {
   it("marks a new best and its reaction on a set, and puts no check on any", async () => {
     await open(`/friend-workout/${JUN_WORKOUT}`);
     expect(await screen.findByText("65 kg × 5")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("60 kg × 8")).toBeTruthy();
     // The icon font's glyphs are hidden from screen readers.
     const hidden = { includeHiddenElements: true };
     const glyph = (name: IconName) => String.fromCharCode(glyphs[name]);
