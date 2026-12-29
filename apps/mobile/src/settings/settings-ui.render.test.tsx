@@ -722,6 +722,8 @@ describe("settings and Hevy import", () => {
 
     it.each([
       [1, "row"],
+      [1.3, "row"],
+      [1.5, "column"],
       [2, "column"],
     ])(
       "at %sx text, lays a sync error and Dismiss out in a %s",
