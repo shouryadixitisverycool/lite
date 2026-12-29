@@ -245,6 +245,8 @@ function installFakeServer() {
     failPulls: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
+    /** The device list and the push settings wait for it while set. */
+    hold: null as Promise<void> | null,
     /** What logout answers with: 204, or 401 when the token is already gone. */
     logoutStatus: 204 as 204 | 401,
     /** Logout revokes the token, then the connection drops before the reply. */
@@ -364,6 +366,7 @@ function installFakeServer() {
         return json(200, res);
       }
       if (url.pathname === "/v1/devices" && method === "GET") {
+        if (server.hold) await server.hold;
         if (server.offline) throw new Error("network down");
         return json(200, { devices: server.devices });
       }
@@ -378,7 +381,8 @@ function installFakeServer() {
           url: `${SERVER_URL}/join/7KQ2M-XW9PD-0F3RT-HB8NC`,
           expiresAt: new Date(NOW + 7 * 86_400_000).toISOString(),
         });
-      if (url.pathname === "/v1/push" && method === "GET")
+      if (url.pathname === "/v1/push" && method === "GET") {
+        if (server.hold) await server.hold;
         return json(server.push.status, {
           enabled: server.push.enabled,
           firebase: server.push.enabled
@@ -391,6 +395,7 @@ function installFakeServer() {
             : null,
           categories: server.push.categories,
         });
+      }
       if (url.pathname === "/v1/push/token" && method === "PUT") {
         pushTokens.push(JSON.parse(init?.body ?? "{}").token);
         return json(204, null);
@@ -518,6 +523,15 @@ describe("settings and Hevy import", () => {
   async function open(url: string) {
     jest.useFakeTimers({ now: NOW });
     return renderRouter("./src/app", { initialUrl: url });
+  }
+
+  /** Holds the device list and the push settings until the returned function runs. */
+  function holdServer() {
+    let release = () => {};
+    net.server.hold = new Promise<void>((r) => {
+      release = r;
+    });
+    return () => act(async () => release());
   }
 
   /** Presses `button` on the newest alert, which must be titled `title`. */
@@ -747,6 +761,24 @@ describe("settings and Hevy import", () => {
       await answerAlert("Revoke iPad Air?", "Revoke");
       await waitFor(() => expect(screen.queryByText("iPad Air")).toBeNull());
       expect(net.calls).toContain(`DELETE /v1/devices/${IPAD_ID}`);
+    });
+
+    it("holds one device row's place while the list loads", async () => {
+      const release = holdServer();
+      await open("/settings");
+      const loading = await screen.findByLabelText("Loading devices…");
+      expect(loading.props.accessibilityState).toEqual({ busy: true });
+      // A blank title and subtitle, so it's as tall as the row that replaces it.
+      expect(
+        within(loading).getAllByText("\u00a0", {
+          includeHiddenElements: true,
+          normalizer: (s) => s,
+        }),
+      ).toHaveLength(2);
+
+      await release();
+      expect(await screen.findByText("Pixel 8")).toBeTruthy();
+      expect(screen.queryByLabelText("Loading devices…")).toBeNull();
     });
 
     it("signs out on the server and keeps local data", async () => {
@@ -1036,6 +1068,54 @@ describe("settings and Hevy import", () => {
       await answerAlert("Sign out?", "Sign out");
       await screen.findByRole("header", { name: "Sign in" });
       expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
+    });
+
+    it("shows the rows while loading, with nothing to switch and no state", async () => {
+      const titles = [
+        "A friend starts training",
+        "A friend finishes a workout",
+        "A friend hits a PR",
+        "Someone reacts to your workout",
+        "Someone comments on your workout",
+      ];
+      net.server.push.categories.friendPr = false;
+      const release = holdServer();
+      await open("/settings");
+      expect(
+        await screen.findByRole("header", { name: "Notifications" }),
+      ).toBeTruthy();
+      const haptic = jest.spyOn(Haptic, "toggle");
+      for (const title of titles) {
+        const row = screen.getByLabelText(title);
+        // Android reads a switch without a state as off, so it isn't one yet.
+        expect(row.props.accessibilityRole).toBeUndefined();
+        expect(row.props.accessibilityState).toMatchObject({
+          busy: true,
+          disabled: true,
+        });
+        expect(row.props.accessibilityState.checked).toBeUndefined();
+        await fireEvent.press(screen.getByText(title));
+      }
+      expect(haptic).not.toHaveBeenCalled();
+
+      await release();
+      await waitFor(() =>
+        expect(toggle("A friend starts training")).toBeChecked(),
+      );
+      expect(toggle("A friend hits a PR")).not.toBeChecked();
+      expect(net.calls).not.toContain("PATCH /v1/push/categories");
+    });
+
+    it("keeps the place of Turn on while loading", async () => {
+      mockPush.allowed = false;
+      const release = holdServer();
+      await open("/settings");
+      const name = "Turn on notifications";
+      expect(await screen.findByRole("button", { name })).toBeDisabled();
+      await release();
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name })).toBeEnabled(),
+      );
     });
 
     it("flips a switch once from a tap on its text", async () => {

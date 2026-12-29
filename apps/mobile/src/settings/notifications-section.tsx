@@ -15,7 +15,6 @@ const LABELS = {
 /** Which alerts your phones get. */
 export function NotificationsSection() {
   const { state, reload, allow, setCategory } = usePushSettings();
-  if (state.kind === "loading") return null;
   if (state.kind === "unavailable")
     return (
       <Section title="Notifications">
@@ -39,7 +38,10 @@ export function NotificationsSection() {
         </Block>
       </Section>
     );
-  const shown = PUSH_CATEGORIES.filter((c) => c in state.categories);
+  // Until the server answers, the same rows at the same height, with nothing to
+  // switch yet, so the sections below don't move.
+  const categories = state.kind === "ready" ? state.categories : null;
+  const shown = PUSH_CATEGORIES.filter((c) => !categories || c in categories);
   return (
     <Section title="Notifications" footer="Applies to all your phones.">
       {!state.allowed && (
@@ -48,6 +50,7 @@ export function NotificationsSection() {
           <Button
             label="Turn on"
             kind="primary"
+            disabled={!categories}
             accessibilityLabel="Turn on notifications"
             onPress={() => void allow()}
           />
@@ -58,7 +61,7 @@ export function NotificationsSection() {
           {(i > 0 || !state.allowed) && <Divider />}
           <SwitchRow
             title={LABELS[c]}
-            value={state.categories[c] === true}
+            value={categories && categories[c] === true}
             onValueChange={(on) => void setCategory(c, on)}
           />
         </View>

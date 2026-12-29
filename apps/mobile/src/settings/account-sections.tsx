@@ -84,9 +84,22 @@ export function DevicesSection() {
   return (
     <Section title="Devices" footer={footer}>
       {state.kind === "loading" && (
-        <View style={styles.center}>
-          <ActivityIndicator color={c.primary} />
-          <Text style={styles.muted}>Loading devices…</Text>
+        <View
+          accessible
+          accessibilityLabel="Loading devices…"
+          accessibilityState={{ busy: true }}
+        >
+          {/* A blank row holds the height of this device's, at any text size. */}
+          <View
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            <Row title={"\u00a0"} subtitle={"\u00a0"} />
+          </View>
+          <View style={styles.loading}>
+            <ActivityIndicator color={c.primary} />
+            <Text style={styles.muted}>Loading devices…</Text>
+          </View>
         </View>
       )}
       {state.kind === "error" && (
@@ -208,12 +221,16 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
   },
-  center: {
+  loading: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
-    padding: 20,
   },
   thisDevice: {
     paddingHorizontal: 10,

@@ -57,6 +57,8 @@ let mockSqliteDb: DatabaseSync | null = null;
 let mockOverviewGate: Promise<void> | null = null;
 // The same for the line on Home. A rejected one makes that read fail.
 let mockBoostsGate: Promise<void> | null = null;
+// The same for both leaderboards.
+let mockBoardGate: Promise<void> | null = null;
 // Holds the last saved setting the store reads as it opens, so a test can leave before that.
 let mockZenGate: Promise<void> | null = null;
 
@@ -73,6 +75,18 @@ jest.mock("@lite/core", () => {
     readBoosts: async (...args: Parameters<typeof actual.readBoosts>) => {
       if (mockBoostsGate) await mockBoostsGate;
       return actual.readBoosts(...args);
+    },
+    readGroupActivityLeaderboard: async (
+      ...args: Parameters<typeof actual.readGroupActivityLeaderboard>
+    ) => {
+      if (mockBoardGate) await mockBoardGate;
+      return actual.readGroupActivityLeaderboard(...args);
+    },
+    readGroupExerciseLeaderboard: async (
+      ...args: Parameters<typeof actual.readGroupExerciseLeaderboard>
+    ) => {
+      if (mockBoardGate) await mockBoardGate;
+      return actual.readGroupExerciseLeaderboard(...args);
     },
   };
 });
@@ -569,6 +583,7 @@ describe("friends and live follow-along", () => {
   beforeEach(() => {
     mockOverviewGate = null;
     mockBoostsGate = null;
+    mockBoardGate = null;
     mockZenGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
@@ -2558,6 +2573,93 @@ describe("friends and live follow-along", () => {
       expect(
         await screen.findByText("This workout is no longer available."),
       ).toBeTruthy();
+    });
+
+    describe("a leaderboard while another one is read", () => {
+      /** Holds the leaderboard reads until one of the returned functions runs. */
+      function holdBoard() {
+        let release = () => {};
+        let fail = (_: Error) => {};
+        mockBoardGate = new Promise<void>((resolve, reject) => {
+          release = resolve;
+          fail = reject;
+        });
+        return {
+          release: () => act(async () => release()),
+          fail: () => act(async () => fail(new Error("disk"))),
+        };
+      }
+      const tap = (name: string) =>
+        fireEvent.press(screen.getByRole("tab", { name }));
+
+      it("keeps the last window's rows, then swaps them", async () => {
+        const bench = exerciseId("Incline Dumbbell Press");
+        net.server.workouts.push(
+          // Ten days ago, so it counts in 30 days and not in 7.
+          finished(USER_ID, "Upper", 10, [[bench, 50, 5]]),
+        );
+        await open("/leaderboards");
+        const month = /, You, 1 workout,/;
+        expect(await screen.findByLabelText(month)).toBeTruthy();
+
+        const read = holdBoard();
+        await tap("7 days");
+        expect(screen.getByLabelText(month)).toBeTruthy();
+        await read.release();
+        expect(await screen.findByLabelText(/, You, 0 workouts,/)).toBeTruthy();
+        expect(screen.queryByLabelText(month)).toBeNull();
+      });
+
+      it("drops the rows when the new window can't be read", async () => {
+        await open("/leaderboards");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        const read = holdBoard();
+        await tap("7 days");
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+        await read.fail();
+        await waitFor(() =>
+          expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
+        );
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't load leaderboard",
+        );
+
+        // The next window that can be read shows again.
+        mockBoardGate = null;
+        await tap("90 days");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+      });
+
+      it("titles an exercise's board after the exercise it's about", async () => {
+        const title = (name: string) => screen.queryByRole("header", { name });
+        await open("/leaderboards");
+        await tap("Exercise");
+        const bench = "Barbell Bench Press - Medium Grip";
+        expect(await screen.findByRole("header", { name: bench })).toBeTruthy();
+
+        const read = holdBoard();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Barbell Squat" }),
+        );
+        expect(
+          screen.getByRole("button", {
+            name: "Change exercise, Barbell Squat",
+          }),
+        ).toBeTruthy();
+        expect(title(bench)).toBeTruthy();
+        expect(title("Barbell Squat")).toBeNull();
+        await read.release();
+        expect(
+          await screen.findByRole("header", { name: "Barbell Squat" }),
+        ).toBeTruthy();
+        expect(title(bench)).toBeNull();
+
+        const range = holdBoard();
+        await tap("30 days");
+        expect(title("Barbell Squat")).toBeTruthy();
+        await range.fail();
+        await waitFor(() => expect(title("Barbell Squat")).toBeNull());
+      });
     });
 
     it("shows the compare empty state when neither lifter trained in the selected range", async () => {
