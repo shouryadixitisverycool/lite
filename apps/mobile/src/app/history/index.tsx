@@ -157,8 +157,8 @@ export default function HistoryScreen() {
             loadedCount.current = workouts.length;
             return { ...prev, workouts, nextCursor: page.nextCursor };
           });
-          // Coming back re-reads only the rows already loaded, so don't suggest it.
         },
+        // Coming back re-reads only the rows already loaded, so don't suggest it.
         (e: unknown) => fail(e),
       )
       .finally(() => {

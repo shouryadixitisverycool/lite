@@ -611,9 +611,22 @@ describe("home, history and progress", () => {
       net.server.workouts.push(
         finished(`Session ${d}`, d, [[BENCH, 60 + d, 5]]),
       );
-    await open("/history");
-    const more = await screen.findByRole("button", { name: "Load more" });
+    await open("/");
+    await screen.findByRole("button", { name: /^Session 1, / });
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push("/history"));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't load history",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await act(() => expoRouter.back());
+    await act(() => expoRouter.push("/history"));
+
+    const more = await screen.findByRole("button", { name: "Load more" });
     db().exec("ALTER TABLE workouts RENAME TO workouts_away");
     await fireEvent.press(more);
     await waitFor(() =>
