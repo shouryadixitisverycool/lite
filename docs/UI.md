@@ -321,6 +321,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 ## A finished workout
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
+- You edit the title in place, here and while the workout runs. A title too long for its line shows its start until you tap it, and again when you leave it.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 

@@ -12,6 +12,7 @@ import {
   Animated,
   Modal,
   Pressable as NativePressable,
+  Platform,
   ScrollView,
   TextInput,
   View,
@@ -402,12 +403,33 @@ export function TitleInput({
   useEffect(() => {
     report.current?.(field.draft);
   }, [field.draft]);
+  // Android puts the cursor after text set from JS and scrolls to it, so a
+  // title wider than its field loses its first letters. Don't use the
+  // `selection` prop for this: a tap reports its cursor before its focus, so
+  // the prop would pull the cursor back to the start.
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  const [editing, setEditing] = useState(false);
+  const showStart = useCallback(() => {
+    if (Platform.OS === "android" && !editing) ref.current?.setSelection(0, 0);
+  }, [editing]);
+  // After a blur, and after a rename or a reset while nobody is typing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new title moves the cursor
+  useEffect(showStart, [showStart, field.draft]);
   return (
     <TextInput
+      ref={ref}
       value={field.draft}
       onChangeText={field.setDraft}
-      onFocus={field.onFocus}
-      onBlur={field.onBlur}
+      onFocus={() => {
+        setEditing(true);
+        field.onFocus();
+      }}
+      onBlur={() => {
+        setEditing(false);
+        field.onBlur();
+      }}
+      // On mount the effect can run before Android has the text. This comes after.
+      onContentSizeChange={showStart}
       onSubmitEditing={field.onBlur}
       returnKeyType="done"
       maxLength={MAX_TITLE_LENGTH}
