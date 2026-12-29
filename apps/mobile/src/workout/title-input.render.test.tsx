@@ -37,6 +37,7 @@ describe("TitleInput", () => {
   beforeEach(() => {
     setSelection.mockClear();
     onCommit.mockClear();
+    isFocused.mockReset();
   });
 
   it("goes to its start once Android has laid out the text", async () => {
