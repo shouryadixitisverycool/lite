@@ -1477,7 +1477,7 @@ describe("friends and live follow-along", () => {
       ["/recap/group", "Couldn't load this month"],
     ] as const)("%s says so and tries again", async (url, title) => {
       await open("/");
-      await screen.findByRole("button", { name: "Start empty workout" });
+      await screen.findByRole("button", { name: "Choose a workout" });
       const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
       fail();
       await act(async () => appRouter.push(url));
@@ -3450,7 +3450,10 @@ describe("friends and live follow-along", () => {
         ).toBeTruthy();
 
         await fireEvent.press(
-          screen.getByRole("button", { name: "Start empty workout" }),
+          screen.getByRole("button", { name: "Choose a workout" }),
+        );
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Empty workout" }),
         );
         await waitFor(() => expect(router.getPathname()).toBe("/workout"));
         await act(async () => appRouter.back());
@@ -3489,7 +3492,7 @@ describe("friends and live follow-along", () => {
         await act(async () => appRouter.dismissTo("/"));
         await wait();
         expect(
-          await screen.findByRole("button", { name: "Start empty workout" }),
+          await screen.findByRole("button", { name: "Choose a workout" }),
         ).toBeTruthy();
         expect(screen.queryByText("Jun trained today")).toBeNull();
       });
@@ -3657,7 +3660,7 @@ describe("friends and live follow-along", () => {
       it("shows nothing as final before the first sync is done", async () => {
         await open("/");
         expect(
-          await screen.findByRole("button", { name: "Start empty workout" }),
+          await screen.findByRole("button", { name: "Choose a workout" }),
         ).toBeTruthy();
         mockSqliteDb?.exec("UPDATE sync_meta SET first_sync_done = 0");
         net.server.failPulls = true;

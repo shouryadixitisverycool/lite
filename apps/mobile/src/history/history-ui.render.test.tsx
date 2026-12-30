@@ -427,7 +427,7 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
 
     expect(
-      screen.getByRole("button", { name: "Start empty workout" }),
+      screen.getByRole("button", { name: "Choose a workout" }),
     ).toBeTruthy();
     // The tab bar has Routines and Friends, so Home has no button for either.
     for (const name of ["Routines", "Friends"]) {
@@ -515,7 +515,7 @@ describe("home, history and progress", () => {
       .mockReturnValue({ top: 0, right: 0, bottom: 34, left: 0 });
     await open("/");
     const start = await screen.findByRole("button", {
-      name: "Start empty workout",
+      name: "Choose a workout",
     });
     const padding = () =>
       StyleSheet.flatten(start.parent?.props.style).paddingBottom;
