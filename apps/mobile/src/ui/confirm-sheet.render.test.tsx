@@ -104,7 +104,9 @@ async function drag(
       props.onResponderRelease(end);
       return;
     }
-    const start = { x: dx / 4, y: dy / 4, t: 1 + ms / 4 };
+    // Just past where a button lets go, which leaves a flick little of its way.
+    const part = 10 / Math.abs(dy);
+    const start = { x: dx * part, y: dy * part, t: 1 + ms * part };
     const move = at(start.x, start.y, start.t);
     props.onMoveShouldSetResponderCapture(move);
     took = props.onMoveShouldSetResponder(move);
@@ -134,7 +136,7 @@ describe("answers", () => {
     ["a drag down", () => drag(120)],
     ["a flick down", () => drag(40, { ms: 40 })],
     ["a drag down on a button", () => drag(120, { button: true })],
-    ["a flick down on a button", () => drag(40, { ms: 40, button: true })],
+    ["a flick down on a button", () => drag(16, { ms: 20, button: true })],
   ])("says no for %s", async (_, close) => {
     await render(<ConfirmHost />);
     const answered = await ask();
