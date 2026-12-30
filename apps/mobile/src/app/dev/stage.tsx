@@ -1,12 +1,13 @@
 import { Stack } from "expo-router";
 import { useMemo, useState } from "react";
-import { useWindowDimensions } from "react-native";
-import type { Model } from "@/iron/models";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
+import { compose, type V3 } from "@/iron/math";
+import { EZ_SHAFT, type Model, SHAFT } from "@/iron/models";
 import { PLATES } from "@/iron/plates";
 import type { NodeSpec } from "@/iron/stage";
 import { useGlWorks } from "@/stage/gl-support";
 import { StageBox } from "@/stage/stage-box";
-import { Pressable } from "@/ui/pressable";
+import { TurnArea } from "@/stage/turn-area";
 import { Text } from "@/ui/theme";
 
 const plate = (i: number): Model => ({
@@ -42,11 +43,22 @@ const THINGS: { model: Model; at: [number, number]; size: number }[] = [
   { model: { kind: "band", heavy: 0.5 }, at: [0.86, 0.8], size: 40 },
 ];
 
-/** Dev screen to see the equipment on a real phone. Tap to turn it. */
+const ROT: V3 = [0.06, -0.6, 0.04];
+
+/** A bar's own place is its near collar, so it turns around a place further back. */
+function middleOf(model: Model, pos: V3, size: number): V3 {
+  if (model.kind !== "bar") return pos;
+  const m = compose(pos, ROT, size);
+  const half = (model.ez ? EZ_SHAFT : SHAFT) / 2;
+  return [0, 1, 2].map(
+    (i) => (pos[i] as number) - (m[i] as number) * half,
+  ) as unknown as V3;
+}
+
+/** Dev screen to see the equipment on a real phone. Drag to turn it. */
 export default function StageDev() {
   const { width } = useWindowDimensions();
   const [height, setHeight] = useState(0);
-  const [turn, setTurn] = useState(0);
   const works = useGlWorks();
   const nodes = useMemo(
     () =>
@@ -55,27 +67,44 @@ export default function StageDev() {
           id: String(i),
           model,
           pos: [at[0] * width, at[1] * height, 0],
-          rot: [0.06, -0.6 + turn * 0.8, 0.04],
+          rot: ROT,
           size: (size * width) / 360,
           heft: i / THINGS.length,
           from: { pos: [at[0] * width, -200, 0] },
+          // Each turns where it is.
+          turntable: {
+            subject: "",
+            pivot: middleOf(
+              model,
+              [at[0] * width, at[1] * height, 0],
+              (size * width) / 360,
+            ),
+            points: [],
+            frame: { left: 0, top: 0, right: width, bottom: height },
+            box: { width, height },
+          },
         }),
       ),
-    [width, height, turn],
+    [width, height],
   );
   return (
-    <Pressable
+    <View
       style={{ flex: 1 }}
-      feedback="dim"
       onLayout={(e) => setHeight(e.nativeEvent.layout.height)}
-      onPress={() => setTurn((t) => t + 1)}
-      accessibilityLabel="Turn"
     >
       <Stack.Screen options={{ title: "Equipment" }} />
       <StageBox nodes={height > 0 ? nodes : NONE} style={{ flex: 1 }}>
-        {!works && <Text>3D is off on this phone.</Text>}
+        {works ? (
+          <TurnArea
+            of="equipment"
+            label="Equipment"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : (
+          <Text>3D is off on this phone.</Text>
+        )}
       </StageBox>
-    </Pressable>
+    </View>
   );
 }
 

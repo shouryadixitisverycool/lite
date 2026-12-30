@@ -9,12 +9,19 @@ import {
   useRef,
 } from "react";
 import { ScrollView, View } from "react-native";
+import {
+  RESTED_MS,
+  useDoubleTap,
+  useTurnActions,
+  useTurnDrag,
+} from "@/stage/use-turning";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { spokenSize } from "@/workout/help";
 import { type Rig, STACK } from "./load";
+import type { V3 } from "./math";
 import {
   barNameSpan,
   carriedAt,
@@ -22,9 +29,12 @@ import {
   type Layout,
   type Loaded,
   type LoaderBox,
+  onPin,
+  pinStep,
   plateUnder,
   SHELF_Y,
   SLOT,
+  slabUnder,
   stackView,
   TRAY,
   trayAt,
@@ -34,8 +44,8 @@ import type { Slider } from "./slider";
 import { stage } from "./stage";
 import { usePan } from "./use-pan";
 
-/** A finger that rested this long before it let go wasn't a flick. */
-const RESTED_MS = 80;
+/** The shelf ends this far below its middle. A drag that starts lower turns the weight in front. */
+const SHELF_LOW = 16;
 
 export function Controls({
   rig,
@@ -140,10 +150,19 @@ export function Controls({
   const latest = useRef({ nudge });
   latest.current = { nudge };
   const under = (x: number, y: number) =>
-    plateUnder(rig, l, loaded, unit, box, x, y);
+    plateUnder(rig, l, loaded, unit, box, x, y, stage.view());
+  const turn = useTurnDrag(stage.turning);
+  const { actions, seen, act } = useTurnActions(stage.turning);
+  const tapped = useDoubleTap(() => stage.turning.home());
 
-  // The big area: pull a plate off, slide the shelf, move the pin.
+  // The big area: pull a plate off, slide the shelf, move the pin. A drag that
+  // starts beside those turns the equipment.
   const drag = useRef({
+    turns: false,
+    /** The plate's place on the screen when the drag began, before perspective. */
+    seat: [0, 0, 0] as V3,
+    /** How far the pin goes for one slab. */
+    pin: 1,
     plate: null as ReturnType<typeof under>,
     stepped: 0,
     /** The shelf, its place and the finger's way when the drag began. */
@@ -156,12 +175,12 @@ export function Controls({
   });
   const area = usePan({
     origin,
-    axis: rig.kind === "pick" ? "x" : rig.kind === "stack" ? "y" : "any",
-    claim: (x, y) => rig.kind !== "bar" || under(x, y) !== null,
+    axis: "any",
     onTap: (x, y) => {
+      stage.turning.stop();
       if (rig.kind === "bar") {
         const plate = under(x, y);
-        return plate ? take(plate.index) : undefined;
+        return plate ? take(plate.index) : tapped(x, y);
       }
       if (rig.kind === "pick") {
         // On the shelf you take the one you touch. Below it, either side is one step.
@@ -170,25 +189,31 @@ export function Controls({
           if (value !== undefined) go(value);
         } else if (Math.abs(x - l.cx) > box.width * 0.2)
           nudge(x > l.cx ? 1 : -1);
+        else tapped(x, y);
         return;
       }
       const v = stackView(l, unit, total);
-      let best = v.count;
-      let gap = Number.POSITIVE_INFINITY;
-      for (let n = v.first; n < v.first + v.rows; n++) {
-        const d = Math.abs(v.y(n) - y);
-        if (d < gap) {
-          gap = d;
-          best = n;
-        }
-      }
+      const best = slabUnder(l, unit, total, box, x, y, stage.view());
+      if (best === null) return tapped(x, y);
       const by = best - v.count;
       // Down counts the add-on as a step.
       if (by !== 0) latest.current.nudge(by < 0 && v.extra > 0 ? by - 1 : by);
     },
-    onStart: ({ x0, y0, dx }) => {
+    onStart: (m) => {
+      const { x0, y0, dx } = m;
+      const view = stage.view();
+      const plate = under(x0, y0);
+      const works =
+        rig.kind === "bar"
+          ? plate !== null
+          : rig.kind === "pick"
+            ? y0 < SHELF_Y + SHELF_LOW
+            : onPin(l, unit, total, box, x0, y0, view);
       drag.current = {
-        plate: under(x0, y0),
+        turns: !works,
+        seat: plate ? view.turned(plate.seat) : [0, 0, 0],
+        pin: pinStep(l, box, view),
+        plate,
         stepped: 0,
         slider,
         from: slider.x,
@@ -196,15 +221,21 @@ export function Controls({
         movedMs: Date.now(),
         past: false,
       };
+      if (works) stage.turning.stop();
+      else turn.onStart(m);
     },
-    onMove: ({ dx, dy }) => {
+    onMove: (m) => {
+      const { dx, dy } = m;
       const d = drag.current;
+      if (d.turns) return turn.onMove(m);
       if (rig.kind === "bar") {
         const key = d.plate && loaded.keys[d.plate.index];
         if (!d.plate || !key) return;
-        const { far, seat } = d.plate;
-        stage.hold(far ? farId(key) : key, {
-          pos: [seat[0] + dx, seat[1] + dy, seat[2] + 60],
+        const { seat } = d;
+        stage.hold(d.plate.far ? farId(key) : key, {
+          pos: stage
+            .view()
+            .unturned([seat[0] + dx, seat[1] + dy, seat[2] + 60]),
         });
         return;
       }
@@ -223,14 +254,16 @@ export function Controls({
         go(sizes[slider.glide(0, sizes.length)] ?? total, true);
         return;
       }
-      const at = Math.trunc(dy / (l.size * 0.31));
+      const at = Math.trunc(dy / d.pin);
       if (at === d.stepped) return;
       const by = at - d.stepped;
       d.stepped = at;
       latest.current.nudge(by);
     },
-    onEnd: ({ dx, dy, vx }, cancelled) => {
+    onEnd: (m, cancelled) => {
+      const { dx, dy, vx } = m;
       const d = drag.current;
+      if (d.turns) return turn.onEnd(m, cancelled);
       if (rig.kind === "bar") {
         const key = d.plate && loaded.keys[d.plate.index];
         if (!d.plate || !key) return;
@@ -318,34 +351,49 @@ export function Controls({
               ? spokenSize(exact, unit, true)
               : `${exact} ${unit}`,
         }}
-        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        accessibilityActions={[
+          { name: "increment" },
+          { name: "decrement" },
+          ...actions,
+        ]}
+        accessibilityHint={`Seen at: ${seen}`}
         onAccessibilityAction={(e) => {
           const a = e.nativeEvent.actionName;
           if (a === "increment") nudge(1);
           else if (a === "decrement") nudge(-1);
+          else act(e);
         }}
       />
       {rig.kind === "bar" && (
-        <Pressable
-          onPress={cycleBar}
-          // With one bar it only says which.
-          disabled={rig.bars.length === 1}
-          accessibilityRole={rig.bars.length === 1 ? "text" : "button"}
-          accessibilityLabel={`${loaded.load.bar} ${unit} bar`}
-          {...(rig.bars.length > 1 && { accessibilityHint: "Swaps the bar" })}
-          style={[styles.barTag, barNameSpan(rig, l, box)]}
-        >
-          <Text
-            role="small"
-            style={styles.barText}
-            numberOfLines={1}
-            // There's only so much room between the plates.
-            adjustsFontSizeToFit
-            maxFontSizeMultiplier={1.3}
+        // On a turned bar a plate can be here. A drag that starts on the name is for what's under it.
+        <View {...area} style={[styles.barTag, barNameSpan(rig, l, box)]}>
+          <Pressable
+            onPress={(e) => {
+              const { pageX = 0, pageY = 0 } = e?.nativeEvent ?? {};
+              const o = origin.current;
+              const plate = under(pageX - o.x, pageY - o.y);
+              if (plate?.hit) take(plate.index);
+              else cycleBar();
+            }}
+            // With one bar it only says which.
+            disabled={rig.bars.length === 1}
+            accessibilityRole={rig.bars.length === 1 ? "text" : "button"}
+            accessibilityLabel={`${loaded.load.bar} ${unit} bar`}
+            {...(rig.bars.length > 1 && { accessibilityHint: "Swaps the bar" })}
+            style={styles.barName}
           >
-            {loaded.load.bar} {unit} bar
-          </Text>
-        </Pressable>
+            <Text
+              role="small"
+              style={styles.barText}
+              numberOfLines={1}
+              // There's only so much room between the plates.
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.3}
+            >
+              {loaded.load.bar} {unit} bar
+            </Text>
+          </Pressable>
+        </View>
       )}
       {rig.kind === "bar" && (
         <View {...tray} style={[styles.tray, slides && styles.trayWide]}>
@@ -475,6 +523,8 @@ const useStyles = themedStyles((c) => ({
   barTag: {
     position: "absolute",
     bottom: TRAY - 14,
+  },
+  barName: {
     minHeight: 48,
     alignItems: "center",
     justifyContent: "center",

@@ -7,12 +7,22 @@ vi.mock("./body/body-binary-source", () => ({
   readBodyBinaryAsset: () => readAssetMock(),
 }));
 
-import { POSE_KEYS } from "./body";
+import { STRIDE } from "../iron/geometry";
+import { buildModel, type Model } from "../iron/models";
+import { plateSpec } from "../iron/plates";
+import { joints, POSE_KEYS, type Rig } from "./body";
 import { seedBodyBinary } from "./body/body-binary";
-import { type Scene, StageEngine } from "./engine";
-import { moveOf } from "./moves";
+import {
+  type FigureLoad,
+  HIGHEST,
+  LOWEST,
+  type Scene,
+  StageEngine,
+} from "./engine";
+import { type MoveName, moveOf } from "./moves";
 import { castCrew, type Room } from "./people";
 import { Renderer } from "./renderer";
+import { short } from "./turn";
 
 const REAL_BIN = new Uint8Array(
   fs.readFileSync(
@@ -20,12 +30,34 @@ const REAL_BIN = new Uint8Array(
   ),
 );
 
+/** What the last frame drew: its camera and every bar, plate and bench. */
+const drawn = vi.hoisted(() => ({
+  vp: new Float32Array(16),
+  solid: [] as Float32Array[],
+  weights: [] as { piece: Model; model: Float32Array }[],
+}));
 vi.mock("./renderer", () => ({
   Renderer: vi.fn(
     class {
       prepare() {}
-      begin() {}
-      drawShape() {}
+      begin({ vp }: { vp: Float32Array }) {
+        drawn.vp = vp.slice();
+        drawn.solid = [];
+        drawn.weights = [];
+      }
+      drawShape(
+        name: string,
+        model: Float32Array,
+        _: unknown,
+        o: { shadowAt?: number | null } = {},
+      ) {
+        if (name === "cylinder" && typeof o.shadowAt !== "number")
+          drawn.solid.push(model.slice());
+      }
+      drawEquipment(piece: Model, model: Float32Array, shadowAt: unknown) {
+        if (shadowAt === null)
+          drawn.weights.push({ piece, model: model.slice() });
+      }
       drawBody() {}
       drawHead() {}
     },
@@ -52,12 +84,12 @@ const scene = (more: object): Scene => ({
 type Inside = {
   actors: Map<
     string,
-    { spin: { to: number }; yaw: { v: number }; pose: Float32Array }
+    { yaw: { v: number }; pose: Float32Array; rig: Rig | null }
   >;
 };
 const inside = (stage: StageEngine) =>
   (stage as unknown as Inside).actors.get("a");
-const turnOf = (stage: StageEngine) => inside(stage)?.spin.to;
+const angle = (stage: StageEngine, id = "a") => stage.angleOf(id) ?? Number.NaN;
 
 let now = 0;
 /** One frame. */
@@ -91,7 +123,7 @@ describe("the people on stage", () => {
     frame(stage);
     let drawn = 0;
     for (let i = 0; i < 5; i++) {
-      stage.spinBy("a", 0.1);
+      stage.hold().by(0.1, 0);
       if (frame(stage, 8).draw) drawn++;
     }
     expect(drawn).toBe(5);
@@ -173,7 +205,7 @@ describe("the people on stage", () => {
     const took = settle(stage);
     expect(took).toBeGreaterThan(110_000);
     expect(took).toBeLessThan(130_000);
-    stage.spinBy("a", 0.1);
+    stage.hold().by(0.1, 0);
     expect(frame(stage).again).toBe(true);
     settle(stage);
     // Back from a locked phone.
@@ -203,31 +235,17 @@ describe("the people on stage", () => {
   });
 
   it("turns someone alone to the best side of their lift", () => {
+    const best = moveOf("bench").yaw ?? 0;
+    expect(best).not.toBe(0);
     const stage = new StageEngine();
     stage.setScene(scene({ move: "bench" }));
-    expect(stage.sideOf("a")).toBe("back");
+    expect(angle(stage)).toBeCloseTo(best);
     const alone = scene({ move: "bench" });
     const empty = { id: "b", person, at: [1, 0] as const, ghost: true };
     stage.setScene({ ...alone, figures: [...alone.figures, empty] });
-    expect(stage.sideOf("a")).toBe("back");
+    expect(angle(stage)).toBeCloseTo(best);
     stage.setScene(scene({ move: "bench", yaw: 0 }));
-    expect(stage.sideOf("a")).toBe("front");
-  });
-
-  it("comes back to the best angle after a whole turn", () => {
-    const stage = new StageEngine();
-    stage.setScene(scene({ move: "bench" }));
-    stage.spinBy("a", 2 * Math.PI + 0.1);
-    stage.release("a", 0);
-    expect(turnOf(stage)).toBeCloseTo(2 * Math.PI);
-  });
-
-  it("says which side it comes to rest on after a small turn", () => {
-    const stage = new StageEngine();
-    stage.setScene(scene({ move: "legcurl", yaw: -1.2 }));
-    stage.spinBy("a", -0.5);
-    expect(stage.release("a", 0)).toBe("front");
-    expect(stage.sideOf("a")).toBe("front");
+    expect(angle(stage)).toBeCloseTo(0);
   });
 
   it("plays a high five once and keeps the hands together", () => {
@@ -389,5 +407,189 @@ describe("the people on stage", () => {
         (globalThis as { window?: unknown }).window = prev;
       }
     }
+  });
+});
+
+describe("turning the people by hand", () => {
+  const LOAD: FigureLoad = {
+    plates: [plateSpec(25, "kg"), plateSpec(25, "kg")].map((spec) => ({
+      spec,
+      t: spec.t,
+    })),
+    heavy: 0.8,
+    color: "#C4453B",
+    label: "25",
+  };
+  const meshes = new Map<string, Float32Array>();
+  const meshOf = (m: Model) => {
+    const key = JSON.stringify(m);
+    const v = meshes.get(key) ?? buildModel(m).vertices;
+    meshes.set(key, v);
+    return v;
+  };
+  /** Draws one frame, and how far the outermost point is from the middle, where 1 is the edge. */
+  const reaches = (stage: StageEngine) => {
+    frame(stage);
+    stage.paint();
+    let across = 0;
+    let down = 0;
+    const see = (x: number, y: number, z: number) => {
+      const m = drawn.vp;
+      const at = (r: number) =>
+        (m[r] as number) * x +
+        (m[4 + r] as number) * y +
+        (m[8 + r] as number) * z +
+        (m[12 + r] as number);
+      expect(at(3)).toBeGreaterThan(0);
+      across = Math.max(across, Math.abs(at(0) / at(3)));
+      down = Math.max(down, Math.abs(at(1) / at(3)));
+    };
+    const { rig } = inside(stage) ?? {};
+    if (!rig) throw new Error("no figure");
+    const turn = angle(stage);
+    const [c, n] = [Math.cos(turn), Math.sin(turn)];
+    for (const [x, y, z] of joints(rig, person.figure))
+      see(c * x + n * z, y, c * z - n * x);
+    const put = (m: Float32Array, p: readonly number[]) => {
+      const on = (r: number) =>
+        p.reduce((s, v, k) => s + v * (m[k * 4 + r] as number), 0) +
+        (m[12 + r] as number);
+      see(on(0), on(1), on(2));
+    };
+    for (const m of drawn.solid)
+      for (const y of [0, 1])
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 4) * Math.PI;
+          put(m, [Math.sin(a), y, Math.cos(a)]);
+        }
+    for (const { piece, model } of drawn.weights) {
+      const v = meshOf(piece);
+      for (let i = 0; i < v.length; i += STRIDE * 5)
+        put(model, [v[i], v[i + 1], v[i + 2]] as number[]);
+    }
+    return { across, down };
+  };
+  const ready = (over: object, size: [number, number] = [390, 300]) => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    stage.resize(...size);
+    stage.calm = true;
+    // As the workout frames it.
+    const tall =
+      moveOf((over as { move?: MoveName }).move ?? "idle").tall ?? 1.95;
+    const camera = {
+      at: [0, tall / 2, 0] as [number, number, number],
+      height: tall + 0.12,
+      width: 1.8,
+    };
+    stage.setScene({ ...scene(over), camera });
+    return stage;
+  };
+
+  it("stays at any angle, with no side it goes to on its own", () => {
+    const stage = ready({});
+    const from = angle(stage);
+    for (const yaw of [0.3, 0.9, 1.7]) {
+      const before = angle(stage);
+      stage.hold().by(yaw, 0.05);
+      stage.hold().let(0, 0);
+      settle(stage);
+      expect(angle(stage) - before).toBeCloseTo(yaw);
+    }
+    expect(angle(stage) - from).toBeCloseTo(2.9);
+  });
+
+  it("keeps your angle through a new weight, a set and a rest, and drops it for another exercise", () => {
+    const stage = ready({ move: "squat", motion: "reps", load: LOAD });
+    const say = (over: object, subject: string) =>
+      stage.setScene({ ...scene(over), subject });
+    say({ move: "squat", motion: "reps", load: LOAD }, "squat");
+    stage.hold().by(1, 0.3);
+    const mine = angle(stage);
+    say(
+      { move: "squat", motion: "reps", load: { ...LOAD, heavy: 0.4 } },
+      "squat",
+    );
+    say({ move: "squat", motion: "reps", yaw: 2 }, "squat");
+    settle(stage);
+    expect(angle(stage)).toBeCloseTo(mine);
+    say({ move: "bench" }, "bench");
+    settle(stage);
+    expect(angle(stage)).toBeCloseTo(moveOf("bench").yaw ?? 0);
+  });
+
+  it("goes back to the best angle after a double tap, also one that changed meanwhile", () => {
+    const stage = ready({ yaw: 0 });
+    stage.hold().by(7, 0.4);
+    stage.setScene(scene({ yaw: 1 }));
+    expect(angle(stage)).toBeCloseTo(7);
+    stage.hold().home();
+    settle(stage);
+    expect(angle(stage)).toBeCloseTo(1);
+    // The next automatic turn works again.
+    stage.setScene(scene({ yaw: -1 }));
+    expect(angle(stage)).toBeCloseTo(-1);
+  });
+
+  it("looks down on it and up at it, and never flips over", () => {
+    const stage = ready({ move: "squat" });
+    const eye = () => {
+      frame(stage);
+      stage.paint();
+      const { eye, cam } = stage as unknown as {
+        eye: [number, number, number];
+        cam: { y: { v: number } };
+      };
+      const up = eye[1] - cam.y.v;
+      return Math.atan2(up, Math.hypot(eye[0], eye[2]));
+    };
+    stage.hold().by(0, 50);
+    expect(eye()).toBeCloseTo(HIGHEST);
+    stage.hold().by(0, -50);
+    expect(eye()).toBeCloseTo(LOWEST);
+  });
+
+  it("turns one person on a floor of several without the others", () => {
+    const stage = ready({});
+    const one = scene({});
+    const other = { id: "b", person, at: [1, 0] as const };
+    stage.setScene({ ...one, figures: [...one.figures, other] });
+    stage.hold("b").by(1, 0);
+    expect(angle(stage, "a")).toBeCloseTo(0);
+    expect(angle(stage, "b")).toBeCloseTo(1);
+    stage.hold().by(0.5, 0);
+    expect(angle(stage, "a")).toBeCloseTo(0.5);
+    expect(angle(stage, "b")).toBeCloseTo(1.5);
+  });
+
+  for (const move of ["squat", "bench", "press", "deadlift", "pullup"] as const)
+    it(`keeps the whole ${move} in view from every angle`, () => {
+      for (const size of [
+        [390, 260],
+        [390, 600],
+      ] as [number, number][]) {
+        const stage = ready({ move, motion: "reps", load: LOAD }, size);
+        for (let yaw = 0; yaw < 8; yaw++) {
+          for (const tilt of [-50, 0.7, 0.7, 50]) {
+            stage.hold().by(0, tilt);
+            const now = reaches(stage);
+            // Beside the start, what the start crops may stay cropped.
+            const { turn } = stage;
+            if (Math.hypot(short(turn.yaw), turn.tilt) < 0.35) continue;
+            expect(now.across).toBeLessThan(1.001);
+            expect(now.down).toBeLessThan(1.001);
+          }
+          stage.hold().by(Math.PI / 4, 0);
+        }
+      }
+    });
+
+  it("doesn't jump at the first touch", () => {
+    const stage = ready({ move: "squat", motion: "reps", load: LOAD });
+    const before = reaches(stage);
+    stage.hold().by(0.01, 0);
+    const after = reaches(stage);
+    expect(after.across / before.across).toBeCloseTo(1, 1);
+    expect(after.down / before.down).toBeCloseTo(1, 1);
   });
 });

@@ -11,11 +11,12 @@ import {
   rigFor,
   STACK,
 } from "./load";
-import { compose, toScreen, type V3 } from "./math";
+import { compose, multiply, toScreen, type V3 } from "./math";
 import { buildModel, type Model, modelKey } from "./models";
 import { loadIron } from "./pack";
 import * as source from "./pack-source";
 import { plateSpec } from "./plates";
+import type { Renderer } from "./renderer";
 import {
   along,
   barNameSpan,
@@ -24,9 +25,13 @@ import {
   farId,
   type Loaded,
   type LoaderBox,
+  onPin,
+  pinStep,
   place,
   plateUnder,
   shelfNodes,
+  slabUnder,
+  stackView,
   TRAY,
   trayFit,
 } from "./scene";
@@ -457,5 +462,157 @@ describe("the shelf", () => {
           expect(clear, `${a.id} and ${b.id} at ${x.toFixed(1)}`).toBe(true);
         }
     }
+  });
+});
+
+describe("equipment turned by hand", () => {
+  const bar = rigFor("barbell", "kg");
+  const ANGLES = [-3, -2.2, -1.5, -0.7, 0, 0.6, 1.2, 2, 2.8].flatMap((yaw) =>
+    [-9, -0.3, 0, 0.5, 9].map((tilt) => [yaw, tilt] as const),
+  );
+  /** A stage with these on it, turned, that says where it drew them. */
+  const turned = (nodes: readonly NodeSpec[], yaw: number, tilt: number) => {
+    const drawn: Float32Array[] = [];
+    const stage = new Stage();
+    stage.width = box.width;
+    stage.height = box.height;
+    stage.use({
+      upload: (mesh: unknown) => ({ mesh, free: () => {} }),
+      draw: ({ items }: { items: { model: Float32Array }[] }) => {
+        drawn.splice(0, drawn.length, ...items.map((i) => i.model));
+      },
+    } as unknown as Renderer);
+    stage.set(nodes, false);
+    stage.reduced = true;
+    if (yaw !== 0 || tilt !== 0) stage.turning.by(yaw, tilt);
+    return { stage, drawn };
+  };
+  /** Where a place on a node shows on a turned stage. */
+  const shows = (stage: Stage, p: V3) =>
+    toScreen(stage.view().turned(p), box.width, box.height, EYE);
+
+  it.each([
+    ["a barbell", 90, false],
+    ["a barbell in its rack", 182.5, true],
+  ] as const)("keeps %s in view from every angle", (_, total, racked) => {
+    const { nodes } = loadedNodes(bar, total, { racked });
+    const table = nodes.filter((n) => n.turntable);
+    expect(table.length).toBeGreaterThan(4);
+    for (const [yaw, tilt] of ANGLES) {
+      if (Math.hypot(yaw, tilt) < 0.4) continue;
+      const { stage } = turned(nodes, yaw, tilt);
+      const { matrix } = stage.view();
+      for (const n of table) {
+        const pose = stage.pose(n.id);
+        if (!pose) continue;
+        const m = multiply(matrix, compose(pose.pos, pose.rot, pose.size));
+        const v = pointsOf(n.model);
+        for (let i = 0; i < v.length; i += STRIDE * 7) {
+          const p = [0, 1, 2].map(
+            (r) =>
+              (m[r] as number) * (v[i] as number) +
+              (m[4 + r] as number) * (v[i + 1] as number) +
+              (m[8 + r] as number) * (v[i + 2] as number) +
+              (m[12 + r] as number),
+          ) as unknown as V3;
+          const at = toScreen(p, box.width, box.height, EYE);
+          expect(at.x).toBeGreaterThan(-1);
+          expect(at.x).toBeLessThan(box.width + 1);
+          expect(at.y).toBeGreaterThan(-1);
+          // The tray under it stays free.
+          expect(at.y).toBeLessThan(box.height - TRAY + 4);
+        }
+      }
+    }
+  });
+
+  it("picks the plate you see under your finger at every angle", () => {
+    const { nodes, layout, loaded } = loadedNodes(bar, 90);
+    let picked = 0;
+    for (const [yaw, tilt] of ANGLES) {
+      const { stage } = turned(nodes, yaw, tilt);
+      const view = stage.view();
+      const eye: V3 = [box.width / 2, box.height / 2, EYE];
+      const far = (p: V3) =>
+        Math.hypot(...view.turned(p).map((v, i) => v - (eye[i] as number)));
+      // The middle of the outside face of each end's outermost plate.
+      const last = loaded.load.plates.length - 1;
+      const { r, t } = plateSpec(loaded.load.plates[last] ?? 0, "kg");
+      const seat = layout.seats[last] as number;
+      const near = along(layout, seat + t);
+      const other = along(layout, seat - 1);
+      // Only the end whose outside looks at you.
+      const looks = far(near) < far(other);
+      if (!looks) continue;
+      const rim = compose(near, layout.rot, layout.size * r * 0.6);
+      const p: V3 = [
+        near[0] + (rim[4] as number),
+        near[1] + (rim[5] as number),
+        near[2] + (rim[6] as number),
+      ];
+      const at = shows(stage, p);
+      expect(
+        plateUnder(bar, layout, loaded, "kg", box, at.x, at.y, view),
+      ).toMatchObject({ index: last, far: false, hit: true });
+      picked++;
+    }
+    expect(picked).toBeGreaterThan(12);
+  });
+
+  it("finds the pin and the slabs where you see them", () => {
+    const rig = rigFor("cable", "kg");
+    expect(rig.kind).toBe("stack");
+    const { nodes, layout } = loadedNodes(rig, 0);
+    const v = stackView(layout, "kg", 40);
+    for (const yaw of [-1, -0.4, 0, 0.4, 1])
+      for (const tilt of [-0.4, 0, 0.5]) {
+        const { stage } = turned(nodes, yaw, tilt);
+        const view = stage.view();
+        for (const n of [v.first, v.count, v.first + v.rows - 1]) {
+          const at = shows(stage, v.at(n));
+          expect(slabUnder(layout, "kg", 40, box, at.x, at.y, view)).toBe(n);
+        }
+        const [x, y, z] = v.at(v.count);
+        const pin = shows(stage, [x - v.s * 0.17, y, z + v.s * 0.42]);
+        const on = (dx: number) =>
+          onPin(layout, "kg", 40, box, pin.x + dx, pin.y, view);
+        expect(on(0)).toBe(true);
+        expect(on(70)).toBe(false);
+        expect(pinStep(layout, box, view)).toBeGreaterThan(8);
+      }
+  });
+
+  it("keeps the angle for a new weight, and drops it for another exercise", () => {
+    const { stage } = turned(loadedNodes(bar, 60).nodes, 1, 0.4);
+    stage.set(loadedNodes(bar, 100).nodes);
+    expect(stage.turn.yaw).toBe(1);
+    const another = loadedNodes(bar, 100).nodes.map((n) =>
+      n.turntable
+        ? { ...n, turntable: { ...n.turntable, subject: "another" } }
+        : n,
+    );
+    stage.set(another);
+    stage.advance(0.016);
+    expect(stage.turn.still).toBe(true);
+  });
+
+  it("leaves the tray and the shelf where they are", () => {
+    const { nodes } = loadedNodes(bar, 60);
+    const plain = turned(nodes, 0, 0);
+    const round = turned(nodes, 1.3, 0.5);
+    plain.stage.paint();
+    round.stage.paint();
+    const still = nodes.flatMap((n, i) => (n.turntable ? [] : [i]));
+    expect(still.length).toBeGreaterThan(4);
+    for (const i of still) {
+      const p = nodes[i];
+      if (p) expect(round.stage.pose(p.id)).toEqual(plain.stage.pose(p.id));
+    }
+    const same = round.drawn.filter((m) =>
+      plain.drawn.some((o) =>
+        o.every((v, i) => Math.abs(v - (m[i] ?? 0)) < 0.01),
+      ),
+    );
+    expect(same).toHaveLength(still.length);
   });
 });

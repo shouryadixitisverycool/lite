@@ -36,7 +36,7 @@ export function PersonPanel({
   figure: PersonFigure;
   /** Training now, which puts a ring around their feet. */
   training?: boolean;
-  /** What a tap does, for a screen reader. */
+  /** What it shows, for a screen reader. */
   label: string;
   testID: string;
   style?: StyleProp<ViewStyle>;
@@ -53,6 +53,7 @@ export function PersonPanel({
     const { tall = 1.95, wide = 1.3 } = moveOf(figure.move);
     return {
       room,
+      subject: `${id} ${figure.move}`,
       figures: [{ id, person, at: [0, 0], ...figureSpec(figure, training) }],
       camera: {
         at: [0, tall / 2 - 0.05, 0],
@@ -63,9 +64,6 @@ export function PersonPanel({
       floor: { radius: training ? 0 : 0.6 },
     };
   }, [id, person, figure, training, room, width, part]);
-  // A turn by hand is for the move you turned.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the move changes
-  useEffect(() => people.straighten(), [id, figure.move]);
   // They stop after a while. Their next set gets them going again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => people.wake(), [figure.setId]);
@@ -80,8 +78,8 @@ export function PersonPanel({
         {children}
       </View>
       <TurnArea
-        id={id}
         label={label}
+        scrolls
         style={[styles.body, { left: `${part * 100}%` }]}
       />
     </StageBox>

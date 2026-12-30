@@ -718,7 +718,7 @@ function Worked({ muscles }: { muscles: readonly string[] }) {
       testID="worked-figure"
       person={me()}
       figure={figure}
-      label="Turn your figure around"
+      label="Your figure"
     >
       <Text role="small">Worked</Text>
       <Text role="heading" maxFontSizeMultiplier={1.4}>
