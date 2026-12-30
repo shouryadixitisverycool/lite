@@ -44,7 +44,7 @@ const check = (text) => {
 };
 
 test("the release check finds the lab, and says when it can't read the app", () => {
-  assert.equal(check("Start empty workout"), 0);
-  assert.equal(check("Start empty workout lite-ui-lab-is-in-this-bundle"), 1);
+  assert.equal(check("Leave workout"), 0);
+  assert.equal(check("Leave workout lite-ui-lab-is-in-this-bundle"), 1);
   assert.equal(check("something else"), 1);
 });
