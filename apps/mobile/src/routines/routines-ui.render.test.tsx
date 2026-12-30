@@ -976,11 +976,14 @@ describe("routines, folders and the tab bar", () => {
 
     // A folder made here is picked for the routine.
     await fireEvent.press(button("Folder, none"));
+    expect(sheetDrags()).toBe(true);
     await fireEvent.press(await findButton("New folder"));
     await fireEvent.changeText(
       await screen.findByLabelText("Folder name"),
       "PPL",
     );
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
     await fireEvent.press(button("Create"));
     expect(await findButton("Folder, PPL")).toBeTruthy();
 

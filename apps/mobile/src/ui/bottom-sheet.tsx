@@ -262,6 +262,8 @@ export function SheetScroll({
   const [below, setBelow] = useState(false);
   const scrolls = height > room + 1;
   const scrolled = scrolls && below;
+  // Once it all fits it's at its top, and Android may not say so with a scroll.
+  if (below && !scrolls) setBelow(false);
   useLayoutEffect(
     () => (scrolled ? addScrolled() : undefined),
     [scrolled, addScrolled],
@@ -304,7 +306,7 @@ const useStyles = themedStyles((c) => ({
     width: 36,
     height: 4,
     borderRadius: 2,
-    backgroundColor: c.secondary,
+    backgroundColor: c.faint,
     pointerEvents: "none",
   },
 }));

@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
 } from "react-native";
+import { getByGestureTestId } from "react-native-gesture-handler/jest-utils";
 import * as SafeArea from "react-native-safe-area-context";
 import { BottomSheet, SheetScroll, WindowBottomInset } from "./bottom-sheet";
 import { dragSheet, sheetDrags } from "./bottom-sheet.testing";
@@ -132,6 +133,21 @@ describe("dragging it down", () => {
     expect(onClose).toHaveBeenCalledTimes(times);
   });
 
+  // `dragSheet` skips these. Android scrolls a list from 8, so the drag has to start before that.
+  it("starts before a list would scroll, and leaves up and sideways alone", async () => {
+    await open();
+    const { config } = getByGestureTestId("sheet-drag") as unknown as {
+      config: { activeOffsetYEnd: number };
+    };
+    expect(config.activeOffsetYEnd).toBeLessThan(8);
+    expect(config).toMatchObject({
+      maxPointers: 1,
+      failOffsetYStart: -7,
+      failOffsetXStart: -16,
+      failOffsetXEnd: 16,
+    });
+  });
+
   it("springs back when a second finger or the system ends it", async () => {
     const spring = jest.spyOn(Animated, "spring");
     try {
@@ -216,9 +232,13 @@ describe("dragging it down", () => {
     await dragSheet(200);
     expect(onClose).toHaveBeenCalledTimes(1);
 
+    // It grew again, and starts from its top.
     await fireEvent(list(), "contentSizeChange", 320, 900);
-    await scrollTo(0);
     await dragSheet(200);
     expect(onClose).toHaveBeenCalledTimes(2);
+    await scrollTo(50);
+    await scrollTo(0);
+    await dragSheet(200);
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 });
