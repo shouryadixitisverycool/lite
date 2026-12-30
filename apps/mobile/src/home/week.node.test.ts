@@ -144,6 +144,22 @@ describe("homeWeek", () => {
         );
     const week = await t.week(sunday);
     expect(week.done).toBe(14);
-    expect(week.earlier).toHaveLength(2);
+    // Home shows the first two.
+    expect(week.earlier.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("holds a week with four workouts a day", async () => {
+    const t = await setup();
+    const sunday = new Date(2026, 5, 21, 23).getTime();
+    const hours = (day: number, hour: number) =>
+      (new Date(2026, 5, day, hour).getTime() - NOW) / 3_600_000;
+    for (let day = 14; day <= 21; day++)
+      for (const hour of [7, 11, 15, 19])
+        await t.workout(
+          "Any",
+          [hours(day, hour), hours(day, hour + 1)],
+          [bench],
+        );
+    expect((await t.week(sunday)).done).toBe(28);
   });
 });

@@ -17,7 +17,7 @@ import {
   render,
   screen,
 } from "@testing-library/react-native";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { expoSqliteDriver } from "@/data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "@/data/fake-expo-database";
@@ -263,6 +263,43 @@ describe("Home", () => {
     expect(lift).toHaveLength(1);
     await fireEvent.press(lift[0] as (typeof lift)[number]);
     expect(mockPush.mock.calls).toEqual([["/workout"]]);
+  });
+
+  it("moves on to the next lift while Home stays open under the workout", async () => {
+    const appState = jest.spyOn(AppState, "addEventListener");
+    await t.workout(
+      "Push",
+      [-1],
+      [
+        [BENCH, [kg(80, 5, { done: false })]],
+        [CURL, [kg(30, 10, { done: false })]],
+      ],
+    );
+    await open(true);
+    const on = () =>
+      screen
+        .getAllByRole("button", { name: /^Show / })
+        .findIndex((b) => b.props.accessibilityState.selected);
+    expect(on()).toBe(0);
+    await swipeTo(1);
+    await swipeTo(0);
+    raw
+      .prepare(
+        "UPDATE sets SET completed_at = ? WHERE id = (SELECT id FROM sets ORDER BY id LIMIT 1)",
+      )
+      .run(new Date(NOW).toISOString());
+    // Home reads again when you come back to it.
+    const comeBack = () =>
+      act(async () => {
+        for (const [, changed] of appState.mock.calls) changed("active");
+        await jest.advanceTimersByTimeAsync(50);
+      });
+    await comeBack();
+    expect(on()).toBe(1);
+    // A lift you swipe to stays until you finish another.
+    await swipeTo(0);
+    await comeBack();
+    expect(on()).toBe(0);
   });
 
   it("shows what you did today, and opens it", async () => {

@@ -8,6 +8,7 @@ import {
   readRoutine,
   readSelfHome,
   readSelfWorkoutDetail,
+  readSelfWorkouts,
   type SelfHome,
   type SelfWorkoutSummary,
   type SqlDatabase,
@@ -65,7 +66,22 @@ export async function readHome(
     calendarDays: 7,
     recentWorkoutsLimit: RECENT_READ,
   });
-  const recent = home.recentWorkouts.filter((w) => w.totalSets > 0);
+  const read = [...home.recentWorkouts];
+  // A fuller week than that takes another read. Eight days always hold Monday.
+  let more = read.length === RECENT_READ;
+  while (more) {
+    const last = read[read.length - 1] as SelfWorkoutSummary;
+    const startedAtMs = Date.parse(last.startedAt);
+    if (startedAtMs < nowMs - 8 * 86_400_000) break;
+    const page = await readSelfWorkouts(db, {
+      ownerId,
+      limit: RECENT_READ,
+      cursor: { startedAtMs, id: last.id },
+    });
+    read.push(...page.workouts);
+    more = page.nextCursor !== null;
+  }
+  const recent = read.filter((w) => w.totalSets > 0);
   const routines = await readRoutinesToStart(db, ownerId);
   const customs = new Map(
     (await readCustomExercises(db, ownerId, { includeArchived: true })).map(

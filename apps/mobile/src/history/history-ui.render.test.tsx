@@ -46,6 +46,7 @@ import { changeAppearance } from "@/ui/appearance";
 import { contrast } from "@/ui/color-math";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { PALETTES } from "@/ui/palettes";
+import * as tabRoom from "@/ui/tab-room";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 
 const mockSecureStore = new Map<string, string>();
@@ -631,10 +632,17 @@ describe("home, history and progress", () => {
     expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
-  it("keeps the way to older workouts when the newest ones have no sets", async () => {
+  it("reads past this week's workouts with no sets", async () => {
     seedHistory();
     for (let i = 0; i < 16; i++)
       net.server.workouts.push(finished(`Empty ${i}`, 0, []));
+    await open("/");
+    expect(await screen.findByText("Earlier")).toBeTruthy();
+  });
+
+  it("keeps the way to older workouts when the newest ones have no sets", async () => {
+    for (let i = 0; i < 16; i++)
+      net.server.workouts.push(finished(`Empty ${i}`, 9, []));
     await open("/");
     expect(
       await screen.findByRole("button", { name: "All workouts" }),
@@ -1087,6 +1095,16 @@ describe("home, history and progress", () => {
   });
 
   it("shows comments on your workout, deletes a friend's, and takes no new ones while it's private", async () => {
+    // What the floating workout card covers, which the comment box takes care of while it shows.
+    jest
+      .spyOn(tabRoom, "useListEnd")
+      .mockImplementation((padding) => ({ paddingBottom: padding + 300 }));
+    const clearsCard = () =>
+      screen.container.queryAll(
+        (n) =>
+          StyleSheet.flatten(n.props.contentContainerStyle)?.paddingBottom ===
+          24 + 300,
+      ).length > 0;
     const { push } = seedHistory();
     push.comments = [
       { ownerId: JUN, text: "Dinner is on you." },
@@ -1101,6 +1119,8 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: "You, 1 h: Deal." }),
     ).toBeTruthy();
+
+    expect(clearsCard()).toBe(false);
 
     // One you post scrolls into view.
     await fireEvent.changeText(
@@ -1139,6 +1159,7 @@ describe("home, history and progress", () => {
       screen.getByRole("button", { name: "You, 1 h: Deal." }),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Add a comment")).toBeNull();
+    expect(clearsCard()).toBe(true);
   });
 
   it("deletes a workout after confirming and goes back", async () => {

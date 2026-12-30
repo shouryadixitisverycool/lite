@@ -26,6 +26,7 @@ import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
 import {
   CommentBar,
   Comments,
+  canComment,
   UnpostedComments,
   useRevealPosted,
 } from "@/friends/comments";
@@ -293,7 +294,7 @@ export default function FriendWorkoutScreen() {
       {header}
       <ScrollView
         ref={scroll}
-        contentContainerStyle={[styles.screen, !social && end]}
+        contentContainerStyle={[styles.screen, !canComment(social) && end]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl

@@ -32,6 +32,7 @@ import { writeLocal } from "@/data/write";
 import {
   CommentBar,
   Comments,
+  canComment,
   UnpostedComments,
   useRevealPosted,
 } from "@/friends/comments";
@@ -377,7 +378,7 @@ export default function SelfWorkoutScreen() {
           ref={scroll}
           contentContainerStyle={[
             styles.scroll,
-            !social && !afterFinish && end,
+            !canComment(social) && !afterFinish && end,
           ]}
           keyboardShouldPersistTaps="handled"
         >

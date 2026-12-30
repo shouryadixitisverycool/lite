@@ -82,7 +82,7 @@ export function Today({
         )}
       </View>
       {session && session.lifts.length > 0 ? (
-        <Lifts key={session.id} session={session} />
+        <Lifts key={`${session.kind}-${session.id}`} session={session} />
       ) : (
         <EmptyBar />
       )}
@@ -144,9 +144,9 @@ function Lifts({ session }: { session: Session }) {
   const openWorkout = useOpenWorkout();
   const running = kind === "running";
   // A workout that runs opens on the lift you're on.
-  const [at, setAt] = useState(() =>
-    Math.max(0, running ? lifts.findIndex((l) => !l.done) : 0),
-  );
+  const current = Math.max(0, running ? lifts.findIndex((l) => !l.done) : 0);
+  const currentKey = lifts[current]?.key;
+  const [at, setAt] = useState(current);
   const pager = useRef<ScrollViewInstance>(null);
   const box = useMemo(() => ({ width, height: STAGE }), [width]);
   const index = Math.min(at, lifts.length - 1);
@@ -156,6 +156,14 @@ function Lifts({ session }: { session: Session }) {
     pager.current?.scrollTo({ x: i * width, animated });
   // biome-ignore lint/correctness/useExhaustiveDependencies: only where it starts, and again when the phone turns
   useEffect(() => go(index, false), [width]);
+  // Home stays open under the workout, so it moves on when you do.
+  const lastKey = useRef(currentKey);
+  useEffect(() => {
+    if (!running || lastKey.current === currentKey) return;
+    lastKey.current = currentKey;
+    setAt(current);
+    pager.current?.scrollTo({ x: current * width, animated: false });
+  }, [running, current, currentKey, width]);
 
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
