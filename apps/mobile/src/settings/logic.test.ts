@@ -134,10 +134,10 @@ describe("labels", () => {
   });
 
   it("says how long ago", () => {
-    expect(agoLabel(NOW - 20_000, NOW)).toBe("Just now");
+    expect(agoLabel(NOW - 20_000, NOW)).toBe("just now");
     expect(agoLabel(NOW - 5 * 60_000, NOW)).toBe("5 min ago");
     expect(agoLabel(NOW - 3 * 3_600_000, NOW)).toBe("3 h ago");
-    expect(agoLabel(NOW - 26 * 3_600_000, NOW)).toBe("Yesterday");
+    expect(agoLabel(NOW - 26 * 3_600_000, NOW)).toBe("yesterday");
     expect(agoLabel(NOW - 3 * 86_400_000, NOW)).toBe("3 days ago");
   });
 
@@ -150,7 +150,7 @@ describe("labels", () => {
         },
         NOW,
       ),
-    ).toBe("Android · Active now");
+    ).toBe("Android, active now");
     expect(
       deviceSubtitle(
         {
@@ -159,7 +159,7 @@ describe("labels", () => {
         },
         NOW,
       ),
-    ).toBe("iOS · 2 days ago");
+    ).toBe("iOS, 2 days ago");
     expect(deviceSubtitle({ platform: "web", lastSeenAt: "?" }, NOW)).toBe(
       "Other",
     );
@@ -214,7 +214,16 @@ describe("import helpers", () => {
       }),
     );
     expect(missing.title).toBe("This doesn't look like a Hevy export");
-    expect(missing.body).toContain("exercise_title");
+    expect(missing.body).toBe(
+      "It's missing exercise_title. In Hevy, open Settings, then Export & import data, then Export workouts, and pick that file.",
+    );
+    expect(
+      csvErrorMessage(
+        new HevyCsvFormatError({ code: "missing_columns", message: "missing" }),
+      ).body,
+    ).toBe(
+      "In Hevy, open Settings, then Export & import data, then Export workouts, and pick that file.",
+    );
     const quote = csvErrorMessage(
       new HevyCsvFormatError({
         code: "unterminated_quote",

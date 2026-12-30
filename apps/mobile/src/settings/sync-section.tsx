@@ -162,7 +162,7 @@ function SyncErrors({
                 <Text style={styles.errorEntity}>
                   {entityLabel(e.entity)}
                   <Text style={styles.muted}>
-                    {"  ·  "}
+                    {", "}
                     {agoLabel(e.createdAt, Date.now())}
                   </Text>
                 </Text>

@@ -143,23 +143,23 @@ export function entityLabel(entity: string): string {
   return ENTITY_LABELS[entity] ?? "Change";
 }
 
-/** When a sync error happened: "Just now", "5 min ago", "3 h ago", "Dec 18". */
+/** How long ago, to go after a comma: "just now", "5 min ago", "3 h ago", "Dec 18". */
 export function agoLabel(ms: number, nowMs: number): string {
   const diff = Math.max(0, nowMs - ms);
   const min = Math.floor(diff / 60_000);
-  if (min < 1) return "Just now";
+  if (min < 1) return "just now";
   if (min < 60) return `${min} min ago`;
   const h = Math.floor(min / 60);
   if (h < 24) return `${h} h ago`;
   const d = Math.floor(h / 24);
-  if (d < 7) return d === 1 ? "Yesterday" : `${d} days ago`;
+  if (d < 7) return d === 1 ? "yesterday" : `${d} days ago`;
   return new Date(ms).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
   });
 }
 
-/** A device's subtitle: "Android · Active now", "iPhone · 3 days ago". */
+/** A device's subtitle: "Android, active now", "iOS, 3 days ago". */
 export function deviceSubtitle(
   device: { platform: string; lastSeenAt: string },
   nowMs: number,
@@ -172,8 +172,8 @@ export function deviceSubtitle(
         : "Other";
   const seen = Date.parse(device.lastSeenAt);
   if (Number.isNaN(seen)) return platform;
-  const when = nowMs - seen < 5 * 60_000 ? "Active now" : agoLabel(seen, nowMs);
-  return `${platform} · ${when}`;
+  const when = nowMs - seen < 5 * 60_000 ? "active now" : agoLabel(seen, nowMs);
+  return `${platform}, ${when}`;
 }
 
 /** The host for prose: "lite.example.com". */
@@ -196,8 +196,8 @@ export function csvErrorMessage(error: HevyCsvFormatError): {
       return {
         title: "This doesn't look like a Hevy export",
         body: error.missingColumns?.length
-          ? `It's missing ${error.missingColumns.join(", ")}. In Hevy, use Settings › Export & import data › Export workouts, then pick that file.`
-          : "In Hevy, use Settings › Export & import data › Export workouts, then pick that file.",
+          ? `It's missing ${error.missingColumns.join(", ")}. In Hevy, open Settings, then Export & import data, then Export workouts, and pick that file.`
+          : "In Hevy, open Settings, then Export & import data, then Export workouts, and pick that file.",
       };
     default:
       return {

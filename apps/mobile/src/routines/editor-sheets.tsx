@@ -123,7 +123,7 @@ export function SetTypeActions({
   const which = set.type === "normal" ? `set ${number}` : setTypeName(set.type);
   return (
     <SheetActions
-      title={`${name} · ${which}`}
+      title={`${name}, ${which}`}
       onClose={onClose}
       actions={[
         ...typeActions(number, onPick, { current: set.type }),

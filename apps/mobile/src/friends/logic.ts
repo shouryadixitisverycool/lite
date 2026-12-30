@@ -216,11 +216,11 @@ export function sideValues(
   }));
 }
 
-/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00", "L 20 kg × 8 · R 18 kg × 7". A time or distance of 0 is none. */
+/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg, 1:00", "L 20 kg × 8, R 18 kg × 7". A time or distance of 0 is none. */
 export function setValueLabel(set: LoggedSet, unit: WeightUnit): string {
   const sides = sideValues(set, unit);
   return sides.length > 0
-    ? sides.map((s) => `${s.letter} ${s.value}`).join(" · ")
+    ? sides.map((s) => `${s.letter} ${s.value}`).join(", ")
     : evenLabel(set, unit);
 }
 
@@ -247,7 +247,7 @@ function evenLabel(set: LoggedSet, unit: WeightUnit): string {
     set.distanceM ? distanceLabel(set.distanceM) : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /** What a reaction or comment is on: "Upper, Yesterday", or "Barbell Squat 99 kg × 5, Lower" for a set. */

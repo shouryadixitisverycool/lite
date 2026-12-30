@@ -123,7 +123,7 @@ describe("vs last time", () => {
   it("signs every delta and adds the percent change", () => {
     expect(signed(3)).toBe("+3");
     expect(signed(-2)).toBe("−2");
-    expect(signed(0)).toBe("±0");
+    expect(signed(0)).toBe("0");
     const items = vsLastTimeItems(
       {
         setsDelta: 2,
@@ -151,7 +151,7 @@ describe("vs last time", () => {
       },
       "kg",
     );
-    expect(items.map((i) => i.value)).toEqual(["±0", "±0", "±0 kg"]);
+    expect(items.map((i) => i.value)).toEqual(["0", "0", "0 kg"]);
   });
 });
 

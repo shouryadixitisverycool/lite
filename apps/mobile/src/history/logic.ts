@@ -157,9 +157,9 @@ export function groupByMonth<T>(
   return sections;
 }
 
-/** "+3", "−2" (a real minus sign) or "±0". */
+/** "+3", "−2" (a real minus sign) or "0". */
 export function signed(n: number, format: (abs: number) => string = String) {
-  if (n === 0) return `±${format(0)}`;
+  if (n === 0) return format(0);
   return `${n > 0 ? "+" : "−"}${format(Math.abs(n))}`;
 }
 

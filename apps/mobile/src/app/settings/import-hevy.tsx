@@ -198,7 +198,7 @@ function PickStep({
       <Section title="Export from Hevy">
         <Block>
           {[
-            "In Hevy, open Profile › Settings › Export & import data.",
+            "In Hevy, open Profile, then Settings, then Export & import data.",
             "Tap Export workouts and save the CSV file.",
             "Come back here and choose that file.",
           ].map((line, i) => (
@@ -566,7 +566,7 @@ function Running({ progress }: { progress: HevyImportProgress }) {
         <ProgressBar fraction={progressFraction(progress)} label={label} />
         <Text style={styles.body}>
           {progress.workoutsDone.toLocaleString("en-US")} of{" "}
-          {plural(progress.workoutsTotal, "workout")} ·{" "}
+          {plural(progress.workoutsTotal, "workout")},{" "}
           {plural(progress.setsImported, "set")}
         </Text>
         <Note text="Stay on this screen until it finishes. Workouts written so far are saved, so if lite closes, run the import again to pick up the rest." />
