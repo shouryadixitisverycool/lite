@@ -3086,12 +3086,10 @@ function Deck(props: {
   const direct = in3D || small;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
-  // The stepper's weight while dragging, before it commits.
-  const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
   const key = partKey(part);
   const liveG = useLiveWeight(key);
-  const weightG = liveG ?? live ?? storedG;
+  const weightG = liveG ?? storedG;
   // The check saves the weight on screen first, so the hint's reps go by that one too.
   const reps = set.reps ?? hintReps(hint, weightG);
   // The strip keeps its place here while the pad covers it.
@@ -3099,8 +3097,6 @@ function Deck(props: {
     first: repStart((hintReps(hint, weightG) ?? reps ?? 8) - 2, reps),
     reps,
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
-  useEffect(() => setLive(null), [storedG]);
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const stepperRef = useRef<StepperHandle>(null);
@@ -3171,10 +3167,7 @@ function Deck(props: {
     const saved = await write((tx) =>
       app.actions.setWeight(tx, set.id, grams, part.side),
     );
-    if (!saved) {
-      setLive(null);
-      setStepper((n) => n + 1);
-    }
+    if (!saved) setStepper((n) => n + 1);
     return saved;
   }
   const setReps = (n: number) =>
@@ -3382,10 +3375,19 @@ function Deck(props: {
                   ? sizeAs(hint?.weightG ?? null, help.on)
                   : (hint?.weightG ?? null)
               }
-              onChange={(g) => setLive(asStored(g))}
+              onChange={(g) =>
+                showLiveWeight(
+                  key,
+                  asStored(g) === (storedG ?? 0) ? null : asStored(g),
+                )
+              }
               onOpenPad={() => press("weight")}
               onCommit={(g) => {
-                stepSave.current = setWeight(asStored(g));
+                const grams = asStored(g);
+                stepSave.current = setWeight(grams).then((saved) => {
+                  endLiveWeight(key, grams, saved);
+                  return saved;
+                });
               }}
             />
           ) : (

@@ -814,7 +814,17 @@ function Lift(props: FaceProps & { set: SetRow; id: string }) {
   const u = useSize();
   const { set, hint, unit, help, exercise, filled, editing, onEdit } = props;
   const weightG = set.weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hintReps(hint, set.weightG);
+  const sizeG = weightG === null || !help ? weightG : Math.abs(weightG);
+  // What the weight shows while you step it, before it's saved.
+  const [stepped, setStepped] = useState<number | null>(null);
+  const reps =
+    set.reps ??
+    hintReps(
+      hint,
+      stepped === null || stepped === (sizeG ?? 0)
+        ? set.weightG
+        : signed(stepped, help?.on ?? false),
+    );
   // Push-ups have no weight to show, so the reps are the big number.
   const repsOnly = exercise?.kind === "repsOnly" && weightG === null;
   const field = (name: "weight" | "reps") => {
@@ -834,7 +844,8 @@ function Lift(props: FaceProps & { set: SetRow; id: string }) {
       {!repsOnly && (
         <Amount
           {...field("weight")}
-          grams={weightG === null || !help ? weightG : Math.abs(weightG)}
+          grams={sizeG}
+          onStep={setStepped}
           unit={unit}
           help={help}
           equipment={exercise?.equipment ?? null}
@@ -876,6 +887,8 @@ function Amount(props: {
   filled: boolean;
   editing: boolean;
   onEdit(): void;
+  /** Each change on screen, before it's saved. */
+  onStep?(grams: number): void;
   onSave(grams: number): Promise<boolean>;
 }) {
   const styles = useStyles();
@@ -896,7 +909,10 @@ function Amount(props: {
         }),
     }),
     haptic: (kind) => Haptic[kind](),
-    onChange: setGrams,
+    onChange: (g) => {
+      setGrams(g);
+      latest.current.onStep?.(g);
+    },
   });
   const steps = ref.current;
   useEffect(() => steps.sync(stored), [steps, stored]);

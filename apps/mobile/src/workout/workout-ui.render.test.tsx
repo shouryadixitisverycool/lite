@@ -7610,6 +7610,40 @@ describe("active workout", () => {
       );
     });
 
+    it("shows the reps for the weight you're stepping to before it's saved", async () => {
+      const last = lastWeek();
+      last.entries[0]?.sets.splice(
+        0,
+        2,
+        set("0193c8a1-0000-7000-8000-0000000000b2", 0, 5, 7, 10_070),
+        set("0193c8a1-0000-7000-8000-0000000000b3", 1, 5, 10, 10_065),
+        set("0193c8a1-0000-7000-8000-0000000000b4", 2, 5, 7, 10_060),
+      );
+      const today = active();
+      today.entries[0]?.sets.splice(
+        0,
+        3,
+        set(SET_DONE, 0, 5, 10, 10),
+        set(SET_HEAVY, 1, 5, 10, 5),
+        set(SET_EMPTY, 2, null, null, null),
+      );
+      net.server.workouts = [last, today];
+      await openZen();
+      expect(await button("Reps 7")).toBeTruthy();
+      await press("Weight 5 kg");
+      const more = await button("2.5 kg more");
+      await fireEvent(more, "pressIn");
+      // Last time's 7 reps were for 5 kg.
+      expect(await button("Weight 7.5 kg")).toBeTruthy();
+      expect(await button("Reps 10")).toBeTruthy();
+      expect(stored(SET_EMPTY)).toMatchObject({ g: null, reps: null });
+      await fireEvent(more, "pressOut");
+      await press("Done");
+      await waitFor(() =>
+        expect(stored(SET_EMPTY)).toEqual({ g: 7_500, reps: 10, done: 1 }),
+      );
+    });
+
     it("refuses a set without reps, like the deck", async () => {
       bench().sets = [set(SET_DONE, 0, 80, 5, 10)];
       await openZen();
