@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   PanResponder,
+  type PanResponderGestureState,
   Platform,
   Pressable,
   StyleSheet,
@@ -148,12 +149,23 @@ function useDragDown(onClose: () => void) {
         bounciness: 0,
         useNativeDriver: true,
       }).start();
+    const isDown = (g: PanResponderGestureState) =>
+      g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5;
+    let dragging = false;
     pan.current = PanResponder.create({
-      // Only a drag, so the buttons still get their taps.
-      onMoveShouldSetPanResponder: (_, g) =>
-        g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5,
-      onPanResponderMove: (_, g) => y.setValue(Math.max(0, g.dy)),
+      // RN's Modal takes any touch nobody else does, and then the sheet would never hear of the drag.
+      onStartShouldSetPanResponder: () => true,
+      // A button has the touch until it turns into a drag.
+      onMoveShouldSetPanResponder: (_, g) => isDown(g),
+      onPanResponderGrant: () => {
+        dragging = false;
+      },
+      onPanResponderMove: (_, g) => {
+        dragging ||= isDown(g);
+        if (dragging) y.setValue(Math.max(0, g.dy));
+      },
       onPanResponderRelease: (_, g) => {
+        if (!dragging) return;
         if (g.dy > DRAG_CLOSES || (g.dy > 8 && g.vy > FLICK)) close.current();
         else back();
       },

@@ -54,8 +54,14 @@ function Asks() {
 const dim = () =>
   screen.getByTestId("confirm-sheet-scrim", { includeHiddenElements: true });
 
-/** Drags the sheet's top by `dy`, taking `ms`. False if the sheet doesn't take the drag. */
-async function drag(dy: number, { dx = 0, ms = 1000 } = {}) {
+/**
+ * Drags the sheet by `dy`, taking `ms`. False if the sheet doesn't take the drag.
+ * On a button, the button has the touch first and the sheet takes it over.
+ */
+async function drag(
+  dy: number,
+  { dx = 0, ms = 1000, button = false } = {},
+): Promise<boolean> {
   const { props } = screen.getByTestId("confirm-sheet");
   const at = (
     x: number,
@@ -87,7 +93,17 @@ async function drag(dy: number, { dx = 0, ms = 1000 } = {}) {
   });
   let took = false;
   await act(async () => {
-    props.onStartShouldSetResponderCapture(at(0, 0, 1));
+    const down = at(0, 0, 1);
+    props.onStartShouldSetResponderCapture(down);
+    if (!button) {
+      took = props.onStartShouldSetResponder(down);
+      if (!took) return;
+      props.onResponderGrant(down);
+      const end = at(dx, dy, 1 + ms);
+      props.onResponderMove(end);
+      props.onResponderRelease(end);
+      return;
+    }
     const start = { x: dx / 2, y: dy / 2, t: 1 + ms / 2 };
     const move = at(start.x, start.y, start.t);
     props.onMoveShouldSetResponderCapture(move);
@@ -118,6 +134,8 @@ describe("answers", () => {
     ["a tap outside", () => fireEvent.press(dim())],
     ["a drag down", () => drag(120)],
     ["a flick down", () => drag(40, { ms: 40 })],
+    ["a drag down on a button", () => drag(120, { button: true })],
+    ["a flick down on a button", () => drag(40, { ms: 40, button: true })],
   ])("says no for %s", async (_, close) => {
     await render(<ConfirmHost />);
     const answered = await ask();
@@ -127,10 +145,17 @@ describe("answers", () => {
     expect(askedOnSheet()).toBeNull();
   });
 
-  it.each<[string, number, { dx?: number; ms?: number }, boolean]>([
+  it.each<
+    [string, number, { dx?: number; ms?: number; button?: boolean }, boolean]
+  >([
+    // RN's Modal takes a touch the sheet doesn't, and then no drag reaches it.
+    ["a tap", 0, {}, true],
     ["a short, slow drag", 40, {}, true],
-    ["a drag up", -200, {}, false],
-    ["a drag sideways", 100, { dx: 200 }, false],
+    ["a drag up", -200, {}, true],
+    ["a drag sideways", 100, { dx: 200 }, true],
+    ["a short, slow drag on a button", 40, { button: true }, true],
+    ["a drag up on a button", -200, { button: true }, false],
+    ["a drag sideways on a button", 100, { dx: 200, button: true }, false],
   ])("stays open after %s", async (_, dy, how, taken) => {
     await render(<ConfirmHost />);
     const answered = await ask();
