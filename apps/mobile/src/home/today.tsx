@@ -143,9 +143,11 @@ function Lifts({ session }: { session: Session }) {
   const { lifts, kind } = session;
   const openWorkout = useOpenWorkout();
   const running = kind === "running";
-  // A workout that runs opens on the lift you're on.
-  const current = Math.max(0, running ? lifts.findIndex((l) => !l.done) : 0);
-  const currentKey = lifts[current]?.key;
+  // A workout that runs opens on the lift you're on, or the last once all are done.
+  const undone = lifts.findIndex((l) => !l.done);
+  const current = !running ? 0 : undone < 0 ? lifts.length - 1 : undone;
+  // Its place too, since an earlier lift can go.
+  const currentKey = `${current} ${lifts[current]?.key}`;
   const [at, setAt] = useState(current);
   const pager = useRef<ScrollViewInstance>(null);
   const box = useMemo(() => ({ width, height: STAGE }), [width]);

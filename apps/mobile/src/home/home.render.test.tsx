@@ -300,6 +300,40 @@ describe("Home", () => {
     await swipeTo(0);
     await comeBack();
     expect(on()).toBe(0);
+    // With all of them done, it's the last.
+    raw
+      .prepare("UPDATE sets SET completed_at = ?")
+      .run(new Date(NOW).toISOString());
+    await swipeTo(1);
+    await comeBack();
+    expect(on()).toBe(1);
+  });
+
+  it("stays on your lift when an earlier one is removed", async () => {
+    const appState = jest.spyOn(AppState, "addEventListener");
+    await t.workout(
+      "Push",
+      [-1],
+      [
+        [BENCH, [kg(80, 5)]],
+        [CURL, [kg(30, 10, { done: false })]],
+        [PLANK, [{ durationS: 60, done: false }]],
+      ],
+    );
+    await open(true);
+    expect(
+      button("Show Barbell Curl, 2 of 3").props.accessibilityState.selected,
+    ).toBe(true);
+    raw.exec(
+      "DELETE FROM sets WHERE entry_id = (SELECT id FROM exercise_entries ORDER BY position LIMIT 1); DELETE FROM exercise_entries WHERE position = 0",
+    );
+    await act(async () => {
+      for (const [, changed] of appState.mock.calls) changed("active");
+      await jest.advanceTimersByTimeAsync(50);
+    });
+    expect(
+      button("Show Barbell Curl, 1 of 2").props.accessibilityState.selected,
+    ).toBe(true);
   });
 
   it("shows what you did today, and opens it", async () => {
