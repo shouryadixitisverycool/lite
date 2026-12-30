@@ -442,6 +442,9 @@ describe("navigation render smoke test", () => {
 
     // 4. Starting a workout opens the workout screen.
     await fireEvent.press(startWorkout);
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Empty workout" }),
+    );
     expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
     expect(screen.getByText("Empty workout")).toBeTruthy();
     expect(screen.getByLabelText("Workout title")).toBeTruthy();

@@ -181,7 +181,10 @@ function StartSheet({
       <Text role="heading" style={styles.title} accessibilityRole="header">
         Start workout
       </Text>
-      <SheetScroll style={styles.list}>
+      <SheetScroll
+        style={styles.list}
+        contentContainerStyle={styles.rows}
+      >
         {!plan && (
           <Text role="small" style={styles.failed}>
             Couldn't load your routines
@@ -264,7 +267,9 @@ function Row({
 const useStyles = themedStyles((c) => ({
   sheet: { maxHeight: "90%" },
   title: { paddingBottom: 8 },
-  list: { flexGrow: 0, flexShrink: 1 },
+  // Into the sheet's 16 of padding, so the scroll bar clears the notes.
+  list: { flexGrow: 0, flexShrink: 1, marginRight: -16 },
+  rows: { paddingRight: 16 },
   failed: { paddingVertical: 12 },
   row: {
     flexDirection: "row",
