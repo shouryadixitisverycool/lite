@@ -242,12 +242,16 @@ export function EntryDrawer({
           inputRange: [0, 1],
           outputRange: ["0deg", "180deg"],
         }),
-        top: part.at.interpolate({
+        // From where it stands after the slide. A view keeps the last place an animation
+        // gave it, so that has to be 0.
+        shift: part.at.interpolate({
           inputRange: [0, 1],
-          outputRange: [(part.closed - 1 - TOUCH) / 2, openTop],
+          outputRange: isOpen
+            ? [(part.closed - 1 - TOUCH) / 2 - openTop, 0]
+            : [0, openTop - (part.closed - 1 - TOUCH) / 2],
         }),
       },
-    [part, openTop],
+    [part, openTop, isOpen],
   );
   const edge = useMemo(() => part && edgeOf(part, isOpen), [part, isOpen]);
   const closedRef = useCallback(
@@ -313,11 +317,8 @@ export function EntryDrawer({
         pointerEvents="box-none"
         style={[
           styles.chevronPlace,
-          (part || isOpen) && { bottom: undefined },
-          // Always one, or the last place of a slide would stay.
-          {
-            transform: [{ translateY: fades?.top ?? (isOpen ? openTop : 0) }],
-          },
+          isOpen && { top: openTop, bottom: undefined },
+          { transform: [{ translateY: fades?.shift ?? 0 }] },
         ]}
       >
         <Pressable

@@ -1042,12 +1042,10 @@ export function WorkoutScreen({
   useLayoutEffect(() => {
     latestAdded.current.setCover(cover);
   }, [cover]);
-  // The list ends lower without the open deck, so it goes there as the deck closes.
-  const gone =
-    deck.slide && deckClosed ? deck.slide.panel + LIST_END - cardRoom : 0;
+  const nextRoom = deck.slide && deckClosed ? cardRoom : null;
   useLayoutEffect(() => {
-    latestAdded.current.deckShrinks(gone);
-  }, [gone]);
+    latestAdded.current.setRoom(listEnd, nextRoom);
+  }, [listEnd, nextRoom]);
   const touchScreen = (e: GestureResponderEvent) =>
     stageView.touchScreen(e.nativeEvent.touches.length > 0);
 

@@ -27,14 +27,17 @@ export function useRevealAdded() {
   const deckAtMs = useRef(0);
   const ref = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
-  /** The list itself, how much of its lower end the deck covers, and all that's in it. */
+  /** The list itself, and how much of its lower end the deck covers. */
   const frame = useRef(0);
   const cover = useRef(0);
+  /** Everything in the list, and what of that it keeps free at its end for the deck. */
   const content = useRef(0);
-  /** The same once the exercise that's closing has closed. Null while none is. */
-  const settled = useRef<number | null>(null);
-  /** How much lower the list ends once the closing deck has closed. */
-  const shrinks = useRef(0);
+  const room = useRef(0);
+  /** All above that room. */
+  const body = useRef(0);
+  /** The same two once the exercise and the deck that are closing have closed. Null while they aren't. */
+  const nextBody = useRef<number | null>(null);
+  const nextRoom = useRef<number | null>(null);
   // Where each set's row is in the list, so the one the deck moves to comes into view.
   const entryTop = useRef(new Map<Uuid, number>());
   const rows = useRef(new Map<Uuid, { y: number; height: number }>());
@@ -49,15 +52,25 @@ export function useRevealAdded() {
     atMs: number | null;
   } | null>(null);
   const seen = () => frame.current - cover.current;
-  /** Never past the end, where the list would jump back once a drawer or the deck has closed. */
-  const scrollTo = useCallback((y: number) => {
-    // With neither on its way, the list knows its own end best. As the deck opens,
-    // `content` is still the old one.
-    const moving = settled.current !== null || shrinks.current > 0;
-    const height = settled.current ?? content.current;
-    const last = Math.max(0, height - frame.current - shrinks.current);
-    ref.current?.scrollTo({ y: moving ? Math.min(y, last) : y });
+  /** The furthest it scrolls once nothing moves. Null when it isn't laid out. */
+  const furthest = useCallback(() => {
+    if (frame.current === 0 || content.current === 0) return null;
+    const height =
+      (nextBody.current ?? body.current) + (nextRoom.current ?? room.current);
+    return Math.max(0, height - frame.current);
   }, []);
+  /** Never past the end, where the list would jump back once a drawer or the deck has closed. */
+  const scrollTo = useCallback(
+    (y: number) => {
+      ref.current?.scrollTo({ y: Math.min(y, furthest() ?? y) });
+    },
+    [furthest],
+  );
+  /** Its end comes up past what you see, so it goes there along with the drawer or the deck. */
+  const followEnd = () => {
+    const last = furthest();
+    if (last !== null && offset.current > last) scrollTo(last);
+  };
   // biome-ignore lint/correctness/useExhaustiveDependencies: `seen` only reads refs
   const scrollToShown = useCallback(() => {
     const id = shown.current?.id;
@@ -128,17 +141,14 @@ export function useRevealAdded() {
     contentHeight: () => content.current,
     /** An exercise opens or closes, and this is how tall everything will be. Null once it has. */
     contentWillBe: (height: number | null) => {
-      settled.current = height;
-      if (height === null || frame.current === 0) return;
-      const last = Math.max(0, height - frame.current);
-      if (offset.current > last) scrollTo(last);
+      nextBody.current = height === null ? null : height - room.current;
+      if (height !== null) followEnd();
     },
-    /** The deck closes, and the list then ends this much lower. 0 once it has. */
-    deckShrinks: (by: number) => {
-      shrinks.current = by;
-      if (by === 0 || frame.current === 0 || content.current === 0) return;
-      const last = Math.max(0, content.current - frame.current - by);
-      if (offset.current > last) ref.current?.scrollTo({ y: last });
+    /** What the list keeps free at its end now, and once a closing deck has closed. */
+    setRoom: (now: number, next: number | null) => {
+      room.current = now;
+      nextRoom.current = next;
+      if (next !== null) followEnd();
     },
     /** How much of the list's lower end is under the deck, or will be once it stands still. */
     setCover: (height: number) => {
@@ -176,6 +186,7 @@ export function useRevealAdded() {
       scrollEventThrottle: 16,
       onContentSizeChange: (_: number, height: number) => {
         content.current = height;
+        body.current = height - room.current;
       },
       onLayout: (e: LayoutChangeEvent) => {
         const before = seen();
