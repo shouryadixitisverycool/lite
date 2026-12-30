@@ -5,6 +5,7 @@ import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends } from "@/friends/actions";
 import { Icon } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { boostNames, boostText } from "./boosts";
@@ -18,11 +19,13 @@ const EMPTY = "\u00a0";
 /**
  * One true line about your training, read after Home has drawn because it goes
  * through your whole history. It always takes up its one line, so nothing
- * under it moves when the words arrive. One about an achievement opens it.
+ * under it moves when the words arrive. Large text wraps instead of being cut.
+ * One about an achievement opens it.
  * `readKey` is new each time Home reads.
  */
 export function BoostLine({ readKey }: { readKey: unknown }) {
   const styles = useStyles();
+  const large = useLargeText();
   const router = useRouter();
   const { store, ownerId, weightUnit } = useAppStore();
   const removedIds = useHiddenFriends();
@@ -52,10 +55,10 @@ export function BoostLine({ readKey }: { readKey: unknown }) {
     <Text
       role="small"
       style={styles.line}
-      numberOfLines={1}
+      numberOfLines={large ? undefined : 1}
       // Names are what makes it long. This keeps both ends of the sentence.
       ellipsizeMode="middle"
-      adjustsFontSizeToFit
+      adjustsFontSizeToFit={!large}
       minimumFontScale={0.85}
       accessible={text !== null}
     >
