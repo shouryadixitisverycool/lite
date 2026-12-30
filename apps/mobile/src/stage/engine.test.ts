@@ -562,6 +562,53 @@ describe("turning the people by hand", () => {
     expect(angle(stage, "b")).toBeCloseTo(1.5);
   });
 
+  it("only goes round when one of several turns, and the others still face their next lift", () => {
+    const stage = ready({});
+    const one = scene({});
+    const other = (yaw: number) => ({
+      id: "b",
+      person,
+      at: [1, 0] as const,
+      yaw,
+    });
+    stage.setScene({ ...one, figures: [...one.figures, other(0)] });
+    const pitch = stage.hold().seen();
+    stage.hold("a").by(1, 0.6);
+    stage.hold("a").let(0, 3);
+    settle(stage);
+    expect(stage.turn.still).toBe(true);
+    expect(stage.hold().seen().includes("above")).toBe(pitch.includes("above"));
+    stage.setScene({ ...one, figures: [...one.figures, other(1.2)] });
+    settle(stage);
+    expect(angle(stage, "a")).toBeCloseTo(1);
+    expect(angle(stage, "b")).toBeCloseTo(1.2);
+  });
+
+  it("has someone who comes in on a turned stage face the right way", () => {
+    const stage = ready({});
+    const one = scene({});
+    stage.hold().by(0.8, 0);
+    const b = { id: "b", person, at: [1, 0] as const, yaw: -0.5 };
+    stage.setScene({ ...one, figures: [...one.figures, b] });
+    settle(stage);
+    expect(angle(stage, "b")).toBeCloseTo(0.3);
+  });
+
+  it("tells a screen reader about a drag, another exercise and an empty stage", () => {
+    const stage = ready({ yaw: 0 });
+    const hold = stage.hold();
+    const heard: string[] = [];
+    const stop = hold.watch(() => {
+      if (heard.at(-1) !== hold.seen()) heard.push(hold.seen());
+    });
+    hold.by(Math.PI, 0);
+    stage.setScene({ ...scene({ yaw: 0 }), subject: "another" });
+    expect(heard).toEqual(["back", "front"]);
+    stop();
+    hold.by(Math.PI, 0);
+    expect(heard).toHaveLength(2);
+  });
+
   it("leaves the others where they are when someone who only stands there turns", () => {
     const stage = ready({});
     const one = scene({});

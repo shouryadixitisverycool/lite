@@ -53,7 +53,7 @@ export function PersonPanel({
     const { tall = 1.95, wide = 1.3 } = moveOf(figure.move);
     return {
       room,
-      subject: `${id} ${figure.move}`,
+      subject: `${id} ${figure.about}`,
       figures: [{ id, person, at: [0, 0], ...figureSpec(figure, training) }],
       camera: {
         at: [0, tall / 2 - 0.05, 0],

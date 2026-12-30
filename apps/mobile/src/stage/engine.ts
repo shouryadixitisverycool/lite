@@ -44,7 +44,7 @@ import {
 } from "./moves";
 import type { Person, Room } from "./people";
 import { Renderer } from "./renderer";
-import { type Hold, short, sideSeen, Turn } from "./turn";
+import { type Hold, short, sideSeen, Turn, Watchers } from "./turn";
 
 export const HEAT_SLOTS = 18;
 export type Heat = readonly number[];
@@ -263,9 +263,11 @@ export class StageEngine implements Layer {
   };
   private floor = { r: spring(1.2), x: spring(0), z: spring(0) };
   /** Everyone turned by hand together, around the middle of the view. */
-  readonly turn = new Turn(() => this.wake());
+  readonly turn = new Turn(() => this.turned());
+  private readonly watchers = new Watchers();
   /** What the figures reach, for the scene it was worked out for. */
   private reach: {
+    scene: Scene;
     of: string;
     each: { spec: FigureSpec; points: Reach[] }[];
   } | null = null;
@@ -455,6 +457,7 @@ export class StageEngine implements Layer {
       }
     }
     this.aim(scene, first);
+    this.watchers.tell();
     if (first) this.room = null;
     const look = lookOf(scene);
     if (look === this.look) return;
@@ -469,6 +472,11 @@ export class StageEngine implements Layer {
     a.yaw.to = yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
   }
 
+  private turned() {
+    this.wake();
+    this.watchers.tell();
+  }
+
   private enter(spec: FigureSpec, yaw: number, instantly: boolean): Actor {
     const pose = new Float32Array(POSE_SIZE);
     const seed = this.seed ?? readStageSeed();
@@ -481,10 +489,11 @@ export class StageEngine implements Layer {
       settle: 1,
       x: spring(spec.at[0]),
       z: spring(spec.at[1]),
-      yaw: spring(yaw + (instantly ? 0 : -1.4)),
+      // They turn towards where they'll face as they come in.
+      yaw: { ...spring(yaw), v: yaw - (instantly ? 0 : 1.4) },
       scale: spring(instantly ? (spec.scale ?? 1) : 0.02),
       lift: spring(instantly ? (spec.lift ?? 0) : 0),
-      turn: new Turn(() => this.wake()),
+      turn: new Turn(() => this.turned()),
       heat: Float32Array.from({ length: HEAT_SLOTS * 2 }, (_, i) =>
         heatAt(spec.heat, i),
       ),
@@ -539,28 +548,23 @@ export class StageEngine implements Layer {
     return scene.camera.pitch ?? loneMove(scene)?.pitch ?? 0.1;
   }
 
-  /** Lets a finger turn everyone together, or with an id one of them. They all share how high you look from. */
+  /**
+   * Lets a finger turn everyone together, or with an id only that person. One
+   * person only goes round, because everyone shares how high you look from.
+   */
   hold(id?: string): Hold {
-    const round = () => (id && this.actors.get(id)?.turn) || this.turn;
-    const both = (use: (t: Turn) => void) => {
-      const one = round();
-      if (one !== this.turn) use(one);
-      use(this.turn);
-    };
-    const split =
-      (go: (t: Turn, round: number, up: number) => void) =>
-      (yaw: number, up: number) =>
-        both((t) => go(t, t === round() ? yaw : 0, t === this.turn ? up : 0));
+    const held = () => (id ? this.actors.get(id)?.turn : this.turn);
+    const tilt = (up: number) => (id ? 0 : up);
     return {
-      by: split((t, yaw, up) => t.by(yaw, up)),
-      let: split((t, yaw, up) => t.let(yaw, up)),
-      stop: () => both((t) => t.stop()),
+      by: (yaw, up) => held()?.by(yaw, tilt(up)),
+      let: (yaw, up) => held()?.let(yaw, tilt(up)),
+      stop: () => held()?.stop(),
       home: () => {
-        both((t) => t.home());
+        held()?.home();
         // What it kept from changing while it was turned catches up.
         if (this.scene) this.aim(this.scene, false);
         for (const a of this.actors.values()) this.face(a);
-        this.wake();
+        this.turned();
       },
       seen: () => {
         const one = id ?? this.scene?.figures.find((f) => !f.ghost)?.id ?? "";
@@ -569,6 +573,7 @@ export class StageEngine implements Layer {
           this.cam.pitch.to + this.turn.to.tilt,
         );
       },
+      watch: this.watchers.add,
     };
   }
 
@@ -676,7 +681,7 @@ export class StageEngine implements Layer {
     };
     for (const s of Object.values(this.cam)) go(s, 7.5, 0.95);
     go(this.slack, 7.5, 1);
-    if (this.turn.step(dt, jump)) busy = true;
+    let turning = this.turn.step(dt, jump);
     for (const s of Object.values(this.floor)) go(s, 7, 0.85);
     const room = this.scene?.room;
     if (room) {
@@ -704,7 +709,7 @@ export class StageEngine implements Layer {
       go(a.x, 6.5, 0.9);
       go(a.z, 6.5, 0.9);
       go(a.yaw, 6, 0.85);
-      if (a.turn.step(dt, jump)) busy = true;
+      if (a.turn.step(dt, jump)) turning = true;
       go(a.scale, a.leaving ? 11 : 9, a.leaving ? 1 : 0.62);
       go(a.lift, 6, 0.7);
       if (a.leaving && a.scale.v < 0.03) {
@@ -739,7 +744,8 @@ export class StageEngine implements Layer {
         }
       }
     }
-    return busy;
+    if (turning) this.watchers.tell();
+    return busy || turning;
   }
 
   private camera() {
@@ -854,27 +860,33 @@ export class StageEngine implements Layer {
       this.extra = 0;
       return start * Math.exp(this.slack.v);
     }
-    const of = JSON.stringify(
-      scene.figures.map((f) => [
-        f.id,
-        f.move,
-        f.motion,
-        f.hold,
-        f.tool,
-        f.load,
-        f.person.figure,
-      ]),
-    );
-    const fresh = this.reach?.of !== of;
-    if (fresh || !this.reach)
-      this.reach = {
+    let { reach } = this;
+    let fresh = false;
+    if (reach?.scene !== scene) {
+      const of = JSON.stringify(
+        scene.figures.map((f) => [
+          f.id,
+          f.move,
+          f.motion,
+          f.hold,
+          f.tool,
+          f.load,
+          f.person.figure,
+        ]),
+      );
+      const old = reach?.of === of ? reach.each : null;
+      fresh = !old;
+      reach = {
+        scene,
         of,
-        each: scene.figures.map((spec) => ({
+        each: scene.figures.map((spec, i) => ({
           spec,
-          points: reachOf(spec, LIGHT),
+          points: old?.[i]?.points ?? reachOf(spec, LIGHT),
         })),
       };
-    const { each } = this.reach;
+      this.reach = reach;
+    }
+    const { each } = reach;
     const { cam } = this;
     /** The points as the camera sees them. `home` leaves every turn by hand out. */
     function* seen(engine: StageEngine, home: boolean): Generator<Reach> {

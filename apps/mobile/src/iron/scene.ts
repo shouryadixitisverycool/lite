@@ -71,8 +71,21 @@ const axisOf = (rot: V3): V3 => {
   return [m[0], m[1], m[2]] as unknown as V3;
 };
 
+const axesOf = (rot: V3): [V3, V3, V3] => {
+  const m = compose([0, 0, 0], rot, 1);
+  return [0, 4, 8].map((c) => [m[c], m[c + 1], m[c + 2]]) as unknown as [
+    V3,
+    V3,
+    V3,
+  ];
+};
+
+/** Where you look from, in the space the scene is laid out in. */
+const eyeOf = (box: LoaderBox, view: View): V3 =>
+  view.unturned([box.width / 2, box.height / 2, EYE]);
+
 /** A box around the middle, turned by `rot`. */
-function corners(rot: V3, x: number, y: number, z: number): V3[] {
+export function corners(rot: V3, x: number, y: number, z: number): V3[] {
   const m = compose([0, 0, 0], rot, 1);
   const out: V3[] = [];
   for (const a of [-x, x])
@@ -526,7 +539,7 @@ export function plateUnder(
     hit,
   });
   // The line through the finger, in the bar's own space.
-  const eye = view.unturned([box.width / 2, box.height / 2, EYE]);
+  const eye = eyeOf(box, view);
   const to = view.unturned([x, y, 0]);
   const way: V3 = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]];
   let best: (typeof all)[number] | null = null;
@@ -847,12 +860,12 @@ export function onPin(
   view: View = plain,
 ): boolean {
   const v = stackView(l, unit, total);
-  const at = toScreen(
-    view.turned(pinIn(v.at(v.count), v.s)),
-    box.width,
-    box.height,
-    EYE,
-  );
+  const hole = pinIn(v.at(v.count), v.s);
+  // From behind, the slabs are in front of it.
+  const [eye, out] = [eyeOf(box, view), axesOf(SLAB_ROT)[2]];
+  if (dot([eye[0] - hole[0], eye[1] - hole[1], eye[2] - hole[2]], out) <= 0)
+    return false;
+  const at = toScreen(view.turned(hole), box.width, box.height, EYE);
   return Math.hypot(x - at.x, y - at.y) < PIN_PX;
 }
 
@@ -870,7 +883,28 @@ export function pinStep(l: Layout, box: LoaderBox, view: View = plain): number {
   return Math.max(PIN_STEP, down(0.5) - down(-0.5));
 }
 
-/** The slab under a finger. Null beside the stack. */
+/** How far along a line from the eye it meets a box around `o`, or null when it misses. */
+function meetsBox(
+  eye: V3,
+  way: V3,
+  o: V3,
+  axes: readonly V3[],
+  half: V3,
+): number | null {
+  const e: V3 = [eye[0] - o[0], eye[1] - o[1], eye[2] - o[2]];
+  let [near, far] = [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY];
+  axes.forEach((axis, i) => {
+    const [at, by, h] = [dot(e, axis), dot(way, axis), half[i] as number];
+    // Nudged off zero, a line along a side still gives two ends.
+    const k = 1 / (by || 1e-12);
+    const ends = [(-h - at) * k, (h - at) * k];
+    near = Math.max(near, Math.min(...ends));
+    far = Math.min(far, Math.max(...ends));
+  });
+  return near <= far ? near : null;
+}
+
+/** The slab under a finger: the one you see there, or else the nearest. Null beside the stack. */
 export function slabUnder(
   l: Layout,
   unit: WeightUnit,
@@ -881,7 +915,21 @@ export function slabUnder(
   view: View = plain,
 ): number | null {
   const v = stackView(l, unit, total);
+  const eye = eyeOf(box, view);
+  const to = view.unturned([x, y, 0]);
+  const way: V3 = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]];
+  const axes = axesOf(SLAB_ROT);
+  const half: V3 = [1.31 * v.s, v.gap / 2, 0.41 * v.s];
   let best: number | null = null;
+  let first = Number.POSITIVE_INFINITY;
+  for (let n = v.first; n < v.first + v.rows; n++) {
+    const at = meetsBox(eye, way, v.at(n), axes, half);
+    if (at !== null && at < first) {
+      first = at;
+      best = n;
+    }
+  }
+  if (best !== null) return best;
   let gap = Number.POSITIVE_INFINITY;
   for (let n = v.first; n < v.first + v.rows; n++) {
     const outline = corners(SLAB_ROT, 1.31 * v.s, 0, 0.41 * v.s).map((p) => {

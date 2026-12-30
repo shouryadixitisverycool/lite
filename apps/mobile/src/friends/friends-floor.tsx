@@ -187,7 +187,7 @@ function Turned({
     axis: "x",
     ...useTurnDrag(hold),
   });
-  const { actions, seen, act } = useTurnActions(hold);
+  const { actions, seen, act } = useTurnActions(hold, false);
   return (
     <View {...drag}>
       <Pressable

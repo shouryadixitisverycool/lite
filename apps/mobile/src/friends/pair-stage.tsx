@@ -29,6 +29,7 @@ export function PairStage({
   met = false,
   ground,
   height,
+  scrolls = false,
 }: {
   /** Null while nobody is known, which leaves an outline. */
   them: Uuid | null;
@@ -38,6 +39,8 @@ export function PairStage({
   ground?: string;
   /** It gives some of it up when there's no room. */
   height: number;
+  /** The page scrolls, so a drag has to start sideways to turn them. */
+  scrolls?: boolean;
 }) {
   const styles = useStyles();
   const { ownerId } = useAppStore();
@@ -121,7 +124,7 @@ export function PairStage({
     >
       <TurnArea
         label={them ? "You and your friend" : "You, and a place for a friend"}
-        scrolls
+        scrolls={scrolls}
         style={StyleSheet.absoluteFill}
       />
     </StageBox>

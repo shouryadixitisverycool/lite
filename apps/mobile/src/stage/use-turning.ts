@@ -1,5 +1,5 @@
 // A finger, or a screen reader, on something in 3D that turns.
-import { useRef, useState } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import type { AccessibilityActionEvent } from "react-native";
 import type { PanMove } from "@/iron/use-pan";
 import type { Hold } from "./turn";
@@ -60,12 +60,14 @@ const ACTIONS = [
   { name: "start", label: "Back to the start angle" },
 ];
 
-/** The same turns without a finger. `seen` says what's in view after each. */
-export function useTurnActions(hold: Hold) {
-  const [, again] = useState(0);
+/** What only goes round has no use for these. */
+const ROUND = ACTIONS.filter((a) => a.name !== "above" && a.name !== "below");
+
+/** The same turns without a finger. `seen` always says what's in view, also after a drag or another exercise. */
+export function useTurnActions(hold: Hold, tilts = true) {
   return {
-    actions: ACTIONS,
-    seen: hold.seen(),
+    actions: tilts ? ACTIONS : ROUND,
+    seen: useSyncExternalStore(hold.watch, hold.seen),
     /** False when the action isn't about turning. */
     act: (e: AccessibilityActionEvent): boolean => {
       const { actionName } = e.nativeEvent;
@@ -75,7 +77,6 @@ export function useTurnActions(hold: Hold) {
       else if (actionName === "below") hold.by(0, -THIRD);
       else if (actionName === "start") hold.home();
       else return false;
-      again((n) => n + 1);
       return true;
     },
   };

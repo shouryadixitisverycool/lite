@@ -24,6 +24,22 @@ export interface Hold {
   home(): void;
   /** What you see of it now, in words. On its way back, it's what you'll see at the start. */
   seen(): string;
+  /** Calls `then` whenever `seen` may say something else. Gives back a way to stop. */
+  watch(then: () => void): () => void;
+}
+
+/** Whoever wants to hear that something turned. */
+export class Watchers {
+  private readonly all = new Set<() => void>();
+  readonly add = (then: () => void) => {
+    this.all.add(then);
+    return () => {
+      this.all.delete(then);
+    };
+  };
+  tell() {
+    for (const then of this.all) then();
+  }
 }
 
 export class Turn {
@@ -153,9 +169,9 @@ export function sideSeen(yaw: number, pitch: number): string {
   return `${SIDES[eighth]}${height(pitch, 0.1)}`;
 }
 
-/** How far the equipment is from where it started. */
+/** How far the equipment is from where it started, to the nearest 15 degrees. */
 export function turnSeen(yaw: number, tilt: number): string {
-  const degrees = Math.round((short(yaw) * 180) / Math.PI / 5) * 5;
+  const degrees = Math.round((short(yaw) * 180) / Math.PI / 15) * 15;
   const round =
     degrees === 0
       ? ""

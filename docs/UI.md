@@ -305,8 +305,8 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
   - All of a turned model stays in view, through the whole rep. The eye goes back as far as that takes, or the equipment gets smaller.
   - A new exercise starts at its best angle. Yours stays through reps, sets, rests and another weight, and until then nothing else turns the model. Another exercise or a double tap eases it back. One tap does nothing to the angle.
   - On a page that scrolls, a drag has to start sideways to turn the model, and then up and down tilts it too. In the workout's deck any direction turns it.
-  - On the friends floor a sideways drag turns the one person under your finger. Someone with a weight in their hands steps forward to clear the others. A tap opens them.
-  - A screen reader gets "Turn left", "Turn right", "Look from higher", "Look from lower" and "Back to the start angle" as actions, and hears which side is in view.
+  - On the friends floor a sideways drag turns the one person under your finger, only round and not up or down. The others still turn by themselves to face a new lift. Someone with a weight in their hands steps forward to clear the others. A tap opens them.
+  - A screen reader gets "Turn left", "Turn right", "Look from higher", "Look from lower" and "Back to the start angle" as actions, and hears which side is in view. The friends floor leaves out higher and lower.
 - It draws only while something moves. A still screen costs nothing.
 - Don't animate the box's size. Android can't resize a GL view's drawing, so each new size makes a new GL view.
 - `/dev/stage` shows all the equipment, to check it on a phone.

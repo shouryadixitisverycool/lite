@@ -568,8 +568,10 @@ describe("equipment turned by hand", () => {
       for (const tilt of [-0.4, 0, 0.5]) {
         const { stage } = turned(nodes, yaw, tilt);
         const view = stage.view();
-        for (const n of [v.first, v.count, v.first + v.rows - 1]) {
-          const at = shows(stage, v.at(n));
+        // Low on its front, where a slab nearer the eye hides nothing.
+        for (let n = v.first; n < v.first + v.rows; n++) {
+          const [x, y, z] = v.at(n);
+          const at = shows(stage, [x, y + v.s * 0.02, z + v.s * 0.41]);
           expect(slabUnder(layout, "kg", 40, box, at.x, at.y, view)).toBe(n);
         }
         const [x, y, z] = v.at(v.count);
@@ -580,6 +582,21 @@ describe("equipment turned by hand", () => {
         expect(on(70)).toBe(false);
         expect(pinStep(layout, box, view)).toBeGreaterThan(8);
       }
+  });
+
+  it("doesn't take the pin through the back of the stack, and finds the slabs there", () => {
+    const { nodes, layout } = loadedNodes(rigFor("cable", "kg"), 0);
+    const v = stackView(layout, "kg", 40);
+    const { stage } = turned(nodes, Math.PI, 0);
+    const view = stage.view();
+    const [x, y, z] = v.at(v.count);
+    const pin = shows(stage, [x - v.s * 0.17, y, z + v.s * 0.42]);
+    expect(onPin(layout, "kg", 40, box, pin.x, pin.y, view)).toBe(false);
+    for (let n = v.first; n < v.first + v.rows; n++) {
+      const [x, y, z] = v.at(n);
+      const at = shows(stage, [x, y, z - v.s * 0.41]);
+      expect(slabUnder(layout, "kg", 40, box, at.x, at.y, view)).toBe(n);
+    }
   });
 
   it("keeps the angle for a new weight, and drops it for another exercise", () => {

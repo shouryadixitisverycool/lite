@@ -2,8 +2,9 @@ import { Stack } from "expo-router";
 import { useMemo, useState } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { compose, type V3 } from "@/iron/math";
-import { EZ_SHAFT, type Model, SHAFT } from "@/iron/models";
+import { EZ_SHAFT, type Model, SHAFT, SLEEVE } from "@/iron/models";
 import { PLATES } from "@/iron/plates";
+import { corners } from "@/iron/scene";
 import type { NodeSpec } from "@/iron/stage";
 import { useGlWorks } from "@/stage/gl-support";
 import { StageBox } from "@/stage/stage-box";
@@ -55,6 +56,16 @@ function middleOf(model: Model, pos: V3, size: number): V3 {
   ) as unknown as V3;
 }
 
+/** A box around all of it, so it stays on the page while it turns. */
+function outside(model: Model, size: number): V3[] {
+  const long =
+    model.kind === "bar"
+      ? (model.ez ? EZ_SHAFT : SHAFT) / 2 + SLEEVE + 0.05
+      : 1.35;
+  const thick = model.kind === "bar" ? 0.3 : 1.1;
+  return corners(ROT, long * size, thick * size, thick * size);
+}
+
 /** Dev screen to see the equipment on a real phone. Drag to turn it. */
 export default function StageDev() {
   const { width } = useWindowDimensions();
@@ -79,7 +90,7 @@ export default function StageDev() {
               [at[0] * width, at[1] * height, 0],
               (size * width) / 360,
             ),
-            points: [],
+            points: outside(model, (size * width) / 360),
             frame: { left: 0, top: 0, right: width, bottom: height },
             box: { width, height },
           },
