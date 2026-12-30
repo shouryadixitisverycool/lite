@@ -3254,6 +3254,46 @@ describe("active workout", () => {
       expect(inView()).toBe("one row");
     });
 
+    it("comes back up with the weight, also when you were looking at the muscles", async () => {
+      slides();
+      await open();
+      await later(100);
+      await press("Show the muscles");
+      await press("Show fewer controls");
+      await later(1500);
+      expect(inView()).toBe("one row");
+      // A finger takes the card and holds it.
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      expect(
+        screen.queryByLabelText(/^Works /, { includeHiddenElements: true }),
+      ).toBeNull();
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it.each([false, true])(
+      "leaves no gap after a one-digit number, and still lets a finger hit it (closed: %s)",
+      async (closed) => {
+        await open();
+        if (closed) await press("Show fewer controls");
+        for (const name of [/^Weight \d/, /^(Reps \d|\d+ reps?$)/]) {
+          const [number] = screen.getAllByRole("button", { name });
+          if (!number) throw new Error("no number");
+          expect(
+            StyleSheet.flatten(number.props.style).minWidth,
+          ).toBeUndefined();
+          const { left, right } = number.props.hitSlop;
+          // The narrowest digit is about 14 wide.
+          expect(14 + left + right).toBeGreaterThanOrEqual(44);
+        }
+      },
+    );
+
     it("is where it was going when you come back from Zen, also from halfway", async () => {
       mockKvStore.set(
         "zen",

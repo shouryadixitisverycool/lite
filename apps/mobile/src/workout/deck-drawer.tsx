@@ -176,6 +176,8 @@ export function useDeckDrawer({
     if (!slide || held) return;
     const { velocity } = hand;
     hand.velocity = 0;
+    /** A finger took the deck, or it's going elsewhere. This spring may just have ended. */
+    let over = false;
     Animated.spring(at, {
       toValue: (open ? 0 : slide.travel) - hand.sum,
       velocity,
@@ -184,10 +186,13 @@ export function useDeckDrawer({
       restSpeedThreshold: 10,
       useNativeDriver: true,
     }).start(({ finished }) => {
-      if (!finished) return;
+      if (!finished || over) return;
       setSettled(open);
       setSlide(null);
     });
+    return () => {
+      over = true;
+    };
   }, [slide, held, open, at, hand]);
 
   const target = open ? "panel" : "card";
@@ -244,6 +249,7 @@ export function useDeckDrawer({
           ask.run?.();
         });
       } else {
+        asks.current = null;
         hand.sum = 0;
         hand.from = 0;
         drag.setOffset(0);

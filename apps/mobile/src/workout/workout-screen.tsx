@@ -247,6 +247,13 @@ const TEXT_ROOM = 150;
 const ROOM_FOR_SETS = 740;
 /** How much taller the header and the deck get when the text doubles. */
 const SETS_TEXT_ROOM = 250;
+/**
+ * One digit or an empty "–" is narrower than a finger. A wider number would leave a gap before
+ * the unit, so only the touch area is wider: over the deck's edge and the unit for the weight,
+ * and over the "×" for the reps. The two meet between the unit and the "×".
+ */
+const WEIGHT_SLOP = { left: 16, right: 26 };
+const REPS_SLOP = { left: 18, right: 12 };
 /** With less height than this, the rest strip doesn't fit under an open deck. */
 const ROOM_FOR_REST = 585;
 /** How much taller all three get when the text doubles. */
@@ -3322,6 +3329,7 @@ function Deck(props: {
               ? "Opens the number pad"
               : "Edits the weight"
           }
+          hitSlop={WEIGHT_SLOP}
           style={[
             styles.field,
             small && styles.fieldSmall,
@@ -3351,7 +3359,9 @@ function Deck(props: {
             />
           </View>
         ) : (
-          <Text style={[styles.unit, small && styles.unitSmall]}>{unit}</Text>
+          <View pointerEvents="none">
+            <Text style={[styles.unit, small && styles.unitSmall]}>{unit}</Text>
+          </View>
         )}
         <Text style={[styles.times, small && styles.timesSmall]}>×</Text>
         <Pressable
@@ -3370,6 +3380,7 @@ function Deck(props: {
               ? "Opens the number pad"
               : "Edits the reps"
           }
+          hitSlop={REPS_SLOP}
           style={[
             styles.field,
             small && styles.fieldSmall,
@@ -3579,6 +3590,7 @@ function TimedDeck(props: {
           }
           style={[
             styles.field,
+            styles.timeField,
             small && styles.fieldSmall,
             pad && styles.fieldOn,
           ]}
@@ -3887,13 +3899,13 @@ const useStyles = themedStyles((c, dark) => ({
   // Long numbers scale down, so the check stays on a narrow screen.
   field: {
     flexShrink: 1,
-    // An empty "–" is narrower than a finger.
-    minWidth: 48,
     paddingBottom: 6,
     borderBottomWidth: 3,
     borderColor: "transparent",
   },
   fieldOn: { borderColor: c.primary },
+  // The countdown is one digit, and "Get ready" beside it stays put.
+  timeField: { minWidth: 48 },
   readoutText: { lineHeight: 84 },
   unit: { fontSize: 18, color: c.muted, paddingBottom: 14 },
   pill: { paddingBottom: 10 },
@@ -3932,7 +3944,6 @@ const useStyles = themedStyles((c, dark) => ({
     gap: 6,
   },
   fieldSmall: {
-    minWidth: 40,
     minHeight: 48,
     justifyContent: "center",
     paddingBottom: 0,
