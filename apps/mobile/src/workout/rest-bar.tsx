@@ -149,7 +149,8 @@ export function RestBar(props: {
     <Pressable
       haptic="tap"
       feedback="dim"
-      style={styles.timeButton}
+      // Growing beside another time, it would fill the line and push the buttons off it.
+      style={[styles.timeButton, !other && styles.grow]}
       onPress={props.onPresets}
       accessibilityRole="button"
       accessibilityLabel={`${spokenSide}${side ? "resting" : "Resting"} ${up ? "for " : ""}${state.label}`}
@@ -390,13 +391,7 @@ const useStyles = themedStyles((c) => ({
   },
   // Well under the 44 of the set's own numbers above it.
   time: { fontSize: 28, lineHeight: 34 },
-  // Its own width counts when the row decides whether the buttons fit beside it.
-  timeButton: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minHeight: 48,
-    justifyContent: "center",
-  },
+  timeButton: { minHeight: 48, minWidth: 48, justifyContent: "center" },
   letter: { fontSize: 16, fontWeight: "600" },
   button: {
     minHeight: 48,
