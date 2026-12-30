@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -18,6 +18,7 @@ import { ProfileSection } from "@/settings/profile-section";
 import { RestSection } from "@/settings/rest-section";
 import { SyncSection } from "@/settings/sync-section";
 import { ZenSection } from "@/settings/zen-section";
+import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -52,7 +53,7 @@ export default function SettingsScreen() {
       ]}
       keyboardShouldPersistTaps="handled"
     >
-      <Stack.Screen options={{ title: "Settings" }} />
+      <ScreenTitle title="Settings" />
       <View style={styles.hero}>
         <View
           style={styles.avatar}

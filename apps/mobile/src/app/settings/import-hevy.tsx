@@ -6,7 +6,7 @@ import {
   type HevyMaybeHelp,
   readSyncDiagnostics,
 } from "@lite/core";
-import { Stack, usePreventRemove, useRouter } from "expo-router";
+import { usePreventRemove, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, TextInput, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -36,6 +36,7 @@ import { seedSettingsPreview } from "@/settings/preview";
 import { type ImportStep, useHevyImport } from "@/settings/use-hevy-import";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 /**
@@ -85,12 +86,10 @@ export default function ImportHevyScreen() {
       contentContainerStyle={styles.screen}
       keyboardShouldPersistTaps="handled"
     >
-      <Stack.Screen
-        options={{
-          title: "Import from Hevy",
-          headerBackVisible: !running,
-          gestureEnabled: !running,
-        }}
+      <ScreenTitle
+        title="Import from Hevy"
+        headerBackVisible={!running}
+        gestureEnabled={!running}
       />
       <StepView step={step} preview={preview} run={run} reset={reset} />
     </ScrollView>
@@ -682,8 +681,9 @@ const useStyles = themedStyles((c) => ({
   },
   stepRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   stepNum: {
-    width: 26,
-    height: 26,
+    minWidth: 26,
+    minHeight: 26,
+    paddingHorizontal: 6,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",

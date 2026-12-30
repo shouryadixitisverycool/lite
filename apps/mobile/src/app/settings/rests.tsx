@@ -1,10 +1,10 @@
 import { resolveExercise, type Uuid } from "@lite/core";
-import { Stack } from "expo-router";
 import { Fragment, useState } from "react";
 import { ScrollView } from "react-native";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { restLabel } from "@/history/logic";
 import { Divider, Row, Section } from "@/settings/components";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
 import { ActionSheet } from "@/workout/components";
@@ -25,7 +25,7 @@ export default function RestsScreen() {
   const seconds = (open && exercises[open.id]) ?? null;
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.screen}>
-      <Stack.Screen options={{ title: "Rest by exercise" }} />
+      <ScreenTitle title="Rest by exercise" />
       {catalog.ready && rows.length > 0 && (
         <Section
           title="Exercises"
