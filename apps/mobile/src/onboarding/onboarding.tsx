@@ -7,18 +7,12 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   type TextInputInstance,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  type DeviceInfo,
-  type Session,
-  signIn,
-  signUp,
-} from "@/account/client";
+import { type Session, signIn, signUp } from "@/account/client";
 import {
   clearProfilePending,
   localDataOwner,
@@ -30,6 +24,7 @@ import {
   splashSeen,
   usedInvite,
 } from "@/account/session-store";
+import { thisDevice } from "@/account/this-device";
 import {
   countPendingChanges,
   type LocalDataOwner,
@@ -56,16 +51,6 @@ import { forgetExerciseRests } from "@/workout/rest-settings";
 import { createAccountSubmit } from "./account-submit";
 import { useOpenedInvite } from "./opened-invite";
 import { Splash } from "./splash";
-
-const device: DeviceInfo = {
-  name:
-    (Platform.constants as { Model?: string } | undefined)?.Model?.slice(
-      0,
-      64,
-    ) || "Phone",
-  platform:
-    Platform.OS === "android" || Platform.OS === "ios" ? Platform.OS : "other",
-};
 
 type Step = "splash" | "account" | { profileFor: Session };
 
@@ -261,7 +246,7 @@ function Account({
       serverUrl: server,
       username: username.trim(),
       password,
-      device,
+      device: thisDevice,
     };
     const details = `${serverKey(server)} ${params.username}`;
     const result = await submitter(creating, details, () =>

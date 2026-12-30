@@ -393,6 +393,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+- On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Reactions
@@ -456,10 +457,10 @@ One scrolling screen of grouped cards, in this order:
 - **Zen.** "Quiet other apps" (Android only), with "Allow" while Android doesn't allow it. "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
 - **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
 - **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
-- **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to or comments on your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
+- **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to or comments on your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. Until the server answers, the rows are there without a switch position, and you can't switch them yet. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
 - **Server.** The URL, your username, and "Invite someone new", which opens Add friend on "New to lite".
-- **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
+- **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm. While the list loads, a loading line takes the height of one device.
 - **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
 
 The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), say whether the weight on assisted exercises was help when there is any, watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.

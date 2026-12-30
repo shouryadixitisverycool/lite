@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { AccountDevice } from "@/account/client";
+import { thisDevice } from "@/account/this-device";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -41,6 +42,16 @@ export function ServerSection() {
         </View>
       </Block>
     </Section>
+  );
+}
+
+/** The mark on the row of the phone you're holding. */
+function ThisDevice() {
+  const styles = useStyles();
+  return (
+    <View style={styles.thisDevice}>
+      <Text style={styles.thisDeviceText}>This device</Text>
+    </View>
   );
 }
 
@@ -84,9 +95,33 @@ export function DevicesSection() {
   return (
     <Section title="Devices" footer={footer}>
       {state.kind === "loading" && (
-        <View style={styles.center}>
-          <ActivityIndicator color={c.primary} />
-          <Text style={styles.muted}>Loading devices…</Text>
+        <View
+          accessible
+          accessibilityLabel="Loading devices…"
+          accessibilityState={{ busy: true }}
+        >
+          {/* This device's own row, unseen, so its text wraps like the one that replaces it. */}
+          <View
+            style={styles.unseen}
+            importantForAccessibility="no-hide-descendants"
+            accessibilityElementsHidden
+          >
+            <Row
+              title={thisDevice.name}
+              subtitle={deviceSubtitle(
+                {
+                  platform: thisDevice.platform,
+                  lastSeenAt: new Date().toISOString(),
+                },
+                Date.now(),
+              )}
+              right={<ThisDevice />}
+            />
+          </View>
+          <View style={styles.loading}>
+            <ActivityIndicator color={c.primary} />
+            <Text style={styles.muted}>Loading devices…</Text>
+          </View>
         </View>
       )}
       {state.kind === "error" && (
@@ -108,9 +143,7 @@ export function DevicesSection() {
                 subtitle={deviceSubtitle(d, Date.now())}
                 right={
                   current ? (
-                    <View style={styles.thisDevice}>
-                      <Text style={styles.thisDeviceText}>This device</Text>
-                    </View>
+                    <ThisDevice />
                   ) : (
                     <Button
                       label="Revoke"
@@ -208,12 +241,17 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
   },
-  center: {
+  unseen: { opacity: 0 },
+  loading: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 10,
-    padding: 20,
   },
   thisDevice: {
     paddingHorizontal: 10,

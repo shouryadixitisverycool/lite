@@ -72,7 +72,7 @@ export function useAwaitingWorkout(
 }
 
 export type PushState =
-  | { kind: "loading" }
+  | { kind: "loading"; allowed: boolean }
   /** This phone, or this server, has no push. */
   | { kind: "unavailable"; reason: "platform" | "server" }
   | { kind: "error"; message: string }
@@ -84,7 +84,7 @@ export function usePushSettings() {
   const mounted = useMounted();
   const [state, setState] = useState<PushState>(() =>
     PushNative.supported
-      ? { kind: "loading" }
+      ? { kind: "loading", allowed: PushNative.isAllowed() }
       : { kind: "unavailable", reason: "platform" },
   );
 
@@ -119,7 +119,9 @@ export function usePushSettings() {
     const sub = AppState.addEventListener("change", (s) => {
       if (s === "active")
         setState((p) =>
-          p.kind === "ready" ? { ...p, allowed: PushNative.isAllowed() } : p,
+          p.kind === "ready" || p.kind === "loading"
+            ? { ...p, allowed: PushNative.isAllowed() }
+            : p,
         );
     });
     return () => sub.remove();

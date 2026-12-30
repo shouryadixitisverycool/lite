@@ -139,17 +139,20 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
-  const { data, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
-    errorTitle: "Couldn't load leaderboard",
-  });
+  const { data, outdated, refresh } = useFocusedRead<GroupActivityLeaderboard>(
+    read,
+    { errorTitle: "Couldn't load leaderboard" },
+  );
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {
       if (refreshRef.current === refresh) refreshRef.current = null;
     };
   }, [refresh, refreshRef]);
+  // The last window's board stays until this one's is read, so nothing jumps.
+  // If that read fails it goes, or its numbers would pass for this window's.
   const entries =
-    data && data.days === windowDays
+    data && (data.days === windowDays || !outdated)
       ? filterRankedEntries(data.entries, removedIds)
       : null;
   return (
@@ -246,12 +249,10 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
-    read,
-    {
+  const { data, outdated, refresh } =
+    useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
-    },
-  );
+    });
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {
@@ -264,13 +265,14 @@ function ExerciseBoard({
     setQuery("");
   };
   const pickedName = exerciseId ? nameOf(exerciseId) : "Pick an exercise";
-  const matching =
-    data && data.exerciseId === exerciseId && data.range === range
+  // Like the activity board: the last one stays until the next is read. Its
+  // title comes from the same read, so it names the exercise it's about.
+  const shown =
+    data &&
+    ((data.exerciseId === exerciseId && data.range === range) || !outdated)
       ? data
       : null;
-  const entries = matching
-    ? filterRankedEntries(matching.entries, removedIds)
-    : null;
+  const entries = shown ? filterRankedEntries(shown.entries, removedIds) : null;
 
   return (
     <>
@@ -347,9 +349,9 @@ function ExerciseBoard({
       <Text role="small" style={styles.caption}>
         Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
       </Text>
-      {matching && entries && (
+      {shown && entries && (
         <>
-          <SectionTitle title={nameOf(matching.exerciseId)} />
+          <SectionTitle title={nameOf(shown.exerciseId)} />
           {entries.length === 0 ? (
             <Text role="small">
               Nobody has logged this exercise in this range. Be the first.

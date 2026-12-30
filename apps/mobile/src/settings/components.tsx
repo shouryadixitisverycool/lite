@@ -100,6 +100,8 @@ export function Note({ text }: { text: string }) {
 /**
  * A row that is one switch: a tap anywhere on it flips the setting. A screen reader hears the title,
  * the state, and the subtitle as a hint. `children` replaces the drawn title and subtitle.
+ * While `value` is null it isn't known yet: the row keeps its size, shows neither on nor off, and
+ * does nothing. It isn't a switch to a screen reader either, because Android reads one as off.
  */
 export function SwitchRow({
   title,
@@ -112,7 +114,7 @@ export function SwitchRow({
 }: {
   title: string;
   subtitle?: string;
-  value: boolean;
+  value: boolean | null;
   onValueChange: (value: boolean) => void;
   accessibilityLabel?: string;
   /** Replaces the settings row's own layout. */
@@ -120,17 +122,23 @@ export function SwitchRow({
   children?: ReactNode;
 }) {
   const styles = useStyles();
+  const known = value !== null;
   return (
     <Pressable
       feedback="dim"
-      onPress={() => {
-        Haptic.toggle(!value);
-        onValueChange(!value);
-      }}
-      accessibilityRole="switch"
+      disabled={!known}
+      onPress={
+        known
+          ? () => {
+              Haptic.toggle(!value);
+              onValueChange(!value);
+            }
+          : undefined
+      }
+      accessibilityRole={known ? "switch" : undefined}
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={subtitle}
-      accessibilityState={{ checked: value }}
+      accessibilityState={known ? { checked: value } : { busy: true }}
       style={style ?? styles.row}
     >
       {children ?? (
@@ -144,8 +152,8 @@ export function SwitchRow({
   );
 }
 
-/** What a switch looks like. The pressable around it does the work and speaks for it. */
-function SwitchPicture({ value }: { value: boolean }) {
+/** What a switch looks like, without a thumb while `value` is unknown. The pressable around it does the work and speaks for it. */
+function SwitchPicture({ value }: { value: boolean | null }) {
   const styles = useStyles();
   return (
     <View
@@ -153,7 +161,9 @@ function SwitchPicture({ value }: { value: boolean }) {
       accessibilityElementsHidden
       style={[styles.toggle, value && styles.toggleOn]}
     >
-      <View style={[styles.thumb, value && styles.thumbOn]} />
+      {value !== null && (
+        <View style={[styles.thumb, value && styles.thumbOn]} />
+      )}
     </View>
   );
 }
