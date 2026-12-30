@@ -363,9 +363,7 @@ describe("exercise picker and custom exercises", () => {
       initialUrl: "/exercises/edit?id=0193c8a1-0000-7000-8000-0000000000ff",
     });
     expect(await screen.findByText("Exercise not found")).toBeTruthy();
-    expect(
-      screen.getByText("You can only edit exercises you made."),
-    ).toBeTruthy();
+    expect(screen.getByText("It isn't on this phone.")).toBeTruthy();
     await fireEvent.press(button("Back"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
   });
