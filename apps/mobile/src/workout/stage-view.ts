@@ -1,6 +1,6 @@
 // Whether the 3D area shows the weight or you, or is closed. It closes while you
-// rest, so the list gets its room, and the deck under it shrinks to one row.
-// Nothing opens or closes under a finger.
+// rest, so the list gets its room, and the deck shrinks to a small card. By hand
+// it closes and opens at any time. By itself nothing moves under a finger.
 import type { RestTimer, Uuid } from "@lite/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, AppState, Keyboard, Platform } from "react-native";
@@ -18,6 +18,9 @@ const TURNED_MS = 800;
 const FINGER_MS = 100;
 
 type Show = "weight" | "figure" | "closed";
+
+/** Closed by hand while the deck wouldn't close by itself. It stays so for the next exercises too. */
+const IDLE = "idle";
 
 interface Asked {
   moment: string;
@@ -37,14 +40,16 @@ export function forgetStageView(): void {
 }
 
 export interface StageView {
-  /** `closed` while you rest, or when large text needs the room: no 3D, and the deck is one row. */
+  /** `closed` while you rest, when large text needs the room, or by hand: no 3D, and the deck is a small card. */
   show: Show;
-  /** You're resting, or large text needs the room, so the deck can be closed. */
-  canClose: boolean;
+  /** The weight can make way for you, and back. Not in a rest, or when large text needs the room. */
+  canSwap: boolean;
   /** You're resting from a set of this exercise, and the time isn't up. */
   resting: boolean;
-  /** Opens a closed deck. An open one closes while you rest, or else shows the other one. */
+  /** Shows you instead of the weight, or the weight again. */
   swap(): void;
+  /** Closes or opens the deck by hand. */
+  setClosed(closed: boolean): void;
   /** A finger went down on the 3D area or the rep counts, or came off them. */
   touch(down: boolean): void;
   /** The weight changed by hand. */
@@ -109,6 +114,7 @@ export function useStageView({
   entryId,
   swaps,
   closes,
+  closesItself,
   tight,
   rest,
   restingHere,
@@ -118,9 +124,11 @@ export function useStageView({
   entryId: Uuid | null;
   /** There's a weight and you to show. If not, there is only one of them. */
   swaps: boolean;
-  /** There's a set to rest for, with a 3D area or a stepper to put away. */
+  /** There's a deck that can be closed by hand. */
   closes: boolean;
-  /** Large text leaves the list no room beside an open deck, so the deck can close without a rest too. */
+  /** There's a set to rest for, with a 3D area or a stepper to put away. */
+  closesItself: boolean;
+  /** Large text leaves the list no room beside an open deck, so the deck closes by itself without a rest too. */
   tight: boolean;
   /** The rest on the strip below, whichever set it's from. */
   rest: RestTimer | null;
@@ -132,16 +140,18 @@ export function useStageView({
   const still = useReduceMotion() !== false;
   const reader = useScreenReader();
   const running = useBefore(rest?.endsAt ?? null);
-  const canClose = closes && (running || tight);
+  const auto = closesItself && (running || tight);
   // What you asked for holds until a rest starts or ends. Outside a rest,
-  // another exercise ends it too.
+  // another exercise ends it too, unless you closed the deck.
   const moment = running ? `rest ${rest?.startedAt}` : `${entryId} ${swaps}`;
   const [asked, setAsked] = useState<Asked | null>(null);
-  const fits = (s: Show) =>
-    s === "closed" ? canClose : s === "weight" || (swaps && !canClose);
+  const canSwap = swaps && !auto;
+  const stands = (a: Asked) =>
+    (a.moment === moment || (a.moment === IDLE && !(running && auto))) &&
+    (a.show === "closed" ? closes : a.show === "weight" || canSwap);
   // Gone for good, or it would come back after the rest.
   // With large text, a deck you opened in a rest stays open after it, for the set you're about to do.
-  if (asked && (asked.moment !== moment || !fits(asked.show)))
+  if (asked && !stands(asked))
     setAsked(
       tight &&
         !running &&
@@ -151,9 +161,8 @@ export function useStageView({
         : null,
     );
   const held = asked ?? askedInRest;
-  const holds = held?.moment === moment && fits(held.show);
-  let want: Show =
-    canClose && (tight || reader === false) ? "closed" : "weight";
+  const holds = held !== null && stands(held);
+  let want: Show = auto && (tight || reader === false) ? "closed" : "weight";
   if (holds) want = held.show;
   const [shown, setShown] = useState({ entryId, show: want });
   // Large text starts it closed for a screen reader too. Once you open it, it stays open until you close it.
@@ -178,7 +187,8 @@ export function useStageView({
             : shown.show,
     });
   const show =
-    shown.entryId !== entryId && shown.show === "figure"
+    (shown.entryId !== entryId && shown.show === "figure") ||
+    (shown.show === "closed" && !closes)
       ? "weight"
       : shown.show;
 
@@ -228,26 +238,24 @@ export function useStageView({
     return () => clearTimeout(t);
   }, [want, show, busy, still, entryId, quietMs]);
 
+  const ask = (next: Show) => {
+    const now: Asked = {
+      moment: next === "closed" && !(running && auto) ? IDLE : moment,
+      show: next,
+    };
+    if (running && now.moment === moment) askedInRest = now;
+    setAsked(now);
+    setShown({ entryId, show: next });
+  };
+
   return {
     show,
-    canClose,
+    canSwap,
     resting: running && restingHere,
     quietMs,
     letGo,
-    swap: () => {
-      const next =
-        show === "closed"
-          ? "weight"
-          : canClose
-            ? "closed"
-            : show === "figure"
-              ? "weight"
-              : "figure";
-      const ask: Asked = { moment, show: next };
-      if (running) askedInRest = ask;
-      setAsked(ask);
-      setShown({ entryId, show: next });
-    },
+    swap: () => ask(show === "figure" ? "weight" : "figure"),
+    setClosed: (closed) => ask(closed ? "closed" : "weight"),
     touch: (down) => {
       loading.current = { ...loading.current, down, atMs: Date.now() };
     },

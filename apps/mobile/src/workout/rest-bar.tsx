@@ -43,29 +43,14 @@ export function RestBar(props: {
   onChange(timer: RestTimer | null): void;
   /** You tapped the other side's time. */
   onSwap(): void;
+  /** You tapped the time, to pick another rest. */
+  onPresets(): void;
 }) {
   const styles = useStyles();
   const large = useLargeText();
   const { timer, side, other, direction, onChange } = props;
   const up = direction === "up";
   const state = useRestTick(timer, direction);
-  const [presetsOpen, setPresetsOpen] = useState(false);
-  // Ready unmounts the sheet, so close it too or the next rest would reopen it. The other side's
-  // rest isn't the one it was opened for.
-  const phase = state?.phase;
-  const forRest = phase === "resting" ? (side ?? "both") : null;
-  const [openedFor, setOpenedFor] = useState(forRest);
-  if (openedFor !== forRest) {
-    setOpenedFor(forRest);
-    setPresetsOpen(false);
-  }
-  const pickPreset = (s: number) => {
-    setPresetsOpen(false);
-    const next = startRest(Date.now(), s);
-    // A preset picked mid-rest moves the end. The set was still logged when it was.
-    onChange(timer ? { ...next, startedAt: timer.startedAt } : next);
-  };
-
   const small = (onAccent: boolean) =>
     other && (
       <SmallRest
@@ -90,7 +75,7 @@ export function RestBar(props: {
               compact={large}
               accessibilityLabel={presetLabel(s)}
               haptic="tick"
-              onPress={() => pickPreset(s)}
+              onPress={() => onChange(pickedRest(timer, s))}
             />
           </View>
         ))}
@@ -161,7 +146,7 @@ export function RestBar(props: {
       haptic="tap"
       feedback="dim"
       style={styles.grow}
-      onPress={() => setPresetsOpen(true)}
+      onPress={props.onPresets}
       accessibilityRole="button"
       accessibilityLabel={`${spokenSide}${side ? "resting" : "Resting"} ${up ? "for " : ""}${state.label}`}
       accessibilityHint="Pick another rest"
@@ -224,27 +209,57 @@ export function RestBar(props: {
           {buttons}
         </View>
       )}
-      <BottomSheet
-        visible={presetsOpen}
-        style={styles.sheet}
-        onClose={() => setPresetsOpen(false)}
-      >
-        <Text role="heading">Rest</Text>
-        <View style={[styles.sheetRow, large && styles.sheetRowLarge]}>
-          {PRESETS.map((s) => (
-            <View key={s} style={styles.grow}>
-              <Button
-                label={`${s / 60}:00`}
-                compact={large}
-                accessibilityLabel={presetLabel(s)}
-                haptic="tick"
-                onPress={() => pickPreset(s)}
-              />
-            </View>
-          ))}
-        </View>
-      </BottomSheet>
     </View>
+  );
+}
+
+/** A preset picked mid-rest moves the end. The set was still logged when it was. */
+function pickedRest(timer: RestTimer | null, seconds: number): RestTimer {
+  const next = startRest(Date.now(), seconds);
+  return timer ? { ...next, startedAt: timer.startedAt } : next;
+}
+
+/** The sheet with the presets, for the rest that runs. It's not in the strip, because the open deck and the closed one each have a strip. */
+export function RestPresets(props: {
+  open: boolean;
+  timer: RestTimer | null;
+  side: SideName | null;
+  onChange(timer: RestTimer): void;
+  onClose(): void;
+}) {
+  const styles = useStyles();
+  const large = useLargeText();
+  const { open, timer, side } = props;
+  const resting = useRestTick(open ? timer : null, "down")?.phase === "resting";
+  const forRest = side ?? "both";
+  const [openedFor, setOpenedFor] = useState(forRest);
+  if (!open && openedFor !== forRest) setOpenedFor(forRest);
+  // The rest is over, or it's now the other side's, which isn't the one you opened this for.
+  const visible = open && resting && openedFor === forRest;
+  const { onClose } = props;
+  useEffect(() => {
+    if (open && !visible) onClose();
+  }, [open, visible, onClose]);
+  return (
+    <BottomSheet visible={visible} style={styles.sheet} onClose={onClose}>
+      <Text role="heading">Rest</Text>
+      <View style={[styles.sheetRow, large && styles.sheetRowLarge]}>
+        {PRESETS.map((s) => (
+          <View key={s} style={styles.grow}>
+            <Button
+              label={`${s / 60}:00`}
+              compact={large}
+              accessibilityLabel={presetLabel(s)}
+              haptic="tick"
+              onPress={() => {
+                onClose();
+                props.onChange(pickedRest(timer, s));
+              }}
+            />
+          </View>
+        ))}
+      </View>
+    </BottomSheet>
   );
 }
 

@@ -10,11 +10,11 @@ import { useActiveWorkout, useOpenWorkout } from "./active-workout";
 import { useStartWorkout } from "./use-start-workout";
 
 /** From the bar to the system's own bar, or to the edge of the screen. */
-const BELOW = 8;
+export const BELOW = 8;
 /** Between the last row of a list and the bar. */
-const ABOVE = 12;
+export const ABOVE = 12;
 const HEIGHT = 56;
-const GAP = 8;
+export const GAP = 8;
 const PILL_MAX = 360;
 
 /** As wide as the pill and its button, for the in-progress card above them. */

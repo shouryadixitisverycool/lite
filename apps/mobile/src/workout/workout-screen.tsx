@@ -33,6 +33,7 @@ import { Stack, useNavigation, usePathname, useRouter } from "expo-router";
 import {
   type ReactNode,
   type Ref,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -41,6 +42,7 @@ import {
   useState,
 } from "react";
 import {
+  Animated,
   type GestureResponderEvent,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
@@ -48,6 +50,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { justFinished } from "@/achievements/use-moment";
 import { type AppStore, useAppStore } from "@/data/app-store";
@@ -98,8 +101,22 @@ import {
   TitleInput,
   useDrafts,
 } from "./components";
+import {
+  DeckArrow,
+  DeckFrame,
+  DeckStrip,
+  Grabber,
+  useDeckDrawer,
+} from "./deck-drawer";
 import { cleanNotes, workoutEdits } from "./edits";
+import {
+  CHEVRON,
+  DrawersEnd,
+  EntryDrawer,
+  useEntryDrawers,
+} from "./entry-drawers";
 import { saveFirstSplit, wasFirstSplit } from "./first-splits";
+import { ABOVE, BELOW } from "./floating-bar";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
@@ -145,7 +162,7 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepStrip } from "./rep-strip";
-import { RestBar } from "./rest-bar";
+import { RestBar, RestPresets } from "./rest-bar";
 import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
@@ -222,19 +239,21 @@ const groupOf = (entry: EntryView, setId: Uuid) => {
 };
 
 /** With less height than this between the system bars, the open number pad takes the 3D weight's place. */
-const ROOM_FOR_BOTH = 800;
+const ROOM_FOR_BOTH = 820;
 /** How much of that is text, which grows with the phone's text size. */
 const TEXT_ROOM = 150;
 /** With large text and less height than this, the open deck would leave the sets no room. */
-const ROOM_FOR_SETS = 700;
+const ROOM_FOR_SETS = 740;
 /** How much taller the header and the deck get when the text doubles. */
 const SETS_TEXT_ROOM = 250;
 /** With less height than this, the rest strip doesn't fit under an open deck. */
-const ROOM_FOR_REST = 545;
+const ROOM_FOR_REST = 585;
 /** How much taller all three get when the text doubles. */
 const REST_TEXT_ROOM = 220;
 /** What a sync warning adds to the header, for each step of text size. */
 const WARNING = 50;
+/** Under the last row of the list, or between it and an open deck. */
+const LIST_END = 8;
 
 /** "saving" is after it closes, until its number is stored. */
 type PadPhase = "closed" | "open" | "saving";
@@ -245,6 +264,8 @@ interface PadHandle {
   save(): Promise<boolean>;
   /** Saves a valid number, drops any other, and closes the pad. */
   close(): void;
+  /** Opens it for a number, which was tapped on the deck that's going away. */
+  type(field: Field): void;
 }
 
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
@@ -326,7 +347,12 @@ export function WorkoutScreen({
   const stage = useRef<StageHandle>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padPhase, setPadPhase] = useState<PadPhase>("closed");
+  // The closed deck has its own, over its own numbers. While one deck turns into the other both are there.
+  const [cardPhase, setCardPhase] = useState<PadPhase>("closed");
   const padOpen = padPhase === "open";
+  const cardPadOpen = cardPhase === "open";
+  const [presetsOpen, setPresetsOpen] = useState(false);
+  const closePresets = useCallback(() => setPresetsOpen(false), []);
   const [confirming, setConfirming] = useState(false);
   // Holding Finish asks who can see this workout. A tap doesn't.
   const [askingPrivacy, setAskingPrivacy] = useState(false);
@@ -353,6 +379,7 @@ export function WorkoutScreen({
   const toggling = useRef(new Set<Uuid>());
   const addingDrop = useRef(false);
   const pad = useRef<PadHandle>(null);
+  const cardPad = useRef<PadHandle>(null);
   const {
     rest,
     restSetId,
@@ -489,6 +516,16 @@ export function WorkoutScreen({
   // The open exercise stays open when you move it, untick a set in it, or another phone logs one elsewhere.
   if (target.entryId !== null && target.entryId !== focus?.entryId)
     renderFocus({ entryId: target.entryId, setId: null });
+  // The deck's exercise, while you have its sets closed. Another one in the deck opens as usual.
+  const [closedId, setClosedId] = useState<Uuid | null>(null);
+  if (closedId !== null && closedId !== target.entryId) setClosedId(null);
+  const openId = closedId === target.entryId ? null : target.entryId;
+  const drawers = useEntryDrawers({
+    openId,
+    ids: view.entries.map((e) => e.id),
+    listHeight: added.contentHeight,
+    onSlide: added.contentWillBe,
+  });
   // The side in the deck is the one whose rest you wait for.
   const { entryId: targetEntryId, side: targetSide } = target;
   useEffect(() => {
@@ -535,7 +572,8 @@ export function WorkoutScreen({
   // Plates still settling and a number still on the pad, saved before the deck moves on. False if they can't be.
   const savePad = async () =>
     (!stage.current || (await stage.current.save())) &&
-    (!pad.current || pad.current.save());
+    (!pad.current || (await pad.current.save())) &&
+    (!cardPad.current || cardPad.current.save());
 
   // Sets timed since the screen opened, with that time. A time from a routine or typed in is a plan, so it offers Start and not "Start again".
   const [timedSets, setTimedSets] = useState<ReadonlyMap<Uuid, number>>(
@@ -721,9 +759,8 @@ export function WorkoutScreen({
     toggling.current.add(set.id);
     try {
       // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
-      if (stage.current && !(await stage.current.save())) return;
       // Another set's number saves too, because the deck may move on from it.
-      if (pad.current && !(await pad.current.save())) return;
+      if (!(await savePad())) return;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
       if (
         timing?.setId === set.id &&
@@ -956,21 +993,55 @@ export function WorkoutScreen({
     deckSet !== undefined &&
     lift.primaryMuscles.length > 0 &&
     rigFor(lift.equipment, app.weightUnit, lift.kind).kind !== "body";
+  // Without one, like with no exercise yet, there's only the rest strip.
+  const hasDeck = deckSet !== undefined || (in3D && lift !== null);
   const stageView = useStageView({
     entryId: lift?.entryId ?? null,
     swaps: in3D && swaps,
-    closes: deckSet !== undefined && !deckTimed,
+    closes: hasDeck,
+    closesItself: deckSet !== undefined && !deckTimed,
     tight,
     rest,
     restingHere: restingEntryId !== null && restingEntryId === lift?.entryId,
-    busy: padPhase !== "closed",
+    busy: padPhase !== "closed" || cardPhase !== "closed",
   });
   const deckClosed = stageView.show === "closed";
+  const deck = useDeckDrawer({
+    open: !deckClosed,
+    bottom: deckBottom,
+    onOpen: (open) => stageView.setClosed(!open),
+    onHold: stageView.dragScreen,
+  });
+  // On its way out, the deck still shows what it did.
+  const lastShow = useRef(stageView.show);
+  useLayoutEffect(() => {
+    if (stageView.show !== "closed") lastShow.current = stageView.show;
+  }, [stageView.show]);
   const { deckGrows } = added;
+  const latestAdded = useRef(added);
+  latestAdded.current = added;
   // A closing deck gives the list room, so nothing goes out of view.
   useLayoutEffect(() => {
     if (!deckClosed || padPhase !== "closed") deckGrows();
   }, [deckClosed, padPhase, deckGrows]);
+  const [cardHeight, setCardHeight] = useState(0);
+  /** What the list keeps free at its end, so its last row clears the deck. */
+  const cardRoom =
+    cardHeight > 0 ? ABOVE + cardHeight + BELOW + deckBottom : LIST_END;
+  const listEnd = deck.docked
+    ? LIST_END
+    : deck.slide
+      ? deck.slide.panel + LIST_END
+      : cardRoom;
+  useLayoutEffect(() => {
+    latestAdded.current.setCover(listEnd - LIST_END);
+  }, [listEnd]);
+  // The list ends lower without the open deck, so it goes there as the deck closes.
+  const gone =
+    deck.slide && deckClosed ? deck.slide.panel + LIST_END - cardRoom : 0;
+  useLayoutEffect(() => {
+    if (gone > 0) latestAdded.current.deckShrinks(gone);
+  }, [gone]);
   const touchScreen = (e: GestureResponderEvent) =>
     stageView.touchScreen(e.nativeEvent.touches.length > 0);
 
@@ -993,6 +1064,7 @@ export function WorkoutScreen({
     // One at a time, so a quick second tap doesn't add another.
     if (addingDrop.current) return;
     addingDrop.current = true;
+    setClosedId(null);
     try {
       if (!(await settleDeck())) return;
       Haptic.tap();
@@ -1106,6 +1178,14 @@ export function WorkoutScreen({
           count: view.entries.length,
           name,
           rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
+          onDetails: () => {
+            // Its page shows the note too.
+            lastingDrafts.flush();
+            router.push({
+              pathname: "/exercises/[id]",
+              params: { id: sheetEntry.exerciseId },
+            });
+          },
           onMove: (d) => move(sheetEntry.id, d),
           onNote: (kind) =>
             setNoteFor((f) => ({
@@ -1374,8 +1454,95 @@ export function WorkoutScreen({
     </View>
   );
 
+  const restBar = (
+    <RestBar
+      timer={rest}
+      side={restSide}
+      other={otherRest}
+      direction={restDirection}
+      onChange={(timer) => changeRest(workoutId, timer)}
+      onSwap={swapRests}
+      onPresets={() => setPresetsOpen(true)}
+    />
+  );
+  // A timed set has its Start there, so the strip shows only while resting.
+  const noRest =
+    !restSettings.on || (deckSet && deckTimed && !rest && !otherRest);
+  /** The set in the deck, for the open deck or the closed one. */
+  const setDeck = (small: boolean) => {
+    if (!deckEntry || !deckSet) return null;
+    const own = small ? cardPad : pad;
+    const onPadPhase = small ? setCardPhase : setPadPhase;
+    // It's sliding away, so its number pad opens on the one that comes.
+    const away =
+      small === deckClosed
+        ? null
+        : (field: Field) => (small ? pad : cardPad).current?.type(field);
+    if (deckTimed)
+      return (
+        <TimedDeck
+          key={deckSet.id}
+          ref={own}
+          small={small}
+          away={away}
+          app={app}
+          set={deckSet}
+          hintS={deckHintS}
+          lastS={deckLastS}
+          stopwatch={timing}
+          justTicked={deckSet.id === justTicked}
+          timedBefore={wasTimed(deckSet)}
+          write={write}
+          onStart={() => startTiming(deckSet)}
+          onStop={() => void stopTiming()}
+          onToggle={() => void toggle(deckEntry, deckSet, null)}
+          onPadPhase={onPadPhase}
+        />
+      );
+    return (
+      <Deck
+        // By unit too, so a number typed in kg can't be saved as lb.
+        key={`${deckKey} ${app.weightUnit}`}
+        ref={own}
+        small={small}
+        away={away}
+        app={app}
+        entry={deckEntry}
+        set={onSide(deckSet, target.side)}
+        help={help}
+        part={{ setId: deckSet.id, side: target.side }}
+        sides={
+          <SideSwitch
+            set={deckSet}
+            side={target.side}
+            small={small}
+            splits={
+              !isLogged(deckSet) &&
+              deckSet.type !== "drop" &&
+              canSplit(liftExercise) &&
+              !TWO_HANDED.includes(liftExercise?.equipment)
+            }
+            onPick={(side) =>
+              void pick({ entryId: deckEntry.id, setId: deckSet.id, side })
+            }
+            onChoose={(choice) => void chooseSides(deckEntry, deckSet, choice)}
+          />
+        }
+        hint={deckHint}
+        in3D={in3D}
+        view={stageView}
+        equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
+        write={write}
+        justTicked={deckKey === justTicked}
+        onToggle={() => void toggle(deckEntry, deckSet, target.side)}
+        onPadPhase={onPadPhase}
+      />
+    );
+  };
+
   return (
-    <View
+    // The deck's drag needs a root of its own, and the app has none.
+    <GestureHandlerRootView
       style={[styles.workout, { paddingTop: insets.top }]}
       onTouchStart={(e) =>
         stageView.touchScreen(true, e.nativeEvent.touches.length === 1)
@@ -1391,7 +1558,10 @@ export function WorkoutScreen({
           {...added.list}
           onScrollBeginDrag={() => stageView.dragScreen(true)}
           onScrollEndDrag={() => stageView.dragScreen(false)}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={{
+            paddingBottom: listEnd,
+            minHeight: drawers.slide?.hold,
+          }}
           keyboardShouldPersistTaps="handled"
         >
           {(view.notes !== null || notesFocus > 0) && (
@@ -1425,15 +1595,26 @@ export function WorkoutScreen({
           )}
           {view.entries.map((entry) => {
             const exercise = exerciseOf(entry.exerciseId);
-            return entry.id === target.entryId ? (
+            const toggleOpen = () => {
+              if (entry.id === target.entryId) {
+                Haptic.tick();
+                setClosedId(openId === entry.id ? entry.id : null);
+              } else
+                void pick({
+                  entryId: entry.id,
+                  setId: entry.sets.at(-1)?.id ?? null,
+                  ...nextPart(entry.sets),
+                });
+            };
+            const open = (head: Fade) => (
               <OpenEntry
-                key={entry.id}
                 app={app}
                 entry={entry}
-                onLayout={(e) => added.onEntryLayout(entry, e)}
                 onRowLayout={added.onRowLayout}
                 onValueLayout={added.onValueLayout}
-                showSet={added.showSet}
+                // One that slides shut has nothing to keep in view.
+                showSet={drawers.flow === entry.id ? added.showSet : null}
+                head={head}
                 exercise={exercise}
                 rest={restOf(entry)}
                 sides={sidesOf(entry)}
@@ -1446,14 +1627,7 @@ export function WorkoutScreen({
                 justTicked={justTicked}
                 dropOn={dropOn?.id ?? null}
                 onAddDrop={(set) => void addDrop(entry, set)}
-                onOpenExercise={() => {
-                  // Its page shows the note too.
-                  lastingDrafts.flush();
-                  router.push({
-                    pathname: "/exercises/[id]",
-                    params: { id: entry.exerciseId },
-                  });
-                }}
+                onClose={toggleOpen}
                 onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
                 onSetMenu={(setId) =>
                   setSheet({ kind: "set", entryId: entry.id, setId })
@@ -1497,28 +1671,33 @@ export function WorkoutScreen({
                   setSheet({ kind: "addSet", entryId: entry.id })
                 }
               />
-            ) : (
+            );
+            const closed = () => (
               <ClosedEntry
-                key={entry.id}
                 app={app}
                 entry={entry}
-                onLayout={(e) => added.onEntryLayout(entry, e)}
                 exercise={exercise}
                 onAddDrop={
                   dropOn && entry.sets.includes(dropOn)
                     ? () => void addDrop(entry, dropOn)
                     : null
                 }
-                onOpen={() =>
-                  void pick({
-                    entryId: entry.id,
-                    setId: entry.sets.at(-1)?.id ?? null,
-                    ...nextPart(entry.sets),
-                  })
-                }
+                onOpen={toggleOpen}
+              />
+            );
+            return (
+              <EntryDrawer
+                key={entry.id}
+                drawers={drawers}
+                id={entry.id}
+                open={open}
+                closed={closed}
+                onToggle={toggleOpen}
+                onLayout={(e) => added.onEntryLayout(entry, e)}
               />
             );
           })}
+          <DrawersEnd drawers={drawers} />
           {view.entries.length === 0 && (
             <View style={styles.addExercise}>
               <Button
@@ -1541,112 +1720,105 @@ export function WorkoutScreen({
           />
         )}
       </KeyboardAvoidingView>
-      <View style={[styles.deck, { paddingBottom: deckBottom }]}>
-        <ScreenNavigationBar color={c.surface} />
-        {deckEntry && deckSet && deckTimed && (
-          <TimedDeck
-            key={deckSet.id}
-            ref={pad}
-            app={app}
-            entry={deckEntry}
-            set={deckSet}
-            hintS={deckHintS}
-            lastS={deckLastS}
-            stopwatch={timing}
-            justTicked={deckSet.id === justTicked}
-            timedBefore={wasTimed(deckSet)}
-            write={write}
-            onStart={() => startTiming(deckSet)}
-            onStop={() => void stopTiming()}
-            onToggle={() => void toggle(deckEntry, deckSet, null)}
-            onPadPhase={setPadPhase}
-          />
-        )}
-        {in3D && lift && (
-          <LiftStage
-            ref={stage}
-            lift={lift}
-            idle={!deckSet}
-            unit={app.weightUnit}
-            view={stageView}
-            restingEntryId={restingEntryId}
-            isDone={(key) => isPartDone(view, key)}
-            hidden={deckClosed || (padOpen && !roomForBoth)}
-            padBusy={padPhase !== "closed"}
-            onClosePad={() => pad.current?.close()}
-            onLive={showLiveWeight}
-            onWeight={async (key, grams) => {
-              const { setId, side } = parsePartKey(key);
-              const saved = await write((tx) =>
-                app.actions.setWeight(tx, setId, grams, side),
-              );
-              endLiveWeight(key, grams, saved);
-              return saved;
-            }}
-          />
-        )}
-        {deckEntry && deckSet && !deckTimed && (
-          <Deck
-            // By unit too, so a number typed in kg can't be saved as lb.
-            key={`${deckKey} ${app.weightUnit}`}
-            ref={pad}
-            app={app}
-            entry={deckEntry}
-            set={onSide(deckSet, target.side)}
-            help={help}
-            part={{ setId: deckSet.id, side: target.side }}
-            sides={
-              <SideSwitch
-                set={deckSet}
-                side={target.side}
-                small={deckClosed}
-                splits={
-                  !isLogged(deckSet) &&
-                  deckSet.type !== "drop" &&
-                  canSplit(liftExercise) &&
-                  !TWO_HANDED.includes(liftExercise?.equipment)
-                }
-                onPick={(side) =>
-                  void pick({ entryId: deckEntry.id, setId: deckSet.id, side })
-                }
-                onChoose={(choice) =>
-                  void chooseSides(deckEntry, deckSet, choice)
+      {/* Under a floating deck it's the list that you see. */}
+      <ScreenNavigationBar color={deckClosed ? c.background : c.surface} />
+      <DeckFrame
+        deck={deck}
+        onCardHeight={setCardHeight}
+        panel={
+          <>
+            {hasDeck && deck.panel && (
+              <DeckStrip
+                deck={deck}
+                controls={!padOpen}
+                marks={
+                  deckEntry &&
+                  deckSet && (
+                    <SetMarks
+                      entry={deckEntry}
+                      setId={deckSet.id}
+                      side={deckTimed ? null : target.side}
+                    />
+                  )
                 }
               />
-            }
-            hint={deckHint}
-            in3D={in3D}
-            view={stageView}
-            swaps={in3D && swaps}
-            equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
-            write={write}
-            justTicked={deckKey === justTicked}
-            onToggle={() => void toggle(deckEntry, deckSet, target.side)}
-            onPadPhase={setPadPhase}
-          />
-        )}
-        {/* Outside the keyed deck: a remount would hide the lock-screen rest notification. */}
-        {/* A timed set has its Start there, so the strip shows only while resting. */}
-        <View
-          style={
-            (padOpen ||
-              // An open deck would push it off the bottom. Closing the deck brings it back.
-              (!roomForRest && stageView.canClose && !deckClosed) ||
-              !restSettings.on ||
-              (deckSet && deckTimed && !rest && !otherRest)) &&
-            styles.hidden
-          }
-        >
-          <RestBar
-            timer={rest}
-            side={restSide}
-            other={otherRest}
-            direction={restDirection}
-            onChange={(timer) => changeRest(workoutId, timer)}
-            onSwap={swapRests}
-          />
-        </View>
-      </View>
+            )}
+            {in3D && lift && (
+              <LiftStage
+                ref={stage}
+                lift={lift}
+                idle={!deckSet}
+                unit={app.weightUnit}
+                view={
+                  deckClosed && deck.panel
+                    ? { ...stageView, show: lastShow.current }
+                    : stageView
+                }
+                restingEntryId={restingEntryId}
+                isDone={(key) => isPartDone(view, key)}
+                hidden={!deck.panel || (padOpen && !roomForBoth)}
+                padBusy={padPhase !== "closed" || cardPhase !== "closed"}
+                onClosePad={() => pad.current?.close()}
+                onLive={showLiveWeight}
+                onWeight={async (key, grams) => {
+                  const { setId, side } = parsePartKey(key);
+                  const saved = await write((tx) =>
+                    app.actions.setWeight(tx, setId, grams, side),
+                  );
+                  endLiveWeight(key, grams, saved);
+                  return saved;
+                }}
+              />
+            )}
+            {deck.panel && setDeck(false)}
+          </>
+        }
+        rest={
+          deck.panel && (
+            <View
+              style={
+                (padOpen ||
+                  noRest ||
+                  // An open deck would push it off the bottom. Closing the deck brings it back.
+                  (!roomForRest && deckSet && !deckTimed)) &&
+                styles.hidden
+              }
+            >
+              {restBar}
+            </View>
+          )
+        }
+        card={
+          hasDeck &&
+          deck.card && (
+            <>
+              {setDeck(true) ?? (
+                <View style={styles.cardDone}>
+                  <Text style={styles.strong} numberOfLines={1}>
+                    {lift?.name}
+                  </Text>
+                  <Text role="small">All sets done</Text>
+                </View>
+              )}
+              {/* The number pad closes first, or a slip would lose what you typed. */}
+              {!cardPadOpen && (
+                <>
+                  <Grabber deck={deck} style={styles.cardGrabber} />
+                  <DeckArrow deck={deck} />
+                </>
+              )}
+              {!cardPadOpen && !noRest && restBar}
+            </>
+          )
+        }
+      />
+      <RestPresets
+        open={presetsOpen}
+        timer={rest}
+        side={restSide}
+        onChange={(timer) => changeRest(workoutId, timer)}
+        onClose={closePresets}
+      />
 
       {finishSheet}
       {stillGoing}
@@ -1693,7 +1865,7 @@ export function WorkoutScreen({
           onClose={() => setSheet(null)}
         />
       )}
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -1825,6 +1997,7 @@ function FinishSheet(props: {
 /** The note that stays with the exercise, or the one for this workout only. */
 type NoteKind = "lasting" | "workout";
 
+/** What you do with it in this workout, apart from what changes the exercise. */
 function entryActions(o: {
   entry: EntryView;
   index: number;
@@ -1832,39 +2005,49 @@ function entryActions(o: {
   name: string;
   rest: string;
   onMove: (direction: -1 | 1) => void;
+  onDetails: () => void;
   onNote: (kind: NoteKind) => void;
   onRest: () => void;
   onRemove: () => void;
 }): SheetAction[] {
+  const now = "This workout";
+  const always = "Exercise";
   return [
+    { label: "Exercise details", haptic: "none", onPress: o.onDetails },
     {
-      label: "Move up",
-      disabled: o.index <= 0,
-      accessibilityLabel: `Move ${o.name} up`,
-      onPress: () => o.onMove(-1),
-    },
-    {
-      label: "Move down",
-      disabled: o.index < 0 || o.index >= o.count - 1,
-      accessibilityLabel: `Move ${o.name} down`,
-      onPress: () => o.onMove(1),
-    },
-    {
-      label: o.entry.lastingNote ? "Edit exercise note" : "Add exercise note",
-      onPress: () => o.onNote("lasting"),
-    },
-    {
+      section: now,
       label: o.entry.notes
         ? "Edit note for this workout"
         : "Add note for this workout",
       onPress: () => o.onNote("workout"),
     },
     {
+      section: now,
       label: "Rest timer",
       hint: o.rest,
       onPress: o.onRest,
     },
     {
+      section: always,
+      label: o.entry.lastingNote ? "Edit exercise note" : "Add exercise note",
+      onPress: () => o.onNote("lasting"),
+    },
+    {
+      section: always,
+      label: "Move up",
+      disabled: o.index <= 0,
+      accessibilityLabel: `Move ${o.name} up`,
+      onPress: () => o.onMove(-1),
+    },
+    {
+      section: always,
+      label: "Move down",
+      disabled: o.index < 0 || o.index >= o.count - 1,
+      accessibilityLabel: `Move ${o.name} down`,
+      onPress: () => o.onMove(1),
+    },
+    {
+      section: always,
       label: "Remove exercise",
       danger: true,
       accessibilityLabel: `Remove ${o.name}`,
@@ -2046,12 +2229,14 @@ const cellTime = (set: SetRow, hintS: number | null) => {
   return seconds === null ? null : timeLabel(seconds);
 };
 
+/** How much of something to show. Null is all of it. */
+type Fade = Animated.AnimatedInterpolation<number> | null;
+
 /** An exercise that isn't open: one line with its weight and a cell per set. Tapping opens it. */
 function ClosedEntry(props: {
   app: AppStore;
   entry: EntryView;
   exercise: ExerciseItem | null;
-  onLayout(e: LayoutChangeEvent): void;
   onOpen(): void;
   /** Adds a drop to its last set. Null unless you just logged that one. */
   onAddDrop: (() => void) | null;
@@ -2066,12 +2251,13 @@ function ClosedEntry(props: {
   const kit = useKit(app.weightUnit);
   const lighter = lighterFor(props.exercise, app, kit);
   return (
-    <View style={styles.closed} onLayout={props.onLayout}>
+    <View style={styles.closed}>
       <Pressable
         feedback="dim"
         onPress={props.onOpen}
         accessibilityRole="button"
         accessibilityLabel={`${name}, ${countDone(groups)} of ${countLabel(groups.length, "set")} logged`}
+        accessibilityState={{ expanded: false }}
         style={styles.closedMain}
       >
         <View style={styles.grow}>
@@ -2144,10 +2330,12 @@ function OpenEntry(props: {
   sides: Sides;
   onSides(): void;
   onSwitchSides(): Promise<boolean>;
-  onLayout(e: LayoutChangeEvent): void;
   onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
   onValueLayout(id: Uuid, rowId: Uuid, e: LayoutChangeEvent): void;
-  showSet: (id: Uuid, above: Uuid | null) => () => void;
+  /** Null while it slides shut. */
+  showSet: ((id: Uuid, above: Uuid | null) => () => void) | null;
+  /** Its name and menu come in as the closed line goes. */
+  head: Fade;
   /** The set or side in the deck, as its `partKey`. */
   deck: string | null;
   /** The running stopwatch, for the row of its set. */
@@ -2157,7 +2345,7 @@ function OpenEntry(props: {
   /** The set you logged last, while it can take another drop. */
   dropOn: Uuid | null;
   onAddDrop(set: SetRow): void;
-  onOpenExercise(): void;
+  onClose(): void;
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
   onCycleType(set: SetRow): void;
@@ -2184,7 +2372,7 @@ function OpenEntry(props: {
     : props.dropOn;
   // As the deck moves on, its set comes into view above it.
   useEffect(
-    () => (deck ? showSet(deck, above) : undefined),
+    () => (deck && showSet ? showSet(deck, above) : undefined),
     [deck, above, showSet],
   );
   const kit = useKit(props.app.weightUnit);
@@ -2206,14 +2394,16 @@ function OpenEntry(props: {
       ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
       : null;
   return (
-    <View style={styles.open} onLayout={props.onLayout}>
-      <View style={styles.openHead}>
+    <View style={styles.open}>
+      <Animated.View
+        style={[styles.openHead, props.head && { opacity: props.head }]}
+      >
         <Pressable
           feedback="dim"
-          onPress={props.onOpenExercise}
+          onPress={props.onClose}
           accessibilityRole="button"
           accessibilityLabel={name}
-          accessibilityHint="Shows the exercise's progress, muscles and instructions"
+          accessibilityState={{ expanded: true }}
           style={styles.grow}
         >
           <Text role="heading">{name}</Text>
@@ -2237,7 +2427,7 @@ function OpenEntry(props: {
         >
           <Icon name="more_horiz" color="muted" />
         </Pressable>
-      </View>
+      </Animated.View>
       {(entry.lastingNote !== null || props.lastingNoteFocus > 0) && (
         <View style={styles.notes}>
           <NotesInput
@@ -2718,6 +2908,8 @@ function useDeckPad(o: {
   /** What the pad types, for the alert. */
   what: "number" | "time";
   valid(draft: string): boolean;
+  /** A tap on a value of the deck that this one replaces. */
+  type(field: Field): void;
   /** The draft puts the weight on last time's. */
   reachesLastTime?(draft: string): boolean;
   save(draft: string): Promise<boolean>;
@@ -2791,6 +2983,7 @@ function useDeckPad(o: {
   useImperativeHandle(o.ref, () => ({
     save: savePad,
     close: closePad,
+    type: o.type,
   }));
 
   return {
@@ -2839,7 +3032,7 @@ function SetMarks({ entry, setId, side }: { entry: EntryView } & Part) {
 function BigCheck(props: {
   /** The side it logs. Null for an even set. */
   side: SideName | null;
-  small?: boolean;
+  small: boolean;
   done: boolean;
   justTicked: boolean;
   disabled: boolean;
@@ -2884,6 +3077,10 @@ type Field = "weight" | "reps";
  */
 function Deck(props: {
   ref: Ref<PadHandle>;
+  /** The closed one: a row with the numbers and the check. */
+  small: boolean;
+  /** Set while it slides away. Its numbers open the pad there. */
+  away: ((field: Field) => void) | null;
   app: AppStore;
   entry: EntryView;
   /** The set, with the numbers and the time of the side in the deck. */
@@ -2896,8 +3093,6 @@ function Deck(props: {
   hint: WeightReps | null;
   in3D: boolean;
   view: StageView;
-  /** The 3D area has both a weight and you to show. */
-  swaps: boolean;
   equipment: string | null;
   write: Write;
   justTicked: boolean;
@@ -2906,15 +3101,13 @@ function Deck(props: {
   onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
-  const { app, set, help, part, hint, write, in3D, view } = props;
+  const { app, set, small, help, part, hint, write, in3D, view } = props;
   const { letGo } = view;
   // The next set gets a deck of its own.
-  useEffect(() => letGo, [letGo]);
-  // One row: the numbers, a button for the rest of the deck, and the check.
-  const small = view.show === "closed";
+  useEffect(() => (small ? undefined : letGo), [small, letGo]);
   const ofSide = part.side ? `${SIDE_NAMES[part.side]} side, ` : "";
   /** The closed deck has no room for a side's letter beside the numbers and the check. */
-  const narrow = useWindowDimensions().width < 350;
+  const narrow = useWindowDimensions().width < 370;
   // Without the stepper and the rep counts, a number only has the pad.
   const direct = in3D || small;
   const unit = app.weightUnit;
@@ -2944,6 +3137,7 @@ function Deck(props: {
   const asStored = (grams: number) => signed(grams, help?.on ?? false);
 
   const press = (f: Field) => {
+    if (props.away) return props.away(f);
     const start = f === "weight" ? shownWeight : reps;
     const open = { draft: start === null ? "" : String(start), fresh: true };
     if (pad) {
@@ -2985,6 +3179,7 @@ function Deck(props: {
     reachesLastTime: (text) =>
       field === "weight" && typed(text)?.confirm === true,
     save: saveDraft,
+    type: press,
     settle: async () => {
       stepSave.current = null;
       stepperRef.current?.flush();
@@ -3055,58 +3250,35 @@ function Deck(props: {
       : `${shown("weight", shownWeight)} ${unit}`;
   // With both always editable, a number stands out only while you type it.
   const selected = direct && !pad ? null : field;
-  const opener = (
-    <Pressable
-      haptic="tick"
-      onPress={view.swap}
-      accessibilityRole="button"
-      accessibilityLabel={small ? "Show more controls" : "Show fewer controls"}
-      hitSlop={small ? undefined : { top: 10, bottom: 6, right: 16 }}
-      style={small ? styles.opener : [styles.swap, styles.closer]}
-    >
-      <Icon
-        name={small ? "keyboard_arrow_up" : "keyboard_arrow_down"}
-        color="muted"
-      />
-    </Pressable>
-  );
 
   return (
     <View>
       {!small && (
-        <View style={[styles.marksRow, styles.withControls]}>
-          <SetMarks entry={props.entry} {...part} />
-          <View style={styles.controls}>
-            {props.sides}
-            {pad
-              ? null
-              : view.canClose
-                ? opener
-                : props.swaps && (
-                    <Pressable
-                      haptic="tick"
-                      onPress={view.swap}
-                      hitSlop={{ top: 10, bottom: 6, right: 16 }}
-                      accessibilityRole="button"
-                      accessibilityLabel={
-                        view.show === "figure"
-                          ? "Show the weight"
-                          : "Show the muscles"
-                      }
-                      style={styles.swap}
-                    >
-                      <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
-                        {view.show === "figure" ? "Weight" : "Muscles"}
-                      </Text>
-                    </Pressable>
-                  )}
-          </View>
+        <View style={styles.controls}>
+          {props.sides}
+          {!pad && view.canSwap && (
+            <Pressable
+              haptic="tick"
+              onPress={view.swap}
+              hitSlop={{ top: 10, bottom: 6, right: 16 }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                view.show === "figure" ? "Show the weight" : "Show the muscles"
+              }
+              style={styles.swap}
+            >
+              <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
+                {view.show === "figure" ? "Weight" : "Muscles"}
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
       <View
         style={[
           styles.readout,
           small && styles.readoutSmall,
+          small && pad && styles.readoutAlone,
           small && part.side && narrow && styles.wraps,
         ]}
       >
@@ -3185,7 +3357,6 @@ function Deck(props: {
         </Pressable>
         <View style={styles.beside}>
           {small && props.sides}
-          {small && !pad && opener}
           <BigCheck
             side={part.side}
             small={small}
@@ -3259,8 +3430,11 @@ function Deck(props: {
  */
 function TimedDeck(props: {
   ref: Ref<PadHandle>;
+  /** The closed one: a row with the time, its button and the check. */
+  small: boolean;
+  /** Set while it slides away. Its time opens the pad there. */
+  away: ((field: Field) => void) | null;
   app: AppStore;
-  entry: EntryView;
   set: SetRow;
   hintS: number | null;
   /** Last time's set at this position. */
@@ -3278,7 +3452,7 @@ function TimedDeck(props: {
   onPadPhase(phase: PadPhase): void;
 }) {
   const styles = useStyles();
-  const { app, set, hintS, lastS, write } = props;
+  const { app, set, small, hintS, lastS, write } = props;
   const running = useStopwatchState(props.stopwatch);
   const counting = running !== null && running.countdown !== null;
   const targetS = props.stopwatch?.targetS ?? null;
@@ -3295,10 +3469,12 @@ function TimedDeck(props: {
       },
       save: (digits) =>
         write((tx) => app.actions.setTime(tx, set.id, digitsToSeconds(digits))),
+      type: () => pressTime(),
       onPadPhase: props.onPadPhase,
     });
 
   const pressTime = () => {
+    if (props.away) return props.away("reps");
     padHaptic();
     if (pad) return closePad();
     setPad({
@@ -3323,12 +3499,41 @@ function TimedDeck(props: {
       ? timeDifference(own, lastS)
       : null;
 
+  // A logged set keeps its time. Unticking it brings Start back.
+  const button = done ? null : counting ? (
+    <Button
+      label="Cancel"
+      compact={small}
+      accessibilityLabel="Cancel the stopwatch"
+      onPress={props.onStop}
+    />
+  ) : running ? (
+    <Button
+      label="Stop"
+      kind="primary"
+      compact={small}
+      onPress={props.onStop}
+    />
+  ) : props.timedBefore ? (
+    <Button label="Start again" compact={small} onPress={props.onStart} />
+  ) : (
+    <Button
+      label="Start"
+      kind="primary"
+      compact={small}
+      onPress={props.onStart}
+    />
+  );
+
   return (
     <View>
-      <View style={styles.marksRow}>
-        <SetMarks entry={props.entry} setId={set.id} side={null} />
-      </View>
-      <View style={styles.readout}>
+      <View
+        style={[
+          styles.readout,
+          small && styles.readoutSmall,
+          small && pad && styles.readoutAlone,
+        ]}
+      >
         <Pressable
           feedback="dim"
           // Not `disabled`, or a screen reader calls the running time disabled.
@@ -3342,12 +3547,17 @@ function TimedDeck(props: {
                 ? "Closes the number pad"
                 : "Opens the number pad"
           }
-          style={[styles.field, pad && styles.fieldOn]}
+          style={[
+            styles.field,
+            small && styles.fieldSmall,
+            pad && styles.fieldOn,
+          ]}
         >
           <Text
             role="readout"
             style={[
               styles.readoutText,
+              small && styles.readoutTextSmall,
               !pad && !running && own === null && styles.faintText,
             ]}
             numberOfLines={1}
@@ -3356,58 +3566,64 @@ function TimedDeck(props: {
             {shown}
           </Text>
         </Pressable>
-        <View style={styles.lastTime}>
-          {counting ? (
-            <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
-              Get ready
-            </Text>
-          ) : (
-            <>
-              {targetS !== null && (
-                <Text
-                  role="small"
-                  style={styles.lastTimeValue}
-                  accessibilityLabel={`Planned time ${spokenTime(targetS)}`}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                >
-                  of {timeLabel(targetS)}
-                </Text>
-              )}
-              {lastS !== null && (
-                <View
-                  accessible
-                  accessibilityLabel={`Last time ${spokenTime(lastS)}${difference ? `, ${difference}` : ""}`}
-                >
-                  <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
-                    Last time
-                  </Text>
+        {!small && (
+          <View style={styles.lastTime}>
+            {counting ? (
+              <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                Get ready
+              </Text>
+            ) : (
+              <>
+                {targetS !== null && (
                   <Text
                     role="small"
                     style={styles.lastTimeValue}
+                    accessibilityLabel={`Planned time ${spokenTime(targetS)}`}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                   >
-                    {timeLabel(lastS)}
+                    of {timeLabel(targetS)}
                   </Text>
-                  {difference && (
+                )}
+                {lastS !== null && (
+                  <View
+                    accessible
+                    accessibilityLabel={`Last time ${spokenTime(lastS)}${difference ? `, ${difference}` : ""}`}
+                  >
                     <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
-                      {difference}
+                      Last time
                     </Text>
-                  )}
-                </View>
-              )}
-            </>
-          )}
+                    <Text
+                      role="small"
+                      style={styles.lastTimeValue}
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                    >
+                      {timeLabel(lastS)}
+                    </Text>
+                    {difference && (
+                      <Text role="small" numberOfLines={1} adjustsFontSizeToFit>
+                        {difference}
+                      </Text>
+                    )}
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        )}
+        <View style={small && styles.beside}>
+          {small && !pad && button}
+          <BigCheck
+            side={null}
+            small={small}
+            done={done}
+            justTicked={props.justTicked}
+            // The countdown and 0:00 aren't a time to log.
+            disabled={checkOff || running?.seconds === 0}
+            onToggle={props.onToggle}
+          />
         </View>
-        <BigCheck
-          side={null}
-          done={done}
-          justTicked={props.justTicked}
-          // The countdown and 0:00 aren't a time to log.
-          disabled={checkOff || running?.seconds === 0}
-          onToggle={props.onToggle}
-        />
       </View>
       {pad ? (
         <View style={styles.padWrap}>
@@ -3419,23 +3635,9 @@ function TimedDeck(props: {
           />
         </View>
       ) : (
-        // A logged set keeps its time. Unticking it brings Start back.
-        !done && (
-          <View style={[styles.editor, styles.timedButton]}>
-            {counting ? (
-              <Button
-                label="Cancel"
-                accessibilityLabel="Cancel the stopwatch"
-                onPress={props.onStop}
-              />
-            ) : running ? (
-              <Button label="Stop" kind="primary" onPress={props.onStop} />
-            ) : props.timedBefore ? (
-              <Button label="Start again" onPress={props.onStart} />
-            ) : (
-              <Button label="Start" kind="primary" onPress={props.onStart} />
-            )}
-          </View>
+        !small &&
+        button && (
+          <View style={[styles.editor, styles.timedButton]}>{button}</View>
         )
       )}
     </View>
@@ -3485,21 +3687,22 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  list: { paddingBottom: 8 },
   notes: { paddingHorizontal: 16, paddingBottom: 8 },
   empty: { gap: 6, paddingHorizontal: 16, paddingVertical: 24 },
+  // Under an exercise is its drawer's line, and at its right the chevron.
   closed: {
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: 1,
-    borderColor: c.line,
+    paddingBottom: 1,
+    paddingRight: CHEVRON + 4,
   },
   closedMain: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingHorizontal: 16,
+    paddingLeft: 16,
+    paddingRight: 4,
     paddingVertical: 12,
   },
   cells: { flexDirection: "row", flexWrap: "wrap", gap: 6, maxWidth: "60%" },
@@ -3527,13 +3730,13 @@ const useStyles = themedStyles((c, dark) => ({
   cellText: { fontSize: 16, fontWeight: "600" },
   faintText: { color: c.faint },
   onDone: { color: c.onAccent },
-  open: { borderBottomWidth: 1, borderColor: c.line, paddingBottom: 8 },
+  open: { paddingBottom: 9 },
   openHead: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     paddingLeft: 16,
-    paddingRight: 4,
+    paddingRight: CHEVRON + 4,
     paddingTop: 8,
   },
   setRow: {
@@ -3617,34 +3820,17 @@ const useStyles = themedStyles((c, dark) => ({
   // Large text makes a sheet taller than the screen, so it scrolls.
   sheet: { maxHeight: "90%" },
   sheetScroll: { flexGrow: 0 },
-  deck: dark
-    ? { backgroundColor: c.surface }
-    : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
-  // On a narrow phone the controls go under the marks.
-  marksRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: 8,
-    rowGap: 6,
-    paddingHorizontal: 16,
-  },
-  // The controls reach over the numbers, whose row starts beside them.
-  withControls: { zIndex: 1, marginBottom: -12, pointerEvents: "box-none" },
-  marks: {
-    flexGrow: 1,
-    flexShrink: 1,
-    flexBasis: 68,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 4,
-    paddingTop: 14,
-  },
+  marks: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
+  // They reach over the numbers, whose row starts beside them.
   controls: {
-    minHeight: 32,
-    marginLeft: "auto",
+    zIndex: 1,
+    marginBottom: -12,
+    marginRight: 16,
+    alignSelf: "flex-end",
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
+    pointerEvents: "box-none",
   },
   swap: {
     minHeight: 32,
@@ -3691,7 +3877,23 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  readoutSmall: { alignItems: "center", paddingVertical: 8, minHeight: 0 },
+  // Clear of the grabber above it and the arrow at its right.
+  readoutSmall: {
+    alignItems: "center",
+    paddingTop: 14,
+    paddingBottom: 8,
+    paddingRight: 48,
+    minHeight: 0,
+  },
+  // The number pad takes the place of both.
+  readoutAlone: { paddingTop: 8, paddingRight: 16 },
+  cardGrabber: { height: 14 },
+  cardDone: {
+    paddingLeft: 16,
+    paddingRight: 48,
+    paddingTop: 16,
+    paddingBottom: 12,
+  },
   wraps: { flexWrap: "wrap" },
   beside: {
     marginLeft: "auto",
@@ -3709,13 +3911,6 @@ const useStyles = themedStyles((c, dark) => ({
   unitSmall: { paddingBottom: 0 },
   timesSmall: { fontSize: 20, paddingBottom: 0 },
   smallCheck: { width: 48, height: 48, marginBottom: 0 },
-  opener: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closer: { width: 48, alignItems: "center" },
   // As tall as a primary button in `editor`, so the deck keeps still when a secondary one takes its place.
   timedButton: { minHeight: 80, justifyContent: "center" },
   lastTime: { flex: 1, minWidth: 72, paddingLeft: 4, paddingBottom: 14 },

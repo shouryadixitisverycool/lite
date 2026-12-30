@@ -1,0 +1,541 @@
+// The deck opens and closes like a drawer. Closed, it's a small card that floats
+// over the list. Both are laid out as a slide starts, and then only clips and
+// transforms move: the open deck slides down and shrinks into the card's place,
+// while the card fades in over it. So the 3D never gets another size on the way,
+// and the slide runs without layout or JavaScript.
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Animated, Platform, View, type ViewInstance } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { CARD_RADIUS, floatingCard } from "@/ui/floating-card";
+import { Haptic } from "@/ui/haptic";
+import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
+import { useReduceMotion } from "@/ui/reduce-motion";
+import { sizeOf } from "@/ui/size-of";
+import { themedStyles } from "@/ui/theme";
+import { BELOW, FLOATING_MAX } from "./floating-bar";
+
+/** A flick in points a second goes on by itself, like the sheets' (ui/bottom-sheet.tsx). */
+const FLICK = 500;
+/** Without a slide to follow the finger, this far opens or closes it. */
+const FAR = 80;
+/** How far a finger goes before it drags. On the card it may be a tap on the check that slipped. */
+const STRIP_STARTS: [number, number] = [-7, 7];
+const CARD_STARTS: [number, number] = [-10, 16];
+const FAILS_X: [number, number] = [-16, 16];
+/** By then the one that comes covers the one that goes, so taps are for it. */
+const FRONT_MS = 120;
+
+interface Slide {
+  /** The open deck's height, and the closed one's. */
+  panel: number;
+  card: number;
+  /** How far the deck's upper edge goes. */
+  travel: number;
+  /** The card's width as a part of the deck's. */
+  scale: number;
+}
+
+interface DragEnd {
+  canceled: boolean;
+  translationY: number;
+  velocityY: number;
+}
+
+type Turn = Animated.AnimatedInterpolation<string> | string;
+
+export interface DeckDrawer {
+  /** The open deck is there, also on its way. */
+  panel: boolean;
+  /** The closed one is, also on its way. */
+  card: boolean;
+  /** The open deck has its own room under the list. If not, it's over the list. */
+  docked: boolean;
+  slide: Slide | null;
+  open: boolean;
+  /** Which of the two takes the taps. */
+  front: "panel" | "card";
+  panelRef: RefObject<ViewInstance | null>;
+  cardRef: RefObject<ViewInstance | null>;
+  /** 0 open, `travel` closed. */
+  y: Animated.AnimatedNode;
+  turn: Turn;
+  still: boolean;
+  onOpen(open: boolean): void;
+  grab(): void;
+  letGo(e: DragEnd): void;
+  drag: Animated.Value;
+  bottom: number;
+}
+
+export function useDeckDrawer({
+  open,
+  bottom,
+  onOpen,
+  onHold,
+}: {
+  open: boolean;
+  /** What the deck keeps free at the bottom for the system's own bar. */
+  bottom: number;
+  /** Opened or closed by hand. */
+  onOpen(open: boolean): void;
+  /** A finger took the deck, or let it go. */
+  onHold(held: boolean): void;
+}): DeckDrawer {
+  const still = useReduceMotion() !== false;
+  /** What it was when it last stood still. */
+  const [settled, setSettled] = useState(open);
+  const [slide, setSlide] = useState<Slide | null>(null);
+  const [held, setHeld] = useState(false);
+  if (still && (settled !== open || slide || held)) {
+    setSettled(open);
+    setSlide(null);
+    setHeld(false);
+  }
+  const moving = !still && (held || settled !== open);
+  const panelRef = useRef<ViewInstance>(null);
+  const cardRef = useRef<ViewInstance>(null);
+
+  // Where the deck is on its own, and what the finger adds. The finger's part never goes
+  // through JavaScript, so it can't be behind.
+  const at = useRef(new Animated.Value(0)).current;
+  const drag = useRef(new Animated.Value(0)).current;
+  const y = useMemo(() => Animated.add(at, drag), [at, drag]);
+  /** What earlier drags of this slide added, where this one started, and how fast it ended. */
+  const hand = useRef({ sum: 0, from: 0, velocity: 0 }).current;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `open` too, to measure again for a new target
+  useLayoutEffect(() => {
+    if (slide || !moving) return;
+    const panel = sizeOf(panelRef.current);
+    const card = sizeOf(cardRef.current);
+    const travel =
+      panel && card ? panel.height - card.height - BELOW - bottom : 0;
+    if (!panel || !card || travel < 20) {
+      if (!held) setSettled(open);
+      return;
+    }
+    const from = settled ? 0 : travel;
+    at.setValue(from);
+    if (!held) {
+      hand.sum = 0;
+      drag.setOffset(0);
+      drag.setValue(0);
+    }
+    hand.from = from;
+    setSlide({
+      panel: panel.height,
+      card: card.height,
+      travel,
+      scale: card.width / panel.width,
+    });
+  }, [slide, moving, held, open, settled, bottom]);
+
+  useLayoutEffect(() => {
+    if (!slide || held) return;
+    const { velocity } = hand;
+    hand.velocity = 0;
+    Animated.spring(at, {
+      toValue: (open ? 0 : slide.travel) - hand.sum,
+      velocity,
+      bounciness: 0,
+      restDisplacementThreshold: 0.5,
+      restSpeedThreshold: 10,
+      useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished) return;
+      setSettled(open);
+      setSlide(null);
+    });
+  }, [slide, held, open, at, hand]);
+
+  const target = open ? "panel" : "card";
+  const [front, setFront] = useState<"panel" | "card">(target);
+  if (!moving && !slide && front !== target) setFront(target);
+  useEffect(() => {
+    const t = setTimeout(() => setFront(target), FRONT_MS);
+    return () => clearTimeout(t);
+  }, [target]);
+
+  const turn = useMemo<Turn>(
+    () =>
+      slide
+        ? (y as Animated.Value).interpolate({
+            inputRange: [0, slide.travel],
+            outputRange: ["0deg", "180deg"],
+            extrapolate: "clamp",
+          })
+        : settled
+          ? "0deg"
+          : "180deg",
+    [slide, settled, y],
+  );
+
+  return {
+    panel: settled || moving || slide !== null,
+    card: !settled || moving || slide !== null,
+    docked: settled && !slide,
+    slide,
+    open,
+    front,
+    panelRef,
+    cardRef,
+    y,
+    turn,
+    still,
+    onOpen,
+    drag,
+    bottom,
+    grab: () => {
+      onHold(true);
+      if (still) return;
+      if (slide)
+        at.stopAnimation((value) => {
+          hand.from = value + hand.sum;
+        });
+      else {
+        hand.sum = 0;
+        hand.from = 0;
+        drag.setOffset(0);
+      }
+      setHeld(true);
+    },
+    letGo: ({ canceled, translationY, velocityY }) => {
+      onHold(false);
+      setHeld(false);
+      const velocity = canceled ? 0 : velocityY;
+      let next = open;
+      if (Math.abs(velocity) > FLICK) next = velocity < 0;
+      else if (slide) next = hand.from + translationY < slide.travel / 2;
+      else if (!canceled && Math.abs(translationY) > FAR)
+        next = translationY < 0;
+      if (slide) {
+        // What the finger added stays, so nothing jumps, and the spring goes on from there.
+        drag.extractOffset();
+        hand.sum += translationY;
+        hand.velocity = velocity;
+      }
+      if (next === open) return;
+      Haptic.tick();
+      onOpen(next);
+    },
+  };
+}
+
+function useDrag(
+  deck: DeckDrawer,
+  o: { testID: string; enabled: boolean; starts: [number, number] },
+) {
+  const latest = useRef(deck);
+  latest.current = deck;
+  const { drag } = deck;
+  const { testID, enabled, starts } = o;
+  const config = useMemo(
+    () => ({
+      testID,
+      enabled,
+      maxPointers: 1,
+      activeOffsetY: starts,
+      // Sideways is for the rest of the screen, like going back.
+      failOffsetX: FAILS_X,
+      ...(Platform.OS === "web"
+        ? {
+            onUpdate: (e: { translationY: number }) =>
+              drag.setValue(e.translationY),
+          }
+        : {
+            useAnimated: true,
+            onUpdate: Animated.event(
+              [{ nativeEvent: { handlerData: { translationY: drag } } }],
+              { useNativeDriver: true },
+            ),
+          }),
+      onActivate: () => latest.current.grab(),
+      onDeactivate: (e: DragEnd) => latest.current.letGo(e),
+    }),
+    [testID, enabled, starts, drag],
+  );
+  // biome-ignore lint/suspicious/noExplicitAny: its type has no place for a native `Animated.event`
+  return usePanGesture(config as any);
+}
+
+/** On its way out, a deck takes no taps and a screen reader passes it. */
+const away = (leaves: boolean) =>
+  ({
+    accessibilityElementsHidden: leaves,
+    importantForAccessibility: leaves ? "no-hide-descendants" : "auto",
+  }) as const;
+
+/**
+ * Both decks. The parts in `panel` keep their place in the tree through every
+ * slide, so a 3D view in it is never made again.
+ */
+export function DeckFrame({
+  deck,
+  panel,
+  rest,
+  card,
+  onCardHeight,
+}: {
+  deck: DeckDrawer;
+  panel: ReactNode;
+  /** The rest strip of the open deck. It stays in sight as the rest of it closes. */
+  rest: ReactNode;
+  card: ReactNode;
+  onCardHeight(height: number): void;
+}) {
+  const styles = useStyles();
+  const { slide, open, bottom, y } = deck;
+  const rig = useMemo(() => {
+    if (!slide) return null;
+    const { travel, scale } = slide;
+    const to = (from: number, end: number) =>
+      (y as Animated.Value).interpolate({
+        inputRange: [0, travel],
+        outputRange: [from, end],
+        extrapolate: "clamp",
+      });
+    /** How far the deck's upper edge goes down inside of its frame, whose lower edge goes up. */
+    const down = slide.panel - slide.card / scale;
+    const corner = to(0, CARD_RADIUS / scale);
+    return {
+      frame: {
+        borderBottomLeftRadius: corner,
+        borderBottomRightRadius: corner,
+        transform: [
+          {
+            translateY: to(0, (slide.panel * (1 - scale)) / 2 - BELOW - bottom),
+          },
+          { scale: to(1, scale) },
+        ],
+      },
+      body: {
+        borderTopLeftRadius: corner,
+        borderTopRightRadius: corner,
+        transform: [{ translateY: to(0, down) }],
+      },
+      rest: { transform: [{ translateY: to(0, bottom - down) }] },
+      card: {
+        opacity: (y as Animated.Value).interpolate({
+          inputRange: [travel * 0.55, travel],
+          outputRange: [0, 1],
+          extrapolate: "clamp",
+        }),
+      },
+    };
+  }, [slide, y, bottom]);
+  const drag = useDrag(deck, {
+    testID: "card-drag",
+    enabled: !open || slide !== null,
+    starts: CARD_STARTS,
+  });
+  return (
+    <View pointerEvents="box-none" style={!deck.docked && styles.over}>
+      <Animated.View
+        ref={deck.panelRef}
+        testID="deck-panel"
+        collapsable={false}
+        pointerEvents={deck.front === "panel" ? "box-none" : "none"}
+        {...away(!open)}
+        style={[
+          !deck.panel && styles.hidden,
+          !deck.docked && !slide && styles.unseen,
+          rig && styles.clips,
+          rig?.frame,
+        ]}
+      >
+        <Animated.View
+          collapsable={false}
+          style={[
+            styles.body,
+            { paddingBottom: bottom },
+            rig && styles.clips,
+            rig?.body,
+          ]}
+        >
+          {panel}
+          <Animated.View collapsable={false} style={[styles.rest, rig?.rest]}>
+            {rest}
+          </Animated.View>
+        </Animated.View>
+      </Animated.View>
+      {deck.card && card && (
+        <View
+          pointerEvents="box-none"
+          style={[styles.cardPlace, { bottom: BELOW + bottom }]}
+        >
+          <GestureDetector gesture={drag}>
+            <Animated.View
+              ref={deck.cardRef}
+              testID="deck-card"
+              onLayout={(e) => onCardHeight(e.nativeEvent.layout.height)}
+              collapsable={false}
+              pointerEvents={deck.front === "card" ? "auto" : "none"}
+              {...away(open)}
+              style={[
+                styles.card,
+                rig?.card,
+                !slide && deck.docked && styles.unseen,
+              ]}
+            >
+              <View style={styles.cardClip}>{card}</View>
+            </Animated.View>
+          </GestureDetector>
+        </View>
+      )}
+      {/* Holds on to the native values between slides, which the drag is tied to. */}
+      <Animated.View
+        style={[
+          styles.holder,
+          { transform: [{ translateY: y as Animated.Value }] },
+        ]}
+      />
+    </View>
+  );
+}
+
+/** The open deck's upper edge: how far you are, the grabber, and the button that closes it. */
+export function DeckStrip({
+  deck,
+  marks,
+  controls,
+}: {
+  deck: DeckDrawer;
+  marks: ReactNode;
+  /** False with the number pad up, where a slip would lose what you typed. */
+  controls: boolean;
+}) {
+  const styles = useStyles();
+  const drag = useDrag(deck, {
+    testID: "deck-drag",
+    enabled: controls,
+    starts: STRIP_STARTS,
+  });
+  return (
+    <GestureDetector gesture={drag}>
+      <View collapsable={false} style={controls ? styles.strip : styles.bare}>
+        <View style={controls && styles.marks}>{marks}</View>
+        {controls && (
+          <>
+            <Grabber deck={deck} />
+            <DeckArrow deck={deck} style={styles.stripArrow} />
+          </>
+        )}
+      </View>
+    </GestureDetector>
+  );
+}
+
+/** For a finger only. A screen reader has the button in the corner. */
+export function Grabber({
+  deck,
+  style,
+}: {
+  deck: DeckDrawer;
+  style?: { height: number };
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      haptic="tick"
+      onPress={() => deck.onOpen(!deck.open)}
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      testID="deck-grabber"
+      style={[styles.grabberTouch, style]}
+    >
+      <View style={styles.grabber} />
+    </Pressable>
+  );
+}
+
+/** The button in the deck's upper right corner, open or closed. */
+export function DeckArrow({
+  deck,
+  style,
+}: {
+  deck: DeckDrawer;
+  style?: { height: number };
+}) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      haptic="tick"
+      onPress={() => deck.onOpen(!deck.open)}
+      accessibilityRole="button"
+      accessibilityLabel={
+        deck.open ? "Show fewer controls" : "Show more controls"
+      }
+      accessibilityState={{ expanded: deck.open }}
+      hitSlop={style && { top: 8 }}
+      style={[styles.arrow, style]}
+    >
+      <Animated.View style={{ transform: [{ rotate: deck.turn }] }}>
+        <Icon name="keyboard_arrow_down" color="muted" />
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+const STRIP = 40;
+
+const useStyles = themedStyles((c, dark) => ({
+  over: { position: "absolute", left: 0, right: 0, bottom: 0 },
+  hidden: { display: "none" },
+  unseen: { opacity: 0 },
+  clips: { overflow: "hidden" },
+  body: dark
+    ? { backgroundColor: c.surface }
+    : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
+  // Over what it slides across.
+  rest: { backgroundColor: c.surface },
+  cardPlace: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    paddingHorizontal: 16,
+    alignItems: "center",
+  },
+  card: { width: "100%", maxWidth: FLOATING_MAX, ...floatingCard(c, dark) },
+  // The card's own corners, inside of its border. Clipping the card would take its shadow.
+  cardClip: { borderRadius: CARD_RADIUS - 1, overflow: "hidden" },
+  holder: { position: "absolute", width: 0, height: 0 },
+  strip: { height: STRIP, justifyContent: "center" },
+  bare: { minHeight: 20, paddingTop: 8, paddingLeft: 16 },
+  // Up to the grabber. More of them go on the next line.
+  marks: { position: "absolute", left: 16, maxWidth: "36%" },
+  grabberTouch: {
+    position: "absolute",
+    top: 0,
+    alignSelf: "center",
+    width: 88,
+    height: STRIP,
+    alignItems: "center",
+  },
+  grabber: {
+    marginTop: 6,
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: c.faint,
+  },
+  arrow: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stripArrow: { height: STRIP },
+}));
