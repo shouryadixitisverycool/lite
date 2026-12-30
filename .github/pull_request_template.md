@@ -21,6 +21,9 @@
 ## Screenshots
 
 <!-- Required when the change alters how something looks. Delete this section otherwise.
+     For motion or interaction changes (3D plate loading, stepper, rest timer, 3D stage transitions),
+     include a short trimmed GIF (8-15 s) alongside static screenshots — `scripts/drive/run.mjs`
+     can capture repeatable PNGs, contact sheets, and GIFs from the web demo.
      Keep only the rows the change touches. If you can't build a platform, drop its row and say why
      in Testing. If the change affects colors, add a dark-mode row under each phone row, like
      "iOS phone, dark" with ./before-ios-dark.png and ./after-ios-dark.png.

@@ -15,6 +15,7 @@ import { alwaysLive } from "@/sync/live-data";
 import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
 import type { PreviewBootstrap } from "./preview-bootstrap";
+import { parsePreviewNow } from "./preview-clock";
 
 const PREVIEW_USER_ID: Uuid = "00000000-0000-7000-8000-000000000001";
 const PREVIEW_DEVICE_ID: Uuid = "00000000-0000-7000-8000-000000000002";
@@ -351,7 +352,7 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
 /**
  * Web preview bootstrap, for development and the browser demo. In development, opt in with `?preview=1` (or `?preview=idle`)
  * or `EXPO_PUBLIC_WEB_PREVIEW=1` to skip onboarding with seeded sample data.
- * `&friends=none` leaves the friends out.
+ * `&friends=none` leaves the friends out. `&now=<iso-or-ms>` fixes the seeded timestamps.
  */
 export async function bootstrapWebPreview(
   local: LocalDb,
@@ -359,7 +360,9 @@ export async function bootstrapWebPreview(
   const mode = readPreviewMode();
   if (!mode) return null;
 
-  const nowMs = Date.now();
+  const nowMs = parsePreviewNow(
+    typeof window !== "undefined" ? window.location.search : "",
+  );
   const session: Session = {
     serverUrl: DEMO ? "https://lite.example.com" : "https://preview.local",
     user: {

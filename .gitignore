@@ -48,3 +48,6 @@ build/
 *.test
 *.out
 coverage.*
+
+# Local spatial review board & captured media
+/.review-board/

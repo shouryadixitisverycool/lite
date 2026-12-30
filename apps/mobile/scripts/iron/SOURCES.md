@@ -1,7 +1,7 @@
 # Equipment sources
 
 The meshes and digit outlines are original work for lite. They use the
-[repository licence](../../../../LICENSE), `LicenseRef-MITNC-1.0`. There are
+[repository licence](../../../../LICENSE) (`MIT`). There are
 no downloaded models, textures, logos or fonts in the pack. Blender builds
 the meshes from an empty scene. The only input is `build.py`.
 

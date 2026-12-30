@@ -115,9 +115,9 @@ Root workspace scripts:
 
 ## License
 
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`). See [LICENSE](LICENSE).
+MIT License. See [LICENSE](LICENSE).
 
 ## Credits
 

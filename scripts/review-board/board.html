@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>lite Review Board</title>
+  <style>
+    :root {
+      --bg: #0c0c0e;
+      --grid: #18181d;
+      --card: #151519;
+      --border: #2a2a32;
+      --ink: #f1f1f3;
+      --muted: #9a9aa6;
+      --accent: #ff6b1a;
+      --ok: #22c55e;
+      --bad: #ef4444;
+      --warn: #eab308;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--ink);
+      font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #toolbar {
+      position: fixed; top: 12px; left: 12px; right: 12px; z-index: 20;
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      pointer-events: none;
+    }
+    .pill {
+      pointer-events: auto;
+      display: inline-flex; align-items: center; gap: 8px;
+      background: rgba(21, 21, 25, 0.92); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 6px 10px; color: var(--ink);
+    }
+    .pill button, .card-actions button {
+      background: #23232a; color: var(--ink); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px;
+    }
+    .pill button:hover, .card-actions button:hover { border-color: var(--accent); }
+    .pill button.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+    .pill input {
+      background: #101014; color: var(--ink); border: 1px solid var(--border);
+      border-radius: 6px; padding: 4px 8px; width: 170px; font-size: 12px;
+    }
+    #viewport {
+      position: fixed; inset: 0; overflow: hidden; cursor: grab;
+      background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    #viewport.panning { cursor: grabbing; }
+    #stage {
+      position: absolute; left: 0; top: 0; transform-origin: 0 0;
+    }
+    #edges {
+      position: absolute; left: 0; top: 0; width: 1px; height: 1px;
+      overflow: visible; pointer-events: none;
+    }
+    .card {
+      position: absolute; width: 360px; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+      user-select: none;
+    }
+    .card.dim { opacity: 0.25; }
+    .card.status-approved { border-color: var(--ok); }
+    .card.status-rejected { border-color: var(--bad); }
+    .card.status-needs-work { border-color: var(--warn); }
+    .card-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-bottom: 1px solid var(--border); cursor: move; gap: 6px;
+    }
+    .card-title { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .badge {
+      font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 2px 6px; border-radius: 999px; background: #26262e; color: var(--muted);
+      flex-shrink: 0;
+    }
+    .badge.new { background: rgba(255, 107, 26, 0.18); color: var(--accent); }
+    .badge.approved { background: rgba(34, 197, 94, 0.18); color: var(--ok); }
+    .badge.rejected { background: rgba(239, 68, 68, 0.18); color: var(--bad); }
+    .badge.needs-work { background: rgba(234, 179, 8, 0.18); color: var(--warn); }
+    .media-wrap {
+      position: relative; background: #070709; overflow: hidden;
+      display: flex; align-items: center; justify-content: center; min-height: 180px;
+    }
+    .media-wrap img, .media-wrap video {
+      display: block; max-width: 100%; max-height: 440px; width: 100%; object-fit: contain;
+    }
+    .pin {
+      position: absolute; width: 20px; height: 20px; margin: -10px 0 0 -10px;
+      border-radius: 999px; background: var(--accent); color: #111;
+      font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6); cursor: pointer;
+    }
+    .card-body { padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+    .card-meta { font-size: 11px; color: var(--muted); }
+    .card-note { font-size: 12px; color: #d6d6de; white-space: pre-wrap; }
+    .card-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+    .marks-list { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+    .mark-row {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 6px;
+      background: #1d1d24; border-radius: 6px; padding: 5px 7px; font-size: 12px;
+    }
+    .mark-row.resolved { opacity: 0.45; text-decoration: line-through; }
+    .mark-time { color: var(--accent); font-family: monospace; font-size: 11px; cursor: pointer; }
+    #marks-drawer {
+      position: fixed; top: 62px; right: 12px; bottom: 12px; width: 320px; z-index: 19;
+      background: rgba(21, 21, 25, 0.96); border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; overflow: auto; display: none;
+    }
+    #marks-drawer.open { display: block; }
+  </style>
+</head>
+<body>
+  <div id="toolbar">
+    <div class="pill">
+      <strong id="board-title">lite Review Board</strong>
+      <button id="btn-review-new">Review <span id="new-count">0</span> new</button>
+      <button id="btn-marks">Marks <span id="marks-count">0</span></button>
+      <button id="btn-pin-mode">Pin mark: OFF</button>
+    </div>
+    <div class="pill">
+      <input id="search" placeholder="Find card or note..." />
+      <button id="btn-fit">Fit</button>
+      <button id="btn-zoom-in">+</button>
+      <button id="btn-zoom-out">-</button>
+      <button id="btn-reload">Reload</button>
+    </div>
+  </div>
+  <div id="marks-drawer"></div>
+  <div id="viewport">
+    <div id="stage">
+      <svg id="edges"></svg>
+      <div id="cards"></div>
+    </div>
+  </div>
+  <script>
+    let board = { title: "lite Review Board", cards: [] };
+    let cam = { x: 40, y: 70, s: 0.9 };
+    let filterNew = false;
+    let pinMode = false;
+    let query = "";
+    let panning = null;
+    let draggingCard = null;
+
+    const viewport = document.getElementById("viewport");
+    const stage = document.getElementById("stage");
+    const edgesEl = document.getElementById("edges");
+    const cardsEl = document.getElementById("cards");
+    const drawer = document.getElementById("marks-drawer");
+
+    function applyCamera() {
+      stage.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
+    }
+
+    async function load() {
+      const res = await fetch("/api/board");
+      board = await res.json();
+      document.getElementById("board-title").textContent = board.title || "lite Review Board";
+      render();
+    }
+
+    async function persist() {
+      await fetch("/api/board", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(board),
+      });
+    }
+
+    function renderEdges() {
+      const byId = new Map(board.cards.map((c) => [c.id, c]));
+      const paths = [];
+      for (const c of board.cards) {
+        if (!c.parentId || !byId.has(c.parentId)) continue;
+        const p = byId.get(c.parentId);
+        const x1 = p.x + 360;
+        const y1 = p.y + 90;
+        const x2 = c.x;
+        const y2 = c.y + 90;
+        const dx = Math.max(48, Math.abs(x2 - x1) * 0.45);
+        paths.push(
+          `<path d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="#ff6b1a" stroke-opacity="0.55" stroke-width="2.2" />`
+        );
+      }
+      edgesEl.innerHTML = paths.join("");
+    }
+
+    function renderMarksDrawer() {
+      const items = [];
+      for (const c of board.cards) {
+        for (const m of c.marks || []) {
+          items.push({ c, m });
+        }
+      }
+      const openCount = items.filter(({ m }) => !m.resolved).length;
+      document.getElementById("marks-count").textContent = String(openCount);
+      drawer.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <strong>Marks (${openCount} open)</strong>
+          <button onclick="document.getElementById('marks-drawer').classList.remove('open')">Close</button>
+        </div>
+        ${items.length === 0 ? '<div style="color:var(--muted)">No marks yet. Enable "Pin mark" and click any video or screenshot.</div>' : ""}
+        ${items.map(({ c, m }) => `
+          <div class="mark-row ${m.resolved ? "resolved" : ""}" style="margin-bottom:6px;">
+            <div>
+              <div style="font-size:11px;color:var(--muted)">${c.id} · ${c.title}${m.time != null ? ` @ ${m.time.toFixed(2)}s` : ""}</div>
+              <div>${escapeHtml(m.text)}</div>
+            </div>
+            <button data-resolve-card="${c.id}" data-resolve-mark="${m.id}">${m.resolved ? "Reopen" : "Done"}</button>
+          </div>
+        `).join("")}
+      `;
+      drawer.querySelectorAll("[data-resolve-mark]").forEach((btn) => {
+        btn.onclick = async () => {
+          const card = board.cards.find((x) => x.id === btn.dataset.resolveCard);
+          const mark = card?.marks?.find((x) => x.id === btn.dataset.resolveMark);
+          if (mark) {
+            mark.resolved = !mark.resolved;
+            await persist();
+            render();
+          }
+        };
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+    }
+
+    function render() {
+      const newCount = board.cards.filter((c) => c.status === "new").length;
+      document.getElementById("new-count").textContent = String(newCount);
+      document.getElementById("btn-review-new").classList.toggle("active", filterNew);
+      document.getElementById("btn-pin-mode").classList.toggle("active", pinMode);
+      document.getElementById("btn-pin-mode").textContent = `Pin mark: ${pinMode ? "ON" : "OFF"}`;
+
+      cardsEl.innerHTML = "";
+      for (const c of board.cards) {
+        const matchesQuery = !query || `${c.id} ${c.title} ${c.group} ${c.note}`.toLowerCase().includes(query);
+        const matchesFilter = !filterNew || c.status === "new";
+        const el = document.createElement("div");
+        el.className = `card status-${c.status} ${!matchesQuery || !matchesFilter ? "dim" : ""}`;
+        el.style.left = `${c.x}px`;
+        el.style.top = `${c.y}px`;
+
+        const mediaHtml = c.kind === "video"
+          ? `<video src="/${c.asset}" controls loop playsinline preload="metadata"></video>`
+          : `<img src="/${c.asset}" alt="${escapeHtml(c.title)}" draggable="false" />`;
+
+        const pinsHtml = (c.marks || [])
+          .filter((m) => !m.resolved && m.x != null && m.y != null)
+          .map((m, idx) => `<div class="pin" title="${escapeHtml(m.text)}" style="left:${m.x * 100}%;top:${m.y * 100}%">${idx + 1}</div>`)
+          .join("");
+
+        const marksHtml = (c.marks || []).map((m) => `
+          <div class="mark-row ${m.resolved ? "resolved" : ""}">
+            <div>
+              ${m.time != null ? `<span class="mark-time" data-seek="${m.time}">@${m.time.toFixed(2)}s</span> ` : ""}
+              <span>${escapeHtml(m.text)}</span>
+            </div>
+            <button data-toggle-mark="${m.id}">${m.resolved ? "↺" : "✓"}</button>
+          </div>
+        `).join("");
+
+        el.innerHTML = `
+          <div class="card-head">
+            <div class="card-title">${c.id} · ${escapeHtml(c.title)}</div>
+            <span class="badge ${c.status}">${c.status}</span>
+          </div>
+          <div class="media-wrap">${mediaHtml}${pinsHtml}</div>
+          <div class="card-body">
+            <div class="card-meta">${escapeHtml(c.group || "default")}${c.parentId ? ` · from ${c.parentId}` : ""}</div>
+            ${c.note ? `<div class="card-note">${escapeHtml(c.note)}</div>` : ""}
+            <div class="card-actions">
+              <button data-status="approved">Approve</button>
+              <button data-status="needs-work">Needs work</button>
+              <button data-status="rejected">Reject</button>
+              <button data-add-mark="1">+ Mark</button>
+            </div>
+            <div class="marks-list">${marksHtml}</div>
+          </div>
+        `;
+
+        el.querySelector(".card-head").onmousedown = (ev) => {
+          ev.stopPropagation();
+          draggingCard = { card: c, el, startX: ev.clientX, startY: ev.clientY, origX: c.x, origY: c.y };
+        };
+
+        el.querySelector(".media-wrap").onclick = async (ev) => {
+          if (!pinMode) return;
+          ev.stopPropagation();
+          const rect = ev.currentTarget.getBoundingClientRect();
+          const rx = Number(((ev.clientX - rect.left) / rect.width).toFixed(3));
+          const ry = Number(((ev.clientY - rect.top) / rect.height).toFixed(3));
+          const video = el.querySelector("video");
+          const time = video ? Number(video.currentTime.toFixed(2)) : null;
+          const text = prompt(time != null ? `Add mark at ${time}s:` : "Add spatial mark:");
+          if (!text) return;
+          c.marks.push({
+            id: `m${Date.now().toString(36)}`,
+            text, author: "human", time, x: rx, y: ry,
+            resolved: false, createdAt: new Date().toISOString(),
+          });
+          if (c.status === "new") c.status = "needs-work";
+          await persist();
+          render();
+        };
+
+        el.querySelectorAll("[data-status]").forEach((btn) => {
+          btn.onclick = async () => {
+            c.status = btn.dataset.status;
+            await persist();
+            render();
+          };
+        });
+
+        el.querySelector("[data-add-mark]").onclick = async () => {
+          const video = el.querySelector("video");
+          const time = video ? Number(video.currentTime.toFixed(2)) : null;
+          const text = prompt(time != null ? `Note at ${time}s:` : "Note for agent:");
+          if (!text) return;
+          c.marks.push({
+            id: `m${Date.now().toString(36)}`,
+            text, author: "human", time, x: null, y: null,
+            resolved: false, createdAt: new Date().toISOString(),
+          });
+          if (c.status === "new") c.status = "needs-work";
+          await persist();
+          render();
+        };
+
+        el.querySelectorAll("[data-seek]").forEach((span) => {
+          span.onclick = () => {
+            const video = el.querySelector("video");
+            if (video) {
+              video.currentTime = Number(span.dataset.seek);
+              video.pause();
+            }
+          };
+        });
+
+        el.querySelectorAll("[data-toggle-mark]").forEach((btn) => {
+          btn.onclick = async () => {
+            const m = c.marks.find((x) => x.id === btn.dataset.toggleMark);
+            if (m) {
+              m.resolved = !m.resolved;
+              await persist();
+              render();
+            }
+          };
+        });
+
+        cardsEl.appendChild(el);
+      }
+      renderEdges();
+      renderMarksDrawer();
+      applyCamera();
+    }
+
+    viewport.onmousedown = (ev) => {
+      if (ev.target !== viewport && ev.target !== stage && ev.target !== edgesEl) return;
+      panning = { startX: ev.clientX, startY: ev.clientY, origX: cam.x, origY: cam.y };
+      viewport.classList.add("panning");
+    };
+    window.onmousemove = (ev) => {
+      if (panning) {
+        cam.x = panning.origX + (ev.clientX - panning.startX);
+        cam.y = panning.origY + (ev.clientY - panning.startY);
+        applyCamera();
+      } else if (draggingCard) {
+        const dx = (ev.clientX - draggingCard.startX) / cam.s;
+        const dy = (ev.clientY - draggingCard.startY) / cam.s;
+        draggingCard.card.x = Math.round(draggingCard.origX + dx);
+        draggingCard.card.y = Math.round(draggingCard.origY + dy);
+        draggingCard.el.style.left = `${draggingCard.card.x}px`;
+        draggingCard.el.style.top = `${draggingCard.card.y}px`;
+        renderEdges();
+      }
+    };
+    window.onmouseup = async () => {
+      if (panning) {
+        panning = null;
+        viewport.classList.remove("panning");
+      }
+      if (draggingCard) {
+        draggingCard = null;
+        await persist();
+      }
+    };
+    viewport.onwheel = (ev) => {
+      ev.preventDefault();
+      const factor = ev.deltaY < 0 ? 1.1 : 0.9;
+      const next = Math.min(2.4, Math.max(0.25, cam.s * factor));
+      const rect = viewport.getBoundingClientRect();
+      const mx = ev.clientX - rect.left;
+      const my = ev.clientY - rect.top;
+      cam.x = mx - (mx - cam.x) * (next / cam.s);
+      cam.y = my - (my - cam.y) * (next / cam.s);
+      cam.s = next;
+      applyCamera();
+    };
+
+    document.getElementById("btn-review-new").onclick = () => { filterNew = !filterNew; render(); };
+    document.getElementById("btn-marks").onclick = () => drawer.classList.toggle("open");
+    document.getElementById("btn-pin-mode").onclick = () => { pinMode = !pinMode; render(); };
+    document.getElementById("search").oninput = (e) => { query = e.target.value.trim().toLowerCase(); render(); };
+    document.getElementById("btn-zoom-in").onclick = () => { cam.s = Math.min(2.4, cam.s * 1.15); applyCamera(); };
+    document.getElementById("btn-zoom-out").onclick = () => { cam.s = Math.max(0.25, cam.s / 1.15); applyCamera(); };
+    document.getElementById("btn-fit").onclick = () => { cam = { x: 40, y: 70, s: 0.85 }; applyCamera(); };
+    document.getElementById("btn-reload").onclick = load;
+
+    load();
+  </script>
+</body>
+</html>

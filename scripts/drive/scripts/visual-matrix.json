@@ -1,0 +1,45 @@
+{
+  "name": "visual-matrix",
+  "now": "2026-12-27T12:00:00Z",
+  "seed": "lite-matrix-1",
+  "viewport": { "width": 390, "height": 844 },
+  "deviceScaleFactor": 2,
+  "hideDemoBar": true,
+  "steps": [
+    { "op": "goto", "path": "/workout?lift=bench" },
+    { "op": "waitText", "text": "Barbell Bench Press" },
+    { "op": "wait", "ms": 700 },
+    { "op": "assertNoOverflow" },
+    { "op": "shot", "name": "01-workout-bench-light" },
+
+    { "op": "goto", "path": "/workout?lift=squat" },
+    { "op": "waitText", "text": "Barbell Squat" },
+    { "op": "wait", "ms": 700 },
+    { "op": "assertNoOverflow" },
+    { "op": "shot", "name": "02-workout-squat-light" },
+
+    { "op": "goto", "path": "/friends" },
+    { "op": "waitText", "text": "Friends" },
+    { "op": "wait", "ms": 900 },
+    { "op": "assertNoOverflow" },
+    { "op": "shot", "name": "03-friends-floor-light" },
+
+    { "op": "goto", "path": "/achievements" },
+    { "op": "waitText", "text": "Achievements" },
+    { "op": "wait", "ms": 700 },
+    { "op": "assertNoOverflow" },
+    { "op": "shot", "name": "04-achievements-light" },
+
+    { "op": "setTheme", "theme": "lite", "scheme": "dark" },
+    { "op": "goto", "path": "/workout?lift=bench" },
+    { "op": "waitText", "text": "Barbell Bench Press" },
+    { "op": "wait", "ms": 700 },
+    { "op": "shot", "name": "05-workout-bench-dark" },
+
+    { "op": "setTheme", "theme": "ember", "scheme": "dark" },
+    { "op": "goto", "path": "/friends" },
+    { "op": "waitText", "text": "Friends" },
+    { "op": "wait", "ms": 900 },
+    { "op": "shot", "name": "06-friends-ember-dark" }
+  ]
+}
