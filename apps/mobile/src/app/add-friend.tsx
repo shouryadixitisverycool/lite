@@ -44,7 +44,7 @@ type Created<T> =
  * Settings, which adds `?who=new` to start on "New to lite". Invite a friend or
  * someone new to the server, or accept an invite. It slides up over the screen
  * it was opened from, like Finish's sheet. Tapping outside, Done, back or
- * dragging it down closes it, but a drag doesn't once it holds an invite.
+ * dragging it down closes it, but a drag doesn't once an invite is typed or made.
  */
 export default function AddFriendSheet() {
   const styles = useStyles();

@@ -1924,6 +1924,28 @@ describe("friends and live follow-along", () => {
     },
   );
 
+  it("keeps the Add friend sheet on a drag down while a code is made, and behind the other choice", async () => {
+    let release = () => {};
+    net.server.holdServerInvite = new Promise((r) => {
+      release = r;
+    });
+    await open("/add-friend");
+    const pick = async (name: string) =>
+      fireEvent.press(await screen.findByRole("tab", { name }));
+    await pick("New to lite");
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Create sign-up invite" }),
+    );
+    expect(screen.queryByLabelText(/^Sign-up code /)).toBeNull();
+    expect(sheetDrags()).toBe(false);
+    await act(async () => release());
+    expect(await screen.findByLabelText(/^Sign-up code /)).toBeTruthy();
+    await pick("Already on lite");
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(screen.getByTestId("add-friend-sheet")).toBeTruthy();
+  });
+
   it("drops the old error when the same invite works the second time", async () => {
     const error =
       "Couldn't reach the server. Check your connection and try again.";
