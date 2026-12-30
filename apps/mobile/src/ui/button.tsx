@@ -4,7 +4,7 @@ import { Text, themedStyles, useColors } from "./theme";
 
 export type ButtonKind = "primary" | "secondary" | "plain" | "danger";
 
-/** A button. Primary is the one accent button on a screen; `plain` and `danger` are text-only. */
+/** A button. Primary is a screen's accent button, usually the only one; `plain` and `danger` are text-only. */
 export function Button({
   label,
   onPress,
@@ -14,6 +14,7 @@ export function Button({
   disabled = false,
   haptic = "tap",
   fill = false,
+  tall = false,
   compact = false,
   flush = false,
   accessibilityLabel,
@@ -32,6 +33,8 @@ export function Button({
   haptic?: PressHaptic;
   /** Takes the full height of its box, to match a taller button beside it. */
   fill?: boolean;
+  /** Makes a secondary button the size of a primary one, where the two swap or line up. */
+  tall?: boolean;
   /** Less padding beside the label, for a row shared with something that needs the width. */
   compact?: boolean;
   /** Ends the label at the button's right edge, where a negative margin can't: Android's header ignores taps outside its box. */
@@ -75,6 +78,7 @@ export function Button({
         kind === "secondary" && styles.secondary,
         (kind === "plain" || kind === "danger") && styles.plain,
         fill && styles.fill,
+        tall && kind === "secondary" && styles.tall,
         compact && styles.compact,
         flush && styles.flush,
         off && styles.disabled,
@@ -112,6 +116,8 @@ const useStyles = themedStyles((c, dark) => ({
   secondary: dark
     ? { backgroundColor: c.secondary }
     : { borderWidth: 1.5, borderColor: c.text },
+  // The outline takes width too, so the padding gives it back.
+  tall: { minHeight: 56, paddingHorizontal: dark ? 20 : 18.5 },
   plain: { paddingHorizontal: 12 },
   fill: { flexGrow: 1 },
   compact: { paddingHorizontal: 12 },

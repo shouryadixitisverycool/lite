@@ -31,6 +31,7 @@ import {
 } from "@/routines/drag-list";
 import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
 import { useToday } from "@/routines/use-today";
+import { routinesOn } from "@/routines/weekdays";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { FailedRead } from "@/ui/message-page";
@@ -93,6 +94,10 @@ export default function RoutinesScreen() {
     [names],
   );
   const groups = useMemo(() => (data ? groupRoutines(data) : null), [data]);
+  const planned = useMemo(
+    () => new Set(data ? routinesOn(data, today).map((r) => r.id) : []),
+    [data, today],
+  );
   const listContentStyle = useMemo(
     () => [styles.screen, room > 0 && { paddingBottom: room }],
     [styles.screen, room],
@@ -159,6 +164,7 @@ export default function RoutinesScreen() {
       <RoutineCard
         routine={r}
         today={today}
+        planned={planned.has(r.id)}
         preview={exercisePreview(r.exerciseIds, nameOf)}
         starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
         startDisabled={actions.busy !== null}

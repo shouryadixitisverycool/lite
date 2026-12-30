@@ -23,6 +23,7 @@ import { spokenWeekdays, WEEKDAYS } from "./weekdays";
 export function RoutineCard({
   routine,
   today,
+  planned,
   preview,
   starting,
   startDisabled = false,
@@ -32,6 +33,8 @@ export function RoutineCard({
 }: {
   routine: RoutineSummary;
   today: Weekday;
+  /** Planned for today, so Start is the accent button. The days above the counts say it in words. */
+  planned: boolean;
   /** The exercise names line, like "Bench Press, Squat +2 more". */
   preview: string;
   starting: boolean;
@@ -91,7 +94,8 @@ export function RoutineCard({
           <Button
             haptic="none"
             label="Start"
-            kind="primary"
+            kind={planned ? "primary" : "secondary"}
+            tall
             busy={starting}
             disabled={startDisabled && !starting}
             accessibilityLabel={`Start ${routine.name}`}
