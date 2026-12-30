@@ -17,7 +17,12 @@ import {
   render,
   screen,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, AppState, ScrollView } from "react-native";
+import {
+  AccessibilityInfo,
+  AppState,
+  ScrollView,
+  StyleSheet,
+} from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { expoSqliteDriver } from "@/data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "@/data/fake-expo-database";
@@ -183,6 +188,23 @@ describe("Home", () => {
     expect(mockPush).toHaveBeenLastCalledWith(
       expect.objectContaining({ pathname: "/routines/edit" }),
     );
+  });
+
+  // Android cuts off what's outside a line, and a browser doesn't.
+  it("gives the big words a line as tall as their letters", async () => {
+    await t.routine("Leg day", [3], [[BENCH, [kg(80, 5)]]]);
+    await open();
+    // Archivo's descent, and how far its "g" and "Å" go, in parts of the size.
+    const [ascent, descent, g, ring] = [0.878, 0.21, 0.198, 0.931];
+    for (const words of ["Leg day", "80 kg"]) {
+      const { fontSize, lineHeight } = StyleSheet.flatten(
+        screen.getByText(words).props.style,
+      );
+      // Android takes half of what's missing from each side.
+      const half = (lineHeight / fontSize - ascent - descent) / 2;
+      expect(descent + half).toBeGreaterThan(g);
+      expect(ascent + half).toBeGreaterThan(ring);
+    }
   });
 
   it("has a tap for each of several routines today, and one Start", async () => {
