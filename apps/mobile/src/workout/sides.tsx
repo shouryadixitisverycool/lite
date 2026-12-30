@@ -1,7 +1,8 @@
 import type { Sides, WeightUnit } from "@lite/core";
-import { AccessibilityInfo, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, View } from "react-native";
 import { SheetScroll } from "@/ui/bottom-sheet";
 import { Haptic } from "@/ui/haptic";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { ActionSheet } from "./components";
@@ -131,7 +132,7 @@ export function SidesPicker(props: {
   unit: WeightUnit;
 }) {
   const styles = useStyles();
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useLargeText();
   return (
     <View
       style={[styles.cards, stacked && styles.stacked]}

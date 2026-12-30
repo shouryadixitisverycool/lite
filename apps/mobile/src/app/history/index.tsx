@@ -3,7 +3,7 @@ import {
   type SelfWorkoutCursor,
   type SelfWorkoutSummary,
 } from "@lite/core";
-import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -13,6 +13,7 @@ import { groupByMonth } from "@/history/logic";
 import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 const PAGE_SIZE = 20;
@@ -173,7 +174,7 @@ export default function HistoryScreen() {
   };
   loadMoreRef.current = loadMore;
 
-  const header = <Stack.Screen options={{ title: "Workouts" }} />;
+  const header = <ScreenTitle title="Workouts" />;
   if (!data) return header;
 
   // A workout finished with nothing logged says nothing here, as on home's Recent.

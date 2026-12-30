@@ -71,11 +71,12 @@ import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
 import { useAppearance } from "@/ui/appearance";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
@@ -224,6 +225,16 @@ const groupOf = (entry: EntryView, setId: Uuid) => {
 const ROOM_FOR_BOTH = 800;
 /** How much of that is text, which grows with the phone's text size. */
 const TEXT_ROOM = 150;
+/** With large text and less height than this, the open deck would leave the sets no room. */
+const ROOM_FOR_SETS = 700;
+/** How much taller the header and the deck get when the text doubles. */
+const SETS_TEXT_ROOM = 250;
+/** With less height than this, the rest strip doesn't fit under an open deck. */
+const ROOM_FOR_REST = 545;
+/** How much taller all three get when the text doubles. */
+const REST_TEXT_ROOM = 220;
+/** What a sync warning adds to the header, for each step of text size. */
+const WARNING = 50;
 
 /** "saving" is after it closes, until its number is stored. */
 type PadPhase = "closed" | "open" | "saving";
@@ -308,9 +319,10 @@ export function WorkoutScreen({
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
   const { height: windowHeight, fontScale } = useWindowDimensions();
+  const largeText = useLargeText();
+  const room = windowHeight - insets.top - insets.bottom;
   const roomForBoth =
-    windowHeight - insets.top - insets.bottom >=
-    ROOM_FOR_BOTH + TEXT_ROOM * Math.max(0, fontScale - 1);
+    room >= ROOM_FOR_BOTH + TEXT_ROOM * Math.max(0, fontScale - 1);
   const stage = useRef<StageHandle>(null);
   // The deck's number pad covers the rest strip, which stays mounted under it.
   const [padPhase, setPadPhase] = useState<PadPhase>("closed");
@@ -363,6 +375,12 @@ export function WorkoutScreen({
   // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
   const [justTicked, setJustTicked] = useState<string | null>(null);
   const trouble = useSyncTrouble(app, view.unsynced, refresh);
+  // The warning takes a few lines of the header.
+  const forDeck = room - (trouble ? WARNING * fontScale : 0);
+  const tight =
+    largeText && forDeck < ROOM_FOR_SETS + SETS_TEXT_ROOM * (fontScale - 1);
+  const roomForRest =
+    !tight || forDeck >= ROOM_FOR_REST + REST_TEXT_ROOM * (fontScale - 1);
   useMinuteTick();
   const zen = useZenOn(view.id, view.entries);
   const zenStarted = useZen().started;
@@ -942,6 +960,7 @@ export function WorkoutScreen({
     entryId: lift?.entryId ?? null,
     swaps: in3D && swaps,
     closes: deckSet !== undefined && !deckTimed,
+    tight,
     rest,
     restingHere: restingEntryId !== null && restingEntryId === lift?.entryId,
     busy: padPhase !== "closed",
@@ -1245,6 +1264,116 @@ export function WorkoutScreen({
     );
   }
 
+  const leaveButton = (
+    <Pressable
+      onPress={() => void leave()}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel="Leave workout"
+      accessibilityHint="Goes back. The workout keeps running."
+      style={styles.leave}
+    >
+      <Icon name="keyboard_arrow_down" />
+    </Pressable>
+  );
+  const titleField = (
+    <TitleInput
+      value={view.title}
+      drafts={drafts}
+      onCommit={(title) => write((tx) => edits.meta(tx, workoutId, { title }))}
+    />
+  );
+  // With large text on a short phone, the number pad needs the warning's room.
+  const showTrouble = !(tight && padOpen);
+  const status = (
+    <>
+      <Text role="small">
+        {elapsed}, {p.done} of {countLabel(p.total, "set")}
+        {view.private ? ", private" : ""}
+        {notSynced}
+      </Text>
+      {showTrouble && trouble === "unreachable" && (
+        <Text role="small" style={styles.syncTrouble}>
+          Can't reach your server
+          {view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : ""}
+        </Text>
+      )}
+      {showTrouble && trouble === "rejected" && (
+        <Pressable
+          feedback="dim"
+          onPress={() =>
+            router.push({ pathname: "/settings", params: { errors: "1" } })
+          }
+          hitSlop={4}
+          accessibilityRole="link"
+          accessibilityLabel="Your server refused to sync. Check Sync in Settings"
+          accessibilityHint="Opens Settings"
+          style={styles.syncLink}
+        >
+          <Text role="small" style={styles.syncTrouble}>
+            Your server refused to sync. Check Sync in Settings
+          </Text>
+          <Icon name="chevron_right" size="small" color="error" />
+        </Pressable>
+      )}
+    </>
+  );
+  const headerButtons = (
+    <>
+      {p.total > 0 && (
+        <Button
+          label="Zen"
+          kind="plain"
+          accessibilityLabel="Zen mode"
+          onPress={() => void openZen()}
+        />
+      )}
+      <Button
+        label="Finish"
+        haptic="none"
+        onPress={() => void finish(false)}
+        onLongPress={() => void finish(true)}
+        longPressLabel="Finish and choose who can see it"
+      />
+    </>
+  );
+  const menuButton = (
+    <Pressable
+      haptic="tap"
+      onPress={() => setSheet({ kind: "workout" })}
+      hitSlop={4}
+      accessibilityRole="button"
+      accessibilityLabel="Workout options"
+      style={styles.menu}
+    >
+      <Icon name="more_horiz" color="muted" />
+    </Pressable>
+  );
+  // Large text leaves the title no room beside the buttons, so they go under it.
+  const header = largeText ? (
+    <View style={styles.headerLarge}>
+      <View style={styles.headerTop}>
+        {leaveButton}
+        <View style={styles.grow}>{titleField}</View>
+        {menuButton}
+      </View>
+      <View style={styles.headerUnder}>
+        <View style={styles.headerStatus}>{status}</View>
+        <View style={styles.headerButtons}>{headerButtons}</View>
+      </View>
+    </View>
+  ) : (
+    <View style={styles.header}>
+      {leaveButton}
+      <View style={styles.grow}>
+        {titleField}
+        {status}
+      </View>
+      {headerButtons}
+      {menuButton}
+    </View>
+  );
+
   return (
     <View
       style={[styles.workout, { paddingTop: insets.top }]}
@@ -1255,81 +1384,7 @@ export function WorkoutScreen({
       onTouchCancel={touchScreen}
     >
       <Stack.Screen options={{ headerShown: false, gestureEnabled: true }} />
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => void leave()}
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel="Leave workout"
-          accessibilityHint="Goes back. The workout keeps running."
-          style={styles.leave}
-        >
-          <Icon name="keyboard_arrow_down" />
-        </Pressable>
-        <View style={styles.grow}>
-          <TitleInput
-            value={view.title}
-            drafts={drafts}
-            onCommit={(title) =>
-              write((tx) => edits.meta(tx, workoutId, { title }))
-            }
-          />
-          <Text role="small">
-            {elapsed}, {p.done} of {countLabel(p.total, "set")}
-            {view.private ? ", private" : ""}
-            {notSynced}
-          </Text>
-          {trouble === "unreachable" && (
-            <Text role="small" style={styles.syncTrouble}>
-              Can't reach your server
-              {view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : ""}
-            </Text>
-          )}
-          {trouble === "rejected" && (
-            <Pressable
-              feedback="dim"
-              onPress={() =>
-                router.push({ pathname: "/settings", params: { errors: "1" } })
-              }
-              hitSlop={4}
-              accessibilityRole="link"
-              accessibilityLabel="Your server refused to sync. Check Sync in Settings"
-              accessibilityHint="Opens Settings"
-              style={styles.syncLink}
-            >
-              <Text role="small" style={styles.syncTrouble}>
-                Your server refused to sync. Check Sync in Settings
-              </Text>
-              <Icon name="chevron_right" size="small" color="error" />
-            </Pressable>
-          )}
-        </View>
-        {p.total > 0 && (
-          <Button
-            label="Zen"
-            kind="plain"
-            accessibilityLabel="Zen mode"
-            onPress={() => void openZen()}
-          />
-        )}
-        <Button
-          label="Finish"
-          haptic="none"
-          onPress={() => void finish(false)}
-          onLongPress={() => void finish(true)}
-          longPressLabel="Finish and choose who can see it"
-        />
-        <Pressable
-          haptic="tap"
-          onPress={() => setSheet({ kind: "workout" })}
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel="Workout options"
-          style={styles.menu}
-        >
-          <Icon name="more_horiz" color="muted" />
-        </Pressable>
-      </View>
+      {header}
       {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
       <KeyboardAvoidingView style={styles.grow} behavior="padding">
         <ScrollView
@@ -1575,6 +1630,8 @@ export function WorkoutScreen({
         <View
           style={
             (padOpen ||
+              // An open deck would push it off the bottom. Closing the deck brings it back.
+              (!roomForRest && stageView.canClose && !deckClosed) ||
               !restSettings.on ||
               (deckSet && deckTimed && !rest && !otherRest)) &&
             styles.hidden
@@ -1707,54 +1764,60 @@ function FinishSheet(props: {
     <BottomSheet
       visible={props.visible}
       testID="finish-sheet"
+      style={styles.sheet}
       closeLabel="Keep going"
       onClose={props.onCancel}
     >
-      <Text role="title">Finish {props.title}?</Text>
-      {n > 0 && (
-        <Text role="small" style={styles.sheetLine}>
-          {n === 1
-            ? "1 planned set wasn't done and will be dropped."
-            : `${n} planned sets weren't done and will be dropped.`}
-        </Text>
-      )}
-      {half > 0 && (
-        <Text role="small" style={styles.sheetLine}>
-          {half === 1
-            ? "1 set has one side done. The other side will be dropped."
-            : `${half} sets have one side done. Their other sides will be dropped.`}
-        </Text>
-      )}
-      {props.askPrivacy ? (
-        <View style={styles.sheetPrivacy}>
-          <Text role="small">Who can see it</Text>
-          <Segmented
-            label="Who can see it"
-            value={props.isPrivate ? "me" : "friends"}
-            onChange={(v) => props.onPrivate(v === "me")}
-            options={[
-              { value: "friends", label: "Friends" },
-              { value: "me", label: "Only me", icon: "lock" },
-            ]}
-          />
-        </View>
-      ) : (
-        props.isPrivate && (
-          <View style={styles.sheetPrivate}>
-            <Icon name="lock" size="small" color="muted" />
-            <Text role="small">Only you can see this</Text>
+      <SheetScroll
+        style={styles.sheetScroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text role="title">Finish {props.title}?</Text>
+        {n > 0 && (
+          <Text role="small" style={styles.sheetLine}>
+            {n === 1
+              ? "1 planned set wasn't done and will be dropped."
+              : `${n} planned sets weren't done and will be dropped.`}
+          </Text>
+        )}
+        {half > 0 && (
+          <Text role="small" style={styles.sheetLine}>
+            {half === 1
+              ? "1 set has one side done. The other side will be dropped."
+              : `${half} sets have one side done. Their other sides will be dropped.`}
+          </Text>
+        )}
+        {props.askPrivacy ? (
+          <View style={styles.sheetPrivacy}>
+            <Text role="small">Who can see it</Text>
+            <Segmented
+              label="Who can see it"
+              value={props.isPrivate ? "me" : "friends"}
+              onChange={(v) => props.onPrivate(v === "me")}
+              options={[
+                { value: "friends", label: "Friends" },
+                { value: "me", label: "Only me", icon: "lock" },
+              ]}
+            />
           </View>
-        )
-      )}
-      <View style={styles.sheetButtons}>
-        <Button
-          label="Finish"
-          kind="primary"
-          haptic="none"
-          onPress={props.onFinish}
-        />
-        <Button label="Keep going" kind="plain" onPress={props.onCancel} />
-      </View>
+        ) : (
+          props.isPrivate && (
+            <View style={styles.sheetPrivate}>
+              <Icon name="lock" size="small" color="muted" />
+              <Text role="small">Only you can see this</Text>
+            </View>
+          )
+        )}
+        <View style={styles.sheetButtons}>
+          <Button
+            label="Finish"
+            kind="primary"
+            haptic="none"
+            onPress={props.onFinish}
+          />
+          <Button label="Keep going" kind="plain" onPress={props.onCancel} />
+        </View>
+      </SheetScroll>
     </BottomSheet>
   );
 }
@@ -1994,6 +2057,7 @@ function ClosedEntry(props: {
   onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { entry, app } = props;
   const name = props.exercise?.name ?? "Unknown exercise";
   const timed = isTimed(props.exercise);
@@ -2028,6 +2092,7 @@ function ClosedEntry(props: {
                 style={[
                   styles.cell,
                   timed && styles.cellWide,
+                  large && styles.cellLarge,
                   done ? styles.cellDone : styles.cellTodo,
                 ]}
               >
@@ -3394,6 +3459,20 @@ const useStyles = themedStyles((c, dark) => ({
     paddingTop: 12,
     paddingBottom: 16,
   },
+  headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
+  headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
+  // The buttons share the line with the sets while both fit.
+  headerUnder: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    columnGap: 8,
+    paddingLeft: 12,
+    paddingRight: 12,
+  },
+  headerStatus: { flexGrow: 1, maxWidth: "100%" },
+  headerButtons: { flexDirection: "row", alignItems: "center", gap: 4 },
   leave: {
     width: 44,
     height: 48,
@@ -3438,6 +3517,13 @@ const useStyles = themedStyles((c, dark) => ({
     : { borderWidth: 1.5, borderColor: c.line },
   // A time is wider than a rep count.
   cellWide: { width: "auto", minWidth: 36, paddingHorizontal: 6 },
+  cellLarge: {
+    width: "auto",
+    height: "auto",
+    minWidth: 36,
+    minHeight: 36,
+    paddingHorizontal: 6,
+  },
   cellText: { fontSize: 16, fontWeight: "600" },
   faintText: { color: c.faint },
   onDone: { color: c.onAccent },
@@ -3528,6 +3614,9 @@ const useStyles = themedStyles((c, dark) => ({
     marginTop: 8,
   },
   sheetButtons: { marginTop: 24, gap: 4 },
+  // Large text makes a sheet taller than the screen, so it scrolls.
+  sheet: { maxHeight: "90%" },
+  sheetScroll: { flexGrow: 0 },
   deck: dark
     ? { backgroundColor: c.surface }
     : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },

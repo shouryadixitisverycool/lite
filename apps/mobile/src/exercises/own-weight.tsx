@@ -1,5 +1,6 @@
 import type { ExerciseKind } from "@lite/core";
 import { View } from "react-native";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -33,9 +34,10 @@ export function OwnWeightPicker({
   onChange: (kind: OwnKind) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <View
-      style={styles.cards}
+      style={[styles.cards, large && styles.cardsLarge]}
       accessibilityRole="radiogroup"
       accessibilityLabel={label}
     >
@@ -54,10 +56,23 @@ export function OwnWeightPicker({
               accessibilityRole="radio"
               accessibilityState={{ checked: on, disabled: off }}
               accessibilityLabel={name}
-              style={[styles.card, on && styles.cardOn, off && styles.off]}
+              style={[
+                styles.card,
+                large && styles.cardLarge,
+                on && styles.cardOn,
+                off && styles.off,
+              ]}
             >
               <Picture kind={kind} on={on} />
-              <Text style={[styles.name, on && styles.nameOn]}>{name}</Text>
+              <Text
+                style={[
+                  styles.name,
+                  large && styles.nameLarge,
+                  on && styles.nameOn,
+                ]}
+              >
+                {name}
+              </Text>
             </Pressable>
           );
         },
@@ -114,9 +129,19 @@ const useStyles = themedStyles((c, dark) => ({
     borderColor: dark ? c.secondary : c.line,
     backgroundColor: dark ? c.secondary : undefined,
   },
+  // Large text splits a word on a narrow card, so the cards stack with the name beside the picture.
+  cardsLarge: { flexDirection: "column" },
+  cardLarge: {
+    flex: 0,
+    flexDirection: "row",
+    gap: 16,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
   cardOn: { backgroundColor: c.primary, borderColor: c.primary },
   off: { opacity: 0.35 },
   name: { fontWeight: "600" },
+  nameLarge: { flexShrink: 1 },
   nameOn: { color: c.onPrimary },
   picture: { width: 64, height: 72 },
   part: { position: "absolute", backgroundColor: c.text },

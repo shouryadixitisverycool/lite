@@ -3,6 +3,7 @@ import { memo, type ReactNode } from "react";
 import { ScrollView, View } from "react-native";
 import { Chip } from "@/ui/chip";
 import { Icon } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { exerciseA11yLabel, exerciseSubtitle } from "./logic";
@@ -24,6 +25,7 @@ export const ExerciseRow = memo(function ExerciseRow({
   pickHint?: string;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const subtitle = [
     item.source === "custom" ? "Custom" : "",
     exerciseSubtitle(item),
@@ -40,11 +42,11 @@ export const ExerciseRow = memo(function ExerciseRow({
         accessibilityLabel={exerciseA11yLabel(item)}
         accessibilityHint={pickHint}
       >
-        <Text style={styles.name} numberOfLines={2}>
+        <Text style={styles.name} numberOfLines={large ? undefined : 2}>
           {item.name}
         </Text>
         {subtitle.length > 0 && (
-          <Text role="small" numberOfLines={1}>
+          <Text role="small" numberOfLines={large ? undefined : 1}>
             {subtitle}
           </Text>
         )}

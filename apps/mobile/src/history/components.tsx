@@ -8,6 +8,7 @@ import { type LayoutChangeEvent, View } from "react-native";
 import { durationLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
 import { Icon } from "@/ui/icon";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { PrMark } from "@/workout/pr-mark";
@@ -137,6 +138,8 @@ export function WorkoutSummaryRow({
   nowMs?: number;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
+  const scale = useTextScale();
   const title = workout.title.trim() || "Workout";
   const startedMs = Date.parse(workout.startedAt);
   const day = new Date(startedMs);
@@ -174,7 +177,7 @@ export function WorkoutSummaryRow({
       accessibilityHint="Shows every set"
       style={[styles.row, divider && styles.divider]}
     >
-      <View style={styles.rowDate}>
+      <View style={[styles.rowDate, { width: DATE_WIDTH + DATE_TEXT * scale }]}>
         <Text role="date">
           {Number.isFinite(startedMs) ? day.getDate() : ""}
         </Text>
@@ -192,7 +195,11 @@ export function WorkoutSummaryRow({
         <Text role="small">{totals.join(", ")}</Text>
         {social.length > 0 && <Text role="small">{social.join(", ")}</Text>}
         {shown.map((e) => (
-          <Text key={e.entryId} role="small" numberOfLines={1}>
+          <Text
+            key={e.entryId}
+            role="small"
+            numberOfLines={large ? undefined : 1}
+          >
             {e.completedSetCount} × {e.exerciseName ?? "Unknown exercise"}
           </Text>
         ))}
@@ -206,13 +213,18 @@ export function WorkoutSummaryRow({
   );
 }
 
+/** The day's column is 40 wide, and 28 of that is text, which grows with the phone's text size. */
+const DATE_TEXT = 28;
+const DATE_WIDTH = 40 - DATE_TEXT;
+
 const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 /** Sets, reps, volume and percent against the last comparable workout (Setgraph). */
 export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
-    <View style={styles.deltas}>
+    <View style={[styles.deltas, large && styles.deltasLarge]}>
       {items.map((d) => (
         <View
           key={d.label}
@@ -265,6 +277,10 @@ export function ProgressChart({
 }) {
   const styles = useStyles();
   const [width, setWidth] = useState(0);
+  // The axis labels grow with the text and stay centred on the top and bottom lines.
+  const scale = useTextScale();
+  const axisWidth = AXIS_WIDTH * scale;
+  const axisEdge = 12 - 8 * scale;
   // By workout, not index, so a new range or metric never highlights another session.
   const [selected, setSelected] = useState<string | null>(null);
   const series = points.map((p) => ({
@@ -273,7 +289,7 @@ export function ProgressChart({
   }));
   const layout = layoutChart(
     series,
-    Math.max(0, width - AXIS_WIDTH),
+    Math.max(0, width - axisWidth),
     CHART_HEIGHT,
     12,
   );
@@ -353,15 +369,18 @@ export function ProgressChart({
         {[0, 0.5, 1].map((f) => (
           <View
             key={f}
-            style={[styles.grid, { top: 12 + f * (CHART_HEIGHT - 24) }]}
+            style={[
+              styles.grid,
+              { top: 12 + f * (CHART_HEIGHT - 24), right: axisWidth },
+            ]}
           />
         ))}
         {width > 0 && (
           <>
-            <Text style={[styles.axis, styles.axisTop]}>
+            <Text style={[styles.axis, { width: axisWidth, top: axisEdge }]}>
               {axisLabel(Math.round(layout.max), metric, unit, layout.min < 0)}
             </Text>
-            <Text style={[styles.axis, styles.axisBottom]}>
+            <Text style={[styles.axis, { width: axisWidth, bottom: axisEdge }]}>
               {axisLabel(Math.round(layout.min), metric, unit, layout.min < 0)}
             </Text>
           </>
@@ -444,7 +463,7 @@ const useStyles = themedStyles((c) => ({
   weekToday: { color: c.text, fontWeight: "600" },
   weekDay: {
     flex: 1,
-    height: 40,
+    minHeight: 40,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
@@ -462,10 +481,11 @@ const useStyles = themedStyles((c) => ({
     minHeight: 48,
   },
   divider: { borderTopWidth: 1, borderColor: c.line },
-  rowDate: { width: 40, alignItems: "center" },
+  rowDate: { alignItems: "center" },
   rowMonth: { textAlign: "center" },
   rowTitle: { fontWeight: "600" },
   deltas: { flexDirection: "row", gap: 16 },
+  deltasLarge: { flexWrap: "wrap", rowGap: 8 },
   // As wide as its own number, since a volume needs more room than a set count.
   delta: { flexGrow: 1, flexShrink: 1 },
   deltaValue: { fontSize: 20, fontWeight: "600" },
@@ -486,22 +506,16 @@ const useStyles = themedStyles((c) => ({
   grid: {
     position: "absolute",
     left: 0,
-    // Stops short of the axis labels, which are centred on it.
-    right: AXIS_WIDTH,
     height: 1,
     backgroundColor: c.line,
   },
   axis: {
     position: "absolute",
     right: 0,
-    width: AXIS_WIDTH,
     textAlign: "right",
     fontSize: 13,
     color: c.muted,
   },
-  // Centred on the top and bottom guide lines.
-  axisTop: { top: 4 },
-  axisBottom: { bottom: 4 },
   line: {
     position: "absolute",
     height: 2,

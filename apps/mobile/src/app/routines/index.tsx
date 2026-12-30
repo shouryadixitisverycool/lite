@@ -4,7 +4,7 @@ import {
   resolveExerciseName,
   type Uuid,
 } from "@lite/core";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, RefreshControl, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -34,8 +34,10 @@ import { routinesOn } from "@/routines/weekdays";
 import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -54,6 +56,7 @@ type SheetState =
  */
 export default function RoutinesScreen() {
   const styles = useStyles();
+  const large = useLargeText();
   const c = useColors();
   const room = useTabRoom();
   const app = useAppStore();
@@ -124,7 +127,7 @@ export default function RoutinesScreen() {
       return next;
     });
 
-  const header = <Stack.Screen options={{ title: "Routines" }} />;
+  const header = <ScreenTitle title="Routines" />;
   if (!data || !groups)
     return (
       <View style={styles.screen}>
@@ -196,8 +199,8 @@ export default function RoutinesScreen() {
           />
         ) : (
           <>
-            <View style={styles.topActions}>
-              <View style={styles.grow}>
+            <View style={[styles.topActions, large && styles.stacked]}>
+              <View style={!large && styles.grow}>
                 <Button
                   haptic="none"
                   label="New routine"
@@ -463,6 +466,7 @@ function SheetContent({
 
 const useStyles = themedStyles((c) => ({
   screen: { padding: 16, gap: 10, paddingBottom: 32 },
+  stacked: { flexDirection: "column" },
   topActions: { flexDirection: "row", gap: 8 },
   grow: { flex: 1 },
   emptyFolder: {

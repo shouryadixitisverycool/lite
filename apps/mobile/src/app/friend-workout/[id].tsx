@@ -10,12 +10,7 @@ import {
   type WeightUnit,
   type WorkoutSocialView,
 } from "@lite/core";
-import {
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-  useRouter,
-} from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -73,7 +68,9 @@ import { useIsLive } from "@/friends/use-is-live";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
+import { useLargeText } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -105,6 +102,7 @@ const setIds = (detail: FriendWorkoutDetail | null) =>
  */
 export default function FriendWorkoutScreen() {
   const styles = useStyles();
+  const large = useLargeText();
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
@@ -227,7 +225,7 @@ export default function FriendWorkoutScreen() {
     view?.detail != null && removedIds.has(view.detail.owner.userId);
   const title =
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
-  const header = <Stack.Screen options={{ title }} />;
+  const header = <ScreenTitle title={title} />;
   const failure = failureFor(refresh);
   if (view === undefined)
     return failure ? (
@@ -324,8 +322,8 @@ export default function FriendWorkoutScreen() {
           onReact={(emoji) => reactTo(null, emoji)}
         />
         {detail.completedSetCount > 0 && (
-          <View style={styles.actions}>
-            <View style={styles.action}>
+          <View style={[styles.actions, large && styles.stacked]}>
+            <View style={!large && styles.action}>
               <Button
                 haptic="none"
                 fill
@@ -337,7 +335,7 @@ export default function FriendWorkoutScreen() {
                 onPress={copy}
               />
             </View>
-            <View style={styles.action}>
+            <View style={!large && styles.action}>
               <Button
                 haptic="none"
                 fill
@@ -660,7 +658,7 @@ const useStyles = themedStyles(() => ({
     gap: 12,
     minHeight: 52,
   },
-  setLabel: { width: 28, alignItems: "center" },
+  setLabel: { minWidth: 28, alignItems: "center" },
   setBody: {
     flex: 1,
     flexDirection: "row",
@@ -670,6 +668,7 @@ const useStyles = themedStyles(() => ({
   },
   footer: { alignItems: "center", marginTop: 4 },
   actions: { flexDirection: "row", gap: 10 },
+  stacked: { flexDirection: "column" },
   action: { flex: 1 },
   // The same gap `Card` has, and room between one exercise and the next.
   grouped: { gap: 8, paddingTop: 8 },

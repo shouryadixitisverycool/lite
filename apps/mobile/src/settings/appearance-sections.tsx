@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { View } from "react-native";
 import { changeAppearance, useAppearance } from "@/ui/appearance";
 import { Icon } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import type { Palette, Scheme } from "@/ui/palettes";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
@@ -57,6 +58,7 @@ const MODES: readonly { mode: ThemeMode; label: string }[] = [
 /** System, light or dark, each drawn in the themes chosen for it. */
 export function ModeSection() {
   const styles = useStyles();
+  const large = useLargeText();
   const { mode, light, dark, system } = useAppearance();
   const palettes = {
     light: paletteOf(light, "light", system),
@@ -64,7 +66,10 @@ export function ModeSection() {
   };
   return (
     <Group title="Light or dark">
-      <View style={styles.modes} accessibilityRole="radiogroup">
+      <View
+        style={[styles.modes, large && styles.modesLarge]}
+        accessibilityRole="radiogroup"
+      >
         {MODES.map((m) => {
           const selected = m.mode === mode;
           return (
@@ -75,7 +80,12 @@ export function ModeSection() {
               accessibilityRole="radio"
               accessibilityLabel={m.label}
               accessibilityState={{ checked: selected }}
-              style={[styles.card, styles.mode, selected && styles.cardOn]}
+              style={[
+                styles.card,
+                styles.mode,
+                large ? styles.modeLarge : styles.modeEven,
+                selected && styles.cardOn,
+              ]}
             >
               <View style={styles.screens}>
                 {m.mode !== "dark" && <MiniScreen palette={palettes.light} />}
@@ -267,7 +277,11 @@ const useStyles = themedStyles((c) => ({
   cardOn: { borderColor: c.primary },
   label: { fontSize: 16, fontWeight: "500" },
   modes: { flexDirection: "row", gap: 8 },
-  mode: { flex: 1, alignItems: "center", gap: 8, padding: 8 },
+  mode: { alignItems: "center", gap: 8, padding: 8 },
+  // Large text splits "System" on a third of a narrow phone.
+  modesLarge: { flexWrap: "wrap" },
+  modeLarge: { flexGrow: 1, minWidth: "30%" },
+  modeEven: { flex: 1 },
   screens: {
     alignSelf: "stretch",
     height: 84,

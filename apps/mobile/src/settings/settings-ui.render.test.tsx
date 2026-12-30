@@ -756,7 +756,9 @@ describe("settings and Hevy import", () => {
 
     it.each([
       [1, "row"],
-      [1.3, "row"],
+      [1.15, "row"],
+      // What Android reports for 1.3x.
+      [1.2999999523162842, "column"],
       [1.5, "column"],
       [2, "column"],
     ])(

@@ -18,6 +18,7 @@ import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
 import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
+import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { useTabBottom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
@@ -45,6 +46,8 @@ export function HomeScreen({
   onStart: (() => Promise<void>) | undefined;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
+  const headText = large ? styles.headLarge : styles.flex;
   const app = useAppStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -131,8 +134,15 @@ export function HomeScreen({
         {planned.length > 0 && (
           <View style={styles.plan}>
             {planned.map((r) => (
-              <View key={r.id} style={styles.planned}>
-                <Text role="heading" style={styles.flex} numberOfLines={2}>
+              <View
+                key={r.id}
+                style={[styles.planned, large && styles.plannedLarge]}
+              >
+                <Text
+                  role="heading"
+                  style={headText}
+                  numberOfLines={large ? undefined : 2}
+                >
                   {r.name}
                 </Text>
                 <Button
@@ -146,8 +156,8 @@ export function HomeScreen({
             ))}
           </View>
         )}
-        <View style={styles.sectionHead}>
-          <Text role="heading" style={styles.flex} accessibilityRole="header">
+        <View style={[styles.sectionHead, large && styles.sectionHeadLarge]}>
+          <Text role="heading" style={headText} accessibilityRole="header">
             This week
           </Text>
           <Text role="small">
@@ -222,8 +232,14 @@ export function HomeScreen({
           nowMs={serverNow}
         />
 
-        <View style={[styles.sectionHead, styles.recentHead]}>
-          <Text role="heading" style={styles.flex} accessibilityRole="header">
+        <View
+          style={[
+            styles.sectionHead,
+            styles.recentHead,
+            large && styles.sectionHeadLarge,
+          ]}
+        >
+          <Text role="heading" style={headText} accessibilityRole="header">
             Recent
           </Text>
           {home.stats.totalWorkouts > 0 && (
@@ -287,6 +303,9 @@ const useStyles = themedStyles((c) => ({
   header: { paddingHorizontal: 16, paddingVertical: 12 },
   scroll: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
   sectionHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  // With large text, what doesn't fit beside the heading goes under it.
+  sectionHeadLarge: { flexWrap: "wrap", rowGap: 0 },
+  headLarge: { flexGrow: 1, flexShrink: 1 },
   plan: { gap: 10, marginBottom: 14 },
   planned: {
     flexDirection: "row",
@@ -298,6 +317,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     backgroundColor: c.surface,
   },
+  plannedLarge: { flexWrap: "wrap", justifyContent: "flex-end" },
   recentHead: { alignItems: "center", marginTop: 14, marginBottom: -6 },
   stats: { marginTop: 14 },
   links: { marginTop: 14 },

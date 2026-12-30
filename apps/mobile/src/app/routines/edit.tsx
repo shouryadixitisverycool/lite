@@ -11,7 +11,6 @@ import {
   updateRoutine,
 } from "@lite/core";
 import {
-  Stack,
   useLocalSearchParams,
   useNavigation,
   usePreventRemove,
@@ -28,7 +27,6 @@ import {
   KeyboardAvoidingView,
   ScrollView,
   type ScrollViewInstance,
-  useWindowDimensions,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -82,7 +80,9 @@ import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { useLargeText } from "@/ui/large-text";
 import { MessagePage } from "@/ui/message-page";
+import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -122,7 +122,7 @@ export default function RoutineEditorScreen() {
   const navigation = useNavigation();
   const { bottom } = useSafeAreaInsets();
   // Large text leaves Save no room beside Add exercises.
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useLargeText();
   const params = useLocalSearchParams<{ id?: string; folderId?: string }>();
   const routineId = params.id;
   const catalog = useExerciseCatalog();
@@ -464,7 +464,7 @@ export default function RoutineEditorScreen() {
   if (loaded.status === "loading")
     return (
       <View style={styles.missing}>
-        <Stack.Screen options={{ title }} />
+        <ScreenTitle title={title} />
         <ActivityIndicator
           color={c.primary}
           style={styles.loading}
@@ -475,7 +475,7 @@ export default function RoutineEditorScreen() {
   if (loaded.status === "missing" || loaded.status === "error")
     return (
       <>
-        <Stack.Screen options={{ title }} />
+        <ScreenTitle title={title} />
         <MessagePage
           failed={loaded.status === "error"}
           title={
@@ -499,7 +499,7 @@ export default function RoutineEditorScreen() {
   if (picking)
     return (
       <>
-        <Stack.Screen options={{ title: "Add exercises" }} />
+        <ScreenTitle title="Add exercises" />
         <RoutineExercisePicker
           catalog={catalog}
           remaining={MAX_ROUTINE_EXERCISES - draft.exercises.length}
@@ -544,7 +544,7 @@ export default function RoutineEditorScreen() {
       behavior="padding"
       keyboardVerticalOffset={headerHeight}
     >
-      <Stack.Screen options={{ title }} />
+      <ScreenTitle title={title} />
       <View
         ref={keyboard.frame}
         onLayout={keyboard.reveal}

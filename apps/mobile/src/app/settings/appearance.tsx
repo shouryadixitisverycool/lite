@@ -1,4 +1,3 @@
-import { Stack } from "expo-router";
 import { ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -6,6 +5,7 @@ import {
   NavSection,
   ThemesSection,
 } from "@/settings/appearance-sections";
+import { ScreenTitle } from "@/ui/screen-title";
 import { themedStyles } from "@/ui/theme";
 
 /** Light or dark, the theme of each, and the bottom bar. Saved on this phone only. */
@@ -17,7 +17,7 @@ export default function AppearanceScreen() {
       style={styles.flex}
       contentContainerStyle={[styles.screen, { paddingBottom: 40 + bottom }]}
     >
-      <Stack.Screen options={{ title: "Appearance" }} />
+      <ScreenTitle title="Appearance" />
       <ModeSection />
       <ThemesSection />
       <NavSection />

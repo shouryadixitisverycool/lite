@@ -11,7 +11,6 @@ import {
   searchExercises,
   type Uuid,
 } from "@lite/core";
-import { Stack } from "expo-router";
 import {
   type MutableRefObject,
   useCallback,
@@ -21,12 +20,7 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  RefreshControl,
-  ScrollView,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
@@ -43,8 +37,10 @@ import {
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -111,7 +107,7 @@ export default function LeaderboardsScreen() {
         />
       }
     >
-      <Stack.Screen options={{ title: "Leaderboards" }} />
+      <ScreenTitle title="Leaderboards" />
       <Segmented
         label="Leaderboard"
         value={board}
@@ -273,6 +269,7 @@ function ExerciseBoard({
       if (refreshRef.current === refresh) refreshRef.current = null;
     };
   }, [refresh, refreshRef]);
+  const large = useLargeText();
   const choose = (item: ExerciseItem) => {
     setPicked(item.id);
     setSearching(false);
@@ -297,9 +294,15 @@ function ExerciseBoard({
           }}
           accessibilityRole="button"
           accessibilityLabel={`${searching ? "Cancel search" : "Change exercise"}, ${pickedName}`}
-          style={styles.pickRow}
+          style={[styles.pickRow, large && styles.pickRowLarge]}
         >
-          <Text style={styles.pickName} numberOfLines={2}>
+          <Text
+            style={[
+              styles.pickName,
+              large ? styles.pickNameLarge : styles.pickNameEven,
+            ]}
+            numberOfLines={large ? undefined : 2}
+          >
             {pickedName}
           </Text>
           <Text style={styles.pickAction}>
@@ -328,7 +331,10 @@ function ExerciseBoard({
                 accessibilityLabel={item.name}
                 style={styles.result}
               >
-                <Text style={styles.resultText} numberOfLines={1}>
+                <Text
+                  style={styles.resultText}
+                  numberOfLines={large ? undefined : 1}
+                >
                   {item.name}
                 </Text>
               </Pressable>
@@ -416,8 +422,7 @@ function RankRow({
 }) {
   const styles = useStyles();
   // Large text leaves no room beside the name, so the numbers go under it.
-  // Android's 1.3x setting arrives as 1.2999999.
-  const stacked = useWindowDimensions().fontScale > 1.29;
+  const stacked = useLargeText();
   return (
     <View
       style={[
@@ -434,10 +439,10 @@ function RankRow({
       </Text>
       <Avatar name={name} size={36} highlight={self} />
       <View style={styles.rankBody}>
-        <Text style={styles.rankName} numberOfLines={1}>
+        <Text style={styles.rankName} numberOfLines={stacked ? undefined : 1}>
           {name}
         </Text>
-        <Text role="small" numberOfLines={2}>
+        <Text role="small" numberOfLines={stacked ? undefined : 2}>
           {detail}
         </Text>
       </View>
@@ -464,7 +469,11 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
   },
-  pickName: { flex: 1, fontSize: 18, fontWeight: "600" },
+  // With large text, "Change" goes under a name it doesn't fit beside.
+  pickRowLarge: { flexWrap: "wrap", justifyContent: "flex-end" },
+  pickName: { fontSize: 18, fontWeight: "600" },
+  pickNameEven: { flex: 1 },
+  pickNameLarge: { flexGrow: 1, flexShrink: 1 },
   pickAction: {
     paddingLeft: 12,
     fontSize: 16,
@@ -493,7 +502,7 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     borderTopColor: "transparent",
   },
-  rank: { width: 28, textAlign: "center", color: c.muted },
+  rank: { minWidth: 28, textAlign: "center", color: c.muted },
   top: { color: c.text },
   rankBody: { flex: 1, gap: 2 },
   rankName: { fontWeight: "600" },
