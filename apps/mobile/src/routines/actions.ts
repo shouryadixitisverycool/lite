@@ -171,6 +171,7 @@ export function useRoutineActions(
             title: "Go to your current workout?",
             message: `Finish or discard it before starting ${routine.name}.`,
             confirm: "Go to workout",
+            haptic: "none",
           }).then((ok) => ok && openWorkout());
           return;
         }

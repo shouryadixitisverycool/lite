@@ -85,6 +85,7 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
               title,
               message,
               confirm: "Go to workout",
+              haptic: "none",
             }).then((ok) => ok && router.dismissTo("/workout"));
           else Alert.alert(title, message);
         }
