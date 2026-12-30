@@ -523,6 +523,7 @@ export function WorkoutScreen({
   const openId = closedId === target.entryId ? null : target.entryId;
   const drawers = useEntryDrawers({
     openId,
+    gone: zen,
     ids: view.entries.map((e) => e.id),
     listHeight: added.contentHeight,
     onSlide: added.contentWillBe,
@@ -1012,15 +1013,17 @@ export function WorkoutScreen({
   const deckClosed = stageView.show === "closed";
   const deck = useDeckDrawer({
     open: !deckClosed,
+    gone: zen,
     bottom: deckBottom,
     onOpen: (open) => stageView.setClosed(!open),
     onHold: stageView.dragScreen,
   });
-  // On its way out, the deck still shows what it did.
+  // On its way out, the deck still shows what it did. Once closed, it opens with the weight.
   const lastShow = useRef(stageView.show);
   useLayoutEffect(() => {
     if (stageView.show !== "closed") lastShow.current = stageView.show;
-  }, [stageView.show]);
+    else if (!deck.panel) lastShow.current = "weight";
+  }, [stageView.show, deck.panel]);
   const { deckGrows } = added;
   const latestAdded = useRef(added);
   latestAdded.current = added;

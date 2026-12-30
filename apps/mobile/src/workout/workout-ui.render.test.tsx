@@ -3192,6 +3192,10 @@ describe("active workout", () => {
         await logged(SET_HEAVY);
         await later(6000);
         expect(inView()).toBe("one row");
+        // The rest being over does open it, as with one you closed in the rest.
+        await press("Skip rest");
+        await later(1500);
+        expect(inView()).toBe("the weight");
       } finally {
         jest
           .mocked(AccessibilityInfo.isScreenReaderEnabled)
@@ -3248,6 +3252,50 @@ describe("active workout", () => {
       );
       await later(1500);
       expect(inView()).toBe("one row");
+    });
+
+    it("is where it was going when you come back from Zen, also from halfway", async () => {
+      mockKvStore.set(
+        "zen",
+        JSON.stringify({ started: true, quietSeen: true }),
+      );
+      slides();
+      await open();
+      await later(100);
+      // Tests end every animation at once. These never do, as when their views go away.
+      const endless = () => ({
+        start() {},
+        stop() {},
+        reset() {},
+      });
+      const springs = [
+        jest.spyOn(Animated, "spring").mockImplementation(endless as never),
+        jest.spyOn(Animated, "parallel").mockImplementation(endless as never),
+      ];
+      await fireEvent.press(benchName());
+      await press("Show fewer controls");
+      const panel = () =>
+        StyleSheet.flatten(
+          screen.getByTestId("deck-panel", { includeHiddenElements: true })
+            .props.style,
+        );
+      const benchMenu = () =>
+        screen.queryByRole("button", {
+          name: `${BENCH_NAME} options`,
+          includeHiddenElements: true,
+        });
+      // Both are on their way.
+      expect(panel().display).toBeUndefined();
+      expect(benchMenu()).toBeTruthy();
+      await press("Zen mode");
+      await press("Leave Zen");
+      expect(panel().display).toBe("none");
+      expect(benchMenu()).toBeNull();
+      expect(inView()).toBe("one row");
+      for (const s of springs) s.mockRestore();
+      await press("Show more controls");
+      await later(1500);
+      expect(inView()).toBe("the weight");
     });
 
     it("turns back when an exercise is tapped again halfway", async () => {

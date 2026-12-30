@@ -93,11 +93,14 @@ export interface DeckDrawer {
 
 export function useDeckDrawer({
   open,
+  gone,
   bottom,
   onOpen,
   onHold,
 }: {
   open: boolean;
+  /** The deck isn't on the screen, as in Zen. A slide can't go on without it, so it's over. */
+  gone: boolean;
   /** What the deck keeps free at the bottom for the system's own bar. */
   bottom: number;
   /** Opened or closed by hand. */
@@ -105,7 +108,7 @@ export function useDeckDrawer({
   /** A finger took the deck, or let it go. */
   onHold(held: boolean): void;
 }): DeckDrawer {
-  const still = useReduceMotion() !== false;
+  const still = useReduceMotion() !== false || gone;
   /** What it was when it last stood still. */
   const [settled, setSettled] = useState(open);
   const [slide, setSlide] = useState<Slide | null>(null);
@@ -231,10 +234,13 @@ export function useDeckDrawer({
       if (still) return;
       if (slide) {
         const ask: { run: (() => void) | null } = { run: null };
+        const { sum } = hand;
         asks.current = ask;
         at.stopAnimation((value) => {
-          hand.from = value + hand.sum;
-          if (asks.current === ask) asks.current = null;
+          // Taken again before the answer came: that drag has its own.
+          if (asks.current !== ask) return;
+          asks.current = null;
+          hand.from = value + sum;
           ask.run?.();
         });
       } else {
@@ -246,20 +252,20 @@ export function useDeckDrawer({
     },
     letGo: ({ canceled, translationY, velocityY }) => {
       onHold(false);
+      const velocity = canceled ? 0 : velocityY;
+      if (slide) {
+        // What the finger added stays, so nothing jumps, and the spring goes on from there.
+        drag.extractOffset();
+        hand.sum += translationY;
+        hand.velocity = velocity;
+      }
       const settle = () => {
         setHeld(false);
-        const velocity = canceled ? 0 : velocityY;
         let next = open;
         if (Math.abs(velocity) > FLICK) next = velocity < 0;
         else if (slide) next = hand.from + translationY < slide.travel / 2;
         else if (!canceled && Math.abs(translationY) > FAR)
           next = translationY < 0;
-        if (slide) {
-          // What the finger added stays, so nothing jumps, and the spring goes on from there.
-          drag.extractOffset();
-          hand.sum += translationY;
-          hand.velocity = velocity;
-        }
         if (next === open) return;
         Haptic.tick();
         onOpen(next);

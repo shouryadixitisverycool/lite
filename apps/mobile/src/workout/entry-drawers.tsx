@@ -34,7 +34,7 @@ interface Slide {
   /** The one that opens. Null when the last open one closes. */
   to: Uuid | null;
   parts: ReadonlyMap<Uuid, Part>;
-  /** How tall the list is once the slide is over. */
+  /** How tall the list is once the slide is over, without the room for the deck at its end. */
   listHeight: number;
   /** Until then it stays at least this tall, so it can't jump to its new end. */
   hold: number;
@@ -73,24 +73,27 @@ const edgeOf = (part: Part, open: boolean) => {
 
 export function useEntryDrawers({
   openId,
+  gone,
   ids,
   listHeight,
   onSlide,
 }: {
   /** The exercise to have open. Null for none. */
   openId: Uuid | null;
+  /** The list isn't on the screen, as in Zen. A slide can't go on without it, so it's over. */
+  gone: boolean;
   ids: readonly Uuid[];
-  /** How tall everything in the list is now. */
-  listHeight(): number;
-  /** A slide starts, and this is how tall the list will be. Null once it's over. */
+  /** How tall the list is now, without the room for the deck at its end, and that room. */
+  listHeight(): { all: number; body: number; room: number };
+  /** A slide starts, and this is how tall the list will be without that room. Null once it's over. */
   onSlide(listHeight: number | null): void;
 }): Drawers {
-  const still = useReduceMotion() !== false;
+  const still = useReduceMotion() !== false || gone;
   const [flow, setFlow] = useState(openId);
   const [slide, setSlide] = useState<Slide | null>(null);
   const heads = useRef(new Map<Uuid, Heads>());
-  const latest = useRef({ listHeight, onSlide });
-  latest.current = { listHeight, onSlide };
+  const latest = useRef({ openId, listHeight, onSlide });
+  latest.current = { openId, listHeight, onSlide };
   if (still && (flow !== openId || slide)) {
     setFlow(openId);
     setSlide(null);
@@ -117,8 +120,8 @@ export function useEntryDrawers({
       }
       setFlow(openId);
       if (parts.size === 0) return setSlide(null);
-      const shown = latest.current.listHeight();
-      let next = slide?.listHeight ?? shown;
+      const { all, body, room } = latest.current.listHeight();
+      let next = slide?.listHeight ?? body;
       for (const [id, part] of parts) {
         if (id === flow) next += heightChange(part, false);
         if (id === openId) next += heightChange(part, true);
@@ -127,7 +130,7 @@ export function useEntryDrawers({
         to: openId,
         parts,
         listHeight: next,
-        hold: Math.max(shown, next),
+        hold: Math.max(all, next + room),
       });
     };
     // Halfway through another slide, this one goes on from where that one is.
@@ -139,8 +142,9 @@ export function useEntryDrawers({
           reached.set(id, value);
           if (reached.size < slide.parts.size) return;
           // Tapped back before the answer came: the slide that was there goes on.
-          if (stopped) setSlide((now) => (now === slide ? { ...now } : now));
-          else begin(reached);
+          if (!stopped) begin(reached);
+          else if (latest.current.openId === slide.to)
+            setSlide((now) => (now === slide ? { ...now } : now));
         });
     return () => {
       stopped = true;

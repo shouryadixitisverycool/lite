@@ -137,11 +137,15 @@ export function useRevealAdded() {
     if (!grew || !lessSeen(before)) settle();
   };
   return {
-    /** How tall everything in the list is. */
-    contentHeight: () => content.current,
-    /** An exercise opens or closes, and this is how tall everything will be. Null once it has. */
+    /** How tall everything in the list is, and that without the room at its end. */
+    contentHeight: () => ({
+      all: content.current,
+      body: body.current,
+      room: room.current,
+    }),
+    /** An exercise opens or closes, and this is how tall all above that room will be. Null once it has. */
     contentWillBe: (height: number | null) => {
-      nextBody.current = height === null ? null : height - room.current;
+      nextBody.current = height;
       if (height !== null) followEnd();
     },
     /** What the list keeps free at its end now, and once a closing deck has closed. */
