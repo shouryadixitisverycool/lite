@@ -279,7 +279,11 @@ export function EntryDrawer({
           ref={openRef}
           collapsable={false}
           {...away(!isOpen)}
-          style={[!isOpen && styles.away, !isOpen && !part && styles.unseen]}
+          style={[
+            !isOpen && styles.away,
+            // It reaches past its place in the list, over the sets that slide out above it.
+            !isOpen && (part ? styles.covers : styles.unseen),
+          ]}
         >
           {open(fades?.open ?? null, setHead)}
         </Animated.View>
