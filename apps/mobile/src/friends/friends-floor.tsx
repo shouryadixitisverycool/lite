@@ -27,6 +27,7 @@ export function FriendsFloor({
   bodies,
   selfId,
   unit,
+  isLive,
   onWorkout,
   onProfile,
 }: {
@@ -34,6 +35,8 @@ export function FriendsFloor({
   bodies: FriendBodies;
   selfId: Uuid;
   unit: WeightUnit;
+  /** False when who is training may be out of date. Nobody gets a ring then. */
+  isLive: boolean;
   onWorkout: (id: Uuid) => void;
   onProfile: (id: Uuid) => void;
 }) {
@@ -65,7 +68,7 @@ export function FriendsFloor({
           id,
           person,
           at: [plan.spots[i]?.x ?? 0, 0] as const,
-          ...figureSpec(figure, f.activity.kind === "training_now"),
+          ...figureSpec(figure, isLive && f.activity.kind === "training_now"),
         };
       }),
       camera: { ...plan.camera, pitch: 0.16 },
@@ -77,7 +80,7 @@ export function FriendsFloor({
       more,
       scene,
     };
-  }, [friends, bodies, selfId, unit, width, room]);
+  }, [friends, bodies, selfId, unit, isLive, width, room]);
   // They stop after a while. Anyone's next set gets them going again.
   const sets = shown.map((s) => s.figure.setId).join();
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as a set changes
@@ -96,7 +99,7 @@ export function FriendsFloor({
         {shown.map(({ f, id, body, figure, width }) => {
           const { activity } = f;
           const name = f.owner.displayName;
-          const live = activity.kind === "training_now";
+          const training = activity.kind === "training_now";
           const lift = body?.lift?.exercise.name;
           const worked = mostWorked(figure.heat, 2).map(muscleLabel);
           return (
@@ -105,18 +108,22 @@ export function FriendsFloor({
               feedback="dim"
               style={[styles.person, { width }]}
               onPress={() =>
-                live ? onWorkout(activity.workout.id) : onProfile(id)
+                training ? onWorkout(activity.workout.id) : onProfile(id)
               }
               accessibilityRole="button"
               accessibilityLabel={
-                live
-                  ? `${name}, training now${lift ? `, ${lift}` : ""}`
+                training
+                  ? `${name}, ${isLive ? "training now" : "last seen training"}${lift ? `, ${lift}` : ""}`
                   : worked.length > 0
                     ? `${name}, trained ${worked.join(" and ")} lately`
                     : name
               }
               accessibilityHint={
-                live ? "Follow along live" : "Opens their profile"
+                !training
+                  ? "Opens their profile"
+                  : isLive
+                    ? "Follow along live"
+                    : "Shows every set"
               }
             >
               <Text
@@ -126,7 +133,7 @@ export function FriendsFloor({
               >
                 {name}
               </Text>
-              {live && lift && (
+              {training && lift && (
                 <Text
                   style={styles.lift}
                   numberOfLines={3}

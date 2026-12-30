@@ -56,6 +56,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { useIsLive } from "@/friends/use-is-live";
 import { compactVolume } from "@/history/logic";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
@@ -112,12 +113,13 @@ export default function FriendProfileScreen() {
     },
     [userId],
   );
-  const { data, failure, nowMs, refresh, refreshing, onRefresh } =
+  const { data, failure, nowMs, era, refresh, refreshing, onRefresh } =
     useFocusedRead(read, {
       errorTitle: "Couldn't load profile",
       clockMs: CLOCK_MS,
       failsOnPage: true,
     });
+  const isLive = useIsLive(era);
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   const works = useGlWorks();
@@ -286,7 +288,7 @@ export default function FriendProfileScreen() {
           bodies={data.bodies}
           selfId={app.ownerId}
           figure={figure}
-          training={data.activity.kind === "training_now"}
+          training={isLive && data.activity.kind === "training_now"}
         >
           {about}
           {worked !== "" && (
@@ -305,6 +307,7 @@ export default function FriendProfileScreen() {
 
       <LiveCard
         profile={data}
+        isLive={isLive}
         nowMs={serverNowMs}
         unit={app.weightUnit}
         nameOf={nameOf}
@@ -543,6 +546,7 @@ function monthYear(ts: string): string {
 
 function LiveCard({
   profile,
+  isLive,
   nowMs,
   unit,
   nameOf,
@@ -551,6 +555,8 @@ function LiveCard({
   onReact,
 }: {
   profile: FriendProfile;
+  /** False when this may be out of date, so it doesn't say they're training now. */
+  isLive: boolean;
   nowMs: number;
   unit: WeightUnit;
   nameOf: (id: string) => string | undefined;
@@ -562,8 +568,10 @@ function LiveCard({
   const [open, setOpen] = useState<string | null>(null);
   const { activity } = profile;
   if (activity.kind !== "training_now") return null;
-  const status = trainingNowLabel(activity, nameOf);
-  const elapsed = elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
+  const status = trainingNowLabel(activity, nameOf, isLive);
+  const elapsed =
+    isLive && elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
+  const heading = isLive ? "Training now" : "Last seen training";
   const title = profile.liveWorkoutTitle?.trim() || null;
   return (
     <View style={styles.live}>
@@ -571,13 +579,13 @@ function LiveCard({
         feedback="dim"
         onPress={() => onOpen(activity.workout.id)}
         accessibilityRole="button"
-        accessibilityLabel={`Training now${title ? `, ${title}` : ""}. ${status}`}
-        accessibilityHint="Follow along live"
+        accessibilityLabel={`${heading}${title ? `, ${title}` : ""}. ${status}`}
+        accessibilityHint={isLive ? "Follow along live" : "Shows every set"}
         style={styles.liveBody}
       >
         <View style={styles.liveHead}>
-          <LiveDot />
-          <Text style={styles.liveTitle}>Training now</Text>
+          {isLive && <LiveDot />}
+          <Text style={styles.liveTitle}>{heading}</Text>
           {elapsed && elapsed !== status && <Text role="small">{elapsed}</Text>}
         </View>
         <Text role="small">{[title, status].filter(Boolean).join(", ")}</Text>

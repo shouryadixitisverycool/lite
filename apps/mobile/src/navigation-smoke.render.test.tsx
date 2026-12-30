@@ -511,13 +511,16 @@ describe("navigation render smoke test", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Seed fake friends (dev)" }),
     );
-    expect(await screen.findByText("Training now")).toBeTruthy();
+    // The fake live socket never opens, so nobody is shown as training right now.
+    expect(await screen.findByText("Last seen training")).toBeTruthy();
     expect(screen.getAllByText("Mira").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Jun").length).toBeGreaterThan(0);
 
-    // 6. The live friend's card opens the follow-along screen.
+    // 6. The training friend's card opens the follow-along screen.
     await fireEvent.press(
-      screen.getByRole("button", { name: /^Mira is training now/ }),
+      screen.getByRole("button", {
+        name: /^Mira, last seen training, Leg day/,
+      }),
     );
     await waitFor(() => {
       expect(router.getPathname()).toMatch(/^\/friend-workout\//);

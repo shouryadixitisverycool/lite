@@ -46,6 +46,7 @@ import {
 } from "react-native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { LIVE_GRACE_MS } from "@/sync/live-data";
 import { Haptic } from "@/ui/haptic";
 import { glyphs, type IconName } from "@/ui/icon-glyphs";
 import { PALETTES } from "@/ui/palettes";
@@ -339,6 +340,8 @@ interface FakeSocket extends LiveSocket {
 // One class for the whole file: app-store.tsx reads globalThis.WebSocket once,
 // when the first test imports it.
 const sockets: FakeSocket[] = [];
+// False while the phone has no connection: sockets close instead of opening.
+let reachable = true;
 class FakeWebSocket implements FakeSocket {
   closed = false;
   onopen: (() => void) | null = null;
@@ -349,7 +352,12 @@ class FakeWebSocket implements FakeSocket {
     sockets.push(this);
     // Opens like a reachable server, so the connect timeout doesn't close it.
     queueMicrotask(() => {
-      if (!this.closed) this.onopen?.();
+      if (this.closed) return;
+      if (!reachable) return this.close(1006);
+      this.onopen?.();
+      this.onmessage?.({
+        data: JSON.stringify({ t: "hello", v: PROTOCOL_VERSION }),
+      });
     });
   }
   close(code = 1000, reason = "") {
@@ -408,6 +416,7 @@ function installFakeServer() {
   let rev = 0;
   const server = initialServer();
   sockets.length = 0;
+  reachable = true;
   const unhandled: string[] = [];
   const calls: string[] = [];
   const pushedEntities: string[] = [];
@@ -554,6 +563,20 @@ function installFakeServer() {
       });
       await act(() => jest.advanceTimersByTimeAsync(1_500));
     },
+    /** The phone loses its connection, and later gets it back. */
+    async disconnect() {
+      reachable = false;
+      server.failPulls = true;
+      await act(async () => {
+        for (const s of sockets) s.close(1006);
+      });
+    },
+    async reconnect() {
+      reachable = true;
+      server.failPulls = false;
+      // The longest wait between tries.
+      await act(() => jest.advanceTimersByTimeAsync(60_000));
+    },
     restore() {
       globalThis.fetch = originalFetch;
       globalThis.WebSocket = originalWebSocket;
@@ -689,8 +712,8 @@ describe("friends and live follow-along", () => {
     await open("/friends");
 
     // Live friend.
-    expect(await screen.findByText(/Barbell Squat, 2 sets done$/)).toBeTruthy();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(await screen.findByText("Training now")).toBeTruthy();
+    expect(screen.getByText(/Barbell Squat, 2 sets done$/)).toBeTruthy();
     expect(screen.getByText("20 min")).toBeTruthy();
     expect(screen.getByText("Follow along")).toBeTruthy();
 
@@ -1121,6 +1144,121 @@ describe("friends and live follow-along", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByLabelText("Legs, training now")).toBeTruthy();
+  });
+
+  describe("without a connection", () => {
+    /** The dots and the rings, which have to agree. */
+    const dots = () =>
+      screen.container.queryAll((n) => {
+        const style = StyleSheet.flatten(n.props.style) ?? {};
+        return (
+          style.backgroundColor === PALETTES.lite.light.accent &&
+          style.width === 10 &&
+          style.height === 10
+        );
+      }).length;
+    let setScene: jest.SpiedFunction<typeof people.setScene>;
+    beforeEach(() => {
+      setScene = jest.spyOn(people, "setScene");
+    });
+    const rings = () =>
+      setScene.mock.calls.at(-1)?.[0].figures.filter((f) => f.ring).length;
+    const wait = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+    it("stops saying a friend is training once the connection has been gone a while", async () => {
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(dots()).toBe(1);
+      expect(rings()).toBe(1);
+
+      await net.disconnect();
+      await wait(LIVE_GRACE_MS - 1_000);
+      expect(screen.getByText("Training now")).toBeTruthy();
+      expect(dots()).toBe(1);
+
+      await wait(1_000);
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(screen.queryByText("Training now")).toBeNull();
+      expect(dots()).toBe(0);
+      expect(rings()).toBe(0);
+      // No running clock, and nothing says "now" out loud either.
+      expect(screen.queryByText("20 min")).toBeNull();
+      expect(screen.queryByLabelText(/training now/)).toBeNull();
+      expect(
+        screen.getByRole("button", {
+          name: "Mira, last seen training, Legs. Barbell Squat, 2 sets done",
+        }),
+      ).toBeTruthy();
+
+      await net.reconnect();
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(dots()).toBe(1);
+      expect(rings()).toBe(1);
+    });
+
+    it("doesn't change anything during a short reconnect", async () => {
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      const seen: number[] = [];
+      await net.disconnect();
+      seen.push(dots());
+      for (let s = 0; s < 5; s++) {
+        await wait(1_000);
+        seen.push(dots());
+      }
+      await net.reconnect();
+      seen.push(dots());
+      await wait(LIVE_GRACE_MS * 2);
+      seen.push(dots());
+      expect(new Set(seen)).toEqual(new Set([1]));
+      expect(screen.getByText("Training now")).toBeTruthy();
+    });
+
+    it("doesn't bring the dot back for someone who finished meanwhile", async () => {
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      await net.disconnect();
+      await wait(LIVE_GRACE_MS);
+      const live = net.server.workouts[0];
+      if (!live) throw new Error("fixture");
+      live.finishedAt = ago(0);
+      live.updatedAt = ago(0);
+      // Holds the re-read, so the old rows are still up after the sync.
+      let release = () => {};
+      mockOverviewGate = new Promise((r) => {
+        release = r;
+      });
+      await net.reconnect();
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(dots()).toBe(0);
+      await act(async () => release());
+      mockOverviewGate = null;
+      await waitFor(() =>
+        expect(screen.queryByText("Last seen training")).toBeNull(),
+      );
+      expect(screen.queryByText("Training now")).toBeNull();
+    });
+
+    it("drops the dot on a friend's page and in their workout too", async () => {
+      await open(`/friend/${MIRA}`);
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(rings()).toBe(1);
+      await net.disconnect();
+      await wait(LIVE_GRACE_MS);
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(dots()).toBe(0);
+      expect(rings()).toBe(0);
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Last seen training, Legs/ }),
+      );
+      expect(await screen.findByText("Latest set")).toBeTruthy();
+      expect(screen.queryByLabelText("Legs, training now")).toBeNull();
+      expect(screen.getByLabelText("Legs")).toBeTruthy();
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(dots()).toBe(0);
+      expect(rings()).toBe(0);
+    });
   });
 
   it("opens a finished workout from the friends screen and reacts there", async () => {

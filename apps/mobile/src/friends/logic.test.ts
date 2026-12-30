@@ -136,8 +136,22 @@ describe("setsLabel", () => {
 describe("trainingNowLabel", () => {
   it("says Just started before the first completed set", () => {
     expect(
-      trainingNowLabel({ completedSetCount: 0, currentExerciseId: null }, name),
+      trainingNowLabel(
+        { completedSetCount: 0, currentExerciseId: null },
+        name,
+        true,
+      ),
     ).toBe("Just started");
+  });
+
+  it("doesn't say Just started when that may be out of date", () => {
+    expect(
+      trainingNowLabel(
+        { completedSetCount: 0, currentExerciseId: null },
+        name,
+        false,
+      ),
+    ).toBe("No sets yet");
   });
 
   it("shows the current exercise and the completed set count", () => {
@@ -145,6 +159,7 @@ describe("trainingNowLabel", () => {
       trainingNowLabel(
         { completedSetCount: 4, currentExerciseId: "bench" },
         name,
+        true,
       ),
     ).toBe("Bench press, 4 sets done");
   });

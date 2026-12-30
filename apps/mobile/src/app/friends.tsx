@@ -76,6 +76,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
+import { useIsLive } from "@/friends/use-is-live";
 import { currentMonth, groupTitle } from "@/recap/logic";
 import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
@@ -106,6 +107,8 @@ interface Loaded {
   activity: RecentFriendActivity;
   board: GroupActivityLeaderboard;
   nowMs: number;
+  /** `sync.liveData.era()` when this was read. */
+  era: number | null;
 }
 
 /** What others left on your workouts, with every new one, since leaving the screen marks them all as seen. */
@@ -144,6 +147,7 @@ export default function FriendsScreen() {
   }, []);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const era = app.sync.liveData.era();
     const ticket = ++latest.current;
     const readLanded = beginFriendsRead(app.sync);
     // Each read adds the stored server clock offset for its time windows.
@@ -166,7 +170,7 @@ export default function FriendsScreen() {
         (read) => {
           if (!mounted.current || ticket !== latest.current) return;
           failing.current = false;
-          setView({ ...read, nowMs });
+          setView({ ...read, nowMs, era });
           // Same tick as the new view, so a caught-up friend is never shown
           // from the read before.
           readLanded();
@@ -214,6 +218,7 @@ export default function FriendsScreen() {
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   const unposted = useUnposted();
+  const isLive = useIsLive(view?.era ?? null);
 
   const onRefresh = () => {
     Haptic.tick();
@@ -242,7 +247,7 @@ export default function FriendsScreen() {
   const friends = overview.friends.filter(
     (f) => !removedIds.has(f.owner.userId),
   );
-  const live = friends.filter((f) => f.activity.kind === "training_now");
+  const training = friends.filter((f) => f.activity.kind === "training_now");
   // Friends' timestamps come from server time, so "Today" and elapsed time
   // compare against server time too.
   const serverNowMs = nowMs + overview.serverClockOffsetMs;
@@ -312,6 +317,7 @@ export default function FriendsScreen() {
             bodies={view.bodies}
             selfId={app.ownerId}
             unit={app.weightUnit}
+            isLive={isLive}
             onWorkout={openWorkout}
             onProfile={openProfile}
           />
@@ -338,11 +344,16 @@ export default function FriendsScreen() {
                 nowMs={serverNowMs}
                 marksSeen
               />
-              {live.length > 0 && <SectionTitle title="Training now" />}
-              {live.map((f) => (
+              {training.length > 0 && (
+                <SectionTitle
+                  title={isLive ? "Training now" : "Last seen training"}
+                />
+              )}
+              {training.map((f) => (
                 <LiveRow
                   key={f.owner.userId}
                   friend={f}
+                  isLive={isLive}
                   nowMs={serverNowMs}
                   unit={app.weightUnit}
                   nameOf={nameOf}
@@ -391,6 +402,7 @@ export default function FriendsScreen() {
                 <FriendRow
                   key={f.owner.userId}
                   friend={f}
+                  isLive={isLive}
                   nowMs={serverNowMs}
                   unit={app.weightUnit}
                   nameOf={nameOf}
@@ -541,6 +553,7 @@ function PrRows({
 
 function LiveRow({
   friend,
+  isLive,
   nowMs,
   unit,
   nameOf,
@@ -549,6 +562,8 @@ function LiveRow({
   onReact,
 }: {
   friend: FriendOverview;
+  /** False when this may be out of date, so it doesn't say they're training now. */
+  isLive: boolean;
   /** Server time, to match the workout's timestamps. */
   nowMs: number;
   unit: WeightUnit;
@@ -562,8 +577,9 @@ function LiveRow({
   if (activity.kind !== "training_now") return null;
   const name = friend.owner.displayName;
   const title = friend.liveWorkoutTitle?.trim() || null;
-  const elapsed = elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
-  const status = trainingNowLabel(activity, nameOf);
+  const elapsed =
+    isLive && elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
+  const status = trainingNowLabel(activity, nameOf, isLive);
   return (
     <View style={styles.liveCard}>
       {/* The PR chips sit outside the button, like on the friend rows, so
@@ -572,12 +588,12 @@ function LiveRow({
         feedback="dim"
         onPress={() => onPress(activity.workout.id)}
         accessibilityRole="button"
-        accessibilityLabel={`${name} is training now${title ? `, ${title}` : ""}. ${status}`}
-        accessibilityHint="Follow along live"
+        accessibilityLabel={`${name}${isLive ? " is training now" : ", last seen training"}${title ? `, ${title}` : ""}. ${status}`}
+        accessibilityHint={isLive ? "Follow along live" : "Shows every set"}
         style={styles.summaryBlock}
       >
         <View style={styles.headRow}>
-          <LiveDot />
+          {isLive && <LiveDot />}
           <Text style={styles.name} numberOfLines={1}>
             {name}
           </Text>
@@ -601,7 +617,9 @@ function LiveRow({
         <Button
           haptic="none"
           label="Follow along"
-          accessibilityLabel={`Follow ${name} live`}
+          accessibilityLabel={
+            isLive ? `Follow ${name} live` : `Follow along with ${name}`
+          }
           onPress={() => onPress(activity.workout.id)}
         />
       </View>
@@ -621,6 +639,7 @@ function totalsLine(summary: FriendWorkoutSummary, unit: WeightUnit) {
 
 function FriendRow({
   friend,
+  isLive,
   nowMs,
   unit,
   nameOf,
@@ -630,6 +649,7 @@ function FriendRow({
   onReact,
 }: {
   friend: FriendOverview;
+  isLive: boolean;
   nowMs: number;
   /** The viewer's unit, so a friend's PR reads in the weights you think in. */
   unit: WeightUnit;
@@ -658,7 +678,9 @@ function FriendRow({
         </Text>
         {!lastWorkout &&
           (friend.activity.kind === "training_now" ? (
-            <Text style={styles.liveNote}>First workout in progress</Text>
+            <Text style={styles.liveNote}>
+              {isLive ? "First workout in progress" : "First workout started"}
+            </Text>
           ) : (
             <Text role="small">No workouts yet</Text>
           ))}

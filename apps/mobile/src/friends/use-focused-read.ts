@@ -18,6 +18,8 @@ export interface FocusedRead<T> {
   failure: ReadFailure | null;
   /** The device clock when `data` was read. */
   nowMs: number;
+  /** `sync.liveData.era()` when `data` was read, for `useIsLive`. */
+  era: number | null;
   refresh: () => Promise<void>;
   /** Pull to refresh: runs a sync cycle, then re-reads. */
   refreshing: boolean;
@@ -48,7 +50,11 @@ export function useFocusedRead<T>(
   },
 ): FocusedRead<T> {
   const app = useAppStore();
-  const [state, setState] = useState<{ data: T; nowMs: number }>();
+  const [state, setState] = useState<{
+    data: T;
+    nowMs: number;
+    era: number | null;
+  }>();
   const [refreshing, setRefreshing] = useState(false);
   const [outdated, setOutdated] = useState(false);
   const held = useRef<{ data: T } | null>(null);
@@ -71,6 +77,7 @@ export function useFocusedRead<T>(
 
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const era = app.sync.liveData.era();
     const ticket = ++latest.current;
     return app.store
       .read((db) => read(db, nowMs))
@@ -80,7 +87,7 @@ export function useFocusedRead<T>(
           onSuccess();
           held.current = { data };
           setOutdated(false);
-          setState({ data, nowMs });
+          setState({ data, nowMs, era });
         },
         (e: unknown) => {
           if (!mounted.current || ticket !== latest.current) return;
@@ -141,6 +148,7 @@ export function useFocusedRead<T>(
     outdated,
     failure: failureFor(refresh),
     nowMs: state?.nowMs ?? 0,
+    era: state?.era ?? null,
     refresh,
     refreshing,
     onRefresh,
