@@ -1766,6 +1766,34 @@ describe("friends and live follow-along", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  it("makes Accept invite the accent button only once something is typed", async () => {
+    await open("/add-friend");
+    const colors = PALETTES.lite.light;
+    const button = () => screen.getByRole("button", { name: "Accept invite" });
+    const look = () => StyleSheet.flatten(button().props.style);
+    const label = () =>
+      StyleSheet.flatten(screen.getByText("Accept invite").props.style);
+    const input = await screen.findByLabelText("Invite link or code");
+
+    // Muted text at full strength, so it can be read. A screen reader hears it's disabled.
+    for (const nothing of ["", "  "]) {
+      await fireEvent.changeText(input, nothing);
+      expect(look().backgroundColor).toBeUndefined();
+      expect(look().opacity).toBe(1);
+      expect(label().color).toBe(colors.muted);
+      expect(button().props.accessibilityState).toMatchObject({
+        disabled: true,
+      });
+    }
+
+    await fireEvent.changeText(input, "k");
+    expect(look().backgroundColor).toBe(colors.accent);
+    expect(label().color).toBe(colors.onAccent);
+    expect(button().props.accessibilityState).toMatchObject({
+      disabled: false,
+    });
+  });
+
   it("accepts an invite from a lite://invite deep link", async () => {
     const router = await open(
       `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,

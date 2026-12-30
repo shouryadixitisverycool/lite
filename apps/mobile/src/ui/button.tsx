@@ -16,6 +16,7 @@ export function Button({
   fill = false,
   compact = false,
   flush = false,
+  readableOff = false,
   accessibilityLabel,
   accessibilityHint,
   longPressLabel,
@@ -36,6 +37,8 @@ export function Button({
   compact?: boolean;
   /** Ends the label at the button's right edge, where a negative margin can't: Android's header ignores taps outside its box. */
   flush?: boolean;
+  /** While disabled, a `secondary` button has muted text instead of fading, for one that starts out disabled and has to be read. */
+  readableOff?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string | undefined;
   /** What holding does. Screen readers offer it as an action only with this. */
@@ -46,6 +49,7 @@ export function Button({
   const styles = useStyles();
   const c = useColors();
   const off = disabled || busy;
+  const muted = readableOff && disabled && kind === "secondary";
   return (
     <Pressable
       haptic={haptic}
@@ -77,7 +81,7 @@ export function Button({
         fill && styles.fill,
         compact && styles.compact,
         flush && styles.flush,
-        off && styles.disabled,
+        off && !muted && styles.disabled,
       ]}
     >
       {busy ? (
@@ -90,6 +94,7 @@ export function Button({
             kind === "primary" && styles.primaryText,
             kind === "plain" && styles.plainText,
             kind === "danger" && styles.dangerText,
+            muted && styles.mutedText,
           ]}
         >
           {label}
@@ -122,4 +127,5 @@ const useStyles = themedStyles((c, dark) => ({
   primaryText: { color: c.onAccent },
   plainText: { color: c.primary },
   dangerText: { color: c.error },
+  mutedText: { color: c.muted },
 }));

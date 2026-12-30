@@ -379,6 +379,7 @@ function AcceptCard({
 }) {
   const styles = useStyles();
   const height = useRef(0);
+  const empty = input.trim() === "";
   return (
     <Section
       onLayout={(e) => {
@@ -404,13 +405,17 @@ function AcceptCard({
         <Text role="small">{inviter.displayName} wants to be friends</Text>
       )}
       <View style={styles.actions}>
-        <Button
-          label="Accept invite"
-          kind="primary"
-          busy={busy}
-          disabled={input.trim() === ""}
-          onPress={accept}
-        />
+        <View style={styles.accept}>
+          <Button
+            label="Accept invite"
+            kind={empty ? "secondary" : "primary"}
+            readableOff
+            fill
+            busy={busy}
+            disabled={empty}
+            onPress={accept}
+          />
+        </View>
       </View>
       {error && <ErrorText>{error}</ErrorText>}
     </Section>
@@ -459,6 +464,8 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     marginTop: 4,
   },
+  // As tall as a primary button, so nothing moves as you start typing.
+  accept: { minHeight: 56 },
   code: {
     fontSize: 15,
     borderRadius: 8,
