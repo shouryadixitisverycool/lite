@@ -3150,6 +3150,24 @@ describe("active workout", () => {
       ).toBeTruthy();
     });
 
+    // On Android a field loses focus, and an empty note goes away, when the deck moves in the layout.
+    it("stays over the list when the keyboard comes up for a note", async () => {
+      await open();
+      const place = () =>
+        StyleSheet.flatten(screen.getByTestId("deck-panel").parent?.props.style)
+          .position;
+      expect(place()).toBe("absolute");
+      await act(async () => {
+        DeviceEventEmitter.emit("keyboardDidShow", {
+          endCoordinates: { screenX: 0, screenY: 500, width: 390, height: 344 },
+        });
+      });
+      expect(place()).toBe("absolute");
+      await act(async () => {
+        DeviceEventEmitter.emit("keyboardDidHide");
+      });
+    });
+
     it("counts a tap on the check while the deck and an exercise slide", async () => {
       slides();
       await open();
