@@ -146,6 +146,7 @@ type RestsChange = (now: SavedRests) => SavedRests;
 type SettingsChange = (current: RestSettings) => Partial<RestSettings>;
 
 const Context = createContext<ActiveWorkoutState | null>(null);
+const RefreshContext = createContext<(() => Promise<void>) | null>(null);
 
 /** Says a read failed. Otherwise a failed re-read after a save would show as "Couldn't save". */
 export const notifyLoadError = (e: unknown) =>
@@ -155,6 +156,14 @@ export function useActiveWorkout(): ActiveWorkoutState {
   const state = useContext(Context);
   if (!state) throw new Error("useActiveWorkout outside ActiveWorkoutProvider");
   return state;
+}
+
+/** Only its `refresh`, which never changes, for a screen that needn't draw again with every logged set. */
+export function useRefreshActiveWorkout(): () => Promise<void> {
+  const refresh = useContext(RefreshContext);
+  if (!refresh)
+    throw new Error("useRefreshActiveWorkout outside ActiveWorkoutProvider");
+  return refresh;
 }
 
 /** Opens the workout screen: pops back to it when it's on the stack, pushes it otherwise (spec call 94). */
@@ -491,7 +500,9 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   );
   return (
     <Context.Provider value={value}>
-      {children}
+      <RefreshContext.Provider value={refresh}>
+        {children}
+      </RefreshContext.Provider>
       {/* Until both are read, a rest from before a restart keeps its alarm. */}
       {restLoaded &&
         workout !== undefined &&

@@ -167,11 +167,14 @@ describe("the start button", () => {
 
   it("still starts an empty workout when the routines can't be read, and tries again", async () => {
     mockState.routines = null;
-    await render(bar());
+    const view = await render(bar());
     await fireEvent.press(button("Choose a workout"));
     expect(screen.getByText("Couldn't load your routines")).toBeTruthy();
     expect(rows()).toEqual(["Empty workout"]);
     expect(mockRefresh).toHaveBeenCalled();
+    mockState.routines = routines([routine("Push", 1)]);
+    await view.rerender(bar());
+    expect(rows()[0]).toContain("Push");
   });
 
   it("does what it said when the finger landed, whatever a sync brings", async () => {

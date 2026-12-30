@@ -24,7 +24,7 @@ export interface StartPlan {
   finishedMs: ReadonlyMap<Uuid, number>;
 }
 
-/** Workouts to look back through. Plenty for a rotation, and it keeps the read short. */
+/** Workouts to look back through. A routine last done before these counts as never done. */
 const LOOK_BACK = 200;
 
 /** Run it inside `store.read()`. */
@@ -34,19 +34,20 @@ export async function readRoutinesToStart(
 ): Promise<Routines> {
   const list = await readRoutines(db, { ownerId });
   const finished = await db.all<{
-    routineId: Uuid | null;
+    routineId: Uuid;
     finishedAt: string;
   }>(
     `SELECT routine_id AS routineId, finished_at AS finishedAt
      FROM workouts INDEXED BY workouts_owner_finished
      WHERE owner_id = ? AND finished_at IS NOT NULL
+       AND routine_id IS NOT NULL
      ORDER BY started_at_ms DESC, id DESC LIMIT ${LOOK_BACK}`,
     [ownerId],
   );
   const finishedMs = new Map<Uuid, number>();
   for (const { routineId, finishedAt } of finished) {
     const ms = Date.parse(finishedAt);
-    if (routineId === null || Number.isNaN(ms)) continue;
+    if (Number.isNaN(ms)) continue;
     finishedMs.set(routineId, Math.max(ms, finishedMs.get(routineId) ?? ms));
   }
   return { list, finishedMs };

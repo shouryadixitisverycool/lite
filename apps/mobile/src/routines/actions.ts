@@ -22,7 +22,10 @@ import { validationMessage } from "@/routines/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
-import { useActiveWorkout, useOpenWorkout } from "@/workout/active-workout";
+import {
+  useOpenWorkout,
+  useRefreshActiveWorkout,
+} from "@/workout/active-workout";
 import { startOnce } from "@/workout/start-once";
 
 /** What's saving, so its button can show busy. One write at a time. */
@@ -112,7 +115,7 @@ export function useRoutineActions(
   const openWorkout = useOpenWorkout();
   const { write, busy, mounted } = useGuardedWrite();
   // The start button beside the tabs has its own copy of the routines.
-  const { refresh: refreshStart } = useActiveWorkout();
+  const refreshStart = useRefreshActiveWorkout();
   const onChanged = useCallback(
     () => Promise.all([onListChanged(), refreshStart()]),
     [onListChanged, refreshStart],

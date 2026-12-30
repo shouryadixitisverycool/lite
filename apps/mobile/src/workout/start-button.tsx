@@ -17,6 +17,8 @@ import { useStartWorkout } from "./use-start-workout";
 
 const CHOOSE = "Choose a workout";
 
+const nothing = () => {};
+
 interface StartButton {
   /** Null until it's known what a tap does. The button is off until then. */
   icon: IconName | null;
@@ -49,7 +51,7 @@ export function useStartButton(): StartButton {
   const openWorkout = useOpenWorkout();
   const startEmpty = useStartWorkout();
   const nowMs = useNowToday();
-  const actions = useRoutineActions(refresh, async () => {
+  const actions = useRoutineActions(nothing, async () => {
     // As with an empty workout, the bar has changed before the workout covers it.
     await refresh();
     router.push("/workout");
@@ -80,12 +82,13 @@ export function useStartButton(): StartButton {
   const only = today.length === 1 ? today[0] : undefined;
   const shared = {
     busy: actions.busy?.kind === "start",
-    onPressIn: () => setHeld({ workout, plan }),
+    onPressIn: () => setHeld(now),
     onPressOut: () => setHeld(null),
     sheet: (
       <StartSheet
         visible={drawer.open}
-        plan={drawer.plan}
+        // Opened after a failed read, it fills in once the next one works.
+        plan={drawer.plan ?? plan}
         onClose={close}
         onRoutine={(r) => {
           close();
@@ -248,7 +251,7 @@ function Row({
     >
       <Text
         style={[styles.name, large && styles.nameLarge]}
-        numberOfLines={large ? 4 : 2}
+        numberOfLines={large ? undefined : 2}
       >
         {label}
       </Text>

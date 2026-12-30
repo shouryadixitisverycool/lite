@@ -22,7 +22,7 @@ import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { useTabBottom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
-import { useActiveWorkout } from "@/workout/active-workout";
+import { useRefreshActiveWorkout } from "@/workout/active-workout";
 import { useStartButton } from "@/workout/start-button";
 import { BoostLine } from "./boost-line";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
@@ -78,7 +78,7 @@ export function HomeScreen({ running }: { running: boolean }) {
     "Couldn't load home",
     { failsOnPage: true },
   );
-  const { refresh: refreshWorkout } = useActiveWorkout();
+  const refreshWorkout = useRefreshActiveWorkout();
   const actions = useRoutineActions(refresh, async () => {
     // Home's Start buttons are gone before the workout covers them.
     await refreshWorkout();
