@@ -1157,6 +1157,30 @@ describe("active workout", () => {
     );
   });
 
+  it("says which number of a half-planned set is the preset", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(
+      0,
+      1,
+      set("0193c8a1-0000-7000-8000-0000000000b2", 0, 80, 6, 10_070),
+    );
+    const today = active();
+    today.entries[0]?.sets.splice(
+      0,
+      3,
+      set(SET_DONE, 0, 80, null, null),
+      set(SET_HEAVY, 1, null, 4, null),
+      set(SET_EMPTY, 2, 90, 5, null),
+    );
+    net.server.workouts = [last, today];
+    await open(/ 0 of 4 sets/);
+    for (const name of ["Set 1, 80 × 6, reps preset", "Set 3, 90 × 5"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^Set 2, .* × 4, weight preset$/ }),
+    ).toBeTruthy();
+  });
+
   it("adds a drop to an older set from its sheet", async () => {
     await open();
     await fireEvent.press(
@@ -5849,9 +5873,9 @@ describe("active workout", () => {
       });
 
       it("goes by today's sets when last time has no match, and doesn't offer them", async () => {
-        const first = net.server.workouts[1]?.entries[0]?.sets[0];
-        if (!first) throw new Error("no set");
-        first.durationS = 1800;
+        const above = net.server.workouts[1]?.entries[0]?.sets[1];
+        if (!above) throw new Error("no set");
+        above.durationS = 1800;
         await open();
         await press(/^Set 3, \d/);
         const t0 = await start();

@@ -9,7 +9,6 @@ import {
   hintFor,
   hintOn,
   lastFor,
-  lastGroupFor,
   progress,
   repStart,
   setLabels,
@@ -59,6 +58,25 @@ describe("hintFor", () => {
     // Only the set above counts, so going back to last time's weight follows last time again.
     const back = [done(7500, 6), done(5000, 9), empty];
     expect(hintFor(2, same, back)).toEqual(done(5000, 7));
+  });
+
+  it("doesn't go back down when the set above matches last time by chance", () => {
+    const top = [done(60_000, 8), done(65_000, 6), done(60_000, 10)];
+    const up = done(65_000, 6);
+    expect(hintFor(2, top, [up, empty, empty])).toEqual(up);
+    expect(hintFor(2, top, [up, up, empty])).toEqual(up);
+    // Starting at last time's second weight doesn't bring its third one.
+    const ahead = [done(62_500, 8), empty, empty];
+    expect(ahead.map((_, i) => hintFor(i, lastTime, ahead)?.weightG)).toEqual([
+      60_000, 62_500, 62_500,
+    ]);
+  });
+
+  it("keeps last time's reps off another weight", () => {
+    const top = [done(60_000, 5), done(100_000, 1)];
+    const typed = (weightG: number) => [done(60_000, 5), done(weightG, null)];
+    expect(hintFor(1, top, typed(60_000))?.reps).toBe(5);
+    expect(hintFor(1, top, typed(100_000))?.reps).toBe(1);
   });
 
   it("repeats the set above when last time had fewer sets", () => {
@@ -208,12 +226,15 @@ describe("adding a set of a type", () => {
 describe("shownWeightG", () => {
   const warmup = (kg: number | null) => ({
     ...done(kg === null ? null : kg * 1000, 10),
+    completedAt: null,
     type: "warmup",
   });
   const normal = (kg: number | null) => ({
     ...done(kg === null ? null : kg * 1000, 5),
+    completedAt: null,
     type: "normal",
   });
+  const last = { ...done(60_000, 8), completedAt: "1" };
 
   it("is the first working set's, not the warm-up's", () => {
     expect(shownWeightG([], [warmup(40), warmup(60), normal(100)])).toBe(
@@ -223,14 +244,26 @@ describe("shownWeightG", () => {
   });
 
   it("is what a tick would log when the working set is empty", () => {
-    expect(shownWeightG([done(60_000, 8)], [normal(null)])).toBe(60_000);
+    expect(shownWeightG([last], [normal(null)])).toBe(60_000);
     expect(shownWeightG([], [warmup(40), normal(null)])).toBe(40_000);
   });
 
   it("is the warm-up's when there's nothing else, and null without sets", () => {
     expect(shownWeightG([], [warmup(40), warmup(60)])).toBe(40_000);
     expect(shownWeightG([], [normal(null)])).toBeNull();
-    expect(shownWeightG([done(60_000, 8)], [])).toBeNull();
+    expect(shownWeightG([last], [])).toBeNull();
+  });
+
+  it("is the left side's, whichever side was logged first", () => {
+    const right = {
+      ...last,
+      side: "right" as const,
+      otherWeightG: 62_500,
+      otherReps: 8,
+      otherCompletedAt: "2",
+    };
+    const today = { ...normal(null), side: "left" as const };
+    expect(shownWeightG([right], [today])).toBe(62_500);
   });
 });
 
@@ -251,6 +284,10 @@ describe("timeHint", () => {
     expect(timeHint(1, [t(60), t(0)], [t(65), t(null)])).toBe(65);
     expect(timeHint(2, [t(60)], [t(65), t(null), t(null)])).toBe(65);
     expect(timeHint(2, [t(60)], [t(null), t(null), t(null)])).toBe(60);
+  });
+
+  it("repeats what an empty set above shows", () => {
+    expect(timeHint(2, [t(60), t(45)], [t(65), t(null), t(null)])).toBe(45);
   });
 
   it("keeps a warm-up's time off the working sets", () => {
@@ -322,7 +359,6 @@ describe("a set and its drops", () => {
     expect(lastFor(1, monday, sets)).toBe(monday[1]);
     expect(lastFor(2, monday, sets)).toBe(monday[3]);
     expect(lastFor(3, monday, sets)).toBeNull();
-    expect(lastGroupFor(0, monday, sets)).toEqual(monday.slice(0, 3));
   });
 
   it("starts the next set from the last set's own weight, not its drop's", () => {

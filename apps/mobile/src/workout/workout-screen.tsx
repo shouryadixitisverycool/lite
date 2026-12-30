@@ -2769,6 +2769,16 @@ function SetValue(props: {
   // The grey says it to everyone else.
   const preset =
     !own && (timed ? seconds > 0 : shownG !== null || reps !== null);
+  /** With one number filled in, the other one can still be the hint's. */
+  const half =
+    timed || !own
+      ? null
+      : weightG === null && shownG !== null
+        ? "weight"
+        : set.reps === null && reps !== null
+          ? "reps"
+          : null;
+  const [size, count] = value.split(TIMES);
   const pr = done && props.best && set.prKinds.length > 0;
   return (
     <Pressable
@@ -2778,7 +2788,7 @@ function SetValue(props: {
       onPress={props.onPick}
       onLongPress={props.onMenu}
       accessibilityRole="button"
-      accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
+      accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : half ? `, ${half} preset` : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
       accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
       accessibilityActions={
         onToggle
@@ -2806,7 +2816,25 @@ function SetValue(props: {
       )}
       <View style={[styles.underline, props.marked && styles.underlined]}>
         <Text role="value" style={(!own || props.waits) && styles.faintValue}>
-          {value}
+          {half ? (
+            <>
+              <Text
+                role="value"
+                style={(half === "weight" || props.waits) && styles.faintValue}
+              >
+                {size}
+              </Text>
+              {TIMES}
+              <Text
+                role="value"
+                style={(half === "reps" || props.waits) && styles.faintValue}
+              >
+                {count}
+              </Text>
+            </>
+          ) : (
+            value
+          )}
         </Text>
       </View>
       {props.ticked && <Icon name="check" size="caret" />}
@@ -2819,9 +2847,12 @@ function SetValue(props: {
   );
 }
 
+/** Between the weight and the reps. Non-breaking spaces keep them on one line. */
+const TIMES = "\u00a0×\u00a0";
+
 /**
- * "80 × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on one line. On an
- * assisted exercise the plain number is help, which its subtitle says, and "+5 × 8" is added weight.
+ * "80 × 8", with dashes for a field nobody filled. On an assisted exercise the plain number is
+ * help, which its subtitle says, and "+5 × 8" is added weight.
  */
 function valueText(
   weightG: number | null,
@@ -2834,7 +2865,7 @@ function valueText(
       ? "–"
       : gramsToUnit(assisted ? Math.abs(weightG) : weightG, app.weightUnit);
   const plus = assisted && (weightG ?? 0) > 0 ? "+" : "";
-  return `${plus}${size}\u00a0×\u00a0${reps ?? "–"}`;
+  return `${plus}${size}${TIMES}${reps ?? "–"}`;
 }
 
 /** The same for a screen reader, which hears "35 kilograms of help × 8". */

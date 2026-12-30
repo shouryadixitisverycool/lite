@@ -14,7 +14,9 @@ import {
   isLogged,
   loggedAt,
   nextPart,
+  onSide,
   type Part,
+  partsOf,
   sideToShow,
 } from "./parts";
 
@@ -31,28 +33,19 @@ type Typed = { type?: string };
 export const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
 
 /**
- * Last time's set to compare the one at `index` with, and its drops: warm-ups
- * line up with warm-ups, and working sets with working sets.
+ * Last time's set at the same place as the one at `index`, or its drop with the same number.
+ * Warm-ups line up with warm-ups, and working sets with working sets.
  */
-export function lastGroupFor<L extends Typed>(
-  index: number,
-  lastTime: readonly L[],
-  sets: readonly Typed[],
-): L[] {
-  const mine = groupSets(sets.slice(0, index + 1));
-  const warmup = isWarmup(mine.at(-1)?.[0]);
-  const alike = (g: readonly Typed[]) => isWarmup(g[0]) === warmup;
-  return groupSets(lastTime).filter(alike)[mine.filter(alike).length - 1] ?? [];
-}
-
-/** The one in `lastGroupFor` at the same place: the set itself, or its drop with the same number. */
 export function lastFor<L extends Typed>(
   index: number,
   lastTime: readonly L[],
   sets: readonly Typed[],
 ): L | null {
-  const place = (groupSets(sets.slice(0, index + 1)).at(-1)?.length ?? 1) - 1;
-  return lastGroupFor(index, lastTime, sets)[place] ?? null;
+  const mine = groupSets(sets.slice(0, index + 1));
+  const group = mine.at(-1) ?? [];
+  const alike = (g: readonly Typed[]) => isWarmup(g[0]) === isWarmup(group[0]);
+  const last = groupSets(lastTime).filter(alike)[mine.filter(alike).length - 1];
+  return last?.[group.length - 1] ?? null;
 }
 
 /** The next weight down from one, in grams. Null when either way could be down. */
@@ -66,8 +59,9 @@ export const headType = (type: string): "normal" | "warmup" | "failure" =>
  * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
  * working set takes last time's first one (`lastTime` is that exercise's completed sets from its
  * most recent earlier workout, in position order). Every later one takes last time's set at its
- * place, as long as the working set above it has the weight it had last time. With another weight
- * today, or fewer sets last time, it repeats the set above: its own values or else its hint.
+ * place, as long as the working set above it has the weight it had last time. Where last time's
+ * weight changed, every working set above has to match. With another weight today, or fewer sets
+ * last time, it repeats the set above: its own values or else its hint.
  * Warm-ups follow warm-ups the same way, so a warm-up never lowers the sets after it. With no
  * working set to go by, a working set takes the set above, or else last time's first. A warm-up
  * takes nothing then, because a working weight is too heavy to warm up with.
@@ -124,9 +118,21 @@ export function hintFor(
   const here = lastFor(index, lastTime, sets);
   const lastAbove = lastFor(from, lastTime, sets);
   // `here` has the set's own kind, so a set above of the other kind never leads to it.
-  if (here && lastAbove && prev?.weightG === lastAbove.weightG)
-    return { weightG: here.weightG, reps: here.reps ?? prev.reps };
-  return prev;
+  if (!here || !lastAbove || prev?.weightG !== lastAbove.weightG) return prev;
+  // One set can match by chance: after going up on set 1, set 2 may be at last time's top weight.
+  // An empty set needs no look, because its hint only leaves last time after one that did.
+  const strayed = above.some(
+    (s, i) =>
+      s.weightG !== null &&
+      alike(s) &&
+      !isDrop(above, i) &&
+      s.weightG !== lastFor(i, lastTime, sets)?.weightG,
+  );
+  if (here.weightG !== lastAbove.weightG && strayed) return prev;
+  // Last time's reps were for its weight, so another one typed here keeps the reps from above.
+  const own = sets[index]?.weightG ?? here.weightG;
+  const reps = own === here.weightG ? (here.reps ?? prev.reps) : prev.reps;
+  return { weightG: here.weightG, reps };
 }
 
 /**
@@ -150,27 +156,34 @@ export function hintOn(
 
 /**
  * The weight a closed exercise shows: its first working set's, or that set's
- * hint. With only warm-ups, the first warm-up's.
+ * hint. With only warm-ups, the first warm-up's. A split set shows its first side's.
  */
 export function shownWeightG(
-  lastTime: readonly (WeightReps & Typed)[],
-  sets: readonly (WeightReps & { type: string })[],
+  lastTime: readonly (WeightReps & Typed & Checkable)[],
+  sets: readonly (WeightReps & Checkable & { type: string })[],
 ): number | null {
   const i = Math.max(
     0,
     sets.findIndex((s) => s.type !== "warmup"),
   );
-  if (!sets[i]) return null;
-  return sets[i].weightG ?? hintFor(i, lastTime, sets)?.weightG ?? null;
+  const set = sets[i];
+  if (!set) return null;
+  const side = partsOf(set)[0] ?? null;
+  return (
+    onSide(set, side).weightG ??
+    hintOn(side, i, lastTime, sets)?.weightG ??
+    null
+  );
 }
 
 /** A set's time in seconds. 0 isn't a time, so it counts as none. */
 export type SetTime = { durationS: number | null };
 
 /**
- * The hint for a timed set: last time's at its place, or else the set above of its kind, or last
- * time's first one. There's no weight to compare as in `hintFor`, and two times rarely match to
- * the second. Only a working set falls back on the other kind. Sets skip the drops above them.
+ * The hint for a timed set: last time's at its place, or else what the set above of its kind
+ * shows, or last time's first one. There's no weight to compare as in `hintFor`, and two times
+ * rarely match to the second. Only a working set falls back on the other kind. Sets skip the
+ * drops above them.
  */
 export function timeHint(
   index: number,
@@ -180,13 +193,16 @@ export function timeHint(
   const warmup = isWarmup(sets[index]);
   const drop = isDrop(sets, index);
   const alike = (s: Typed) => drop || isWarmup(s) === warmup;
+  const lastAt = (i: number) =>
+    (!isDrop(sets, i) && lastFor(i, lastTime, sets)?.durationS) || null;
   const above = sets
     .slice(0, index)
+    .map((s, i) => ({ ...s, durationS: s.durationS || lastAt(i) }))
     .filter((_, i) => drop || !isDrop(sets, i))
     .reverse();
   const timed = (s: SetTime) => !!s.durationS;
   const own =
-    (!drop && lastFor(index, lastTime, sets)?.durationS) ||
+    lastAt(index) ||
     above.find((s) => alike(s) && timed(s))?.durationS ||
     lastTime.find(alike)?.durationS ||
     null;
