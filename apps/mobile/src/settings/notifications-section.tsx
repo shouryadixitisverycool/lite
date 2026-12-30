@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { PUSH_CATEGORIES } from "@/account/client";
 import { usePushSettings } from "@/push/hooks";
 import { Button } from "@/ui/button";
-import { Block, Divider, Note, Row, Section, Toggle } from "./components";
+import { Block, Divider, Note, Section, SwitchRow } from "./components";
 
 const LABELS = {
   friendStarted: "A friend starts training",
@@ -56,15 +56,10 @@ export function NotificationsSection() {
       {shown.map((c, i) => (
         <View key={c}>
           {(i > 0 || !state.allowed) && <Divider />}
-          <Row
+          <SwitchRow
             title={LABELS[c]}
-            right={
-              <Toggle
-                value={state.categories[c] === true}
-                onValueChange={(on) => void setCategory(c, on)}
-                accessibilityLabel={LABELS[c]}
-              />
-            }
+            value={state.categories[c] === true}
+            onValueChange={(on) => void setCategory(c, on)}
           />
         </View>
       ))}

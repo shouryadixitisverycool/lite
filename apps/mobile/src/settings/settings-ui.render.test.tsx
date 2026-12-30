@@ -1038,6 +1038,33 @@ describe("settings and Hevy import", () => {
       expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
     });
 
+    it("flips a switch once from a tap on its text", async () => {
+      await open("/settings");
+      const haptic = jest.spyOn(Haptic, "toggle");
+      await fireEvent.press(await screen.findByText("A friend hits a PR"));
+      await waitFor(() =>
+        expect(net.server.push.categories.friendPr).toBe(false),
+      );
+      expect(toggle("A friend hits a PR")).not.toBeChecked();
+      expect(haptic.mock.calls).toEqual([[false]]);
+
+      haptic.mockClear();
+      const sound = toggle("Sound").props.accessibilityState.checked;
+      await fireEvent.press(screen.getByText("Sound"));
+      expect(toggle("Sound").props.accessibilityState.checked).toBe(!sound);
+      expect(haptic.mock.calls).toEqual([[!sound]]);
+
+      haptic.mockClear();
+      const zen = toggle("Every workout in Zen");
+      expect(zen.props.accessibilityHint).toBe("Open workouts in Zen.");
+      const every = zen.props.accessibilityState.checked;
+      await fireEvent.press(screen.getByText("Open workouts in Zen."));
+      expect(
+        toggle("Every workout in Zen").props.accessibilityState.checked,
+      ).toBe(!every);
+      expect(haptic.mock.calls).toEqual([[!every]]);
+    });
+
     it("switches a category, and back when the server refuses", async () => {
       await open("/settings");
       expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
@@ -1284,7 +1311,10 @@ describe("settings and Hevy import", () => {
         name: "Also import 1 workout from after you started using lite",
       });
       expect(toggle.props.accessibilityState.checked).toBe(false);
-      await fireEvent.press(toggle);
+      const haptic = jest.spyOn(Haptic, "toggle");
+      await fireEvent.press(screen.getByText(/^Also import 1 workout/));
+      expect(screen.getByRole("switch")).toBeChecked();
+      expect(haptic.mock.calls).toEqual([[true]]);
       const go = screen.getByRole("button", { name: "Will import 3 workouts" });
       await fireEvent.press(go);
       // A second tap while it runs does nothing.

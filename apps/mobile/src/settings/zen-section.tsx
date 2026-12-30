@@ -7,7 +7,7 @@ import {
   quietSupported,
 } from "@/ui/rest-notification";
 import { setZen, useZen } from "@/workout/zen-store";
-import { Divider, Row, Section, Toggle } from "./components";
+import { Divider, Row, Section, SwitchRow } from "./components";
 
 /** The switches from Zen's first sheet, to change them later. */
 export function ZenSection() {
@@ -15,27 +15,19 @@ export function ZenSection() {
   return (
     <Section title="Zen mode" footer="Kept on this phone only.">
       {quietSupported() && <QuietRows />}
-      <Row
+      <SwitchRow
         title="Keep screen on"
-        right={
-          <Toggle
-            value={keepScreenOn}
-            onValueChange={(on) => setZen({ keepScreenOn: on })}
-            accessibilityLabel="Keep screen on in Zen"
-          />
-        }
+        value={keepScreenOn}
+        onValueChange={(on) => setZen({ keepScreenOn: on })}
+        accessibilityLabel="Keep screen on in Zen"
       />
       <Divider />
-      <Row
+      <SwitchRow
         title="Every workout"
         subtitle="Open workouts in Zen."
-        right={
-          <Toggle
-            value={every}
-            onValueChange={(on) => setZen({ every: on })}
-            accessibilityLabel="Every workout in Zen"
-          />
-        }
+        value={every}
+        onValueChange={(on) => setZen({ every: on })}
+        accessibilityLabel="Every workout in Zen"
       />
     </Section>
   );
@@ -53,16 +45,12 @@ function QuietRows() {
   }, []);
   return (
     <>
-      <Row
+      <SwitchRow
         title="Quiet other apps"
         subtitle="Do Not Disturb until you finish. Calls and alarms still ring."
-        right={
-          <Toggle
-            value={quiet}
-            onValueChange={(on) => setZen({ quiet: on })}
-            accessibilityLabel="Quiet other apps in Zen"
-          />
-        }
+        value={quiet}
+        onValueChange={(on) => setZen({ quiet: on })}
+        accessibilityLabel="Quiet other apps in Zen"
       />
       <Divider />
       {quiet && !allowed && (

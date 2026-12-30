@@ -2438,9 +2438,28 @@ describe("friends and live follow-along", () => {
       expect(screen.getByLabelText(/^Rank 3, Mira, 0 workouts,/)).toBeTruthy();
 
       await fireEvent.press(screen.getByRole("tab", { name: "Exercise" }));
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "Change exercise" }),
+      // The name is part of the button, and "Cancel" closes the search again.
+      const pick = await screen.findByRole("button", {
+        name: /^Change exercise, ./,
+      });
+      const name = String(pick.props.accessibilityLabel).replace(
+        "Change exercise, ",
+        "",
       );
+      // One target: no second button for the word at its end.
+      expect(screen.getAllByRole("button", { name: /^Change/ })).toHaveLength(
+        1,
+      );
+      const buzz = jest.spyOn(Haptic, "tap");
+      await fireEvent.press(within(pick).getByText(name));
+      expect(buzz).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("Search exercises")).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: /^Cancel/ })).toHaveLength(
+        1,
+      );
+      await fireEvent.press(screen.getByText("Cancel"));
+      expect(screen.queryByLabelText("Search exercises")).toBeNull();
+      await fireEvent.press(screen.getByText("Change"));
       await fireEvent.changeText(
         screen.getByLabelText("Search exercises"),
         "Barbell Squat",

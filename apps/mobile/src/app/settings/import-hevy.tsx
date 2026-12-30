@@ -18,7 +18,7 @@ import {
   Note,
   ProgressBar,
   Section,
-  Toggle,
+  SwitchRow,
 } from "@/settings/components";
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
@@ -400,6 +400,7 @@ function PreviewStep({
   const n = importCount(counts, include);
   const ask = helpToAsk(maybeHelp, include);
   const unanswered = ask.length > 0 && wasHelp === null;
+  const alsoImport = `Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`;
   // The PR pass runs at the end of every import, even an empty one, so a run
   // that died before it finishes here (docs/sync/import.md).
   const recheck = n === 0 && counts.alreadyImported > 0;
@@ -463,22 +464,18 @@ function PreviewStep({
         )}
       </Section>
       {counts.afterFirstLiteWorkout > 0 && (
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleText}>
-            Also import {plural(counts.afterFirstLiteWorkout, "workout")} from
-            after you started using lite
-          </Text>
-          <Toggle
-            value={include}
-            onValueChange={(on) => {
-              setInclude(on);
-              // The answer was only for the exercises you saw.
-              if (helpToAsk(maybeHelp, on).length > ask.length)
-                setWasHelp(null);
-            }}
-            accessibilityLabel={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
-          />
-        </View>
+        <SwitchRow
+          title={alsoImport}
+          value={include}
+          onValueChange={(on) => {
+            setInclude(on);
+            // The answer was only for the exercises you saw.
+            if (helpToAsk(maybeHelp, on).length > ask.length) setWasHelp(null);
+          }}
+          style={styles.toggleRow}
+        >
+          <Text style={styles.toggleText}>{alsoImport}</Text>
+        </SwitchRow>
       )}
       {ask.length > 0 && (
         <WasItHelp exercises={ask} value={wasHelp} onChange={setWasHelp} />
