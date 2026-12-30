@@ -129,7 +129,9 @@ import {
   dropTarget,
   type Focus,
   groupSets,
+  type Hint,
   hintOn,
+  hintReps,
   isDrop,
   isWarmup,
   type Lighter,
@@ -142,7 +144,6 @@ import {
   setNumber,
   shownWeightG,
   timeHint,
-  type WeightReps,
 } from "./logic";
 import {
   asSplit,
@@ -2252,8 +2253,8 @@ function prDetail(
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */
-const cellReps = (set: SetRow, hint: WeightReps | null) =>
-  (isLogged(set) ? setRepsOf(set) : set.reps) ?? hint?.reps ?? null;
+const cellReps = (set: SetRow, hint: Hint | null) =>
+  (isLogged(set) ? setRepsOf(set) : set.reps) ?? hintReps(hint, set.weightG);
 
 /** The same for a timed set. */
 const cellTime = (set: SetRow, hintS: number | null) => {
@@ -2562,7 +2563,7 @@ interface Member {
   part: Part;
   /** 0 for the set itself, or which drop it is. */
   place: number;
-  hint: WeightReps | null;
+  hint: Hint | null;
   /** For a timed set: its hint, and the stopwatch while it runs on this set. */
   timed: { hintS: number | null; stopwatch: Stopwatch | null } | null;
 }
@@ -2759,7 +2760,7 @@ function SetValue(props: {
     : weightG !== null || set.reps !== null;
   const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
   const shownG = weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
+  const reps = set.reps ?? hintReps(hint, weightG);
   const value = timed
     ? timeLabel(seconds)
     : valueText(shownG, reps, app, assisted);
@@ -2771,7 +2772,7 @@ function SetValue(props: {
     !own && (timed ? seconds > 0 : shownG !== null || reps !== null);
   /** With one number filled in, the other one can still be the hint's. */
   const half =
-    timed || !own
+    timed || !own || done
       ? null
       : weightG === null && shownG !== null
         ? "weight"
@@ -3066,7 +3067,7 @@ function Deck(props: {
   part: Part;
   /** Switches sides, or splits the set. */
   sides: ReactNode;
-  hint: WeightReps | null;
+  hint: Hint | null;
   in3D: boolean;
   view: StageView;
   equipment: string | null;
@@ -3091,17 +3092,18 @@ function Deck(props: {
   // The stepper's weight while dragging, before it commits.
   const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
+  const key = partKey(part);
+  const liveG = useLiveWeight(key);
+  const weightG = liveG ?? live ?? storedG;
+  // The check saves the weight on screen first, so the hint's reps go by that one too.
+  const reps = set.reps ?? hintReps(hint, weightG);
   // The strip keeps its place here while the pad covers it.
   const strip = useRef({
-    first: repStart((hint?.reps ?? reps ?? 8) - 2, reps),
+    first: repStart((hintReps(hint, weightG) ?? reps ?? 8) - 2, reps),
     reps,
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
   useEffect(() => setLive(null), [storedG]);
-  const key = partKey(part);
-  const liveG = useLiveWeight(key);
-  const weightG = liveG ?? live ?? storedG;
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const stepperRef = useRef<StepperHandle>(null);

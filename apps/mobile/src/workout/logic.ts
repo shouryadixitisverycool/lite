@@ -27,6 +27,18 @@ export type WeightReps = {
   reps: number | null;
 };
 
+/** What an empty field shows and the check logs. Read the reps with `hintReps`. */
+export type Hint = WeightReps & {
+  /** The reps for another weight than the hint's, when those differ. */
+  otherReps?: number | null;
+};
+
+/** The hint's reps for a set at `weightG`, which can still be on the pad. Null takes the hint's weight. */
+export const hintReps = (hint: Hint | null, weightG: number | null) =>
+  hint?.otherReps != null && weightG !== null && weightG !== hint.weightG
+    ? hint.otherReps
+    : (hint?.reps ?? null);
+
 /** A set's type. Left out, it's a working set. */
 type Typed = { type?: string };
 
@@ -74,12 +86,13 @@ export function hintFor(
   lastTime: readonly (WeightReps & Typed)[],
   sets: readonly (WeightReps & Typed)[],
   lighter: Lighter = (grams) => grams,
-): WeightReps | null {
+): Hint | null {
   /** What the set at `i` shows. */
   const shown = (i: number): WeightReps | null => {
     const hint = hintFor(i, lastTime, sets, lighter);
-    const weightG = sets[i]?.weightG ?? hint?.weightG ?? null;
-    const reps = sets[i]?.reps ?? hint?.reps ?? null;
+    const own = sets[i]?.weightG ?? null;
+    const weightG = own ?? hint?.weightG ?? null;
+    const reps = sets[i]?.reps ?? hintReps(hint, own);
     return weightG === null && reps === null ? null : { weightG, reps };
   };
   if (isDrop(sets, index)) {
@@ -121,18 +134,21 @@ export function hintFor(
   if (!here || !lastAbove || prev?.weightG !== lastAbove.weightG) return prev;
   // One set can match by chance: after going up on set 1, set 2 may be at last time's top weight.
   // An empty set needs no look, because its hint only leaves last time after one that did.
-  const strayed = above.some(
-    (s, i) =>
-      s.weightG !== null &&
-      alike(s) &&
-      !isDrop(above, i) &&
-      s.weightG !== lastFor(i, lastTime, sets)?.weightG,
-  );
-  if (here.weightG !== lastAbove.weightG && strayed) return prev;
-  // Last time's reps were for its weight, so another one typed here keeps the reps from above.
-  const own = sets[index]?.weightG ?? here.weightG;
-  const reps = own === here.weightG ? (here.reps ?? prev.reps) : prev.reps;
-  return { weightG: here.weightG, reps };
+  if (
+    here.weightG !== lastAbove.weightG &&
+    above.some(
+      (s, i) =>
+        s.weightG !== null &&
+        alike(s) &&
+        !isDrop(above, i) &&
+        s.weightG !== lastFor(i, lastTime, sets)?.weightG,
+    )
+  )
+    return prev;
+  // Last time's reps were for its weight, so another one typed here takes the reps from above.
+  const reps = here.reps ?? prev.reps;
+  const hint = { weightG: here.weightG, reps };
+  return reps === prev.reps ? hint : { ...hint, otherReps: prev.reps };
 }
 
 /**
@@ -145,7 +161,7 @@ export function hintOn(
   lastTime: readonly (WeightReps & Typed & Checkable)[],
   sets: readonly (WeightReps & Typed & Checkable)[],
   lighter?: Lighter,
-): WeightReps | null {
+): Hint | null {
   return hintFor(
     index,
     lastTime.map((s) => ({ ...s, ...previousLift(asSplit(s), side) })),
@@ -213,12 +229,13 @@ export function timeHint(
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */
 export function fillFromHint(
   set: WeightReps,
-  hint: WeightReps | null,
+  hint: Hint | null,
 ): Partial<WeightReps> {
   const patch: Partial<WeightReps> = {};
   if (set.weightG === null && hint?.weightG != null)
     patch.weightG = hint.weightG;
-  if (set.reps === null && hint?.reps != null) patch.reps = hint.reps;
+  const reps = hintReps(hint, set.weightG);
+  if (set.reps === null && reps !== null) patch.reps = reps;
   return patch;
 }
 

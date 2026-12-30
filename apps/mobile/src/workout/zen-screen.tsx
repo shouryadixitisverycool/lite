@@ -51,7 +51,7 @@ import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { signed, sizeAs, spokenSize } from "./help";
 import { helpWords } from "./help-pill";
-import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
+import { groupSets, type Hint, hintReps, lastLogged, progress } from "./logic";
 import { isDone, isLogged, partKey } from "./parts";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { SIDE_NAMES, shiftRest } from "./rest-bar";
@@ -90,7 +90,7 @@ export interface ZenProps {
   /** What to do next, with one side's numbers for a split set. Null once every set is logged. */
   next: { entry: EntryView; set: SetRow; side: SideName | null } | null;
   exercise: ExerciseItem | null;
-  hint: WeightReps | null;
+  hint: Hint | null;
   /** The hint for a timed set. */
   hintS: number | null;
   /** The set's time came from the stopwatch, so it's there to log. */
@@ -641,7 +641,7 @@ function planText({ next, exercise, hint, hintS, unit }: ZenProps) {
     return seconds ? timeLabel(seconds) : null;
   }
   const weightG = next.set.weightG ?? hint?.weightG ?? null;
-  const reps = next.set.reps ?? hint?.reps ?? null;
+  const reps = next.set.reps ?? hintReps(hint, next.set.weightG);
   return (
     [
       weightG !== null && formatWeight(weightG, unit),
@@ -814,7 +814,7 @@ function Lift(props: FaceProps & { set: SetRow; id: string }) {
   const u = useSize();
   const { set, hint, unit, help, exercise, filled, editing, onEdit } = props;
   const weightG = set.weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
+  const reps = set.reps ?? hintReps(hint, set.weightG);
   // Push-ups have no weight to show, so the reps are the big number.
   const repsOnly = exercise?.kind === "repsOnly" && weightG === null;
   const field = (name: "weight" | "reps") => {

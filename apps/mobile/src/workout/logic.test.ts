@@ -6,8 +6,10 @@ import {
   dropTarget,
   fillFromHint,
   groupSets,
-  hintFor,
-  hintOn,
+  type Hint,
+  hintOn as hintOnWithOther,
+  hintReps,
+  hintFor as hintWithOther,
   lastFor,
   progress,
   repStart,
@@ -21,6 +23,14 @@ const done = (weightG: number | null, reps: number | null) => ({
   weightG,
   reps,
 });
+
+/** What an empty set shows. Only `hintReps` needs the reps for another weight. */
+const numbers = (hint: Hint | null) =>
+  hint && { weightG: hint.weightG, reps: hint.reps };
+const hintFor = (...args: Parameters<typeof hintWithOther>) =>
+  numbers(hintWithOther(...args));
+const hintOn = (...args: Parameters<typeof hintOnWithOther>) =>
+  numbers(hintOnWithOther(...args));
 
 describe("hintFor", () => {
   const lastTime = [done(60_000, 8), done(62_500, 6), done(65_000, 5)];
@@ -75,8 +85,13 @@ describe("hintFor", () => {
   it("keeps last time's reps off another weight", () => {
     const top = [done(60_000, 5), done(100_000, 1)];
     const typed = (weightG: number) => [done(60_000, 5), done(weightG, null)];
-    expect(hintFor(1, top, typed(60_000))?.reps).toBe(5);
-    expect(hintFor(1, top, typed(100_000))?.reps).toBe(1);
+    const hint = hintWithOther(1, top, [done(60_000, 5), empty]);
+    expect(hintReps(hint, null)).toBe(1);
+    expect(hintReps(hint, 100_000)).toBe(1);
+    expect(hintReps(hint, 60_000)).toBe(5);
+    expect(fillFromHint(done(60_000, null), hint)).toEqual({ reps: 5 });
+    // The set after it goes by the same reps.
+    expect(hintFor(2, top, [...typed(60_000), empty])).toEqual(done(60_000, 5));
   });
 
   it("repeats the set above when last time had fewer sets", () => {

@@ -1158,6 +1158,44 @@ describe("active workout", () => {
     );
   });
 
+  it("logs the reps it shows beside a weight that's still on the pad", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(
+      0,
+      2,
+      set("0193c8a1-0000-7000-8000-0000000000b2", 0, 5, 7, 10_070),
+      set("0193c8a1-0000-7000-8000-0000000000b3", 1, 5, 10, 10_065),
+      set("0193c8a1-0000-7000-8000-0000000000b4", 2, 5, 7, 10_060),
+    );
+    const today = active();
+    today.entries[0]?.sets.splice(
+      0,
+      3,
+      set(SET_DONE, 0, 5, 10, 10),
+      set(SET_HEAVY, 1, 5, 10, 5),
+      set(SET_EMPTY, 2, null, null, null),
+    );
+    net.server.workouts = [last, today];
+    await open(/ 2 of 4 sets/);
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 5 kg" }));
+    await fireEvent.press(screen.getByRole("button", { name: "8" }));
+    // Last time's 7 reps were for 5 kg, so another weight repeats the 10 from above.
+    expect(
+      screen.getByRole("button", { name: "Set 3, 8 × 10, reps preset" }),
+    ).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g AS weightG, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_EMPTY,
+        ),
+      ).toEqual({ weightG: 8000, reps: 10, done: 1 }),
+    );
+  });
+
   it("says which number of a half-planned set is the preset", async () => {
     const last = lastWeek();
     last.entries[0]?.sets.splice(
