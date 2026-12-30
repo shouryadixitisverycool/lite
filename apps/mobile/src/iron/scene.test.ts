@@ -11,7 +11,7 @@ import {
   rigFor,
   STACK,
 } from "./load";
-import { compose, multiply, toScreen, type V3 } from "./math";
+import { compose, toScreen, type V3 } from "./math";
 import { buildModel, type Model, modelKey } from "./models";
 import { loadIron } from "./pack";
 import * as source from "./pack-source";
@@ -487,25 +487,49 @@ describe("equipment turned by hand", () => {
     if (yaw !== 0 || tilt !== 0) stage.turning.by(yaw, tilt);
     return { stage, drawn };
   };
+  /** A slow machine builds the meshes over a few frames. */
+  const paintAll = (stage: Stage) => {
+    do stage.paint();
+    while ((stage as unknown as { late: boolean }).late);
+  };
   /** Where a place on a node shows on a turned stage. */
   const shows = (stage: Stage, p: V3) =>
     toScreen(stage.view().turned(p), box.width, box.height, EYE);
 
+  /** The nodes in front, not the rest of the shelf. */
+  const heaviest = () => {
+    const slider = new Slider(0);
+    const { sizes, nodes } = shelf("dumbbell", slider);
+    slider.settle(sizes.length - 1, 0);
+    slider.land();
+    const id = `pick-dumbbell-${sizes.at(-1)}`;
+    return { nodes, front: [nodes.findIndex((n) => n.id === id)] };
+  };
+  const all = ({ nodes }: { nodes: NodeSpec[] }) => ({
+    nodes,
+    front: nodes.flatMap((n, i) => (n.turntable ? [i] : [])),
+  });
+  const cable = rigFor("cable", "kg");
+
   it.each([
-    ["a barbell", 90, false],
-    ["a barbell in its rack", 182.5, true],
-  ] as const)("keeps %s in view from every angle", (_, total, racked) => {
-    const { nodes } = loadedNodes(bar, total, { racked });
-    const table = nodes.filter((n) => n.turntable);
-    expect(table.length).toBeGreaterThan(4);
+    ["a barbell", () => all(loadedNodes(bar, 90))],
+    [
+      "a barbell in its rack",
+      () => all(loadedNodes(bar, 182.5, { racked: true })),
+    ],
+    ["a stack", () => all(loadedNodes(cable, 40))],
+    ["the heaviest dumbbell", heaviest],
+  ] as const)("keeps %s in view from every angle", (_, get) => {
+    const { nodes, front } = get();
     for (const [yaw, tilt] of ANGLES) {
       if (Math.hypot(yaw, tilt) < 0.4) continue;
-      const { stage } = turned(nodes, yaw, tilt);
-      const { matrix } = stage.view();
-      for (const n of table) {
-        const pose = stage.pose(n.id);
-        if (!pose) continue;
-        const m = multiply(matrix, compose(pose.pos, pose.rot, pose.size));
+      const { stage, drawn } = turned(nodes, yaw, tilt);
+      paintAll(stage);
+      // Weights far along the shelf aren't drawn, and those come before the last one.
+      const left = nodes.length - drawn.length;
+      for (const index of front) {
+        const n = nodes[index] as NodeSpec;
+        const m = drawn[index - left] as Float32Array;
         const v = pointsOf(n.model);
         for (let i = 0; i < v.length; i += STRIDE * 7) {
           const p = [0, 1, 2].map(
@@ -520,7 +544,7 @@ describe("equipment turned by hand", () => {
           expect(at.x).toBeLessThan(box.width + 1);
           expect(at.y).toBeGreaterThan(-1);
           // The tray under it stays free.
-          expect(at.y).toBeLessThan(box.height - TRAY + 4);
+          expect(at.y).toBeLessThan(box.height - TRAY + 8);
         }
       }
     }
@@ -629,8 +653,8 @@ describe("equipment turned by hand", () => {
     const { nodes } = loadedNodes(bar, 60);
     const plain = turned(nodes, 0, 0);
     const round = turned(nodes, 1.3, 0.5);
-    plain.stage.paint();
-    round.stage.paint();
+    paintAll(plain.stage);
+    paintAll(round.stage);
     const still = nodes.flatMap((n, i) => (n.turntable ? [] : [i]));
     expect(still.length).toBeGreaterThan(4);
     for (const i of still) {

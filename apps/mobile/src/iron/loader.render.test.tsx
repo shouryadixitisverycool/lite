@@ -159,6 +159,78 @@ describe("loading a weight", () => {
     stage.turn.forget();
   });
 
+  /** Taps the 3D here, the way a finger does. */
+  const tap = async (x: number, y: number) => {
+    const on = screen.getByLabelText("Weight").props;
+    const at = {
+      nativeEvent: { pageX: x, pageY: y, touches: [{}] },
+      touchHistory: {
+        touchBank: [
+          {
+            touchActive: true,
+            startPageX: x,
+            startPageY: y,
+            startTimeStamp: 0,
+            previousPageX: x,
+            previousPageY: y,
+            previousTimeStamp: 0,
+            currentPageX: x,
+            currentPageY: y,
+            currentTimeStamp: 16,
+          },
+        ],
+        numberActiveTouches: 1,
+        indexOfSingleActiveTouch: 0,
+        mostRecentTimeStamp: 16,
+      },
+    };
+    await act(async () => {
+      on.onTouchStart(at);
+      on.onStartShouldSetResponder(at);
+      on.onResponderGrant(at);
+      on.onResponderRelease(at);
+    });
+  };
+
+  it("takes a turned stack back with a double tap on it, at the weight it had", async () => {
+    const onLive = jest.fn();
+    const set = jest.spyOn(stage, "set");
+    await render(<Bar equipment="cable" grams={40_000} onLive={onLive} />);
+    await act(async () => stage.turn.forget());
+    const text = () =>
+      screen.getByLabelText("Weight").props.accessibilityValue.text;
+    expect(text()).toBe("40 kg");
+    await act(async () => stage.turning.by(Math.PI / 4, 0));
+    expect(text()).toBe("40 kg, turned 45° right");
+    const slab = set.mock.lastCall?.[0].find((n) => n.model.kind === "slab");
+    if (!slab) throw new Error("no slab");
+    const { x, y } = toScreen(
+      stage.view().turned(slab.pos),
+      BOX.width,
+      BOX.height,
+      EYE,
+    );
+    await tap(x, y);
+    expect(onLive).toHaveBeenCalledTimes(1);
+    expect(text()).not.toMatch(/^40 kg/);
+    await tap(x, y);
+    expect(text()).toBe("40 kg");
+    expect(stage.turn.touched).toBe(false);
+  });
+
+  it("stops a glide as soon as a finger lands", async () => {
+    await render(<Bar grams={60_000} />);
+    await act(async () => {
+      stage.turning.by(0.5, 0);
+      stage.turning.let(5, 0);
+      screen.getByLabelText("Weight").props.onTouchStart();
+    });
+    const { yaw } = stage.turn;
+    stage.turn.step(0.1, false);
+    expect(stage.turn.yaw).toBe(yaw);
+    stage.turn.forget();
+  });
+
   it("gives a weight a place on the shelf while you type it, and keeps only the last one", async () => {
     const set = jest.spyOn(stage, "set");
     const has = (kg: number) =>

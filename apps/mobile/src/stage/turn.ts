@@ -53,9 +53,12 @@ export class Turn {
   private lowest = -Math.PI / 2;
   private highest = Math.PI / 2;
   private readonly onChange: () => void;
+  private readonly onMove: () => void;
 
-  constructor(onChange: () => void = () => {}) {
+  /** `onChange` hears what a finger does, and `onMove` what it does by itself after that. */
+  constructor(onChange: () => void = () => {}, onMove: () => void = () => {}) {
     this.onChange = onChange;
+    this.onMove = onMove;
   }
 
   /** How far it tilts either way from the start. */
@@ -123,9 +126,10 @@ export class Turn {
       const k = jump ? 0 : Math.exp(-dt * HOMING);
       this.yaw *= k;
       this.tilt *= k;
-      if (Math.abs(this.yaw) + Math.abs(this.tilt) > 0.002) return true;
-      this.forget();
-      return !jump;
+      const left = Math.abs(this.yaw) + Math.abs(this.tilt) > 0.002;
+      if (!left) this.forget();
+      this.onMove();
+      return left || !jump;
     }
     if (this.vYaw === 0 && this.vTilt === 0) return false;
     if (jump) {
@@ -139,6 +143,7 @@ export class Turn {
     this.vYaw *= k;
     this.vTilt *= k;
     if (Math.hypot(this.vYaw, this.vTilt) < 0.03) this.stop();
+    this.onMove();
     return true;
   }
 
@@ -169,6 +174,8 @@ export function sideSeen(yaw: number, pitch: number): string {
   return `${SIDES[eighth]}${height(pitch, 0.1)}`;
 }
 
+export const AT_START = "start angle";
+
 /** How far the equipment is from where it started, to the nearest 15 degrees. */
 export function turnSeen(yaw: number, tilt: number): string {
   const degrees = Math.round((short(yaw) * 180) / Math.PI / 15) * 15;
@@ -176,7 +183,7 @@ export function turnSeen(yaw: number, tilt: number): string {
     degrees === 0
       ? ""
       : `turned ${Math.abs(degrees)}° ${degrees > 0 ? "right" : "left"}`;
-  return `${round}${height(tilt, 0)}`.replace(/^, /, "") || "start angle";
+  return `${round}${height(tilt, 0)}`.replace(/^, /, "") || AT_START;
 }
 
 const height = (pitch: number, level: number) =>

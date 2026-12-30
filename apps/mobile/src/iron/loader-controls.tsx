@@ -9,6 +9,7 @@ import {
   useRef,
 } from "react";
 import { ScrollView, View } from "react-native";
+import { AT_START } from "@/stage/turn";
 import {
   RESTED_MS,
   useDoubleTap,
@@ -154,6 +155,8 @@ export function Controls({
   const turn = useTurnDrag(stage.turning);
   const { actions, seen, act } = useTurnActions(stage.turning);
   const tapped = useDoubleTap(() => stage.turning.home());
+  /** The weight before the last tap on the stack. */
+  const before = useRef(total);
 
   // The big area: pull a plate off, slide the shelf, move the pin. A drag that
   // starts beside those turns the equipment.
@@ -177,7 +180,6 @@ export function Controls({
     origin,
     axis: "any",
     onTap: (x, y) => {
-      stage.turning.stop();
       if (rig.kind === "bar") {
         const plate = under(x, y);
         return plate ? take(plate.index) : tapped(x, y);
@@ -194,7 +196,11 @@ export function Controls({
       }
       const v = stackView(l, unit, total);
       const best = slabUnder(l, unit, total, box, x, y, stage.view());
-      if (best === null) return tapped(x, y);
+      // The stack fills most of the view, so a double tap on it counts too. Its first tap picked a weight.
+      const { touched } = stage.turn;
+      if (tapped(x, y) && touched) return go(before.current);
+      before.current = live.current;
+      if (best === null) return;
       const by = best - v.count;
       // Down counts the add-on as a step.
       if (by !== 0) latest.current.nudge(by < 0 && v.extra > 0 ? by - 1 : by);
@@ -221,8 +227,7 @@ export function Controls({
         movedMs: Date.now(),
         past: false,
       };
-      if (works) stage.turning.stop();
-      else turn.onStart(m);
+      if (!works) turn.onStart(m);
     },
     onMove: (m) => {
       const { dx, dy } = m;
@@ -281,6 +286,9 @@ export function Controls({
       settle(to, v);
     },
   });
+
+  // A finger on it stops a glide, so it gets the plate it lands on.
+  const catches = () => stage.turning.stop();
 
   // The tray: pick a plate up and carry it to the bar.
   const carried = useRef<{ key: string; value: number } | null>(null);
@@ -341,22 +349,24 @@ export function Controls({
     <>
       <View
         {...area}
+        onTouchStart={catches}
         style={[styles.area, { height: box.height - TRAY }]}
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel="Weight"
         accessibilityValue={{
-          text:
+          text: [
             help && Number(exact) !== 0
               ? spokenSize(exact, unit, true)
               : `${exact} ${unit}`,
+            ...(seen === AT_START ? [] : [seen]),
+          ].join(", "),
         }}
         accessibilityActions={[
           { name: "increment" },
           { name: "decrement" },
           ...actions,
         ]}
-        accessibilityHint={`Seen at: ${seen}`}
         onAccessibilityAction={(e) => {
           const a = e.nativeEvent.actionName;
           if (a === "increment") nudge(1);
@@ -366,7 +376,11 @@ export function Controls({
       />
       {rig.kind === "bar" && (
         // On a turned bar a plate can be here. A drag that starts on the name is for what's under it.
-        <View {...area} style={[styles.barTag, barNameSpan(rig, l, box)]}>
+        <View
+          {...area}
+          onTouchStart={catches}
+          style={[styles.barTag, barNameSpan(rig, l, box)]}
+        >
           <Pressable
             onPress={(e) => {
               const { pageX = 0, pageY = 0 } = e?.nativeEvent ?? {};

@@ -904,7 +904,7 @@ function meetsBox(
   return near <= far ? near : null;
 }
 
-/** The slab under a finger: the one you see there, or else the nearest. Null beside the stack. */
+/** The slab under a finger: the one you see there, or else one right beside it. Null away from the stack. */
 export function slabUnder(
   l: Layout,
   unit: WeightUnit,
@@ -932,7 +932,7 @@ export function slabUnder(
   if (best !== null) return best;
   let gap = Number.POSITIVE_INFINITY;
   for (let n = v.first; n < v.first + v.rows; n++) {
-    const outline = corners(SLAB_ROT, 1.31 * v.s, 0, 0.41 * v.s).map((p) => {
+    const outline = corners(SLAB_ROT, ...half).map((p) => {
       const c = v.at(n);
       return toScreen(
         view.turned([c[0] + p[0], c[1] + p[1], c[2] + p[2]]),
@@ -942,7 +942,9 @@ export function slabUnder(
       );
     });
     const xs = outline.map((p) => p.x);
+    const ys = outline.map((p) => p.y);
     if (x < Math.min(...xs) - 10 || x > Math.max(...xs) + 10) continue;
+    if (y < Math.min(...ys) - 10 || y > Math.max(...ys) + 10) continue;
     const c = toScreen(view.turned(v.at(n)), box.width, box.height, EYE);
     const off = Math.abs(c.y - y);
     if (off < gap) {

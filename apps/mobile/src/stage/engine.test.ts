@@ -584,6 +584,27 @@ describe("turning the people by hand", () => {
     expect(angle(stage, "b")).toBeCloseTo(1.2);
   });
 
+  it("keeps one person's angle for another weight, and drops it for another exercise", () => {
+    const stage = ready({});
+    const one = scene({});
+    const say = (over: object) =>
+      stage.setScene({
+        ...one,
+        figures: [
+          ...one.figures,
+          { id: "b", person, at: [1, 0] as const, yaw: 0, ...over },
+        ],
+      });
+    say({ about: "Pull-up", move: "bandpullup" });
+    stage.hold("b").by(1, 0);
+    say({ about: "Pull-up", move: "pullup" });
+    settle(stage);
+    expect(angle(stage, "b")).toBeCloseTo(1);
+    say({ about: "Chin-up", move: "pullup" });
+    settle(stage);
+    expect(angle(stage, "b")).toBeCloseTo(0);
+  });
+
   it("has someone who comes in on a turned stage face the right way", () => {
     const stage = ready({});
     const one = scene({});

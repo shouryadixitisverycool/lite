@@ -110,8 +110,9 @@ export const figureSpec = (
   training: boolean,
 ): Pick<
   FigureSpec,
-  "move" | "motion" | "yaw" | "heat" | "tool" | "load" | "ring"
+  "about" | "move" | "motion" | "yaw" | "heat" | "tool" | "load" | "ring"
 > => ({
+  about: f.about,
   move: f.move,
   motion: f.lifting ? "reps" : "still",
   yaw: f.lifting

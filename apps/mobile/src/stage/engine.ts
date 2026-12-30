@@ -54,6 +54,8 @@ export type { FigureLoad } from "./figure-load";
 export interface FigureSpec {
   id: string;
   person: Person;
+  /** The exercise. Another one takes back how a finger turned them. */
+  about?: string | undefined;
   /** Metres on the floor: x to the right, z toward the viewer. */
   at: readonly [number, number];
   /** Left out, one figure alone turns the way that suits its move, and more of them face front. */
@@ -263,8 +265,8 @@ export class StageEngine implements Layer {
   };
   private floor = { r: spring(1.2), x: spring(0), z: spring(0) };
   /** Everyone turned by hand together, around the middle of the view. */
-  readonly turn = new Turn(() => this.turned());
   private readonly watchers = new Watchers();
+  readonly turn = this.newTurn();
   /** What the figures reach, for the scene it was worked out for. */
   private reach: {
     scene: Scene;
@@ -431,10 +433,8 @@ export class StageEngine implements Layer {
         this.actors.set(spec.id, a);
       }
       a.leaving = false;
-      if (a.spec.move !== spec.move) {
-        a.since = a.clock;
-        a.turn.home();
-      }
+      if (a.spec.move !== spec.move) a.since = a.clock;
+      if (a.spec.about !== spec.about) a.turn.home();
       if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
         a.settle = 0;
       a.spec = spec;
@@ -472,6 +472,13 @@ export class StageEngine implements Layer {
     a.yaw.to = yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
   }
 
+  private newTurn() {
+    return new Turn(
+      () => this.turned(),
+      () => this.watchers.tell(),
+    );
+  }
+
   private turned() {
     this.wake();
     this.watchers.tell();
@@ -493,7 +500,7 @@ export class StageEngine implements Layer {
       yaw: { ...spring(yaw), v: yaw - (instantly ? 0 : 1.4) },
       scale: spring(instantly ? (spec.scale ?? 1) : 0.02),
       lift: spring(instantly ? (spec.lift ?? 0) : 0),
-      turn: new Turn(() => this.turned()),
+      turn: this.newTurn(),
       heat: Float32Array.from({ length: HEAT_SLOTS * 2 }, (_, i) =>
         heatAt(spec.heat, i),
       ),
@@ -681,7 +688,7 @@ export class StageEngine implements Layer {
     };
     for (const s of Object.values(this.cam)) go(s, 7.5, 0.95);
     go(this.slack, 7.5, 1);
-    let turning = this.turn.step(dt, jump);
+    if (this.turn.step(dt, jump)) busy = true;
     for (const s of Object.values(this.floor)) go(s, 7, 0.85);
     const room = this.scene?.room;
     if (room) {
@@ -709,7 +716,7 @@ export class StageEngine implements Layer {
       go(a.x, 6.5, 0.9);
       go(a.z, 6.5, 0.9);
       go(a.yaw, 6, 0.85);
-      if (a.turn.step(dt, jump)) turning = true;
+      if (a.turn.step(dt, jump)) busy = true;
       go(a.scale, a.leaving ? 11 : 9, a.leaving ? 1 : 0.62);
       go(a.lift, 6, 0.7);
       if (a.leaving && a.scale.v < 0.03) {
@@ -744,8 +751,7 @@ export class StageEngine implements Layer {
         }
       }
     }
-    if (turning) this.watchers.tell();
-    return busy || turning;
+    return busy;
   }
 
   private camera() {

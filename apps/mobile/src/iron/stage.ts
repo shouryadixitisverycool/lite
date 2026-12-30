@@ -123,10 +123,13 @@ export class Stage implements Layer {
   height = 844;
   private still = false;
   /** How far a finger has turned the equipment. */
-  readonly turn = new Turn(() => {
-    this.wake();
-    this.watchers.tell();
-  });
+  readonly turn = new Turn(
+    () => {
+      this.wake();
+      this.watchers.tell();
+    },
+    () => this.watchers.tell(),
+  );
   private readonly watchers = new Watchers();
   private table: Turntable | null = null;
   /** What's left of the last table's place, so a load that needs another size doesn't jump on a turned stage. */
@@ -382,6 +385,7 @@ export class Stage implements Layer {
     this.turn.forget();
     this.table = null;
     this.slack = [];
+    this.watchers.tell();
   }
 
   private aim(node: Node): void {

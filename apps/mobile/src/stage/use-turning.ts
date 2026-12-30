@@ -39,7 +39,7 @@ export function useTurnDrag(hold: Hold) {
   }).current;
 }
 
-/** Calls `then` on the second of two taps in one place. */
+/** Calls `then` on the second of two taps in one place, and says whether it was. */
 export function useDoubleTap(then: () => void) {
   const last = useRef({ x: 0, y: 0, ms: 0 });
   return (x: number, y: number) => {
@@ -49,6 +49,7 @@ export function useDoubleTap(then: () => void) {
       now - l.ms < DOUBLE_MS && Math.hypot(x - l.x, y - l.y) < DOUBLE_PX;
     last.current = { x, y, ms: twice ? 0 : now };
     if (twice) then();
+    return twice;
   };
 }
 
