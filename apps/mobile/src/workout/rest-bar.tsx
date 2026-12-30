@@ -378,7 +378,13 @@ const useStyles = themedStyles((c) => ({
   },
   // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
-  times: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  times: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   buttons: { marginLeft: "auto", flexDirection: "row" },
   // Large text puts the words under the time when both don't fit beside the button.
   over: {
