@@ -65,6 +65,7 @@ import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
@@ -104,6 +105,7 @@ const noMenu = () => null;
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
+  const large = useLargeText();
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
@@ -391,7 +393,7 @@ export default function SelfWorkoutScreen() {
             {afterFinish && menuButton()}
           </View>
 
-          <View style={styles.hero}>
+          <View style={[styles.hero, large && styles.heroLarge]}>
             <View
               style={styles.dialColumn}
               accessible
@@ -650,10 +652,13 @@ export default function SelfWorkoutScreen() {
 /** The hour dial: one tick per minute, lit clockwise from the start minute; a second lap lights the inner ring (spec call 17). */
 function Dial(props: { startMinute: number; minutes: number }) {
   const styles = useStyles();
+  // The words inside grow with the text, and the ring with them.
+  const size = DIAL * Math.min(useTextScale(), BIGGEST);
+  const box = { width: size, height: size };
   const laps = dialLaps(props.minutes);
   const centre = dialCentre(props.minutes);
   return (
-    <View style={styles.dial}>
+    <View style={[styles.dial, box]}>
       {[0, 1].flatMap((ring) =>
         ring === 1 && props.minutes <= 60
           ? []
@@ -664,6 +669,7 @@ function Dial(props: { startMinute: number; minutes: number }) {
                 key={`${ring}-${i}`}
                 style={[
                   styles.tickLayer,
+                  box,
                   {
                     transform: [
                       { rotate: `${(props.startMinute + i) * 6}deg` },
@@ -681,7 +687,11 @@ function Dial(props: { startMinute: number; minutes: number }) {
               </View>
             )),
       )}
-      <Text role="date" style={styles.dialValue}>
+      <Text
+        role="date"
+        style={styles.dialValue}
+        maxFontSizeMultiplier={BIGGEST}
+      >
         {centre.value}
       </Text>
       <Text role="minimum">{centre.unit}</Text>
@@ -722,7 +732,7 @@ function Stat(props: { value: string; label: string }) {
   const styles = useStyles();
   return (
     <View>
-      <Text role="date" style={styles.stat}>
+      <Text role="date" style={styles.stat} maxFontSizeMultiplier={BIGGEST}>
         {props.value}
       </Text>
       <Text role="small">{props.label}</Text>
@@ -753,6 +763,9 @@ function ExerciseBlock({
   onOpen: () => void;
 }) {
   const styles = useStyles();
+  // As wide as two digits need, which grow with the text.
+  const size = CELL - CELL_TEXT + CELL_TEXT * useTextScale();
+  const box = { width: size, height: size };
   const labels = setLabels(entry.sets.map((s) => s.type));
   const notes = noteText(entry.notes);
   return (
@@ -787,7 +800,7 @@ function ExerciseBlock({
           <View key={set.id} style={styles.setBlock}>
             <View style={styles.setRow}>
               <View
-                style={styles.cell}
+                style={[styles.cell, box]}
                 accessible
                 accessibilityLabel={`Set ${label}${pr ? ", new best" : ""}`}
               >
@@ -822,6 +835,12 @@ function ExerciseBlock({
 }
 
 const DIAL = 120;
+/** The numbers here are already very large, so they stop growing at this. */
+const BIGGEST = 1.5;
+
+const CELL = 36;
+/** How much of that is the number. */
+const CELL_TEXT = 24;
 
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
@@ -841,11 +860,10 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingBottom: 12,
   },
+  heroLarge: { flexWrap: "wrap", rowGap: 12 },
   dialColumn: { alignItems: "center" },
   range: { marginTop: 4 },
   dial: {
-    width: DIAL,
-    height: DIAL,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -853,8 +871,6 @@ const useStyles = themedStyles((c) => ({
     position: "absolute",
     top: 0,
     left: 0,
-    width: DIAL,
-    height: DIAL,
     alignItems: "center",
   },
   tick: {
@@ -907,8 +923,6 @@ const useStyles = themedStyles((c) => ({
   setBlock: { gap: 2 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   cell: {
-    width: 36,
-    height: 36,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",

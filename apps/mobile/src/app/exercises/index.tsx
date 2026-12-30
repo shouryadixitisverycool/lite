@@ -7,7 +7,7 @@ import {
   type Muscle,
   muscleLabel,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   useCallback,
   useDeferredValue,
@@ -40,6 +40,8 @@ import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { headerHasGutter } from "@/ui/header-title";
+import { useTextScale } from "@/ui/large-text";
+import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { revealSet } from "@/workout/use-reveal-added";
@@ -126,6 +128,7 @@ export default function ExercisePickerScreen() {
     router.push({ pathname: "/exercises/edit", params });
   }, [filter.query, router, workoutId]);
 
+  const scale = useTextScale();
   const typed = filter.query.trim();
   const empty = sections.every((s) => s.data.length === 0);
   const filtering = isFiltering(filter) || filter.mine;
@@ -133,20 +136,19 @@ export default function ExercisePickerScreen() {
 
   return (
     <View style={styles.screen}>
-      <Stack.Screen
-        options={{
-          title: workoutId ? "Add exercise" : "Exercises",
-          headerRight: () => (
-            <Button
-              haptic="none"
-              label="New"
-              kind="plain"
-              flush={headerHasGutter}
-              accessibilityLabel="New exercise"
-              onPress={createNew}
-            />
-          ),
-        }}
+      <ScreenTitle
+        title={workoutId ? "Add exercise" : "Exercises"}
+        beside={48 * scale}
+        headerRight={() => (
+          <Button
+            haptic="none"
+            label="New"
+            kind="plain"
+            flush={headerHasGutter}
+            accessibilityLabel="New exercise"
+            onPress={createNew}
+          />
+        )}
       />
       <View style={styles.top}>
         <TextField

@@ -19,6 +19,7 @@ import {
 } from "@/recap/logic";
 import { Button } from "@/ui/button";
 import { FailedRead } from "@/ui/message-page";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** What you and your friends did in one month, with names (docs/UI.md, "Recaps"). In the friends' order, not ranked. */
@@ -59,20 +60,20 @@ export default function GroupRecapScreen() {
   const synced =
     members.length > 0 && members.every((m) => m.recap.historyComplete);
   const header = (
-    <Stack.Screen
-      options={{
-        title: groupTitle(recap.period, nowMs),
-        // Which months there are isn't known before the first sync.
-        headerRight: () =>
-          synced && (
-            <PeriodArrows
-              period={recap.period}
-              canGoBack={members.some((m) => hasEarlier(m.recap))}
-              canGoForward={recap.status === "complete"}
-              onChange={setPeriod}
-            />
-          ),
-      }}
+    <ScreenTitle
+      title={groupTitle(recap.period, nowMs)}
+      beside={84}
+      // Which months there are isn't known before the first sync.
+      headerRight={() =>
+        synced && (
+          <PeriodArrows
+            period={recap.period}
+            canGoBack={members.some((m) => hasEarlier(m.recap))}
+            canGoForward={recap.status === "complete"}
+            onChange={setPeriod}
+          />
+        )
+      }
     />
   );
   const message = (title: string, text: string, addFriend = false) => (

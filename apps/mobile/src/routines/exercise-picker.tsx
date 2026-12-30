@@ -34,6 +34,7 @@ import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { useTextScale } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
@@ -60,6 +61,9 @@ export function RoutineExercisePicker({
   onCancel: () => void;
 }) {
   const styles = useStyles();
+  // The number in it grows with the text.
+  const size = CHECK * useTextScale();
+  const box = { width: size, height: size };
   const router = useRouter();
   const { bottom } = useSafeAreaInsets();
   const [filter, setFilter] = useState<PickerFilter>(NO_FILTER);
@@ -200,7 +204,7 @@ export function RoutineExercisePicker({
                   accessible={false}
                   importantForAccessibility="no-hide-descendants"
                   accessibilityElementsHidden
-                  style={[styles.check, order >= 0 && styles.checkOn]}
+                  style={[styles.check, box, order >= 0 && styles.checkOn]}
                 >
                   {order >= 0 && (
                     <Text style={styles.checkText}>{order + 1}</Text>
@@ -270,6 +274,8 @@ export function RoutineExercisePicker({
   );
 }
 
+const CHECK = 26;
+
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   top: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4, gap: 12 },
@@ -283,8 +289,6 @@ const useStyles = themedStyles((c) => ({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   rowMain: { flex: 1 },
   check: {
-    width: 26,
-    height: 26,
     borderRadius: 8,
     borderWidth: 2,
     borderColor: c.secondary,

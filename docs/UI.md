@@ -67,6 +67,13 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 
 Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers and headings, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
 
+Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
+
+- Let content wrap, stack or scroll. `useLargeText()` in `apps/mobile/src/ui/large-text.ts` says when to change a layout. Don't compare with 1.3 yourself, because Android reports slightly less than that for its 1.3x setting.
+- A box with text in it gets a `minHeight`, not a `height`. When a size has to follow the text, multiply it by `useTextScale()`.
+- Drop `flex: 1` in the large style and use `flexGrow` and `flexShrink`. Adding `flexBasis: "auto"` after `flex: 1` doesn't undo its equal widths.
+- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The time and the two totals on a finished workout stop at 1.5x, and the tab bar's labels at what fits a quarter of the width.
+
 ## Navigation bar
 
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
@@ -76,7 +83,7 @@ Workout, Routines, Friends and Settings have a bar at the bottom. Every other sc
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
 
-The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`).
+The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`). It has one line, so on Android it stops growing where it would be cut off. Give a screen its title with `ScreenTitle` in `apps/mobile/src/ui/screen-title.tsx`.
 
 Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's deck and the accent in Zen. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
@@ -156,6 +163,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
   - Tapping a number in the row opens the pad under it. The row stays until the pad closes.
   - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the rep counts or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
   - With a screen reader on, only your tap closes it. You still make way for the weight when a rest starts.
+  - With large text on a phone too short for the sets and the open deck, it's closed outside a rest too. The arrow opens it, until you close it or go to another exercise. With a screen reader on, it starts closed as well, and only your tap opens or closes it. There is no button for the muscles then. Where the rest strip doesn't fit under the open deck, such as at 2x on a phone 320 wide, it's hidden until the deck closes.
   - After one side of a split set, it closes only if the side you do next is resting too. The row then has one letter, the side in the deck, and a tap on it switches sides. On a phone narrower than 350 the letter, the arrow and the check go under the numbers.
   - Timed sets have no 3D, so their deck stays as it is. After the workout's last set there's no next set, so the weight stays too.
   - The labels beside the rest time don't grow with the system font, or they'd cut the time off.

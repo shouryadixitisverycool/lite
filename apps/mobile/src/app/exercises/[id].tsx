@@ -10,7 +10,7 @@ import {
   resolveExercise,
   type SqlDatabase,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,6 +30,8 @@ import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
+import { useLargeText } from "@/ui/large-text";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
@@ -111,11 +113,11 @@ export default function ExerciseDetailsScreen() {
     [exercise, app.weightUnit],
   );
 
-  if (!catalog.ready) return <Stack.Screen options={{ title: "Exercise" }} />;
+  if (!catalog.ready) return <ScreenTitle title="Exercise" />;
   if (!exercise)
     return (
       <View style={styles.screen}>
-        <Stack.Screen options={{ title: "Exercise" }} />
+        <ScreenTitle title="Exercise" />
         <Text role="small">
           This exercise isn't in your library. A friend may have logged it on a
           newer version of lite.
@@ -188,9 +190,7 @@ export default function ExerciseDetailsScreen() {
   return (
     <View style={styles.flex}>
       <ScrollView contentContainerStyle={styles.screen}>
-        <Stack.Screen
-          options={{ title: custom ? "Your exercise" : "Exercise" }}
-        />
+        <ScreenTitle title={custom ? "Your exercise" : "Exercise"} />
         <View style={styles.head}>
           <Text role="title" accessibilityRole="header">
             {exercise.name}
@@ -371,7 +371,7 @@ export default function ExerciseDetailsScreen() {
 function Muscles({
   label,
   muscles,
-  stacked,
+  stacked: above = false,
 }: {
   label: string;
   muscles: readonly string[];
@@ -379,6 +379,7 @@ function Muscles({
   stacked?: boolean;
 }) {
   const styles = useStyles();
+  const stacked = useLargeText() || above;
   return (
     <View style={stacked ? styles.muscleStack : styles.muscleLine}>
       <Text role="small" style={!stacked && styles.muscleLabel}>
@@ -417,7 +418,7 @@ const useStyles = themedStyles((c, dark) => ({
   muscleValue: { flex: 1, lineHeight: 24 },
   step: { flexDirection: "row", gap: 12, paddingVertical: 12 },
   divided: { borderTopWidth: 1, borderTopColor: c.line },
-  stepNumber: { width: 28, lineHeight: 30 },
+  stepNumber: { minWidth: 28, lineHeight: 30 },
   stepText: { flex: 1, lineHeight: 24, paddingTop: 3 },
   actions: { gap: 8, alignItems: "flex-start" },
 }));

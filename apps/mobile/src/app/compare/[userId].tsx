@@ -5,7 +5,7 @@ import {
   type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -32,7 +32,9 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // Shared exercises past this many sit behind "Show all".
@@ -41,6 +43,7 @@ const SHARED_SHOWN = 6;
 /** Head to head with one friend over a time range (readFriendCompare). */
 export default function CompareScreen() {
   const styles = useStyles();
+  const large = useLargeText();
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
@@ -65,7 +68,7 @@ export default function CompareScreen() {
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 
-  const header = <Stack.Screen options={{ title: "Compare" }} />;
+  const header = <ScreenTitle title="Compare" />;
   if (!hidden && data === undefined)
     return failure ? (
       <>
@@ -124,15 +127,20 @@ export default function CompareScreen() {
       }
     >
       {header}
-      <View style={styles.faceoff}>
-        <View style={styles.side}>
+      <View style={[styles.faceoff, large && styles.faceoffLarge]}>
+        <View style={large ? styles.sideLarge : styles.side}>
           <Avatar name="You" size={52} highlight />
-          <Text style={styles.sideName}>You</Text>
+          <Text style={[styles.sideName, large && styles.sideNameLarge]}>
+            You
+          </Text>
         </View>
         <Text style={styles.vs}>vs</Text>
-        <View style={styles.side}>
+        <View style={large ? styles.sideLarge : styles.side}>
           <Avatar name={friendName} size={52} />
-          <Text style={styles.sideName} numberOfLines={1}>
+          <Text
+            style={[styles.sideName, large && styles.sideNameLarge]}
+            numberOfLines={large ? undefined : 1}
+          >
             {friendName}
           </Text>
         </View>
@@ -189,14 +197,22 @@ export default function CompareScreen() {
                 {muscles.map((m) => (
                   <View
                     key={m.muscle}
-                    style={styles.muscleRow}
+                    style={[styles.muscleRow, large && styles.muscleRowLarge]}
                     accessible
                     accessibilityLabel={`${m.label}: you ${percentLabel(m.self)}, ${friendName} ${percentLabel(m.friend)} of sets`}
                   >
-                    <Text style={styles.muscleName} numberOfLines={1}>
+                    <Text
+                      style={[
+                        styles.muscleName,
+                        large && styles.muscleNameLarge,
+                      ]}
+                      numberOfLines={large ? undefined : 1}
+                    >
                       {m.label}
                     </Text>
-                    <View style={styles.muscleBars}>
+                    <View
+                      style={large ? styles.muscleBarsLarge : styles.muscleBars}
+                    >
                       <ShareBar share={m.self} who="self" />
                       <ShareBar share={m.friend} who="friend" />
                     </View>
@@ -219,10 +235,15 @@ export default function CompareScreen() {
                 const lead = sharedExerciseLeader(ex.self, ex.friend);
                 return (
                   <Card key={ex.exerciseId}>
-                    <Text style={styles.exercise} numberOfLines={2}>
+                    <Text
+                      style={styles.exercise}
+                      numberOfLines={large ? undefined : 2}
+                    >
                       {ex.exerciseName ?? "Unknown exercise"}
                     </Text>
-                    <View style={styles.sharedRow}>
+                    <View
+                      style={[styles.sharedRow, large && styles.sharedRowLarge]}
+                    >
                       <LifterBest
                         who="You"
                         stats={ex.self}
@@ -260,20 +281,27 @@ export default function CompareScreen() {
 
 function Legend({ friendName }: { friendName: string }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <View
-      style={styles.legend}
+      style={[styles.legend, large && styles.legendLarge]}
       importantForAccessibility="no-hide-descendants"
       accessibilityElementsHidden
     >
-      <View style={[styles.swatch, styles.selfFill]} />
-      <Text role="minimum" style={styles.legendText}>
-        You
-      </Text>
-      <View style={[styles.swatch, styles.friendFill]} />
-      <Text role="minimum" style={styles.legendText} numberOfLines={1}>
-        {friendName}
-      </Text>
+      <View style={styles.legendItem}>
+        <View style={[styles.swatch, styles.selfFill]} />
+        <Text role="minimum">You</Text>
+      </View>
+      <View style={[styles.legendItem, styles.legendFriend]}>
+        <View style={[styles.swatch, styles.friendFill]} />
+        <Text
+          role="minimum"
+          style={styles.legendText}
+          numberOfLines={large ? undefined : 1}
+        >
+          {friendName}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -293,6 +321,7 @@ function TotalRow({
   format: (n: number) => string;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const [a, b] = shares(self, friend);
   const lead = leader(self, friend);
   return (
@@ -301,21 +330,27 @@ function TotalRow({
       accessible
       accessibilityLabel={`${label}: you ${format(self)}, ${friendName} ${format(friend)}`}
     >
-      <View style={styles.totalHead}>
-        <Text
-          style={[styles.totalValue, lead === -1 && styles.leadSelf]}
-          numberOfLines={1}
-        >
-          {format(self)}
-        </Text>
-        <Text role="small">{label}</Text>
+      {large && <Text role="small">{label}</Text>}
+      <View style={[styles.totalHead, large && styles.totalHeadLarge]}>
         <Text
           style={[
             styles.totalValue,
+            large ? styles.totalValueLarge : styles.totalValueEven,
+            lead === -1 && styles.leadSelf,
+          ]}
+          numberOfLines={large ? undefined : 1}
+        >
+          {format(self)}
+        </Text>
+        {!large && <Text role="small">{label}</Text>}
+        <Text
+          style={[
+            styles.totalValue,
+            large ? styles.totalValueLarge : styles.totalValueEven,
             styles.right,
             lead === 1 && styles.leadFriend,
           ]}
-          numberOfLines={1}
+          numberOfLines={large ? undefined : 1}
         >
           {format(friend)}
         </Text>
@@ -342,6 +377,7 @@ function TotalRow({
 
 function ShareBar({ share, who }: { share: number; who: "self" | "friend" }) {
   const styles = useStyles();
+  const scale = useTextScale();
   return (
     <View style={styles.shareLine}>
       <View style={styles.shareTrack}>
@@ -353,7 +389,7 @@ function ShareBar({ share, who }: { share: number; who: "self" | "friend" }) {
           ]}
         />
       </View>
-      <Text role="minimum" style={styles.sharePct}>
+      <Text role="minimum" style={[styles.sharePct, { width: 40 * scale }]}>
         {percentLabel(share)}
       </Text>
     </View>
@@ -372,11 +408,12 @@ function LifterBest({
   leads: boolean;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const best = stats.bestSet ? setValueLabel(stats.bestSet, unit) : "";
   const oneRm = oneRmLabel(stats.bestOneRmG, unit);
   return (
     <View
-      style={styles.lifter}
+      style={[styles.lifter, !large && styles.lifterEven]}
       accessible
       accessibilityLabel={`${who}: best ${best || "none"}${oneRm ? `, ${oneRm}` : ""}, ${countLabel(stats.completedSetCount, "set")}${leads ? ", ahead" : ""}`}
     >
@@ -385,7 +422,7 @@ function LifterBest({
         <Text
           role="small"
           style={styles.lifterName}
-          numberOfLines={1}
+          numberOfLines={large ? undefined : 1}
           maxFontSizeMultiplier={2}
         >
           {who}
@@ -396,7 +433,7 @@ function LifterBest({
           </Text>
         )}
       </View>
-      <Text style={styles.lifterBest} numberOfLines={1}>
+      <Text style={styles.lifterBest} numberOfLines={large ? undefined : 1}>
         {best || "No working sets"}
       </Text>
       {oneRm ? <Text role="small">{oneRm}</Text> : null}
@@ -415,11 +452,19 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 4,
   },
   side: { flex: 1, alignItems: "center", gap: 6 },
-  sideName: { fontWeight: "600" },
+  sideName: { fontWeight: "600", textAlign: "center" },
+  // Large text splits a name in half the width, so the two go under each other.
+  faceoffLarge: { flexDirection: "column", alignItems: "flex-start", gap: 8 },
+  sideLarge: { flexDirection: "row", alignItems: "center", gap: 16 },
+  sideNameLarge: { flexShrink: 1, textAlign: "left" },
   vs: { fontSize: 14, color: c.muted },
   total: { gap: 6, paddingVertical: 4 },
   totalHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  totalValue: { flex: 1, fontSize: 20, fontWeight: "600" },
+  totalValueEven: { flex: 1 },
+  totalValue: { fontSize: 20, fontWeight: "600" },
+  // Large text: the label goes above, and their number under yours when both don't fit on a line.
+  totalHeadLarge: { flexWrap: "wrap" },
+  totalValueLarge: { flexGrow: 1 },
   right: { textAlign: "right" },
   leadSelf: { color: c.primary },
   // The friend's side is `muted` so it differs from yours in `ink` (spec call 50).
@@ -435,11 +480,23 @@ const useStyles = themedStyles((c) => ({
   splitEmpty: { backgroundColor: c.line },
   selfFill: { backgroundColor: c.accent },
   friendFill: { backgroundColor: c.muted },
-  legend: { flexDirection: "row", alignItems: "center", gap: 6 },
+  legend: { flexDirection: "row", columnGap: 16, rowGap: 4 },
+  legendLarge: { flexWrap: "wrap" },
+  legendFriend: { flexShrink: 1 },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    maxWidth: "100%",
+  },
   swatch: { width: 10, height: 10, borderRadius: 3 },
-  legendText: { marginRight: 10 },
+  legendText: { flexShrink: 1 },
   muscleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   muscleName: { width: 92, fontSize: 14, fontWeight: "600" },
+  // Large text puts the name over its bars.
+  muscleRowLarge: { flexDirection: "column", alignItems: "stretch", gap: 0 },
+  muscleNameLarge: { width: "auto" },
+  muscleBarsLarge: { gap: 3 },
   muscleBars: { flex: 1, gap: 3 },
   shareLine: { flexDirection: "row", alignItems: "center", gap: 8 },
   shareTrack: {
@@ -450,11 +507,14 @@ const useStyles = themedStyles((c) => ({
     overflow: "hidden",
   },
   shareFill: { height: 6, borderRadius: 3 },
-  sharePct: { width: 40, textAlign: "right" },
+  sharePct: { textAlign: "right" },
   footnote: { marginTop: 4 },
   exercise: { fontWeight: "600" },
   sharedRow: { flexDirection: "row", gap: 16 },
-  lifter: { flex: 1, gap: 2 },
+  // Large text cuts a set in half a screen, so one lifter goes under the other.
+  sharedRowLarge: { flexDirection: "column" },
+  lifter: { gap: 2 },
+  lifterEven: { flex: 1 },
   lifterHead: { flexDirection: "row" },
   lifterName: { flexShrink: 1, minWidth: 0 },
   ahead: { flexShrink: 0, color: c.text, fontWeight: "600" },

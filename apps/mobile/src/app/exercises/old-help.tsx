@@ -13,7 +13,7 @@ import {
   undoPlannedToHelp,
   type WeightUnit,
 } from "@lite/core";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useRef, useState } from "react";
 import { FlatList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,6 +34,7 @@ import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 
 const setsWord = (n: number) => `${n} ${n === 1 ? "set" : "sets"}`;
@@ -169,7 +170,7 @@ export default function OldHelpScreen() {
     });
 
   const name = resolveExercise(id, catalog.customById)?.name;
-  const header = <Stack.Screen options={{ title: "Was it help?" }} />;
+  const header = <ScreenTitle title="Was it help?" />;
   if (failure)
     return (
       <>

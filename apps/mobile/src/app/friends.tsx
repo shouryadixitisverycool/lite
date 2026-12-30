@@ -17,12 +17,7 @@ import {
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import {
-  Stack,
-  useFocusEffect,
-  useLocalSearchParams,
-  useRouter,
-} from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -82,7 +77,9 @@ import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { headerHasGutter } from "@/ui/header-title";
 import { Icon } from "@/ui/icon";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -232,9 +229,12 @@ export default function FriendsScreen() {
       });
   };
 
+  const scale = useTextScale();
   const header = (
-    <Stack.Screen
-      options={{ title: "Friends", headerRight: renderAddFriendButton }}
+    <ScreenTitle
+      title="Friends"
+      beside={90 * scale}
+      headerRight={renderAddFriendButton}
     />
   );
   if (!view) return header;
@@ -574,6 +574,7 @@ function LiveRow({
   onReact: (target: ReactionTarget) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { activity } = friend;
   if (activity.kind !== "training_now") return null;
   const name = friend.owner.displayName;
@@ -595,7 +596,7 @@ function LiveRow({
       >
         <View style={styles.headRow}>
           {isLive && <LiveDot />}
-          <Text style={styles.name} numberOfLines={1}>
+          <Text style={styles.name} numberOfLines={large ? undefined : 1}>
             {name}
           </Text>
           {/* Both say "Just started" in a workout's first minute with no sets. */}
@@ -661,6 +662,7 @@ function FriendRow({
   onReact: (target: ReactionTarget) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { lastWorkout } = friend;
   const name = friend.owner.displayName;
   const head = (
@@ -674,7 +676,7 @@ function FriendRow({
     >
       <Avatar name={name} size={36} />
       <View style={styles.nameBlock}>
-        <Text style={styles.nameText} numberOfLines={1}>
+        <Text style={styles.nameText} numberOfLines={large ? undefined : 1}>
           {name}
         </Text>
         {!lastWorkout &&
@@ -714,8 +716,11 @@ function FriendRow({
         accessibilityHint="Shows every set"
         style={[styles.summaryBlock, styles.lastWorkout]}
       >
-        <View style={styles.titleRow}>
-          <Text style={styles.workoutTitle} numberOfLines={1}>
+        <View style={[styles.titleRow, large && styles.titleRowLarge]}>
+          <Text
+            style={[styles.workoutTitle, large ? styles.wide : styles.even]}
+            numberOfLines={large ? undefined : 1}
+          >
             {title}
           </Text>
           {meta ? <Text role="small">{meta}</Text> : null}
@@ -762,6 +767,7 @@ function ActivityList({
   onPress: (workoutId: string) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   if (items.length === 0)
     return (
       <View style={styles.empty}>
@@ -792,8 +798,14 @@ function ActivityList({
           >
             <Avatar name={owner.displayName} size={36} />
             <View style={styles.activityBody}>
-              <View style={styles.titleRow}>
-                <Text style={styles.activityName} numberOfLines={1}>
+              <View style={[styles.titleRow, large && styles.titleRowLarge]}>
+                <Text
+                  style={[
+                    styles.activityName,
+                    large ? styles.wide : styles.even,
+                  ]}
+                  numberOfLines={large ? undefined : 1}
+                >
                   {owner.displayName}
                   <Text style={styles.muted}>, {title}</Text>
                 </Text>
@@ -805,7 +817,7 @@ function ActivityList({
                   .join(", ")}
               </Text>
               {top.length > 0 && (
-                <Text role="small" numberOfLines={1}>
+                <Text role="small" numberOfLines={large ? undefined : 1}>
                   {top.join(", ")}
                   {more > 0 ? ` and ${more} more` : ""}
                 </Text>
@@ -839,6 +851,7 @@ function WeekStrip({
 }) {
   const styles = useStyles();
   const today = letters.length - 1;
+  const large = useLargeText();
   return (
     <View style={styles.strip}>
       <View
@@ -846,7 +859,7 @@ function WeekStrip({
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
       >
-        <View style={styles.stripName} />
+        {!large && <View style={styles.stripName} />}
         {letters.map((l, i) => (
           <Text
             // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
@@ -862,25 +875,30 @@ function WeekStrip({
         <Pressable
           feedback="dim"
           key={f.owner.userId}
-          style={styles.stripRow}
+          style={[styles.stripRow, large && styles.stripRowLarge]}
           onPress={() => onPress(f.owner.userId)}
           accessibilityRole="button"
           accessibilityLabel={`${f.owner.displayName} trained ${f.trainedDays.filter(Boolean).length} of the last ${f.trainedDays.length} days`}
           accessibilityHint="Opens their profile"
         >
-          <Text style={styles.stripNameText} numberOfLines={1}>
+          <Text
+            style={[styles.stripNameText, large && styles.stripNameLarge]}
+            numberOfLines={large ? undefined : 1}
+          >
             {f.owner.displayName}
           </Text>
-          {f.trainedDays.map((trained, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
-            <View key={i} style={styles.cellBox}>
-              {/* Not collapsable, so a day that fills in later keeps its radius (see AppTabBar). */}
-              <View
-                collapsable={false}
-                style={[styles.day, trained && styles.dayOn]}
-              />
-            </View>
-          ))}
+          <View style={[styles.stripDays, !large && styles.stripDaysBeside]}>
+            {f.trainedDays.map((trained, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
+              <View key={i} style={styles.cellBox}>
+                {/* Not collapsable, so a day that fills in later keeps its radius (see AppTabBar). */}
+                <View
+                  collapsable={false}
+                  style={[styles.day, trained && styles.dayOn]}
+                />
+              </View>
+            ))}
+          </View>
         </Pressable>
       ))}
     </View>
@@ -911,8 +929,12 @@ const useStyles = themedStyles((c) => ({
     borderColor: c.line,
   },
   followRow: { alignItems: "flex-start" },
+  // Large text puts what follows a title on its own line.
+  titleRowLarge: { flexWrap: "wrap" },
+  wide: { flexGrow: 1, flexShrink: 1 },
+  even: { flex: 1 },
   titleRow: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  workoutTitle: { flex: 1, fontWeight: "600" },
+  workoutTitle: { fontWeight: "600" },
   summaryBlock: { gap: 4 },
   lastWorkout: { paddingTop: 4 },
   prRow: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -922,7 +944,7 @@ const useStyles = themedStyles((c) => ({
   divider: { borderTopWidth: 1, borderColor: c.line },
   activityRow: { flexDirection: "row", gap: 12, paddingVertical: 12 },
   activityBody: { flex: 1, gap: 2 },
-  activityName: { flex: 1, fontWeight: "600" },
+  activityName: { fontWeight: "600" },
   // Two rows share the line between them.
   joined: { marginTop: -1 },
   footnote: { textAlign: "center", paddingHorizontal: 16, marginTop: 4 },
@@ -935,6 +957,11 @@ const useStyles = themedStyles((c) => ({
   },
   stripName: { width: 80 },
   stripNameText: { width: 80, fontSize: 14, paddingRight: 8 },
+  // Large text puts the name above its days.
+  stripRowLarge: { flexDirection: "column", alignItems: "stretch" },
+  stripNameLarge: { width: "auto", paddingRight: 0 },
+  stripDays: { flexDirection: "row", gap: 4 },
+  stripDaysBeside: { flex: 1 },
   cell: { flex: 1, textAlign: "center" },
   today: { color: c.text, fontWeight: "600" },
   cellBox: { flex: 1 },

@@ -1,6 +1,6 @@
 import type { Uuid } from "@lite/core";
 import { useState } from "react";
-import { View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { SwitchRow } from "@/settings/components";
 import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
@@ -37,39 +37,45 @@ export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
     if (asksAndroid) openQuietSettings();
   };
   return (
-    <BottomSheet onClose={props.onClose}>
-      <Text role="title" accessibilityRole="header">
-        Zen mode
-      </Text>
-      <Text style={styles.about}>
-        One set at a time. Friends, records and menus wait until you finish.
-      </Text>
-      {quietSupported() && (
+    <BottomSheet style={styles.sheet} onClose={props.onClose}>
+      <ScrollView
+        style={styles.scroll}
+        bounces={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text role="title" accessibilityRole="header">
+          Zen mode
+        </Text>
+        <Text style={styles.about}>
+          One set at a time. Friends, records and menus wait until you finish.
+        </Text>
+        {quietSupported() && (
+          <SheetSwitch
+            title="Quiet other apps"
+            subtitle={`Do Not Disturb until you finish. Calls and alarms still ring.${
+              asksAndroid
+                ? " Android has to allow it: pick Lite in the list that opens."
+                : ""
+            }`}
+            value={quiet}
+            onValueChange={setQuiet}
+          />
+        )}
         <SheetSwitch
-          title="Quiet other apps"
-          subtitle={`Do Not Disturb until you finish. Calls and alarms still ring.${
-            asksAndroid
-              ? " Android has to allow it: pick Lite in the list that opens."
-              : ""
-          }`}
-          value={quiet}
-          onValueChange={setQuiet}
+          title="Keep screen on"
+          value={keepScreenOn}
+          onValueChange={setKeepScreenOn}
         />
-      )}
-      <SheetSwitch
-        title="Keep screen on"
-        value={keepScreenOn}
-        onValueChange={setKeepScreenOn}
-      />
-      <SheetSwitch
-        title="Every workout"
-        subtitle="Open workouts like this."
-        value={every}
-        onValueChange={setEvery}
-      />
-      <View style={styles.start}>
-        <Button label="Start Zen" kind="primary" onPress={start} />
-      </View>
+        <SheetSwitch
+          title="Every workout"
+          subtitle="Open workouts like this."
+          value={every}
+          onValueChange={setEvery}
+        />
+        <View style={styles.start}>
+          <Button label="Start Zen" kind="primary" onPress={start} />
+        </View>
+      </ScrollView>
     </BottomSheet>
   );
 }
@@ -93,6 +99,9 @@ function SheetSwitch(props: {
 }
 
 const useStyles = themedStyles((c) => ({
+  // Large text makes it taller than the screen, so it scrolls.
+  sheet: { maxHeight: "90%" },
+  scroll: { flexGrow: 0 },
   about: { color: c.muted, marginTop: 8, marginBottom: 16 },
   row: {
     minHeight: 60,

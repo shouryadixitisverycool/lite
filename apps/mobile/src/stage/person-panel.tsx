@@ -7,6 +7,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { useLargeText } from "@/ui/large-text";
 import { themedStyles } from "@/ui/theme";
 import { people, type Scene } from "./engine";
 import { isLow, moveOf } from "./moves";
@@ -18,7 +19,8 @@ import { useRoom } from "./use-room";
 
 const HEIGHT = 232;
 /** How much of the width the words get. Large type needs more for a word like "Hamstrings". */
-const wordsPart = (fontScale: number) => (fontScale > 1.5 ? 0.56 : 0.46);
+const wordsPart = (fontScale: number, large: boolean, width: number) =>
+  fontScale > 1.5 || (large && width < 350) ? 0.6 : 0.46;
 
 /** As wide as the screen. Only for a phone that draws 3D (`useGlWorks`). */
 export function PersonPanel({
@@ -44,7 +46,7 @@ export function PersonPanel({
   const styles = useStyles();
   const room = useRoom();
   const { width, fontScale } = useWindowDimensions();
-  const part = wordsPart(fontScale);
+  const part = wordsPart(fontScale, useLargeText(), width);
   const { id } = person;
   const scene = useMemo((): Scene => {
     const low = isLow(figure.move);

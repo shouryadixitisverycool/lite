@@ -5,11 +5,12 @@ import {
   type SyncErrorItem,
 } from "@lite/core";
 import { useRef, useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { Block, Divider, Section, StatusDot } from "./components";
@@ -34,6 +35,8 @@ export function SyncSection({
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
   const [manual, setManual] = useState(false);
+  // Large text leaves the words no room beside Sync now.
+  const stacked = useLargeText();
   const summary = syncSummary(diag, state, nowMs, state.nextRetryAtMs);
   const syncing = manual || state.status === "syncing";
 
@@ -52,13 +55,17 @@ export function SyncSection({
   return (
     <Section title="Sync">
       <Block>
-        <View style={styles.statusRow}>
-          <StatusDot tone={syncing ? "busy" : summary.tone} />
-          <View style={styles.statusText} accessibilityLiveRegion="polite">
-            <Text style={styles.statusTitle}>{summary.title}</Text>
-            {summary.detail ? (
-              <Text style={styles.muted}>{summary.detail}</Text>
-            ) : null}
+        <View style={[styles.statusRow, stacked && styles.stacked]}>
+          <View
+            style={[styles.statusMain, stacked && styles.statusMainStacked]}
+          >
+            <StatusDot tone={syncing ? "busy" : summary.tone} />
+            <View style={styles.statusText} accessibilityLiveRegion="polite">
+              <Text style={styles.statusTitle}>{summary.title}</Text>
+              {summary.detail ? (
+                <Text style={styles.muted}>{summary.detail}</Text>
+              ) : null}
+            </View>
           </View>
           <Button
             label="Sync now"
@@ -97,7 +104,7 @@ function SyncErrors({
   const styles = useStyles();
   const app = useAppStore();
   // Large text leaves the words no room beside Dismiss.
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useLargeText();
   const [open, setOpen] = useState(initiallyOpen);
   const [busy, setBusy] = useState<string | null>(null);
   const mounted = useMounted();
@@ -210,6 +217,8 @@ function SyncErrors({
 
 const useStyles = themedStyles((c) => ({
   statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  statusMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12 },
+  statusMainStacked: { flex: 0, alignSelf: "stretch" },
   statusText: { flex: 1, gap: 2 },
   statusTitle: { fontSize: 16, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },

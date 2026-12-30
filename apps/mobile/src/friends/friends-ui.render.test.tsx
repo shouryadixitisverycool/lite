@@ -2753,9 +2753,19 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(screen.getAllByText(", ahead")).toHaveLength(1);
       // The name gives way, so "ahead" still shows beside a long one.
-      const name = within(screen.getByLabelText(/^Jun: best/)).getByText("Jun");
-      expect(name.props.numberOfLines).toBe(1);
-      expect(StyleSheet.flatten(name.props.style).flexShrink).toBe(1);
+      const name = () =>
+        within(screen.getByLabelText(/^Jun: best/)).getByText("Jun");
+      expect(StyleSheet.flatten(name().props.style).flexShrink).toBe(1);
+      // Large text wraps it. At the normal size it stays on one line.
+      const before = Dimensions.get("window");
+      for (const [fontScale, lines] of [
+        [2, undefined],
+        [1, 1],
+      ] as const) {
+        await act(() => Dimensions.set({ window: { ...before, fontScale } }));
+        expect(name().props.numberOfLines).toBe(lines);
+      }
+      await act(() => Dimensions.set({ window: before }));
       for (const side of [/^You: best/, /^Jun: best/])
         expect(
           StyleSheet.flatten(screen.getByLabelText(side).props.style),

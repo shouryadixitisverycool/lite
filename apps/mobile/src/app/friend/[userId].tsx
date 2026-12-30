@@ -10,14 +10,9 @@ import {
   type SqlDatabase,
   type WeightUnit,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  RefreshControl,
-  ScrollView,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
@@ -66,8 +61,10 @@ import { compactVolume } from "@/history/logic";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Icon } from "@/ui/icon";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
 
@@ -128,6 +125,7 @@ export default function FriendProfileScreen() {
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   const works = useGlWorks();
+  const large = useLargeText();
 
   const goToFriends = () => router.dismissTo("/friends");
   // Leave as soon as the server agrees. The sync that follows would turn this
@@ -213,7 +211,7 @@ export default function FriendProfileScreen() {
     ),
     [name],
   );
-  const header = <Stack.Screen options={{ title: name }} />;
+  const header = <ScreenTitle title={name} />;
   if (!hidden && data === undefined)
     return failure ? (
       <>
@@ -223,7 +221,9 @@ export default function FriendProfileScreen() {
     ) : (
       header
     );
-  const menuHeader = <Stack.Screen options={{ title: name, headerRight }} />;
+  const menuHeader = (
+    <ScreenTitle title={name} beside={48} headerRight={headerRight} />
+  );
   if (hidden || data === null || data === undefined)
     return (
       <>
@@ -249,11 +249,16 @@ export default function FriendProfileScreen() {
     : "";
   const figure = friendAtRest(data.bodies.bodies[userId]);
   const worked = mostWorked(figure.heat).map(muscleLabel).join(", ");
+  // Beside the figure, large text would split a long name inside a word.
+  const nameAbove = works && large;
+  const title = (
+    <Text role="title" numberOfLines={large ? undefined : 2}>
+      {name}
+    </Text>
+  );
   const about = (
     <>
-      <Text role="title" numberOfLines={2}>
-        {name}
-      </Text>
+      {!nameAbove && title}
       <Text role="small">
         {countLabel(data.stats.totalWorkouts, "workout")}
         {since ? `, friends since ${since}` : ""}
@@ -287,6 +292,7 @@ export default function FriendProfileScreen() {
           },
         ]}
       />
+      {nameAbove && title}
       {works ? (
         <FriendPanel
           owner={data.owner}
@@ -472,8 +478,7 @@ function BestList({
   const styles = useStyles();
   const [all, setAll] = useState(false);
   // Large text leaves no room beside the name, so the numbers go under it.
-  // Android's 1.3x setting arrives as 1.2999999.
-  const stacked = useWindowDimensions().fontScale > 1.29;
+  const stacked = useLargeText();
   if (rows.length === 0) return null;
   return (
     <>
@@ -498,7 +503,10 @@ function BestList({
                 {i + 1}
               </Text>
               <View style={styles.prBody}>
-                <Text style={styles.prName} numberOfLines={1}>
+                <Text
+                  style={styles.prName}
+                  numberOfLines={stacked ? undefined : 1}
+                >
                   {name}
                 </Text>
                 <Text role="small">
@@ -669,6 +677,20 @@ function ConsistencyCalendar({
   days: number;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
+  const scale = useTextScale();
+  // The month labels grow with the text, so their row does too.
+  const slot = { height: 16 * scale };
+  // Out of the flow, or Android cuts a letter off at its day's height.
+  const letter = { height: 16 * scale, top: 8 - 8 * scale };
+  const monthOf = (week: CalendarCell[] | undefined) =>
+    (week?.find((d) => d.inRange) ?? week?.[0])?.date.slice(0, 7) ?? "";
+  // A large label is wider than two weeks, so a short month's would cover the next one's.
+  const hasRoom = (i: number) =>
+    !large ||
+    weeks.slice(i, i + 3).every((week) => monthOf(week) === monthOf(weeks[i]));
+  // In the last weeks it would run off the edge, so it ends there instead.
+  const atEdge = (i: number) => large && i + 2 >= weeks.length;
   let lastMonth = "";
   return (
     <View
@@ -677,15 +699,15 @@ function ConsistencyCalendar({
     >
       <View style={styles.calendar}>
         <View style={styles.calColumn}>
-          <View style={styles.calMonthSlot} />
+          <View style={[styles.calMonthSlot, slot]} />
           {WEEKDAYS.map((d, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: weekdays are positional
-            <Text key={i} style={styles.calWeekday}>
-              {d}
-            </Text>
+            <View key={i} style={[styles.calWeekday, { width: 14 * scale }]}>
+              <Text style={[styles.calWeekdayText, letter]}>{d}</Text>
+            </View>
           ))}
         </View>
-        {weeks.map((week) => {
+        {weeks.map((week, i) => {
           const first = week.find((d) => d.inRange) ?? week[0];
           const month = first ? first.date.slice(0, 7) : "";
           const showMonth = month !== lastMonth;
@@ -695,9 +717,17 @@ function ConsistencyCalendar({
               key={week[0]?.date}
               style={[styles.calColumn, styles.calWeek]}
             >
-              <View style={styles.calMonthSlot}>
-                {showMonth && first ? (
-                  <Text style={styles.calMonth}>{monthLabel(first.date)}</Text>
+              <View style={[styles.calMonthSlot, slot]}>
+                {showMonth && first && hasRoom(i) ? (
+                  <Text
+                    style={[
+                      styles.calMonth,
+                      { width: 44 * scale },
+                      atEdge(i) && styles.calMonthEnd,
+                    ]}
+                  >
+                    {monthLabel(first.date)}
+                  </Text>
                 ) : null}
               </View>
               {week.map((d) => (
@@ -736,6 +766,7 @@ function WorkoutRow({
   onPress: (id: string) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const title = summary.workout.title.trim() || "Workout";
   const when = whenLabel(Date.parse(summary.workout.startedAt), nowMs);
   const totals = [
@@ -755,8 +786,14 @@ function WorkoutRow({
       accessibilityLabel={`${title}, ${when ?? ""}, ${totals}`}
       accessibilityHint="Shows every set"
     >
-      <View style={styles.rowHead}>
-        <Text style={styles.rowTitle} numberOfLines={1}>
+      <View style={[styles.rowHead, large && styles.rowHeadLarge]}>
+        <Text
+          style={[
+            styles.rowTitle,
+            large ? styles.rowTitleLarge : styles.rowTitleEven,
+          ]}
+          numberOfLines={large ? undefined : 1}
+        >
           {title}
         </Text>
         {when ? <Text role="small">{when}</Text> : null}
@@ -764,7 +801,7 @@ function WorkoutRow({
       <Text role="small">{totals}</Text>
       <TagRow labels={muscleTags(summary.primaryMuscles)} />
       {top.length > 0 && (
-        <Text role="small" numberOfLines={2}>
+        <Text role="small" numberOfLines={large ? undefined : 2}>
           {top.join(", ")}
           {more > 0 ? ` and ${more} more` : ""}
         </Text>
@@ -807,23 +844,26 @@ const useStyles = themedStyles((c) => ({
   calendar: { flexDirection: "row", gap: 3, justifyContent: "center" },
   calColumn: { gap: 3, alignItems: "center" },
   calWeek: { flex: 1, maxWidth: 22 },
-  calWeekday: {
-    height: 16,
+  // As high as a day. A bigger letter reaches over the empty slots around it.
+  calWeekday: { height: 16 },
+  calWeekdayText: {
+    position: "absolute",
+    left: 0,
+    right: 0,
     fontSize: 13,
     lineHeight: 16,
     color: c.muted,
-    width: 14,
   },
-  calMonthSlot: { height: 16, alignSelf: "stretch" },
+  calMonthSlot: { alignSelf: "stretch" },
   // Out of the flow and wider than its week column, so "Oct" isn't cut to "O…"; the next label is a month away.
   calMonth: {
     position: "absolute",
     left: 0,
-    width: 44,
     fontSize: 13,
     lineHeight: 16,
     color: c.muted,
   },
+  calMonthEnd: { left: undefined, right: 0, textAlign: "right" },
   calDay: {
     width: "100%",
     aspectRatio: 1,
@@ -838,6 +878,9 @@ const useStyles = themedStyles((c) => ({
   calOn: { backgroundColor: c.accent },
   calToday: { borderWidth: 1.5, borderColor: c.text },
   calSummary: { marginTop: 10, textAlign: "center" },
+  rowHeadLarge: { flexWrap: "wrap" },
+  rowTitleLarge: { flexGrow: 1, flexShrink: 1 },
+  rowTitleEven: { flex: 1 },
   prRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -845,7 +888,7 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 8,
   },
   divider: { borderTopWidth: 1, borderTopColor: c.line },
-  prRank: { width: 24, color: c.muted, textAlign: "center" },
+  prRank: { minWidth: 24, color: c.muted, textAlign: "center" },
   prBody: { flex: 1, gap: 2 },
   prName: { fontWeight: "600" },
   prNumbers: { alignItems: "flex-end", gap: 2, maxWidth: "45%" },
@@ -855,5 +898,5 @@ const useStyles = themedStyles((c) => ({
   prValue: { fontWeight: "600" },
   prCount: { fontSize: 14, fontWeight: "600" },
   rowHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  rowTitle: { flex: 1, fontWeight: "600" },
+  rowTitle: { fontWeight: "600" },
 }));

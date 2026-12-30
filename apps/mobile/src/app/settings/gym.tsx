@@ -1,4 +1,3 @@
-import { Stack } from "expo-router";
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -8,6 +7,7 @@ import { Block, Section } from "@/settings/components";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { PadSheet } from "@/ui/pad-sheet";
+import { ScreenTitle } from "@/ui/screen-title";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { themedStyles } from "@/ui/theme";
 
@@ -24,7 +24,7 @@ export default function GymScreen() {
   const [adding, setAdding] = useState<(typeof LISTS)[number] | null>(null);
   return (
     <ScrollView style={styles.flex} contentContainerStyle={styles.screen}>
-      <Stack.Screen options={{ title: "Bars and plates" }} />
+      <ScreenTitle title="Bars and plates" />
       {LISTS.map((list) => (
         <Section
           key={list.key}

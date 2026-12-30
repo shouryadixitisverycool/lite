@@ -8,7 +8,7 @@ import {
   type StoredCustomExercise,
   type Uuid,
 } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
 import {
@@ -41,6 +41,7 @@ import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { MessagePage } from "@/ui/message-page";
+import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { SidesPicker } from "@/workout/sides";
@@ -61,12 +62,12 @@ export default function EditExerciseScreen() {
   const router = useRouter();
   const catalog = useExerciseCatalog();
   const title = id ? "Edit exercise" : "New exercise";
-  if (!catalog.ready) return <Stack.Screen options={{ title }} />;
+  if (!catalog.ready) return <ScreenTitle title={title} />;
   const existing = id ? catalog.customById.get(id) : undefined;
   if (id && !existing)
     return (
       <>
-        <Stack.Screen options={{ title }} />
+        <ScreenTitle title={title} />
         <MessagePage
           title="Exercise not found"
           text="You can only edit exercises you made."
@@ -79,7 +80,7 @@ export default function EditExerciseScreen() {
     );
   return (
     <>
-      <Stack.Screen options={{ title }} />
+      <ScreenTitle title={title} />
       <Form
         existing={existing}
         all={catalog.custom}
