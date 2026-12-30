@@ -164,11 +164,17 @@
     }
 
     async function persist() {
-      await fetch("/api/board", {
+      const res = await fetch("/api/board", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(board),
       });
+      if (res.status === 409) {
+        alert("The board changed since you opened it, so your last change wasn't saved. It reloads now.");
+        location.reload();
+        return;
+      }
+      board.updatedAt = (await res.json()).updatedAt;
     }
 
     function renderEdges() {
