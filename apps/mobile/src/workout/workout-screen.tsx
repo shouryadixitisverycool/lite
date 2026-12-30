@@ -970,9 +970,12 @@ export function WorkoutScreen({
       if (!deckSet) return false;
       // Plates still settling would save over it.
       if (stage.current && !(await stage.current.save())) return false;
-      return write((tx) =>
+      const saved = await write((tx) =>
         app.actions.setWeight(tx, deckSet.id, grams, target.side),
       );
+      // A step on the flat stepper just before still has the old sign.
+      if (deckKey) endLiveWeight(deckKey, 0, false);
+      return saved;
     },
   });
   const lift: Lift | null =
