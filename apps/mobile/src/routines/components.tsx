@@ -415,42 +415,6 @@ export function NameForm({
   );
 }
 
-/** A destructive confirm inside the sheet, in place of an alert. */
-export function ConfirmForm({
-  title,
-  message,
-  confirmLabel,
-  busy,
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  busy: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const styles = useStyles();
-  return (
-    <View style={styles.form}>
-      <Text role="heading" accessibilityRole="header">
-        {title}
-      </Text>
-      <Text style={styles.sheetSubtitle}>{message}</Text>
-      <View style={styles.sheetButtons}>
-        <Button label="Cancel" kind="plain" onPress={onClose} />
-        <Button
-          label={confirmLabel}
-          kind="danger"
-          busy={busy}
-          onPress={onConfirm}
-        />
-      </View>
-    </View>
-  );
-}
-
 /** A filled multi-line input for notes. */
 export function NotesField({
   invalid = false,

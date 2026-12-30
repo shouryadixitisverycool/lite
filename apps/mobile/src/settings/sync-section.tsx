@@ -126,8 +126,7 @@ function SyncErrors({
     confirming.current = true;
     const ok = await confirmAction({
       title: "Clear all these messages?",
-      message:
-        "This only hides the messages. The changes stay on this phone as they are, and won't be sent again.",
+      message: "The changes stay on this phone, and won't be sent again.",
       confirm: "Clear all",
       destructive: true,
     });

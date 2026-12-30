@@ -33,7 +33,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   AppState,
   type AppStateStatus,
   Dimensions,
@@ -44,6 +43,7 @@ import {
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { changeAppearance } from "@/ui/appearance";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { themeFaults } from "@/ui/theme-check";
 
@@ -458,14 +458,6 @@ describe("routines, folders and the tab bar", () => {
   let net: ReturnType<typeof installFakeServer>;
   let appStateBefore: unknown;
   const appStateListeners = new Set<(s: AppStateStatus) => void>();
-
-  /** Presses a button on the last alert. */
-  const pressAlert = async (text: string) => {
-    const buttons = (alertSpy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-    const b = buttons.find((x) => x.text === text);
-    if (!b) throw new Error(`no alert button ${text}`);
-    await act(async () => b.onPress?.());
-  };
 
   beforeEach(() => {
     mockFailRoutineReads = false;
@@ -1029,12 +1021,9 @@ describe("routines, folders and the tab bar", () => {
       "Push A",
     );
     await act(() => expoRouter.back());
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Discard your changes?",
-      expect.any(String),
-      expect.any(Array),
-    );
-    await pressAlert("Keep editing");
+    expect(askedOnSheet()).toEqual({ title: "Discard your changes?" });
+    await answerSheet("Cancel");
+    expect(askedOnSheet()).toBeNull();
     expect(router.getPathname()).toBe("/routines/edit");
 
     await fireEvent.press(button(`Options for ${BENCH}`));
@@ -1063,7 +1052,7 @@ describe("routines, folders and the tab bar", () => {
       "Nope",
     );
     await act(() => expoRouter.back());
-    await pressAlert("Discard");
+    await answerSheet("Discard");
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRow("Push A")).toBeTruthy();
   });
@@ -1795,17 +1784,16 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("Start Pull"));
     await waitFor(() =>
-      expect(alertSpy).toHaveBeenLastCalledWith(
-        "You're already in a workout",
-        "Finish or discard it before starting Pull.",
-        expect.any(Array),
-      ),
+      expect(askedOnSheet()).toEqual({
+        title: "Go to your current workout?",
+        message: "Finish or discard it before starting Pull.",
+      }),
     );
     expect(openWorkouts()).toHaveLength(1);
     expect(reject).toHaveBeenCalledTimes(1);
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(tap).not.toHaveBeenCalled();
-    await pressAlert("Go to workout");
+    await answerSheet("Go to workout");
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
   });

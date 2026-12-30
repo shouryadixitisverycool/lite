@@ -33,7 +33,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   Animated,
   AppState,
   DeviceEventEmitter,
@@ -51,6 +50,7 @@ import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import * as stageBox from "@/stage/stage-box";
 import { changeAppearance } from "@/ui/appearance";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
@@ -480,20 +480,6 @@ function recordHaptics(): string[] {
   return played;
 }
 
-/** Presses the button named `text` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
-  });
-}
-
 // expo-router copies expo-linking on its first render, so this replaces its test kit's empty one before any test.
 const linkListeners = new Set<(event: { url: string }) => void>();
 Object.assign(require("expo-linking"), {
@@ -757,13 +743,13 @@ describe("active workout", () => {
           await fireEvent.press(sheet.getByRole("button", { name: way }));
         } else if (way === "Remove exercise") {
           await menu(`Remove ${BENCH_NAME}`);
-          await pressAlert(alertSpy, "Remove");
+          await answerSheet("Remove");
         } else {
           await fireEvent.press(
             screen.getByRole("button", { name: "Workout options" }),
           );
           await fireEvent.press(screen.getByRole("button", { name: way }));
-          await pressAlert(alertSpy, "Discard");
+          await answerSheet("Discard");
         }
         await waitFor(() => expect(lasting()).toEqual({ text: "Seat 4" }));
       },
@@ -884,8 +870,8 @@ describe("active workout", () => {
       "longPress",
     );
     await press("button", "Delete drop 1");
-    expect(alertSpy.mock.lastCall?.[0]).toBe("Delete this drop?");
-    await pressAlert(alertSpy, "Delete");
+    expect(askedOnSheet()?.title).toBe("Delete this drop?");
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE type = 'drop'")).toBeUndefined(),
     );
@@ -1057,7 +1043,7 @@ describe("active workout", () => {
       "longPress",
     );
     await press("button", "Delete drop 1");
-    await pressAlert(alertSpy, "Delete");
+    await answerSheet("Delete");
     // The rest goes on until the set itself is unticked.
     await waitFor(() =>
       expect(
@@ -1200,13 +1186,11 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Set 1, Normal" }),
     );
     await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete this set?",
-      "It's logged, and you can't undo this.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Delete");
+    expect(askedOnSheet()).toEqual({
+      title: "Delete this set?",
+      message: "It's logged. You can't undo this.",
+    });
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
     );
@@ -2090,7 +2074,7 @@ describe("active workout", () => {
         await press(/^Set 1, 20 × 10/);
         await press("Set 1, Normal");
         await press("Delete set");
-        await pressAlert(alertSpy, "Delete");
+        await answerSheet("Delete");
         await screen.findByText(new RegExp(` ${1 + left} of ${6 + left} sets`));
         await act(() => jest.advanceTimersByTimeAsync(100));
         expect(screen.getByRole("button", { name: PRESS_NAME })).toBeTruthy();
@@ -3276,7 +3260,7 @@ describe("active workout", () => {
         includeHiddenElements: true,
       }),
     );
-    await pressAlert(alertSpy, "Sign out");
+    await answerSheet("Sign out");
     await screen.findByRole("header", { name: "Sign in" });
     await act(() => jest.advanceTimersByTimeAsync(1000));
     expect(mockKvStore.get("exerciseBars")).toBeUndefined();
@@ -4277,7 +4261,7 @@ describe("active workout", () => {
         await fireEvent.press(
           screen.getByRole("button", { name: "Discard workout" }),
         );
-        await pressAlert(alertSpy, "Discard");
+        await answerSheet("Discard");
       }
       await waitFor(() => expect(mockRestNotification.hide).toHaveBeenCalled());
       const shows = mockRestNotification.show.mock.calls.length;
@@ -5555,7 +5539,7 @@ describe("active workout", () => {
       await run(10);
       await press("Workout options");
       await press("Discard workout");
-      await pressAlert(alertSpy, "Discard");
+      await answerSheet("Discard");
       await screen.findByRole("button", { name: "Start empty workout" });
       expect(mockKvStore.has("stopwatch")).toBe(false);
     });
@@ -5924,13 +5908,11 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: `Remove ${BENCH_NAME}` }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      `Remove ${BENCH_NAME}?`,
-      "Its 1 logged set will be deleted.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Remove");
+    expect(askedOnSheet()).toEqual({
+      title: `Remove ${BENCH_NAME}?`,
+      message: "Its 1 logged set will be deleted.",
+    });
+    await answerSheet("Remove");
     await waitFor(() =>
       expect(
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
@@ -5951,7 +5933,6 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
 
     // Rows has nothing logged, so it goes without asking.
-    const alerts = alertSpy.mock.calls.length;
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
@@ -5959,7 +5940,7 @@ describe("active workout", () => {
       screen.getByRole("button", { name: `Remove ${ROW_NAME}` }),
     );
     expect(await screen.findByText("Empty workout")).toBeTruthy();
-    expect(alertSpy.mock.calls.length).toBe(alerts);
+    expect(askedOnSheet()).toBeNull();
 
     // Nothing left to log, so the list offers Add exercise again and the menu doesn't repeat it.
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
@@ -7620,13 +7601,11 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Discard workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Discard workout?",
-      "This deletes the workout and its 1 logged set. You can't undo this.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Discard");
+    expect(askedOnSheet()).toEqual({
+      title: "Discard workout?",
+      message: "This deletes its 1 logged set for good.",
+    });
+    await answerSheet("Discard");
     expect(
       await screen.findByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();

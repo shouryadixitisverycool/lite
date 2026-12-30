@@ -34,7 +34,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   AppState,
   ScrollView,
   StyleSheet,
@@ -45,6 +44,7 @@ import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { changeAppearance } from "@/ui/appearance";
 import { contrast } from "@/ui/color-math";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { PALETTES } from "@/ui/palettes";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import { todayTitle } from "./logic";
@@ -303,20 +303,6 @@ const db = () => {
   if (!mockSqliteDb) throw new Error("no db");
   return mockSqliteDb;
 };
-
-/** Presses the button styled `style` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
-  });
-}
 
 const topHeaderHidden = () =>
   screen.container
@@ -908,7 +894,7 @@ describe("home, history and progress", () => {
     db().exec(
       "CREATE TRIGGER full BEFORE DELETE ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
     );
-    await pressAlert(alertSpy, "Delete");
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(alertSpy).toHaveBeenLastCalledWith(
         "Couldn't delete workout",
@@ -1168,13 +1154,11 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Delete workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete workout?",
-      expect.stringContaining('"Push" and its 2 sets will be deleted'),
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Delete");
+    expect(askedOnSheet()).toEqual({
+      title: "Delete workout?",
+      message: "This deletes its 2 sets for good and updates your PRs.",
+    });
+    await answerSheet("Delete");
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
       db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
@@ -1193,13 +1177,17 @@ describe("home, history and progress", () => {
       screen.getByRole("button", { name: "Delete workout" }),
     );
     // The user opens an exercise before the delete lands.
+    const yes = within(screen.getByTestId("confirm-sheet")).getByRole(
+      "button",
+      { name: "Delete" },
+    );
     await act(async () => {
+      yes.props.onClick({ nativeEvent: {} });
       expoRouter.push(`/exercises/${BENCH}`);
     });
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
     );
-    await pressAlert(alertSpy, "Delete");
     await waitFor(() =>
       expect(
         db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),

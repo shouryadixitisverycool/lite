@@ -29,7 +29,7 @@ import {
 } from "expo-router/testing-library";
 import { AccessibilityInfo, Alert, Linking, TextInput } from "react-native";
 import { redirectSystemPath } from "@/app/+native-intent";
-import { confirmAction } from "@/settings/confirm";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { PALETTES } from "@/ui/palettes";
 
 const mockSecureStore = new Map<string, string>();
@@ -69,14 +69,6 @@ jest.mock("expo-sqlite/kv-store", () => ({
     }),
   },
 }));
-
-jest.mock("@/settings/confirm", () => {
-  const actual =
-    jest.requireActual<typeof import("@/settings/confirm")>(
-      "@/settings/confirm",
-    );
-  return { ...actual, confirmAction: jest.fn(actual.confirmAction) };
-});
 
 jest.mock("expo-secure-store", () => ({
   getItemAsync: jest.fn(
@@ -336,7 +328,7 @@ describe("navigation render smoke test", () => {
     }
   });
 
-  it("asks about unsynced changes with a dialog that works in a browser", async () => {
+  it("asks about unsynced changes on a sheet, which works in a browser", async () => {
     const other: Uuid = "0193c8a1-0000-7000-8000-0000000000b9";
     mockKvStore.set(
       "localDataOwner",
@@ -356,8 +348,6 @@ describe("navigation render smoke test", () => {
         startedAt: "2026-06-14T12:00:00.000Z",
       }),
     );
-    // As in a browser: Alert.alert does nothing there, and this one answers.
-    const confirm = jest.mocked(confirmAction).mockResolvedValueOnce(true);
     await renderRouter("./src/app");
     // Someone signed in here before, so it opens on the sign-in form.
     const start = await screen.findByRole("button", { name: "Get started" });
@@ -376,13 +366,14 @@ describe("navigation render smoke test", () => {
       screen.getByRole("button", { name: "Create account" }),
     );
     await waitFor(() =>
-      expect(confirm).toHaveBeenCalledWith({
+      expect(askedOnSheet()).toEqual({
         title: "Sign in to a different account?",
         message: "1 change hasn't synced and will be lost.",
-        confirm: "Sign in",
-        destructive: true,
       }),
     );
+    // Alert.alert does nothing in a browser.
+    expect(alertSpy).not.toHaveBeenCalled();
+    await answerSheet("Sign in");
     expect(await screen.findByText("About you")).toBeTruthy();
   });
 
@@ -550,12 +541,6 @@ describe("navigation render smoke test", () => {
       );
     const registered = () =>
       calls().find(([url]) => url.endsWith("/v1/register"));
-    const answer = async (button: string) => {
-      const buttons = alertSpy?.mock.calls.at(-1)?.[2];
-      await act(async () =>
-        buttons?.find((b) => b.text === button)?.onPress?.(),
-      );
-    };
     const signedIn = () =>
       mockSecureStore.set(
         "session",
@@ -642,14 +627,12 @@ describe("navigation render smoke test", () => {
       expect(alertSpy).not.toHaveBeenCalled();
 
       await openLink(link("https://other.example"));
-      expect(alertSpy?.mock.calls.at(-1)?.[0]).toBe(
-        "Create an account on other.example?",
-      );
-      await answer("Not now");
+      expect(askedOnSheet()?.title).toBe("Create an account on other.example?");
+      await answerSheet("Cancel");
       expect(screen.getByText("lite.example.test")).toBeTruthy();
 
       await openLink(link("https://other.example"));
-      await answer("Use link");
+      await answerSheet("Use link");
       expect(screen.getByText("other.example")).toBeTruthy();
       expect(screen.getByLabelText("Username").props.value).toBe("alex");
       expect(screen.getByLabelText("Password").props.value).toBe(
@@ -716,17 +699,15 @@ describe("navigation render smoke test", () => {
       const fresh = (server: string) => link(server).replace("7KQ2M", "8KQ2M");
       await type("Password", "correct-horse-battery");
       await openLink(fresh("https://first.example"));
-      const first = alertSpy?.mock.calls.at(-1)?.[2];
+      expect(askedOnSheet()?.title).toMatch(/first\.example/);
       await openLink(fresh("https://second.example"));
       // Neither of these takes the question's place.
-      const second = alertSpy?.mock.calls.length;
       await openLink(link(SERVER_URL));
       await openLink("lite://join?code=nope");
-      expect(alertSpy?.mock.calls.length).toBe(second);
-      await answer("Use link");
-      await act(async () =>
-        first?.find((b) => b.text === "Use link")?.onPress?.(),
-      );
+      expect(screen.getAllByTestId("confirm-sheet")).toHaveLength(1);
+      expect(askedOnSheet()?.title).toMatch(/second\.example/);
+      await answerSheet("Use link");
+      expect(askedOnSheet()).toBeNull();
       expect(screen.getByText("second.example")).toBeTruthy();
     });
 
@@ -775,10 +756,10 @@ describe("navigation render smoke test", () => {
         await screen.findByText("Create your account");
         await type("Invite link or code", `https://other.example/join/${CODE}`);
         await deliver(link(SERVER_URL));
-        expect(alertSpy?.mock.calls.at(-1)?.[0]).toBe(
+        expect(askedOnSheet()?.title).toBe(
           "Create an account on lite.example.test?",
         );
-        await answer("Not now");
+        await answerSheet("Cancel");
         expect(screen.getByText("other.example")).toBeTruthy();
       });
 

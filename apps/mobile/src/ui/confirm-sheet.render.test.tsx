@@ -1,0 +1,304 @@
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
+import { useEffect, useState } from "react";
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+} from "react-native";
+import { BottomSheet } from "./bottom-sheet";
+import { ConfirmHost } from "./confirm-sheet";
+import { answerSheet, askedOnSheet } from "./confirm-sheet.testing";
+import { type ConfirmOptions, confirmAction } from "./question";
+
+const REVOKE = { title: "Revoke Spare phone?", confirm: "Revoke" };
+
+/** Asks, and records the answer once there is one. */
+async function ask(options: ConfirmOptions = REVOKE) {
+  const answered = jest.fn();
+  await act(async () => {
+    void confirmAction(options).then(answered);
+  });
+  return answered;
+}
+
+/** A sheet that is already open, with something in it that asks. */
+function Menu({ onAnswer }: { onAnswer: (yes: boolean) => void }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <BottomSheet testID="menu" visible={open} onClose={() => setOpen(false)}>
+        <Pressable onPress={() => void confirmAction(REVOKE).then(onAnswer)}>
+          <Text>Ask</Text>
+        </Pressable>
+      </BottomSheet>
+      <ConfirmHost />
+    </>
+  );
+}
+
+function Asks() {
+  useEffect(() => void confirmAction(REVOKE), []);
+  return null;
+}
+
+const dim = () =>
+  screen.getByTestId("confirm-sheet-scrim", { includeHiddenElements: true });
+
+/** Drags the sheet's top by `dy`, taking `ms`. False if the sheet doesn't take the drag. */
+async function drag(dy: number, { dx = 0, ms = 1000 } = {}) {
+  const { props } = screen.getByTestId("confirm-sheet");
+  const at = (
+    x: number,
+    y: number,
+    now: number,
+    was = { x: 0, y: 0, t: 1 },
+  ) => ({
+    nativeEvent: { touches: [{}] },
+    persist() {},
+    touchHistory: {
+      numberActiveTouches: 1,
+      indexOfSingleActiveTouch: 0,
+      mostRecentTimeStamp: now,
+      touchBank: [
+        {
+          touchActive: true,
+          startPageX: 0,
+          startPageY: 0,
+          startTimeStamp: 1,
+          currentPageX: x,
+          currentPageY: y,
+          currentTimeStamp: now,
+          previousPageX: was.x,
+          previousPageY: was.y,
+          previousTimeStamp: was.t,
+        },
+      ],
+    },
+  });
+  let took = false;
+  await act(async () => {
+    props.onStartShouldSetResponderCapture(at(0, 0, 1));
+    const start = { x: dx / 2, y: dy / 2, t: 1 + ms / 2 };
+    const move = at(start.x, start.y, start.t);
+    props.onMoveShouldSetResponderCapture(move);
+    took = props.onMoveShouldSetResponder(move);
+    if (!took) return;
+    props.onResponderGrant(move);
+    // The distance counts from where the sheet took over.
+    const end = at(start.x + dx, start.y + dy, start.t + ms, start);
+    props.onResponderMove(end);
+    props.onResponderRelease(end);
+  });
+  return took;
+}
+
+describe("answers", () => {
+  it("says yes only for the action", async () => {
+    await render(<ConfirmHost />);
+    const answered = await ask();
+    expect(answered).not.toHaveBeenCalled();
+    await answerSheet("Revoke");
+    expect(answered).toHaveBeenCalledWith(true);
+    expect(askedOnSheet()).toBeNull();
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["Cancel", () => answerSheet("Cancel")],
+    ["back", () => fireEvent(screen.root as never, "requestClose")],
+    ["a tap outside", () => fireEvent.press(dim())],
+    ["a drag down", () => drag(120)],
+    ["a flick down", () => drag(40, { ms: 40 })],
+  ])("says no for %s", async (_, close) => {
+    await render(<ConfirmHost />);
+    const answered = await ask();
+    await close();
+    expect(answered).toHaveBeenCalledWith(false);
+    expect(answered).toHaveBeenCalledTimes(1);
+    expect(askedOnSheet()).toBeNull();
+  });
+
+  it.each<[string, number, { dx?: number; ms?: number }, boolean]>([
+    ["a short, slow drag", 40, {}, true],
+    ["a drag up", -200, {}, false],
+    ["a drag sideways", 100, { dx: 200 }, false],
+  ])("stays open after %s", async (_, dy, how, taken) => {
+    await render(<ConfirmHost />);
+    const answered = await ask();
+    expect(await drag(dy, how)).toBe(taken);
+    expect(askedOnSheet()).not.toBeNull();
+    expect(answered).not.toHaveBeenCalled();
+    await answerSheet("Revoke");
+    expect(answered).toHaveBeenCalledWith(true);
+  });
+
+  it("answers once when both buttons are tapped before it closes", async () => {
+    await render(<ConfirmHost />);
+    const answered = await ask();
+    const sheet = within(screen.getByTestId("confirm-sheet"));
+    const yes = sheet.getByRole("button", { name: "Revoke" }).props.onClick;
+    const no = sheet.getByRole("button", { name: "Cancel" }).props.onClick;
+    await act(async () => {
+      yes({ nativeEvent: {} });
+      yes({ nativeEvent: {} });
+      no({ nativeEvent: {} });
+    });
+    expect(answered.mock.calls).toEqual([[true]]);
+  });
+
+  it("doesn't stack a second question, and says no to it", async () => {
+    await render(<ConfirmHost />);
+    const first = await ask();
+    const second = await ask({ title: "Sign out?", confirm: "Sign out" });
+    expect(second).toHaveBeenCalledWith(false);
+    expect(screen.getAllByTestId("confirm-sheet")).toHaveLength(1);
+    expect(askedOnSheet()?.title).toBe("Revoke Spare phone?");
+    await answerSheet("Revoke");
+    expect(first).toHaveBeenCalledWith(true);
+  });
+
+  it("asks again right after an answer", async () => {
+    await render(<ConfirmHost />);
+    await ask();
+    await answerSheet("Revoke");
+    const next = await ask({ title: "Sign out?", confirm: "Sign out" });
+    expect(askedOnSheet()?.title).toBe("Sign out?");
+    await answerSheet("Sign out");
+    expect(next).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("never hangs", () => {
+  it("says no with nowhere to ask", async () => {
+    expect(await ask()).toHaveBeenCalledWith(false);
+  });
+
+  it("says no when the app's tree goes away", async () => {
+    const view = await render(<ConfirmHost key="app" />);
+    const answered = await ask();
+    // Signing out puts onboarding, with its own host, in the app's place.
+    await view.rerender(<ConfirmHost key="onboarding" />);
+    expect(answered).toHaveBeenCalledWith(false);
+    expect(askedOnSheet()).toBeNull();
+    await ask();
+    expect(askedOnSheet()).not.toBeNull();
+  });
+
+  it("says no when the screen changes", async () => {
+    const view = await render(<ConfirmHost screen="/settings/account" />);
+    const answered = await ask();
+    await view.rerender(<ConfirmHost screen="/settings" />);
+    expect(answered).toHaveBeenCalledWith(false);
+    expect(askedOnSheet()).toBeNull();
+  });
+
+  it("lets a screen ask in its first effect", async () => {
+    await render(
+      <>
+        <Asks />
+        <ConfirmHost />
+      </>,
+    );
+    expect(askedOnSheet()?.title).toBe("Revoke Spare phone?");
+  });
+});
+
+describe("over another sheet", () => {
+  it("takes the open sheet's place, and gives it back", async () => {
+    const onAnswer = jest.fn();
+    await render(<Menu onAnswer={onAnswer} />);
+    await fireEvent.press(screen.getByText("Ask"));
+    expect(askedOnSheet()).not.toBeNull();
+    expect(screen.queryByTestId("menu")).toBeNull();
+    await answerSheet("Cancel");
+    expect(onAnswer).toHaveBeenCalledWith(false);
+    expect(screen.getByTestId("menu")).toBeTruthy();
+  });
+
+  describe("on iOS, which drops a modal that opens while another leaves", () => {
+    const { OS } = Platform;
+    afterEach(() => {
+      Platform.OS = OS;
+      jest.useRealTimers();
+    });
+
+    it("waits for the first to leave", async () => {
+      Platform.OS = "ios";
+      jest.useFakeTimers();
+      const pass = (ms: number) =>
+        act(async () => jest.advanceTimersByTime(ms));
+      await render(<Menu onAnswer={() => {}} />);
+      await pass(1000);
+      await fireEvent.press(screen.getByText("Ask"));
+      expect(screen.queryByTestId("menu")).toBeNull();
+      await pass(400);
+      expect(askedOnSheet()).toBeNull();
+      await pass(200);
+      expect(askedOnSheet()).not.toBeNull();
+    });
+  });
+});
+
+describe("what it says", () => {
+  it("has a title, a line only when there's one, and two buttons", async () => {
+    await render(<ConfirmHost />);
+    await ask();
+    expect(askedOnSheet()).toEqual({ title: "Revoke Spare phone?" });
+    await answerSheet("Cancel");
+    await ask({ ...REVOKE, message: "It's signed out and stops syncing." });
+    expect(askedOnSheet()).toEqual({
+      title: "Revoke Spare phone?",
+      message: "It's signed out and stops syncing.",
+    });
+    expect(
+      within(screen.getByTestId("confirm-sheet")).getAllByRole("button"),
+    ).toHaveLength(2);
+  });
+
+  it("shows a destructive action in the destructive style only", async () => {
+    await render(<ConfirmHost />);
+    const color = () =>
+      StyleSheet.flatten(
+        screen.getByRole("button", { name: "Revoke" }).props.style,
+      ).backgroundColor;
+    await ask({ ...REVOKE, destructive: true });
+    const danger = color();
+    await answerSheet("Cancel");
+    await ask();
+    expect(color()).not.toEqual(danger);
+  });
+
+  it("puts a screen reader on the title once it's up", async () => {
+    const send = jest
+      .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+      .mockImplementation(() => {});
+    try {
+      await render(<ConfirmHost />);
+      await ask();
+      const title = screen.getByRole("header", { name: "Revoke Spare phone?" });
+      expect(title).toBeTruthy();
+      await fireEvent(screen.root as never, "show");
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(expect.anything(), "focus");
+    } finally {
+      send.mockRestore();
+    }
+  });
+
+  it("scrolls and wraps its buttons when large text needs the room", async () => {
+    await render(<ConfirmHost />);
+    await ask();
+    const sheet = screen.getByTestId("confirm-sheet");
+    expect(StyleSheet.flatten(sheet.props.style).maxHeight).toBe("90%");
+    const buttons = screen.getByRole("button", { name: "Cancel" }).parent;
+    expect(StyleSheet.flatten(buttons?.props.style).flexWrap).toBe("wrap");
+  });
+});

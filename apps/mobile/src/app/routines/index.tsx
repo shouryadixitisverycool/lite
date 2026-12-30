@@ -12,7 +12,6 @@ import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
 import {
-  ConfirmForm,
   EmptyRoutines,
   FolderHeader,
   NameForm,
@@ -32,6 +31,7 @@ import {
 import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
 import { useToday } from "@/routines/use-today";
 import { Button } from "@/ui/button";
+import { ConfirmForm } from "@/ui/confirm-form";
 import { Haptic } from "@/ui/haptic";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";

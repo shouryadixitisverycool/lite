@@ -316,12 +316,12 @@ export default function SelfWorkoutScreen() {
       },
     );
   };
-  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
   const remove = () =>
     void confirmAction({
       title: "Delete workout?",
-      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
+      message: `This deletes its ${countLabel(data.completedSetCount, "set")} for good and updates your PRs.`,
       confirm: "Delete",
+      haptic: "none",
       destructive: true,
     }).then((ok) => ok && deleteNow());
 

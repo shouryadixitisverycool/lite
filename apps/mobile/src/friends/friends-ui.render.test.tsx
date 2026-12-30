@@ -34,7 +34,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   Animated,
   AppState,
   Clipboard,
@@ -46,6 +45,7 @@ import {
 } from "react-native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { glyphs, type IconName } from "@/ui/icon-glyphs";
 import { PALETTES } from "@/ui/palettes";
@@ -841,13 +841,8 @@ describe("friends and live follow-along", () => {
     await openProfile("Noa");
     expect(await screen.findByText("No finished workouts yet.")).toBeTruthy();
     await pressRemoveFriend();
-    expect(alertSpy).toHaveBeenCalledTimes(1);
-    const [title, , buttons] = alertSpy.mock.calls[0] ?? [];
-    expect(title).toBe("Remove Noa?");
-    const remove = (buttons as AlertButton[]).find(
-      (b) => b.style === "destructive",
-    );
-    await act(async () => remove?.onPress?.());
+    expect(askedOnSheet()?.title).toBe("Remove Noa?");
+    await answerSheet("Remove");
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() =>
@@ -872,13 +867,8 @@ describe("friends and live follow-along", () => {
     expect(await screen.findByText("No workouts yet")).toBeTruthy();
     await openProfile("Noa");
     await pressRemoveFriend();
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
     net.server.failPulls = true;
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() => expect(screen.queryAllByText("Noa")).toHaveLength(0));
@@ -936,7 +926,6 @@ describe("friends and live follow-along", () => {
     expect(await screen.findByText("No workouts yet")).toBeTruthy();
     await openProfile("Noa");
     await pressRemoveFriend();
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
     // Hold every friends read from here: the pull that drops Noa succeeds and
     // ends the hide, but the screen still shows its earlier read, which lists Noa.
     let release = () => {};
@@ -944,11 +933,7 @@ describe("friends and live follow-along", () => {
       release = r;
     });
     const pullsBefore = net.pulls();
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await act(async () => {});
@@ -984,20 +969,15 @@ describe("friends and live follow-along", () => {
     await pressRemoveFriend();
     // Jun unfriended us from their phone before we confirmed.
     net.server.owners = net.server.owners.filter((o) => o.userId !== JUN);
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
     // It went through: back on friends, with Jun gone.
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() =>
       expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
     );
-    // Only the confirmation: no "Couldn't remove friend".
-    expect(alertSpy).toHaveBeenCalledTimes(1);
+    // No "Couldn't remove friend".
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it("leaves the profile as soon as the unfriend succeeds, before the pull", async () => {
@@ -1010,12 +990,7 @@ describe("friends and live follow-along", () => {
     net.server.holdPull = new Promise((r) => {
       release = r;
     });
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(screen.queryByText("You're no longer friends")).toBeNull();
     net.server.holdPull = null;
@@ -1033,12 +1008,7 @@ describe("friends and live follow-along", () => {
     const router = await open("/friends");
     await openProfile("Jun");
     await pressRemoveFriend();
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     await act(async () => appRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     // The remove starts a pull right after its navigation decision, so wait
@@ -2131,10 +2101,12 @@ describe("friends and live follow-along", () => {
           name: "Copy Jun's workout and start it",
         }),
       );
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
-      const [title, message, buttons] = alertSpy.mock.calls[0] ?? [];
-      expect(title).toBe("You're already in a workout");
-      expect(message).toMatch(/Finish your current workout/);
+      await waitFor(() =>
+        expect(askedOnSheet()).toEqual({
+          title: "Go to your current workout?",
+          message: "Finish or discard it before copying this one.",
+        }),
+      );
       const count = mockSqliteDb
         ?.prepare(
           "SELECT COUNT(*) AS n FROM workouts WHERE owner_id = ? AND finished_at IS NULL",
@@ -2142,11 +2114,7 @@ describe("friends and live follow-along", () => {
         .get(USER_ID) as { n: number };
       expect(count.n).toBe(1);
       // "Go to workout" takes you to the one you're in.
-      await act(async () =>
-        (buttons as AlertButton[])
-          .find((b) => b.text === "Go to workout")
-          ?.onPress?.(),
-      );
+      await answerSheet("Go to workout");
       await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     });
 
@@ -2719,10 +2687,7 @@ describe("friends and live follow-along", () => {
       // Removing succeeds on the server, then pulls fail so Jun stays in local owners.
       net.server.failPulls = true;
       await pressRemoveFriend();
-      const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
-      await act(async () =>
-        buttons.find((b) => b.text === "Remove")?.onPress?.(),
-      );
+      await answerSheet("Remove");
       await waitFor(() => expect(router.getPathname()).toBe("/friends"));
 
       // Leaderboards subtitle on Friends drops Jun from the denominator (You + Mira = 2),
@@ -3187,10 +3152,7 @@ describe("friends and live follow-along", () => {
         await act(async () => appRouter.push(`/friend/${JUN}`));
         net.server.failPulls = true;
         await pressRemoveFriend();
-        const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
-        await act(async () =>
-          buttons.find((b) => b.text === "Remove")?.onPress?.(),
-        );
+        await answerSheet("Remove");
         await waitFor(() => expect(router.getPathname()).toBe("/friends"));
         await act(async () => appRouter.dismissTo("/"));
         await wait();

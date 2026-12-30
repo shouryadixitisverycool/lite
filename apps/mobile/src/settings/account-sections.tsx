@@ -67,8 +67,7 @@ export function DevicesSection() {
     confirming.current = true;
     const ok = await confirmAction({
       title: `Revoke ${name}?`,
-      message:
-        "It's signed out and stops syncing. Workouts already on it stay there until someone signs in again.",
+      message: "It's signed out and stops syncing.",
       confirm: "Revoke",
       destructive: true,
     });
@@ -168,13 +167,10 @@ export function SignOutSection({ pending }: { pending: number }) {
     confirming.current = true;
     const ok = await confirmAction({
       title: "Sign out?",
-      message: `Your workouts stay on this phone. ${
-        pending === 1
-          ? `1 change that hasn't synced yet uploads when you sign back in as @${username}.`
-          : pending > 1
-            ? `${plural(pending, "change")} that haven't synced yet upload when you sign back in as @${username}.`
-            : `Sign back in as @${username} to pick up where you left off.`
-      } Signing in to a different account replaces them.`,
+      message:
+        pending > 0
+          ? `${plural(pending, "unsynced change")} will upload when you sign back in as @${username}.`
+          : "Your workouts stay on this phone.",
       confirm: "Sign out",
       destructive: true,
     });
@@ -202,10 +198,8 @@ export function SignOutSection({ pending }: { pending: number }) {
       if (!mounted.current) return false;
       const offline = r.kind === "unreachable" || r.kind === "unavailable";
       return confirmAction({
-        title: offline
-          ? `Couldn't reach ${host}`
-          : "Couldn't sign out on the server",
-        message: `${offline ? "" : `${r.message} `}Sign out on this phone anyway? This device stays in your device list until you revoke it from another device.`,
+        title: "Sign out on this phone only?",
+        message: `${offline ? `Couldn't reach ${host}.` : r.message} This phone stays in your device list.`,
         confirm: "Sign out anyway",
         destructive: true,
       });

@@ -77,6 +77,7 @@ import {
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
 import { WeekdayPicker } from "@/routines/weekday-picker";
 import { toggleWeekday } from "@/routines/weekdays";
+import { confirmAction } from "@/settings/confirm";
 import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -225,21 +226,15 @@ export default function RoutineEditorScreen() {
     picking || (dirty && !leaving),
     ({ repeat }) => {
       if (picking) return setPicking(false);
-      Alert.alert(
-        routineId ? "Discard your changes?" : "Discard this routine?",
-        "What you've changed here won't be saved.",
-        [
-          { text: "Keep editing", style: "cancel" },
-          {
-            text: "Discard",
-            style: "destructive",
-            onPress: () => {
-              setLeaving(true);
-              repeat();
-            },
-          },
-        ],
-      );
+      void confirmAction({
+        title: routineId ? "Discard your changes?" : "Discard this routine?",
+        confirm: "Discard",
+        destructive: true,
+      }).then((ok) => {
+        if (!ok) return;
+        setLeaving(true);
+        repeat();
+      });
     },
   );
   // The guard goes off in the same update that leaves. On its own it changes

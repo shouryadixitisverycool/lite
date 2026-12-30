@@ -19,7 +19,7 @@ import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { validationMessage } from "@/routines/logic";
-import { notify } from "@/settings/confirm";
+import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { useOpenWorkout } from "@/workout/active-workout";
@@ -167,14 +167,11 @@ export function useRoutineActions(
         }
         if (r.error instanceof ActiveWorkoutExistsError) {
           Haptic.reject();
-          Alert.alert(
-            "You're already in a workout",
-            `Finish or discard it before starting ${routine.name}.`,
-            [
-              { text: "Not now", style: "cancel" },
-              { text: "Go to workout", onPress: openWorkout },
-            ],
-          );
+          void confirmAction({
+            title: "Go to your current workout?",
+            message: `Finish or discard it before starting ${routine.name}.`,
+            confirm: "Go to workout",
+          }).then((ok) => ok && openWorkout());
           return;
         }
         failed("Couldn't start the workout", r.error);

@@ -11,21 +11,21 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { confirmAction } from "@/settings/confirm";
 import { notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { routineSavedMessage } from "./stats";
 
 type Busy = "copy" | "routine" | null;
 
-/** The alert for a copy or save that core refused, or null for anything unexpected. */
+/** What to say about a copy or save that core refused, a question with `toWorkout`, or null for anything unexpected. */
 export function refusalAlert(
   e: unknown,
 ): { title: string; message: string; toWorkout: boolean } | null {
   if (e instanceof ActiveWorkoutExistsError)
     return {
-      title: "You're already in a workout",
-      message:
-        "Finish your current workout before copying this one, so nothing you've logged gets mixed in.",
+      title: "Go to your current workout?",
+      message: "Finish or discard it before copying this one.",
       toWorkout: true,
     };
   if (e instanceof EmptySourceWorkoutError)
@@ -79,19 +79,14 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
           );
         else {
           Haptic.reject();
-          Alert.alert(
-            refusal.title,
-            refusal.message,
-            refusal.toWorkout
-              ? [
-                  { text: "Not now", style: "cancel" },
-                  {
-                    text: "Go to workout",
-                    onPress: () => router.dismissTo("/workout"),
-                  },
-                ]
-              : undefined,
-          );
+          const { title, message } = refusal;
+          if (refusal.toWorkout)
+            void confirmAction({
+              title,
+              message,
+              confirm: "Go to workout",
+            }).then((ok) => ok && router.dismissTo("/workout"));
+          else Alert.alert(title, message);
         }
         return null;
       } finally {

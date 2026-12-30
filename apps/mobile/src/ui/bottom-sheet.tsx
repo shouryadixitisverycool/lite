@@ -1,13 +1,23 @@
-import { createContext, type ReactNode, useContext } from "react";
 import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
+  Platform,
   Pressable,
   StyleSheet,
-  View,
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useQuestion } from "./question";
 import { themedStyles } from "./theme";
 
 /** The window's bottom inset, which the in-progress bar's frame hides from screens. A sheet covers that bar, so it needs the real one. */
@@ -16,14 +26,18 @@ export const WindowBottomInset = createContext<number | null>(null);
 /**
  * The frame of every bottom sheet: it slides up over a dimmed screen, and a tap
  * outside or back closes it. A plain RN Modal, so it looks the same on Android,
- * iOS and web.
+ * iOS and web. Only one shows at a time: it steps aside while `confirmAction`
+ * asks something, and then comes back. State you want to keep through that
+ * lives outside it.
  */
 export function BottomSheet({
   visible = true,
   closeLabel = "Close",
   avoidsKeyboard = false,
+  question = false,
   testID,
   style,
+  onShow,
   onClose,
   children,
 }: {
@@ -32,10 +46,14 @@ export function BottomSheet({
   closeLabel?: string | null;
   /** For a sheet with a text field. A modal doesn't resize for the keyboard, which would cover it. */
   avoidsKeyboard?: boolean;
+  /** The one `confirmAction` asks with. Dragging it down closes it too. */
+  question?: boolean;
   /** The dim's is this with "-scrim" after it. */
   testID?: string;
   /** Give a sheet that scrolls a `maxHeight`. */
   style?: ViewStyle;
+  /** Once it's on screen. */
+  onShow?: () => void;
   onClose(): void;
   children: ReactNode;
 }) {
@@ -43,11 +61,15 @@ export function BottomSheet({
   const own = useSafeAreaInsets().bottom;
   const bottom = useContext(WindowBottomInset) ?? own;
   const hidden = closeLabel === null;
+  const asking = useQuestion() !== null;
+  const shown = useTurn(visible && (question || !asking));
+  const drag = useDragDown(onClose);
   return (
     <Modal
-      visible={visible}
+      visible={shown}
       transparent
       animationType="slide"
+      onShow={onShow}
       onRequestClose={onClose}
       statusBarTranslucent
       navigationBarTranslucent
@@ -65,17 +87,80 @@ export function BottomSheet({
             ? { accessible: false, importantForAccessibility: "no" }
             : { accessibilityRole: "button", accessibilityLabel: closeLabel })}
         />
-        <View
+        <Animated.View
           testID={testID}
-          style={[styles.sheet, { paddingBottom: 16 + bottom }, style]}
+          {...(question && drag.handlers)}
+          style={[
+            styles.sheet,
+            { paddingBottom: 16 + bottom },
+            style,
+            question && { transform: [{ translateY: drag.y }] },
+          ]}
           // It would hide a labelled dim too.
           accessibilityViewIsModal={hidden}
         >
           {children}
-        </View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );
+}
+
+/** How long iOS takes to slide a modal away. */
+const LEAVE_MS = 500;
+let leftAt = 0;
+
+/** iOS drops a modal that opens while another one leaves, so there it waits. */
+function useTurn(wanted: boolean): boolean {
+  const waits = Platform.OS === "ios";
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!waits || !wanted) return;
+    const wait = Math.max(0, leftAt + LEAVE_MS - Date.now());
+    let opened = false;
+    const timer = setTimeout(() => {
+      opened = true;
+      setReady(true);
+    }, wait);
+    return () => {
+      clearTimeout(timer);
+      setReady(false);
+      if (opened) leftAt = Date.now();
+    };
+  }, [waits, wanted]);
+  return wanted && (ready || !waits);
+}
+
+/** Past this far down, or a flick, letting go closes the sheet. */
+const DRAG_CLOSES = 80;
+const FLICK = 0.5;
+
+/** The sheet follows a finger down, and springs back if it wasn't far enough. */
+function useDragDown(onClose: () => void) {
+  const y = useRef(new Animated.Value(0)).current;
+  const close = useRef(onClose);
+  close.current = onClose;
+  const pan = useRef<ReturnType<typeof PanResponder.create>>(null);
+  if (!pan.current) {
+    const back = () =>
+      Animated.spring(y, {
+        toValue: 0,
+        bounciness: 0,
+        useNativeDriver: true,
+      }).start();
+    pan.current = PanResponder.create({
+      // Only a drag, so the buttons still get their taps.
+      onMoveShouldSetPanResponder: (_, g) =>
+        g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5,
+      onPanResponderMove: (_, g) => y.setValue(Math.max(0, g.dy)),
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > DRAG_CLOSES || (g.dy > 8 && g.vy > FLICK)) close.current();
+        else back();
+      },
+      onPanResponderTerminate: back,
+    });
+  }
+  return { y, handlers: pan.current.panHandlers };
 }
 
 const useStyles = themedStyles((c) => ({
