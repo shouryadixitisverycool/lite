@@ -523,32 +523,39 @@ describe("equipment turned by hand", () => {
     ["the heaviest ball", heaviest("ball")],
   ] as const)("keeps %s in view from every angle", (_, get) => {
     const { nodes, front } = get();
+    const shapes = front.map((index) => ({
+      index,
+      v: pointsOf((nodes[index] as NodeSpec).model),
+    }));
     for (const [yaw, tilt] of ANGLES) {
       if (Math.hypot(yaw, tilt) < 0.4) continue;
       const { stage, drawn } = turned(nodes, yaw, tilt);
       paintAll(stage);
       // Weights far along the shelf aren't drawn, and those come before the last one.
       const left = nodes.length - drawn.length;
-      for (const index of front) {
-        const n = nodes[index] as NodeSpec;
+      let [x0, x1, y0, y1] = [1e9, -1e9, 1e9, -1e9];
+      for (const { index, v } of shapes) {
         const m = drawn[index - left] as Float32Array;
-        const v = pointsOf(n.model);
+        const row = (r: number, i: number) =>
+          (m[r] as number) * (v[i] as number) +
+          (m[4 + r] as number) * (v[i + 1] as number) +
+          (m[8 + r] as number) * (v[i + 2] as number) +
+          (m[12 + r] as number);
         for (let i = 0; i < v.length; i += STRIDE * 7) {
-          const p = [0, 1, 2].map(
-            (r) =>
-              (m[r] as number) * (v[i] as number) +
-              (m[4 + r] as number) * (v[i + 1] as number) +
-              (m[8 + r] as number) * (v[i + 2] as number) +
-              (m[12 + r] as number),
-          ) as unknown as V3;
+          const p: V3 = [row(0, i), row(1, i), row(2, i)];
           const at = toScreen(p, box.width, box.height, EYE);
-          expect(at.x).toBeGreaterThan(-1);
-          expect(at.x).toBeLessThan(box.width + 1);
-          expect(at.y).toBeGreaterThan(-1);
-          // The tray under it stays free.
-          expect(at.y).toBeLessThan(box.height - TRAY + 8);
+          x0 = Math.min(x0, at.x);
+          x1 = Math.max(x1, at.x);
+          y0 = Math.min(y0, at.y);
+          y1 = Math.max(y1, at.y);
         }
       }
+      // Once an angle: a check for every point takes a slow machine too long.
+      expect(x0).toBeGreaterThan(-1);
+      expect(x1).toBeLessThan(box.width + 1);
+      expect(y0).toBeGreaterThan(-1);
+      // The tray under it stays free.
+      expect(y1).toBeLessThan(box.height - TRAY + 8);
     }
   });
 
