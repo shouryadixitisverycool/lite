@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from "react";
 import {
   AccessibilityInfo,
+  Keyboard,
   Platform,
   Pressable,
   StyleSheet,
@@ -176,6 +177,18 @@ describe("answers", () => {
   });
 });
 
+it("closes the keyboard, which would cover the buttons", async () => {
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
+  try {
+    await render(<ConfirmHost />);
+    expect(dismiss).not.toHaveBeenCalled();
+    await ask();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  } finally {
+    dismiss.mockRestore();
+  }
+});
+
 describe("never hangs", () => {
   it("says no with nowhere to ask", async () => {
     expect(await ask()).toHaveBeenCalledWith(false);
@@ -298,6 +311,16 @@ describe("what it says", () => {
     await ask();
     const sheet = screen.getByTestId("confirm-sheet");
     expect(StyleSheet.flatten(sheet.props.style).maxHeight).toBe("90%");
+    // It scrolls only once it doesn't fit. Until then a drag closes the sheet.
+    const scroll = () => within(sheet).getByTestId("confirm-sheet-scroll");
+    const layout = (height: number) => ({
+      nativeEvent: { layout: { x: 0, y: 0, width: 320, height } },
+    });
+    await fireEvent(scroll(), "layout", layout(400));
+    await fireEvent(scroll(), "contentSizeChange", 320, 400);
+    expect(scroll().props.scrollEnabled).toBe(false);
+    await fireEvent(scroll(), "contentSizeChange", 320, 700);
+    expect(scroll().props.scrollEnabled).toBe(true);
     const buttons = screen.getByRole("button", { name: "Cancel" }).parent;
     expect(StyleSheet.flatten(buttons?.props.style).flexWrap).toBe("wrap");
   });

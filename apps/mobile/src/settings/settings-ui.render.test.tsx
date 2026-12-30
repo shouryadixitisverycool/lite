@@ -248,7 +248,7 @@ function installFakeServer() {
     failPulls: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
-    /** The device list and the push settings wait for it while set. */
+    /** The device list, the push settings and logout wait for it while set. */
     hold: null as Promise<void> | null,
     /** What logout answers with: 204, or 401 when the token is already gone. */
     logoutStatus: 204 as 204 | 401,
@@ -424,6 +424,7 @@ function installFakeServer() {
           for (const socket of sockets) socket.close(4401, "revoked");
           throw new Error("connection reset");
         }
+        if (server.hold) await server.hold;
         if (server.offline) throw new Error("network down");
         if (server.logoutStatus === 401)
           return json(401, { error: "unauthorized" });
@@ -1143,6 +1144,24 @@ describe("settings and Hevy import", () => {
       },
     );
 
+    it("still asks about an offline sign-out over a Revoke opened meanwhile", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      const [revoke] = await screen.findAllByRole("button", {
+        name: /^Revoke /,
+      });
+      net.server.offline = true;
+      const release = holdServer();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answer("Sign out?", "Sign out");
+      await fireEvent.press(revoke as never);
+      expect(askedOnSheet()?.title).toMatch(/^Revoke /);
+      await release();
+      await answer("Sign out on this phone only?", "Cancel");
+      expect(mockSecureStore.has("session")).toBe(true);
+      expect(net.calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+    });
+
     it("stays signed in when you cancel an offline sign-out", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
@@ -1609,7 +1628,7 @@ describe("settings and Hevy import", () => {
       // Back is hidden while it runs.
       expect(screen.queryByText("Choose another file")).toBeNull();
       mockImportGate = null;
-      await act(async () => release());
+      await release();
       expect(await screen.findByText("Imported 2 workouts")).toBeTruthy();
       expect(screen.getByLabelText("After you started lite: 1")).toBeTruthy();
 

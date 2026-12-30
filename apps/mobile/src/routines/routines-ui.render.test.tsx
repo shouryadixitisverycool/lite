@@ -831,12 +831,11 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("More for PPL folder"));
     await fireEvent.press(button("Delete folder"));
-    expect(
-      screen.getByText(
-        "Its 2 routines won't be deleted. They move to My routines.",
-      ),
-    ).toBeTruthy();
-    await fireEvent.press(button("Delete folder"));
+    expect(askedOnSheet()).toEqual({
+      title: "Delete PPL?",
+      message: "Its 2 routines move to My routines.",
+    });
+    await answerSheet("Delete folder");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^PPL folder/ })).toBeNull(),
     );
@@ -1372,8 +1371,12 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("More for Travel"));
     await fireEvent.press(button("Delete routine"));
-    expect(screen.getByText("Delete Travel?")).toBeTruthy();
-    await fireEvent.press(button("Delete"));
+    expect(askedOnSheet()?.title).toBe("Delete Travel?");
+    await answerSheet("Cancel");
+    expect(routineRows().map((r) => r.name)).toContain("Travel");
+    await fireEvent.press(button("More for Travel"));
+    await fireEvent.press(button("Delete routine"));
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull(),
     );
@@ -1675,7 +1678,7 @@ describe("routines, folders and the tab bar", () => {
     await openRoutines();
     await fireEvent.press(button("More for Travel"));
     await fireEvent.press(button("Delete routine"));
-    await fireEvent.press(button("Delete"));
+    await answerSheet("Delete");
     await waitFor(() => expect(screen.queryByText(/^My routines/)).toBeNull());
 
     await layOut();

@@ -5,6 +5,7 @@ import type { AccountDevice } from "@/account/client";
 import { thisDevice } from "@/account/this-device";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
+import { dropQuestion } from "@/ui/question";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { accountApi } from "./account-api";
 import { Block, Divider, Note, Row, Section } from "./components";
@@ -196,6 +197,8 @@ export function SignOutSection({ pending }: { pending: number }) {
       // unauthorized: the server already forgot this token, which is the goal.
       if (r.ok || r.kind === "unauthorized") return true;
       if (!mounted.current) return false;
+      // A Revoke tapped meanwhile would answer this one for you.
+      dropQuestion();
       const offline = r.kind === "unreachable" || r.kind === "unavailable";
       return confirmAction({
         title: "Sign out on this phone only?",

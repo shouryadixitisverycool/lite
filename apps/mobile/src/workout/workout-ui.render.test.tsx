@@ -53,6 +53,7 @@ import { changeAppearance } from "@/ui/appearance";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
+import { confirmAction } from "@/ui/question";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import * as readWorkout from "@/workout/read-workout";
@@ -5212,6 +5213,18 @@ describe("active workout", () => {
         vibrate.mockClear();
         return Date.now();
       };
+
+      it("waits, without a sound, while another question is open", async () => {
+        await open();
+        const t0 = await start();
+        await act(async () => {
+          void confirmAction({ title: "Delete this set?", confirm: "Delete" });
+        });
+        await jumpTo(t0, 600);
+        expect(vibrate).not.toHaveBeenCalled();
+        await answerSheet("Cancel");
+        expect(asks()).toBe(true);
+      });
 
       it("asks at 10:00 with one vibration, and again at twice the time you kept going", async () => {
         const announce = jest.spyOn(

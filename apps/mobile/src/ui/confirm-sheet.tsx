@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
-import { ScrollView, type TextInstance } from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Keyboard, ScrollView, type TextInstance, View } from "react-native";
 import { BottomSheet } from "./bottom-sheet";
-import { ConfirmForm } from "./confirm-form";
+import { Button } from "./button";
 import {
   addQuestionHost,
   dropQuestion,
@@ -9,7 +9,7 @@ import {
   useQuestion,
 } from "./question";
 import { focusScreenReader } from "./screen-reader";
-import { themedStyles } from "./theme";
+import { Text, themedStyles } from "./theme";
 
 /**
  * Shows what `confirmAction` asks. There's one in the app and one in
@@ -32,7 +32,11 @@ export function ConfirmHost({
 function ConfirmSheet({ question }: { question: Question }) {
   const styles = useStyles();
   const title = useRef<TextInstance>(null);
+  const [room, setRoom] = useState(0);
+  const [height, setHeight] = useState(0);
   const no = () => question.answer(false);
+  // One that's already up would cover the buttons.
+  useEffect(() => Keyboard.dismiss(), []);
   return (
     <BottomSheet
       testID="confirm-sheet"
@@ -42,23 +46,52 @@ function ConfirmSheet({ question }: { question: Question }) {
       onShow={() => focusScreenReader(title.current)}
       onClose={no}
     >
-      <ScrollView style={styles.scroll} bounces={false}>
-        <ConfirmForm
-          title={question.title}
-          titleRef={title}
-          message={question.message}
-          confirmLabel={question.confirm}
-          destructive={question.destructive === true}
-          haptic={question.haptic}
-          onConfirm={() => question.answer(true)}
-          onClose={no}
-        />
+      <ScrollView
+        testID="confirm-sheet-scroll"
+        style={styles.scroll}
+        bounces={false}
+        // Only for text too large to fit, so it doesn't take the drag that closes the sheet.
+        scrollEnabled={height > room + 1}
+        onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_, h) => setHeight(h)}
+      >
+        <View style={styles.form}>
+          <Text ref={title} role="heading" accessibilityRole="header">
+            {question.title}
+          </Text>
+          {question.message !== undefined && (
+            <Text style={styles.message}>{question.message}</Text>
+          )}
+          <View style={styles.buttons}>
+            <Button label="Cancel" kind="plain" onPress={no} />
+            <Button
+              label={question.confirm}
+              kind={question.destructive ? "danger" : "primary"}
+              haptic={question.haptic ?? "tap"}
+              onPress={() => question.answer(true)}
+            />
+          </View>
+        </View>
       </ScrollView>
     </BottomSheet>
   );
 }
 
-const useStyles = themedStyles(() => ({
+const useStyles = themedStyles((c) => ({
   sheet: { maxHeight: "90%" },
   scroll: { flexGrow: 0 },
+  form: { gap: 12 },
+  message: {
+    fontSize: 16,
+    lineHeight: 22,
+    color: c.muted,
+    paddingBottom: 8,
+  },
+  // Large text puts the buttons under each other.
+  buttons: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
 }));

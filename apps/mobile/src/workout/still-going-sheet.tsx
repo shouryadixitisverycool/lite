@@ -4,6 +4,7 @@ import { AccessibilityInfo, AppState, ScrollView, View } from "react-native";
 import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { useQuestion } from "@/ui/question";
 import { Text, themedStyles } from "@/ui/theme";
 import { useStopwatchState } from "./active-workout";
 import {
@@ -34,7 +35,9 @@ export function StillGoing(props: Props) {
   const { stopwatch, busy } = props;
   useStopwatchState(stopwatch); // Re-renders while it runs.
   const focused = useIsFocused();
-  const due = focused && !busy && asksStillGoing(stopwatch, Date.now());
+  const asking = useQuestion() !== null; // It would open unseen behind it.
+  const due =
+    focused && !busy && !asking && asksStillGoing(stopwatch, Date.now());
   const [open, setOpen] = useState(false);
   // iOS is "inactive" under the notification shade, which doesn't close it.
   if (open !== due && (!due || AppState.currentState === "active"))
