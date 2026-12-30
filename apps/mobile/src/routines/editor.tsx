@@ -592,6 +592,6 @@ const useStyles = themedStyles((c) => ({
   invalid: { borderWidth: 2, borderColor: c.error },
   timed: { fontSize: 18, fontWeight: "600", textAlign: "center" },
   addSet: { flexDirection: "row", gap: 4 },
-  addSetText: { fontSize: 15, fontWeight: "600" },
+  addSetText: { fontSize: 16, fontWeight: "600" },
   disabled: { opacity: 0.5 },
 }));

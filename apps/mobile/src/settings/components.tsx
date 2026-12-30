@@ -259,9 +259,7 @@ export function CountRow({
       accessibilityHint={hint}
     >
       <View style={styles.rowBody}>
-        <Text style={[styles.countLabel, strong && styles.countStrong]}>
-          {label}
-        </Text>
+        <Text style={strong && styles.countStrong}>{label}</Text>
         {hint ? <Text style={styles.rowSubtitle}>{hint}</Text> : null}
       </View>
       <Text style={[styles.countValue, strong && styles.countStrong]}>
@@ -343,9 +341,8 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  countLabel: { fontSize: 15 },
   countValue: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },

@@ -63,6 +63,10 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. A section inside a page always uses the alert.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
+## Text sizes
+
+Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers and headings, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
+
 ## Navigation bar
 
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:

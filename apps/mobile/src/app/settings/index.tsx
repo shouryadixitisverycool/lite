@@ -64,9 +64,7 @@ export default function SettingsScreen() {
           </Text>
         </View>
         <View style={styles.heroText}>
-          <Text style={styles.heroName} numberOfLines={1}>
-            {name}
-          </Text>
+          <Text style={styles.heroName}>{name}</Text>
           <Text style={styles.heroSub} numberOfLines={1}>
             @{app.session.user.username}
           </Text>
@@ -159,7 +157,7 @@ const useStyles = themedStyles((c) => ({
   },
   avatarText: { fontSize: 24, fontWeight: "700", color: c.onAccent },
   heroText: { flex: 1, gap: 2 },
-  heroName: { fontSize: 22, fontWeight: "700" },
+  heroName: { fontSize: 24, fontWeight: "700" },
   heroSub: { fontSize: 14, color: c.muted },
   note: { padding: 12 },
 }));
