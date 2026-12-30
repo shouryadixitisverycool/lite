@@ -527,6 +527,9 @@ export function WorkoutScreen({
     listHeight: added.contentHeight,
     onSlide: added.contentWillBe,
   });
+  // Its exercise closed, so opening it again doesn't bring the keyboard up.
+  if (noteFor && noteFor.entryId !== openId && drawers.flow === openId)
+    if (!drawers.slide) setNoteFor(null);
   // The side in the deck is the one whose rest you wait for.
   const { entryId: targetEntryId, side: targetSide } = target;
   useEffect(() => {
@@ -1023,8 +1026,9 @@ export function WorkoutScreen({
   latestAdded.current = added;
   // A closing deck gives the list room, so nothing goes out of view.
   useLayoutEffect(() => {
-    if (!deckClosed || padPhase !== "closed") deckGrows();
-  }, [deckClosed, padPhase, deckGrows]);
+    if (!deckClosed || padPhase !== "closed" || cardPhase !== "closed")
+      deckGrows();
+  }, [deckClosed, padPhase, cardPhase, deckGrows]);
   const [panelHeight, setPanelHeight] = useState(0);
   const [cardHeight, setCardHeight] = useState(0);
   const [listBottom, setListBottom] = useState(0);
@@ -1807,6 +1811,7 @@ export function WorkoutScreen({
             </View>
           )
         }
+        cardDrags={!cardPadOpen}
         card={
           hasDeck &&
           deck.card && (

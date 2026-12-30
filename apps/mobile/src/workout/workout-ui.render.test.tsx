@@ -43,7 +43,10 @@ import {
   StyleSheet,
   Vibration,
 } from "react-native";
-import { createGestureController } from "react-native-gesture-handler/jest-utils";
+import {
+  createGestureController,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
 import { Director } from "@/stage/director";
@@ -3168,6 +3171,49 @@ describe("active workout", () => {
       });
     });
 
+    it("doesn't drag the closed deck while its number pad is open", async () => {
+      await open();
+      await press("Show fewer controls");
+      await press(/^Weight \d/);
+      await press("9");
+      expect(getByGestureTestId("card-drag").config.enabled).toBe(false);
+      await press("Done");
+      expect(getByGestureTestId("card-drag").config.enabled).toBe(true);
+    });
+
+    it("keeps a deck you closed closed through a rest with a screen reader", async () => {
+      jest
+        .mocked(AccessibilityInfo.isScreenReaderEnabled)
+        .mockResolvedValue(true);
+      try {
+        await open();
+        await press("Show fewer controls");
+        await fireEvent.press(check());
+        await logged(SET_HEAVY);
+        await later(6000);
+        expect(inView()).toBe("one row");
+      } finally {
+        jest
+          .mocked(AccessibilityInfo.isScreenReaderEnabled)
+          .mockResolvedValue(false);
+      }
+    });
+
+    it("doesn't go back to a note when its exercise opens again", async () => {
+      await open();
+      await press(`${BENCH_NAME} options`);
+      await press("Add note for this workout");
+      const label = `${BENCH_NAME} note for this workout`;
+      const field = () => screen.queryByLabelText(label);
+      expect(field()).toBeTruthy();
+      await fireEvent.press(benchName());
+      await later(1500);
+      await press(`${BENCH_NAME}, 1 of 3 sets logged`);
+      expect(benchName()).toBeExpanded();
+      // Nothing was typed, so it's gone, and no request to focus it is left.
+      expect(field()).toBeNull();
+    });
+
     it("counts a tap on the check while the deck and an exercise slide", async () => {
       slides();
       await open();
@@ -3194,7 +3240,7 @@ describe("active workout", () => {
       );
       await logged(SET_HEAVY);
       // Then the card does.
-      await later(150);
+      await later(250);
       expect(panel).toHaveProp("pointerEvents", "none");
       expect(screen.getByTestId("deck-card")).toHaveProp(
         "pointerEvents",

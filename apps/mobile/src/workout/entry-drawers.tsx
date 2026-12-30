@@ -137,7 +137,10 @@ export function useEntryDrawers({
       for (const [id, { at }] of slide.parts)
         at.stopAnimation((value) => {
           reached.set(id, value);
-          if (reached.size === slide.parts.size) begin(reached);
+          if (reached.size < slide.parts.size) return;
+          // Tapped back before the answer came: the slide that was there goes on.
+          if (stopped) setSlide((now) => (now === slide ? { ...now } : now));
+          else begin(reached);
         });
     return () => {
       stopped = true;

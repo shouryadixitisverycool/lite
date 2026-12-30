@@ -147,7 +147,9 @@ export function useStageView({
   const [asked, setAsked] = useState<Asked | null>(null);
   const canSwap = swaps && !auto;
   const stands = (a: Asked) =>
-    (a.moment === moment || (a.moment === IDLE && !(running && auto))) &&
+    (a.moment === moment ||
+      // With a screen reader, a rest doesn't open what you closed.
+      (a.moment === IDLE && !(running && auto && reader === false))) &&
     (a.show === "closed" ? closes : a.show === "weight" || canSwap);
   // Gone for good, or it would come back after the rest.
   // With large text, a deck you opened in a rest stays open after it, for the set you're about to do.

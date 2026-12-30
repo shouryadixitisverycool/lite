@@ -38,8 +38,8 @@ const FAR = 80;
 const STRIP_STARTS: [number, number] = [-7, 7];
 const CARD_STARTS: [number, number] = [-10, 16];
 const FAILS_X: [number, number] = [-16, 16];
-/** By then the one that comes covers the one that goes, so taps are for it. */
-const FRONT_MS = 120;
+/** By then you see the one that comes, so taps are for it. The card only shows near the end. */
+const FRONT_MS = { panel: 120, card: 220 };
 
 interface Slide {
   /** The open deck's height, and the closed one's. */
@@ -139,6 +139,8 @@ export function useDeckDrawer({
   const y = useMemo(() => Animated.add(at, drag), [at, drag]);
   /** What earlier drags of this slide added, where this one started, and how fast it ended. */
   const hand = useRef({ sum: 0, from: 0, velocity: 0 }).current;
+  /** Set until the phone has said where a slide was as a finger took it. Then it runs what waits. */
+  const asks = useRef<{ run: (() => void) | null } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `open` too, to measure again for a new target
   useLayoutEffect(() => {
@@ -189,7 +191,7 @@ export function useDeckDrawer({
   const [front, setFront] = useState<"panel" | "card">(target);
   if (!moving && !slide && front !== target) setFront(target);
   useEffect(() => {
-    const t = setTimeout(() => setFront(target), FRONT_MS);
+    const t = setTimeout(() => setFront(target), FRONT_MS[target]);
     return () => clearTimeout(t);
   }, [target]);
 
@@ -227,11 +229,15 @@ export function useDeckDrawer({
     grab: () => {
       onHold(true);
       if (still) return;
-      if (slide)
+      if (slide) {
+        const ask: { run: (() => void) | null } = { run: null };
+        asks.current = ask;
         at.stopAnimation((value) => {
           hand.from = value + hand.sum;
+          if (asks.current === ask) asks.current = null;
+          ask.run?.();
         });
-      else {
+      } else {
         hand.sum = 0;
         hand.from = 0;
         drag.setOffset(0);
@@ -240,22 +246,26 @@ export function useDeckDrawer({
     },
     letGo: ({ canceled, translationY, velocityY }) => {
       onHold(false);
-      setHeld(false);
-      const velocity = canceled ? 0 : velocityY;
-      let next = open;
-      if (Math.abs(velocity) > FLICK) next = velocity < 0;
-      else if (slide) next = hand.from + translationY < slide.travel / 2;
-      else if (!canceled && Math.abs(translationY) > FAR)
-        next = translationY < 0;
-      if (slide) {
-        // What the finger added stays, so nothing jumps, and the spring goes on from there.
-        drag.extractOffset();
-        hand.sum += translationY;
-        hand.velocity = velocity;
-      }
-      if (next === open) return;
-      Haptic.tick();
-      onOpen(next);
+      const settle = () => {
+        setHeld(false);
+        const velocity = canceled ? 0 : velocityY;
+        let next = open;
+        if (Math.abs(velocity) > FLICK) next = velocity < 0;
+        else if (slide) next = hand.from + translationY < slide.travel / 2;
+        else if (!canceled && Math.abs(translationY) > FAR)
+          next = translationY < 0;
+        if (slide) {
+          // What the finger added stays, so nothing jumps, and the spring goes on from there.
+          drag.extractOffset();
+          hand.sum += translationY;
+          hand.velocity = velocity;
+        }
+        if (next === open) return;
+        Haptic.tick();
+        onOpen(next);
+      };
+      if (asks.current) asks.current.run = settle;
+      else settle();
     },
   };
 }
@@ -313,6 +323,7 @@ export function DeckFrame({
   panel,
   rest,
   card,
+  cardDrags,
   onPanelHeight,
   onCardHeight,
 }: {
@@ -321,6 +332,8 @@ export function DeckFrame({
   /** The rest strip of the open deck. It stays in sight as the rest of it closes. */
   rest: ReactNode;
   card: ReactNode;
+  /** False with the card's number pad up, where a slip would lose what you typed. */
+  cardDrags: boolean;
   onPanelHeight(height: number): void;
   onCardHeight(height: number): void;
 }) {
@@ -366,7 +379,7 @@ export function DeckFrame({
   }, [slide, y, bottom]);
   const drag = useDrag(deck, {
     testID: "card-drag",
-    enabled: !open || slide !== null,
+    enabled: cardDrags && (!open || slide !== null),
     starts: CARD_STARTS,
   });
   return (
