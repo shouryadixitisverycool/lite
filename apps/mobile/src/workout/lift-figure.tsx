@@ -2,7 +2,7 @@
 // place of the equipment.
 import { muscleLabel, type WeightUnit } from "@lite/core";
 import { useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { Rig } from "@/iron/load";
 import { people, type Scene } from "@/stage/engine";
 import { figureLoad } from "@/stage/figure-load";
@@ -139,7 +139,12 @@ export function FigureControls({
     .join(". ");
   return (
     <>
+      {!locked && (
+        <TurnArea label="Your figure" style={StyleSheet.absoluteFill} />
+      )}
       <View
+        // A drag that starts on the words turns you too.
+        pointerEvents="none"
         style={styles.names}
         accessible={label !== ""}
         accessibilityLabel={label || undefined}
@@ -156,7 +161,6 @@ export function FigureControls({
           {secondary}
         </Text>
       </View>
-      {!locked && <TurnArea label="Your figure" style={styles.body} />}
     </>
   );
 }
@@ -170,11 +174,4 @@ const useStyles = themedStyles((c) => ({
     gap: 4,
   },
   muted: { color: c.muted },
-  body: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: `${NAMES * 100}%`,
-    right: 0,
-  },
 }));
