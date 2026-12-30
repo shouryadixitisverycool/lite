@@ -559,6 +559,21 @@ describe("equipment turned by hand", () => {
     expect(picked).toBeGreaterThan(12);
   });
 
+  /** The middle of a slab's front, or of its back. */
+  const faceOf = (
+    nodes: readonly NodeSpec[],
+    at: V3,
+    s: number,
+    side: 1 | -1,
+  ): V3 => {
+    const rot = nodes.find((n) => n.model.kind === "slab")?.rot;
+    if (!rot) throw new Error("no slab");
+    const m = compose(at, rot, 1);
+    return [0, 1, 2].map(
+      (i) => (at[i] as number) + side * 0.41 * s * (m[8 + i] as number),
+    ) as unknown as V3;
+  };
+
   it("finds the pin and the slabs where you see them", () => {
     const rig = rigFor("cable", "kg");
     expect(rig.kind).toBe("stack");
@@ -568,10 +583,8 @@ describe("equipment turned by hand", () => {
       for (const tilt of [-0.4, 0, 0.5]) {
         const { stage } = turned(nodes, yaw, tilt);
         const view = stage.view();
-        // Low on its front, where a slab nearer the eye hides nothing.
         for (let n = v.first; n < v.first + v.rows; n++) {
-          const [x, y, z] = v.at(n);
-          const at = shows(stage, [x, y + v.s * 0.02, z + v.s * 0.41]);
+          const at = shows(stage, faceOf(nodes, v.at(n), v.s, 1));
           expect(slabUnder(layout, "kg", 40, box, at.x, at.y, view)).toBe(n);
         }
         const [x, y, z] = v.at(v.count);
@@ -593,8 +606,7 @@ describe("equipment turned by hand", () => {
     const pin = shows(stage, [x - v.s * 0.17, y, z + v.s * 0.42]);
     expect(onPin(layout, "kg", 40, box, pin.x, pin.y, view)).toBe(false);
     for (let n = v.first; n < v.first + v.rows; n++) {
-      const [x, y, z] = v.at(n);
-      const at = shows(stage, [x, y, z - v.s * 0.41]);
+      const at = shows(stage, faceOf(nodes, v.at(n), v.s, -1));
       expect(slabUnder(layout, "kg", 40, box, at.x, at.y, view)).toBe(n);
     }
   });
