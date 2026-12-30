@@ -2035,6 +2035,25 @@ describe("friends and live follow-along", () => {
       expect(await screen.findByText("Felt strong today")).toBeTruthy();
       expect(screen.getByText("Slow negatives")).toBeTruthy();
       expect(screen.getByText("Superset")).toBeTruthy();
+      // One card holds the label and both exercises, with a line only under it.
+      const linesOver = (text: string) => {
+        const lines: unknown[] = [];
+        for (let at = screen.getByText(text).parent; at; at = at.parent) {
+          const style = StyleSheet.flatten(at.props.style) ?? {};
+          expect(style.borderLeftWidth).toBeUndefined();
+          if (style.borderBottomWidth) lines.push(at);
+        }
+        return lines;
+      };
+      const card = linesOver("Superset");
+      expect(card).toHaveLength(1);
+      const inCard = within(card[0] as Parameters<typeof within>[0]);
+      expect(inCard.getByText("2 exercises, back to back")).toBeTruthy();
+      expect(inCard.getByText("Slow negatives")).toBeTruthy();
+      expect(inCard.getByText("Zercher carry")).toBeTruthy();
+      linesOver("Felt strong today");
+      expect(linesOver("Slow negatives")).toHaveLength(1);
+      expect(linesOver("Zercher carry")).toHaveLength(1);
       expect(screen.getByText("RPE 8.5")).toBeTruthy();
       expect(screen.getByLabelText("Volume: 2,400 kg")).toBeTruthy();
       expect(screen.getByLabelText("Sets: 4")).toBeTruthy();
@@ -2547,6 +2566,19 @@ describe("friends and live follow-along", () => {
       expect(
         screen.getByLabelText("Jun: best 60 kg × 8, e1RM 76 kg, 3 sets, ahead"),
       ).toBeTruthy();
+      // In words, not a colour, and only on the side that leads.
+      expect(
+        within(screen.getByLabelText(/^Jun: best/)).getByText(", ahead"),
+      ).toBeTruthy();
+      expect(screen.getAllByText(", ahead")).toHaveLength(1);
+      // The name gives way, so "ahead" still shows beside a long one.
+      const name = within(screen.getByLabelText(/^Jun: best/)).getByText("Jun");
+      expect(name.props.numberOfLines).toBe(1);
+      expect(StyleSheet.flatten(name.props.style).flexShrink).toBe(1);
+      for (const side of [/^You: best/, /^Jun: best/])
+        expect(
+          StyleSheet.flatten(screen.getByLabelText(side).props.style),
+        ).not.toHaveProperty("borderLeftWidth");
 
       await fireEvent.press(screen.getByRole("tab", { name: "All time" }));
       expect(

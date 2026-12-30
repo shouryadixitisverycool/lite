@@ -352,6 +352,7 @@ export default function FriendWorkoutScreen() {
               <EntryCard
                 key={entry.entry.id}
                 entry={entry}
+                grouped={group.supersetGroup !== null}
                 unit={app.weightUnit}
                 isNew={(setId) => fresh.has(setId)}
                 summarize={summarize}
@@ -360,10 +361,8 @@ export default function FriendWorkoutScreen() {
             ));
             if (group.supersetGroup === null) return cards;
             return (
-              <View
-                key={`superset-${group.items[0]?.entry.id}`}
-                style={styles.superset}
-              >
+              // One card, so the only line is the one after the last exercise.
+              <Card key={`superset-${group.items[0]?.entry.id}`}>
                 <View style={styles.supersetHead}>
                   <Tag label="Superset" tone="ink" />
                   <Text role="small">
@@ -371,7 +370,7 @@ export default function FriendWorkoutScreen() {
                   </Text>
                 </View>
                 {cards}
-              </View>
+              </Card>
             );
           },
         )}
@@ -537,12 +536,15 @@ function StatusCard({
 
 function EntryCard({
   entry,
+  grouped,
   unit,
   isNew,
   summarize,
   onReact,
 }: {
   entry: FriendWorkoutDetailEntry;
+  /** In a superset, whose card holds all its exercises. */
+  grouped: boolean;
   unit: WeightUnit;
   isNew: (setId: string) => boolean;
   summarize: (setId: string) => ReactionSummary;
@@ -556,8 +558,8 @@ function EntryCard({
     "Unknown exercise";
   const labels = setLabels(entry.sets.map((s) => s.set.type));
   const notes = noteText(entry.entry.notes);
-  return (
-    <Card>
+  const body = (
+    <>
       <Text role="heading" style={styles.exercise}>
         {name}
       </Text>
@@ -611,7 +613,12 @@ function EntryCard({
           </FadeIn>
         );
       })}
-    </Card>
+    </>
+  );
+  return grouped ? (
+    <View style={styles.grouped}>{body}</View>
+  ) : (
+    <Card>{body}</Card>
   );
 }
 
@@ -649,11 +656,7 @@ const useStyles = themedStyles((c) => ({
   footer: { alignItems: "center", marginTop: 4 },
   actions: { flexDirection: "row", gap: 10 },
   action: { flex: 1 },
-  superset: {
-    gap: 8,
-    borderLeftWidth: 2,
-    borderLeftColor: c.text,
-    paddingLeft: 10,
-  },
+  // The same gap `Card` has, and room between one exercise and the next.
+  grouped: { gap: 8, paddingTop: 8 },
   supersetHead: { flexDirection: "row", alignItems: "center", gap: 8 },
 }));

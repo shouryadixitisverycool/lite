@@ -43,6 +43,10 @@ import {
 import * as safeArea from "react-native-safe-area-context";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { changeAppearance } from "@/ui/appearance";
+import { contrast } from "@/ui/color-math";
+import { PALETTES } from "@/ui/palettes";
+import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -75,6 +79,9 @@ jest.mock("expo-sqlite/kv-store", () => ({
   default: {
     getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
     setItem: jest.fn(async (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    }),
+    setItemSync: jest.fn((key: string, value: string) => {
       mockKvStore.set(key, value);
     }),
     removeItem: jest.fn(async (key: string) => {
@@ -364,6 +371,7 @@ describe("home, history and progress", () => {
     let unhandled: string[] = [];
     try {
       await cleanup();
+      changeAppearance(DEFAULT_APPEARANCE);
       await Promise.resolve();
       await Promise.resolve();
     } finally {
@@ -547,6 +555,78 @@ describe("home, history and progress", () => {
     expect(screen.getByText("Skipped, sore back")).toBeTruthy();
     expect(screen.getByText("set")).toBeTruthy();
     expect(screen.queryByText("sets")).toBeNull();
+  });
+
+  it("marks where a superset starts and ends with a label and lines", async () => {
+    const push = finished("Push", 1, [
+      [BENCH, 100, 5],
+      [CURL, 30, 10],
+      [ROW, 70, 8],
+    ]);
+    for (const entry of push.entries.slice(0, 2)) entry.supersetGroup = 1;
+    net.server.workouts.push(push);
+    await open(`/history/${push.id}`);
+    const label = await screen.findByText("Superset, 2 exercises");
+    const group = label.parent;
+    if (!group) throw new Error("no group");
+    const inGroup = within(group);
+    expect(inGroup.getByRole("button", { name: BENCH_NAME })).toBeTruthy();
+    expect(inGroup.getByRole("button", { name: "Barbell Curl" })).toBeTruthy();
+    expect(inGroup.queryByText("Bent Over Barbell Row")).toBeNull();
+
+    /** The line above the block an exercise is in. */
+    const lineOver = (name: string) => {
+      let at = screen.getByRole("button", { name }).parent;
+      while (at) {
+        const { borderTopWidth } = StyleSheet.flatten(at.props.style) ?? {};
+        if (borderTopWidth !== undefined) return borderTopWidth;
+        at = at.parent;
+      }
+      throw new Error(`no block for ${name}`);
+    };
+    const groupStyle = StyleSheet.flatten(group.props.style);
+    expect(groupStyle).toMatchObject({
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      // The next block's top line covers the lower one, so they don't double.
+      marginBottom: -1,
+    });
+    expect(groupStyle).not.toHaveProperty("borderLeftWidth");
+    expect(groupStyle).not.toHaveProperty("marginLeft");
+    expect(lineOver(BENCH_NAME)).toBe(0);
+    expect(lineOver("Barbell Curl")).toBe(0);
+    expect(lineOver("Bent Over Barbell Row")).toBe(1);
+  });
+
+  it("draws an empty notes field as a box you can tap, in light and dark", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    await screen.findByLabelText("Workout notes");
+    for (const mode of ["light", "dark"] as const) {
+      await act(async () => changeAppearance({ ...DEFAULT_APPEARANCE, mode }));
+      const field = screen.getByLabelText("Workout notes");
+      const style = StyleSheet.flatten(field.props.style);
+      const { background, surface, secondary, text } = PALETTES.lite[mode];
+      expect(style.borderLeftWidth).toBeUndefined();
+      expect(style.borderRadius).toBe(8);
+      expect(style.minHeight).toBeGreaterThanOrEqual(48);
+      expect(style.paddingHorizontal).toBeGreaterThanOrEqual(12);
+      expect(style.paddingVertical).toBeGreaterThanOrEqual(12);
+      expect(style.backgroundColor).toBe(mode === "dark" ? secondary : surface);
+      // Its edge shows on both grounds it sits on.
+      expect(style.borderWidth).toBeGreaterThan(0);
+      expect([background, surface]).not.toContain(style.borderColor);
+      expect(
+        contrast(field.props.placeholderTextColor, style.backgroundColor),
+      ).toBeGreaterThanOrEqual(4.5);
+      const edge = () =>
+        StyleSheet.flatten(screen.getByLabelText("Workout notes").props.style)
+          .borderColor;
+      await fireEvent(field, "focus");
+      expect(edge()).toBe(text);
+      await fireEvent(field, "blur");
+      expect(edge()).toBe(style.borderColor);
+    }
   });
 
   it("says a link to no screen doesn't work, and goes home from it", async () => {
