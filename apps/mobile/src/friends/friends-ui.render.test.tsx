@@ -47,6 +47,7 @@ import {
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
+import { glyphs, type IconName } from "@/ui/icon-glyphs";
 import { whenLabel } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -1146,6 +1147,28 @@ describe("friends and live follow-along", () => {
     expect(
       screen.getAllByRole("button", { name: /reaction to|^React to / }),
     ).toHaveLength(2);
+  });
+
+  it("marks a new best and its reaction on a set, and puts no check on any", async () => {
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    expect(await screen.findByText("65 kg × 5")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("60 kg × 8")).toBeTruthy();
+    // The icon font's glyphs are hidden from screen readers.
+    const hidden = { includeHiddenElements: true };
+    const glyph = (name: IconName) => String.fromCharCode(glyphs[name]);
+    expect(
+      within(screen.getByLabelText("New best")).getByText(
+        glyph("arrow_upward"),
+        hidden,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "React to Incline Dumbbell Press 65 kg × 5 PR",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryAllByText(glyph("check"), hidden)).toHaveLength(0);
   });
 
   it("reacts to a whole workout beside people who aren't your friends", async () => {
