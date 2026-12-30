@@ -31,8 +31,6 @@ export interface EntryView {
   lastTime: LastSet[];
   /** Every weight used for this exercise, in grams, so each has a place on the 3D shelf. */
   ownWeightsG: number[];
-  /** When last time's workout started, or null with no last time. */
-  lastTimeAtMs: number | null;
 }
 
 export interface WorkoutView {
@@ -128,7 +126,6 @@ export async function readActiveWorkout(
         })),
       lastTime,
       ownWeightsG: own.map((w) => w.weightG),
-      lastTimeAtMs: lastTime[0]?.startedAtMs ?? null,
     });
   }
   return {

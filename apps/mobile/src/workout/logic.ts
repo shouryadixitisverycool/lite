@@ -6,7 +6,6 @@ import {
   previousLift,
   type SideName,
 } from "@lite/core";
-import { DAYS_SHORT, dayMonthLabel } from "../history/logic";
 import {
   asSplit,
   type Checkable,
@@ -66,8 +65,9 @@ export const headType = (type: string): "normal" | "warmup" | "failure" =>
 /**
  * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
  * working set takes last time's first one (`lastTime` is that exercise's completed sets from its
- * most recent earlier workout, in position order). Every later one takes the working set above it,
- * its own values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
+ * most recent earlier workout, in position order). Every later one takes last time's set at its
+ * place, as long as the working set above it has the weight it had last time. With another weight
+ * today, or fewer sets last time, it repeats the set above: its own values or else its hint.
  * Warm-ups follow warm-ups the same way, so a warm-up never lowers the sets after it. With no
  * working set to go by, a working set takes the set above, or else last time's first. A warm-up
  * takes nothing then, because a working weight is too heavy to warm up with.
@@ -116,9 +116,17 @@ export function hintFor(
     if (warmup) return null;
     from = before(() => true);
   }
-  if (from >= 0) return shown(from);
-  const first = last ?? lastTime[0];
-  return first ? { weightG: first.weightG, reps: first.reps } : null;
+  if (from < 0) {
+    const first = last ?? lastTime[0];
+    return first ? { weightG: first.weightG, reps: first.reps } : null;
+  }
+  const prev = shown(from);
+  const here = lastFor(index, lastTime, sets);
+  const lastAbove = lastFor(from, lastTime, sets);
+  // `here` has the set's own kind, so a set above of the other kind never leads to it.
+  if (here && lastAbove && prev?.weightG === lastAbove.weightG)
+    return { weightG: here.weightG, reps: here.reps ?? prev.reps };
+  return prev;
 }
 
 /**
@@ -160,9 +168,9 @@ export function shownWeightG(
 export type SetTime = { durationS: number | null };
 
 /**
- * The hint for a timed set, by the same rule as `hintFor`: the set above of its kind, or last
- * time's first one. Only a working set falls back on the other kind.
- * Sets skip the drops above them.
+ * The hint for a timed set: last time's at its place, or else the set above of its kind, or last
+ * time's first one. There's no weight to compare as in `hintFor`, and two times rarely match to
+ * the second. Only a working set falls back on the other kind. Sets skip the drops above them.
  */
 export function timeHint(
   index: number,
@@ -178,6 +186,7 @@ export function timeHint(
     .reverse();
   const timed = (s: SetTime) => !!s.durationS;
   const own =
+    (!drop && lastFor(index, lastTime, sets)?.durationS) ||
     above.find((s) => alike(s) && timed(s))?.durationS ||
     lastTime.find(alike)?.durationS ||
     null;
@@ -297,23 +306,6 @@ export function repStart(first: number, current: number | null): number {
     (current >= first && current <= first + REPS_IN_VIEW - 1);
   const start = inView ? first : current - Math.floor(REPS_IN_VIEW / 2);
   return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
-}
-
-/**
- * When last time was, to go before its weight in a set row: the weekday within the past six days,
- * else "12 Dec", or "12 Dec 2025," in another year, so the year and the weight don't run together.
- * Local time.
- */
-export function lastTimeLabel(thenMs: number, nowMs: number): string {
-  const then = new Date(thenMs);
-  const midnight = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((midnight(new Date(nowMs)) - midnight(then)) / 864e5);
-  if (days < 7) return DAYS_SHORT[then.getDay()] ?? "";
-  const date = dayMonthLabel(thenMs, nowMs);
-  return then.getFullYear() === new Date(nowMs).getFullYear()
-    ? date
-    : `${date},`;
 }
 
 /** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */

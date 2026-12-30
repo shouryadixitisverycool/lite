@@ -1094,7 +1094,7 @@ describe("active workout", () => {
     );
   });
 
-  it("shows last time's drops and starts a new one from them", async () => {
+  it("starts a new drop from last time's", async () => {
     const last = lastWeek();
     last.entries[0]?.sets.splice(1, 1, {
       ...set("0193c8a1-0000-7000-8000-0000000000b3", 1, 62.5, 7, 10_065),
@@ -1102,11 +1102,6 @@ describe("active workout", () => {
     });
     net.server.workouts = [last, active()];
     await open();
-    expect(
-      screen.getByText(/80\u00a0×\u00a05, .*62\.5\u00a0×\u00a07/, {
-        normalizer: (text) => text,
-      }),
-    ).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Set 1, Normal" }),
     );
@@ -1116,33 +1111,50 @@ describe("active workout", () => {
     ).toBeTruthy();
   });
 
-  it("keeps weight and reps together with non-breaking spaces in rows and last time", async () => {
-    const last = lastWeek();
-    const sidedSet = last.entries[0]?.sets[1];
-    if (!sidedSet) throw new Error("no second set");
-    sidedSet.side = "left";
-    sidedSet.weightG = 20_000;
-    sidedSet.reps = 8;
-    sidedSet.otherWeightG = 18_000;
-    sidedSet.otherReps = 7;
-    sidedSet.otherCompletedAt = sidedSet.completedAt;
-    net.server.workouts = [last, active()];
+  it("keeps weight and reps together with non-breaking spaces", async () => {
     await open();
-    const raw = { normalizer: (text: string) => text };
-    expect(screen.getAllByText("90\u00a0×\u00a05", raw).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getByText(/ 80\u00a0×\u00a05$/, raw)).toBeTruthy();
-    expect(
-      screen.getByText(
-        / L\u00a020\u00a0×\u00a08, R\u00a018\u00a0×\u00a07$/,
-        raw,
-      ),
-    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Set 2, 90 × 5" }).props
         .accessibilityLabel,
     ).toBe("Set 2, 90\u00a0×\u00a05");
+  });
+
+  it("carries last time in the preset, says it's one, and logs it", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(
+      0,
+      2,
+      set("0193c8a1-0000-7000-8000-0000000000b2", 0, 5, 7, 10_070),
+      set("0193c8a1-0000-7000-8000-0000000000b3", 1, 5, 10, 10_065),
+      set("0193c8a1-0000-7000-8000-0000000000b4", 2, 5, 7, 10_060),
+    );
+    const today = active();
+    today.entries[0]?.sets.splice(
+      0,
+      3,
+      set(SET_DONE, 0, 5, 10, 10),
+      set(SET_HEAVY, 1, 5, 10, 5),
+      set(SET_EMPTY, 2, null, null, null),
+    );
+    net.server.workouts = [last, today];
+    await open(/ 2 of 4 sets/);
+    expect(
+      screen.getByRole("button", { name: "Set 3, 5 × 7, preset" }),
+    ).toBeTruthy();
+    // Each number is in its row once, with no line for last time.
+    expect(screen.getAllByText("5 × 7")).toHaveLength(1);
+    expect(screen.getAllByText("5 × 10")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Weight 5 kg" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "7 reps" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 3 done" }));
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g AS weightG, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_EMPTY,
+        ),
+      ).toEqual({ weightG: 5000, reps: 7, done: 1 }),
+    );
   });
 
   it("adds a drop to an older set from its sheet", async () => {
@@ -2522,8 +2534,6 @@ describe("active workout", () => {
       expect(screen.getByText("20\u00a0×\u00a08", raw)).toBeTruthy();
       // The empty set plans to repeat it.
       expect(screen.getAllByText("+5\u00a0×\u00a08", raw)).toHaveLength(2);
-      expect(screen.getByText(/ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
-      expect(screen.getByText(/ \+25\u00a0×\u00a08$/, raw)).toBeTruthy();
     });
 
     it("keeps help in Zen", async () => {
@@ -5498,7 +5508,7 @@ describe("active workout", () => {
     it("shows the hint, last time and no weight, and logs the hint in one tap", async () => {
       await open();
       expect(
-        screen.getByRole("button", { name: "Time 1 minute 5 seconds" }),
+        screen.getByRole("button", { name: "Time 1 minute" }),
       ).toBeTruthy();
       expect(screen.getByLabelText("Last time 1 minute")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Weight/ })).toBeNull();
@@ -5506,7 +5516,7 @@ describe("active workout", () => {
         screen.getByRole("button", { name: /^Set 1, 1 minute 5 seconds/ }),
       ).toBeTruthy();
       await check();
-      await waitFor(() => expect(stored()).toEqual({ s: 65, done: 1 }));
+      await waitFor(() => expect(stored()).toEqual({ s: 60, done: 1 }));
       expect(row("SELECT reps FROM sets WHERE id = ?", PLANK_2)).toEqual({
         reps: null,
       });
@@ -6142,7 +6152,7 @@ describe("active workout", () => {
 
     it("types a time from the right, in place of the button", async () => {
       await open();
-      await press("Time 1 minute 5 seconds");
+      await press("Time 1 minute");
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
       for (const key of ["1", "1", "0"]) await press(key);
       expect(screen.getByText("1:10")).toBeTruthy();
@@ -6155,7 +6165,7 @@ describe("active workout", () => {
 
     it("saves the typed time on Back and on the check, and refuses 0:00", async () => {
       await open();
-      await press("Time 1 minute 5 seconds");
+      await press("Time 1 minute");
       await press("0");
       expect(
         screen.getByRole("checkbox", { name: "This set done" }).props
@@ -6239,11 +6249,13 @@ describe("active workout", () => {
   it("adds a set that copies the set above and moves the deck to it", async () => {
     await open();
     // Set 3 is empty, so it shows set 2's 90 × 5 as its hint.
-    expect(screen.getByRole("button", { name: "Set 3, 90 × 5" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Set 3, 90 × 5, preset" }),
+    ).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
     expect(
-      await screen.findByRole("button", { name: "Set 4, 90 × 5" }),
+      await screen.findByRole("button", { name: "Set 4, 90 × 5, preset" }),
     ).toBeTruthy();
     expect(screen.getByLabelText("Set 4 of 4")).toBeTruthy();
 
@@ -6283,7 +6295,7 @@ describe("active workout", () => {
 
     // The exercise's layout comes before the list's, which the deck just made smaller.
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-    await screen.findByRole("button", { name: "Set 4, 90 × 5" });
+    await screen.findByRole("button", { name: "Set 4, 90 × 5, preset" });
     await fireEvent(bench(), "layout", layout(0, 432));
     await fireEvent(list(), "layout", layout(0, 400));
     await act(() => jest.advanceTimersByTimeAsync(50));

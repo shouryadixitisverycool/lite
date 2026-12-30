@@ -134,9 +134,7 @@ import {
   isWarmup,
   type Lighter,
   lastFor,
-  lastGroupFor,
   lastLogged,
-  lastTimeLabel,
   MAX_REPS,
   progress,
   repStart,
@@ -2425,10 +2423,6 @@ function OpenEntry(props: {
   ]
     .filter(Boolean)
     .join(", ");
-  const when =
-    entry.lastTimeAtMs !== null
-      ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
-      : null;
   return (
     <View style={styles.open}>
       <Animated.View
@@ -2522,8 +2516,6 @@ function OpenEntry(props: {
             })}
             sets={group}
             label={labels[first] ?? ""}
-            last={lastGroupFor(first, entry.lastTime, entry.sets)}
-            when={when}
             deck={deck}
             justTicked={props.justTicked}
             onLayout={(e) => props.onRowLayout(head.id, e)}
@@ -2575,27 +2567,6 @@ interface Member {
   timed: { hintS: number | null; stopwatch: Stopwatch | null } | null;
 }
 
-/** What a set was last time, "L 20 × 8, R 18 × 7" with sides, or null for a time nobody kept. */
-const lastText = (
-  last: EntryView["lastTime"][number],
-  timed: boolean,
-  app: AppStore,
-  assisted: boolean,
-  /** `spokenValue` for a screen reader. */
-  say = valueText,
-) =>
-  timed
-    ? last.durationS
-      ? timeLabel(last.durationS)
-      : null
-    : partsOf(last)
-        .map((side) => {
-          const { weightG, reps } = onSide(last, side);
-          const value = say(weightG, reps, app, assisted);
-          return side ? `${SIDE_NAMES[side][0]}\u00a0${value}` : value;
-        })
-        .join(", ");
-
 /** One set with its sides and drops, under one number and one check. */
 function SetRowView(props: {
   app: AppStore;
@@ -2608,10 +2579,6 @@ function SetRowView(props: {
   /** The same, one for each side. */
   members: Member[];
   label: string;
-  /** The same set last time, then its drops. */
-  last: EntryView["lastTime"];
-  /** When last time was ("Sat"). */
-  when: string | null;
   deck: string | null;
   justTicked: string | null;
   onLayout(e: LayoutChangeEvent): void;
@@ -2624,7 +2591,7 @@ function SetRowView(props: {
   onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
-  const { app, members, sets, label, last, assisted } = props;
+  const { app, members, sets, label, assisted } = props;
   const inDeck = members.findIndex((m) => partKey(m.part) === props.deck);
   const deckPart = members[inDeck]?.part;
   const open = sets.findIndex((s) => !isDone(s));
@@ -2643,35 +2610,6 @@ function SetRowView(props: {
       : null;
   const nextSide = sideToShow(props.siblings, nextSet, deckSide);
   const typeName = SET_TYPE_LABELS[mySet.type as KnownSetType] ?? "Set";
-  const timed = members[0]?.timed !== null;
-  const lastTimes = (say?: typeof valueText) =>
-    last
-      .map((l) => lastText(l, timed, app, assisted, say))
-      .filter(Boolean)
-      .join(", ");
-  const lastLine = lastTimes();
-  const sided = (s: { side: string | null }) => s.side !== null;
-  // Drops and sides, now or last time, put last time on a line of its own.
-  const withDrops = sets.length > 1 || last.length > 1;
-  const ownLine = withDrops || sets.some(sided) || last.some(sided);
-  // Planned sides that are the same as last time would say it twice.
-  const differs =
-    withDrops ||
-    members.some(
-      ({ set, part, hint }) =>
-        set.completedAt !== null ||
-        set.weightG !== null ||
-        set.reps !== null ||
-        !last[0] ||
-        valueText(hint?.weightG ?? null, hint?.reps ?? null, app, assisted) !==
-          valueText(
-            onSide(last[0], part.side).weightG,
-            onSide(last[0], part.side).reps,
-            app,
-            assisted,
-          ),
-    );
-  const showLine = ownLine && differs && lastLine !== "" && props.when !== null;
   const spoken = (place: number, side: SideName | null) =>
     `${memberName(label, place)}${side ? `, ${side}` : ""}`;
   return (
@@ -2705,68 +2643,53 @@ function SetRowView(props: {
           boxed={inDeck >= 0}
         />
       </Pressable>
-      <View style={styles.rowMiddle}>
-        <View style={styles.values}>
-          {members.map((m, i) => (
-            <SetValue
-              key={partKey(m.part)}
-              app={app}
-              assisted={assisted}
-              member={m}
-              name={spoken(m.place, m.part.side)}
-              isDrop={m.place > 0}
-              isLast={i === members.length - 1}
-              // With more than one, a line under the open one says which it is.
-              marked={members.length > 1 && i === inDeck}
-              // The one check can't say which of them are logged.
-              shared={members.length > 1}
-              waits={
-                m.set.completedAt === null &&
-                members.some((o) => o.set.completedAt !== null)
-              }
-              // Of two sides, the logged one has a check until both are.
-              ticked={
-                m.part.side !== null &&
-                m.set.completedAt !== null &&
-                members.some(
-                  (o) =>
-                    o.part.setId === m.part.setId && o.set.completedAt === null,
-                )
-              }
-              best={
-                m.part.side === null ||
-                m.part.side === bestSide(sets[m.place] ?? m.set)
-              }
-              overLast={showLine}
-              last={ownLine ? null : (last[0] ?? null)}
-              when={props.when}
-              onLayout={(e) => props.onValueLayout(partKey(m.part), e)}
-              onPick={() => props.onPick(m.part)}
-              onToggle={
-                m.part.side
-                  ? () => {
-                      const set = sets[m.place];
-                      if (set) props.onToggle(set, m.part.side);
-                    }
-                  : null
-              }
-              onMenu={() => {
-                Haptic.tap();
-                props.onMenu(m.set.id);
-              }}
-            />
-          ))}
-        </View>
-        {showLine && (
-          <View style={styles.lastLine}>
-            <Text
-              role="small"
-              accessibilityLabel={`${props.when} ${lastTimes(spokenValue)}`}
-            >
-              {props.when} {lastLine}
-            </Text>
-          </View>
-        )}
+      <View style={styles.values}>
+        {members.map((m, i) => (
+          <SetValue
+            key={partKey(m.part)}
+            app={app}
+            assisted={assisted}
+            member={m}
+            name={spoken(m.place, m.part.side)}
+            isDrop={m.place > 0}
+            isLast={i === members.length - 1}
+            // With more than one, a line under the open one says which it is.
+            marked={members.length > 1 && i === inDeck}
+            // The one check can't say which of them are logged.
+            shared={members.length > 1}
+            waits={
+              m.set.completedAt === null &&
+              members.some((o) => o.set.completedAt !== null)
+            }
+            // Of two sides, the logged one has a check until both are.
+            ticked={
+              m.part.side !== null &&
+              m.set.completedAt !== null &&
+              members.some(
+                (o) =>
+                  o.part.setId === m.part.setId && o.set.completedAt === null,
+              )
+            }
+            best={
+              m.part.side === null ||
+              m.part.side === bestSide(sets[m.place] ?? m.set)
+            }
+            onLayout={(e) => props.onValueLayout(partKey(m.part), e)}
+            onPick={() => props.onPick(m.part)}
+            onToggle={
+              m.part.side
+                ? () => {
+                    const set = sets[m.place];
+                    if (set) props.onToggle(set, m.part.side);
+                  }
+                : null
+            }
+            onMenu={() => {
+              Haptic.tap();
+              props.onMenu(m.set.id);
+            }}
+          />
+        ))}
       </View>
       {props.onAddDrop && (
         <IconButton
@@ -2819,11 +2742,6 @@ function SetValue(props: {
   ticked: boolean;
   /** Not the lesser of two sides, so a record shows here. */
   best: boolean;
-  /** Last time's line is under it. */
-  overLast: boolean;
-  /** Last time's, shown beside it. */
-  last: EntryView["lastTime"][number] | null;
-  when: string | null;
   onLayout(e: LayoutChangeEvent): void;
   onPick(): void;
   /** Logs or unticks one side, which the row's check can't choose. Null for an even set. */
@@ -2831,7 +2749,7 @@ function SetValue(props: {
   onMenu(): void;
 }) {
   const styles = useStyles();
-  const { app, assisted, last, onToggle } = props;
+  const { app, assisted, onToggle } = props;
   const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
   const weightG = useLiveWeight(partKey(part)) ?? set.weightG;
@@ -2848,24 +2766,19 @@ function SetValue(props: {
   const spoken = timed
     ? spokenTime(seconds)
     : spokenValue(shownG, reps, app, assisted);
-  const before = last && lastText(last, timed !== null, app, assisted);
-  // A planned row whose hint equals last time would say it twice (spec call 13).
-  const showLast =
-    before !== null && props.when !== null && (done || own || before !== value);
+  // The grey says it to everyone else.
+  const preset =
+    !own && (timed ? seconds > 0 : shownG !== null || reps !== null);
   const pr = done && props.best && set.prKinds.length > 0;
   return (
     <Pressable
       feedback="dim"
-      style={[
-        styles.setValue,
-        props.isLast && styles.lastValue,
-        props.overLast && styles.overLast,
-      ]}
+      style={[styles.setValue, props.isLast && styles.lastValue]}
       onLayout={props.onLayout}
       onPress={props.onPick}
       onLongPress={props.onMenu}
       accessibilityRole="button"
-      accessibilityLabel={`${props.name}, ${spoken}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
+      accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
       accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
       accessibilityActions={
         onToggle
@@ -2901,11 +2814,6 @@ function SetValue(props: {
         <View style={styles.record}>
           <PrMark />
         </View>
-      )}
-      {showLast && (
-        <Text role="small" style={styles.lastBeside}>
-          {props.when} {before}
-        </Text>
       )}
     </Pressable>
   );
@@ -3806,9 +3714,8 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowMiddle: { flex: 1, minWidth: 0 },
   // More drops than fit go on the next line.
-  values: { flexDirection: "row", flexWrap: "wrap" },
+  values: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap" },
   setValue: {
     minHeight: 48,
     minWidth: 48,
@@ -3822,13 +3729,9 @@ const useStyles = themedStyles((c, dark) => ({
   },
   sideLetter: { paddingRight: 3 },
   lastValue: { flexGrow: 1, paddingRight: 0 },
-  // Its touch area reaches over last time's line, which lets taps through.
-  overLast: { paddingBottom: 10 },
   underline: { borderBottomWidth: 2, borderColor: "transparent" },
   underlined: { borderColor: c.primary },
   record: { marginLeft: 5 },
-  lastBeside: { paddingLeft: 11 },
-  lastLine: { marginTop: -10, paddingBottom: 8, pointerEvents: "none" },
   faintValue: { color: c.faint, fontFamily: fonts.regular },
   // What a finger can hit. The box inside is what you see.
   check: {

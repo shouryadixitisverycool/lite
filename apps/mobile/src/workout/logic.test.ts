@@ -10,7 +10,6 @@ import {
   hintOn,
   lastFor,
   lastGroupFor,
-  lastTimeLabel,
   progress,
   repStart,
   setLabels,
@@ -38,11 +37,43 @@ describe("hintFor", () => {
     expect(hintFor(1, lastTime, sets)).toEqual({ weightG: 80_000, reps: 5 });
   });
 
-  it("carries the hint down through empty sets and fills one empty field", () => {
-    expect(hintFor(2, lastTime, [empty, empty, empty])).toEqual({
-      weightG: 60_000,
-      reps: 8,
-    });
+  it("gives each set last time's at its place while the weights match", () => {
+    const same = [done(5000, 7), done(5000, 10), done(5000, 7)];
+    const sets = [done(5000, 10), done(5000, 10), empty];
+    expect(hintFor(2, same, sets)).toEqual(done(5000, 7));
+    expect(hintFor(1, same, [done(5000, 12), empty])).toEqual(done(5000, 10));
+  });
+
+  it("follows last time's changes of weight through empty sets", () => {
+    const sets = [empty, empty, empty];
+    expect(sets.map((_, i) => hintFor(i, lastTime, sets))).toEqual(lastTime);
+  });
+
+  it("repeats the set above after a change of weight, up or down", () => {
+    const same = [done(5000, 7), done(5000, 10), done(5000, 7)];
+    for (const weightG of [7500, 2500]) {
+      const sets = [done(weightG, 6), empty, empty];
+      expect(hintFor(1, same, sets)).toEqual(done(weightG, 6));
+      expect(hintFor(2, same, sets)).toEqual(done(weightG, 6));
+    }
+    // Only the set above counts, so going back to last time's weight follows last time again.
+    const back = [done(7500, 6), done(5000, 9), empty];
+    expect(hintFor(2, same, back)).toEqual(done(5000, 7));
+  });
+
+  it("repeats the set above when last time had fewer sets", () => {
+    const sets = [done(60_000, 8), empty, empty];
+    expect(hintFor(2, lastTime.slice(0, 2), sets)).toEqual(done(62_500, 6));
+  });
+
+  it("follows last time's reps without a weight", () => {
+    const pushUps = [done(null, 20), done(null, 15)];
+    expect(hintFor(1, pushUps, [done(null, 22), empty])).toEqual(
+      done(null, 15),
+    );
+  });
+
+  it("fills one empty field", () => {
     expect(hintFor(1, lastTime, [done(70_000, null), empty])).toEqual({
       weightG: 70_000,
       reps: 8,
@@ -83,6 +114,20 @@ describe("hintOn", () => {
     expect(hintOn("right", 0, [even], [open])).toEqual(done(16_000, 10));
   });
 
+  it("compares each side with its own weight last time", () => {
+    const second = { ...split, reps: 6, otherReps: 5 };
+    const heavierLeft = { ...split, weightG: 22_500 };
+    const last = [split, second];
+    expect(hintOn("left", 1, last, [split, open])).toEqual(done(20_000, 6));
+    expect(hintOn("right", 1, last, [split, open])).toEqual(done(18_000, 5));
+    expect(hintOn("left", 1, last, [heavierLeft, open])).toEqual(
+      done(22_500, 8),
+    );
+    expect(hintOn("right", 1, last, [heavierLeft, open])).toEqual(
+      done(18_000, 5),
+    );
+  });
+
   it("is hintFor for an even set", () => {
     const next = { ...done(null, null), completedAt: null };
     expect(hintOn(null, 1, [], [even, next])).toEqual(done(16_000, 10));
@@ -108,9 +153,15 @@ describe("hintFor with warm-ups", () => {
     expect(hintFor(0, last, [n(null, null)])?.weightG).toBe(100_000);
   });
 
-  it("gives a warm-up last time's first warm-up, then the warm-up above", () => {
+  it("gives a warm-up last time's at its place, or the warm-up above after a change", () => {
     expect(hintFor(0, last, [w(null, null)])?.weightG).toBe(40_000);
+    expect(hintFor(1, last, [w(40_000), w(null, null)])?.weightG).toBe(60_000);
     expect(hintFor(1, last, [w(45_000), w(null, null)])?.weightG).toBe(45_000);
+  });
+
+  it("lines working sets up with working sets, however many warm-ups", () => {
+    const sets = [w(40_000), n(100_000), n(null, null)];
+    expect(hintFor(2, last, sets)?.weightG).toBe(105_000);
   });
 
   it("lets a working set fall back on a warm-up", () => {
@@ -191,8 +242,13 @@ describe("timeHint", () => {
     expect(timeHint(0, [], [t(null)])).toBeNull();
   });
 
-  it("takes the set above for a later set, through sets with no time", () => {
-    expect(timeHint(1, [t(60), t(45)], [t(65), t(null)])).toBe(65);
+  it("takes last time's at the same place, whatever today's times are", () => {
+    expect(timeHint(1, [t(60), t(45)], [t(65), t(null)])).toBe(45);
+    expect(timeHint(1, [t(60), t(45)], [t(null), t(null)])).toBe(45);
+  });
+
+  it("takes the set above with none last time, through sets with no time", () => {
+    expect(timeHint(1, [t(60), t(0)], [t(65), t(null)])).toBe(65);
     expect(timeHint(2, [t(60)], [t(65), t(null), t(null)])).toBe(65);
     expect(timeHint(2, [t(60)], [t(null), t(null), t(null)])).toBe(60);
   });
@@ -275,6 +331,12 @@ describe("a set and its drops", () => {
       weightG: 82_500,
       reps: 5,
     });
+  });
+
+  it("skips the drops to last time's next set after the same weight", () => {
+    const sets = [n(80_000, 6), d(60_000, 6), n(null, null), d()];
+    expect(hintFor(2, monday, sets, tenLess)).toEqual(done(80_000, 4));
+    expect(hintFor(3, monday, sets, tenLess)).toEqual(done(70_000, 4));
   });
 
   it("hints last time's drop, or else the next weight down", () => {
@@ -396,23 +458,6 @@ describe("repStart", () => {
     expect(repStart(6, 2)).toBe(1);
     expect(repStart(6, 999)).toBe(996);
     expect(repStart(998, 1000)).toBe(996);
-  });
-});
-
-describe("lastTimeLabel", () => {
-  const wed = new Date(2026, 11, 16, 19, 0).getTime();
-  it("names the weekday inside the past six days", () => {
-    expect(lastTimeLabel(new Date(2026, 11, 12, 18, 0).getTime(), wed)).toBe(
-      "Sat",
-    );
-  });
-  it("gives the date from a week back", () => {
-    expect(lastTimeLabel(new Date(2026, 11, 9, 23, 0).getTime(), wed)).toBe(
-      "9 Dec",
-    );
-    expect(lastTimeLabel(new Date(2025, 11, 9, 18, 0).getTime(), wed)).toBe(
-      "9 Dec 2025,",
-    );
   });
 });
 

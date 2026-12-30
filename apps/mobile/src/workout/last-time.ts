@@ -20,8 +20,7 @@ export type LastSet = WeightReps &
 
 /**
  * The owner's completed sets of `exerciseId` from the most recently started workout other than
- * `workoutId` that has any, in position order, each with that workout's start. Call it inside
- * `store.read()` or a transaction.
+ * `workoutId` that has any, in position order. Call it inside `store.read()` or a transaction.
  */
 // shortcut: no index on exercise_entries.exercise_id, so this walks the owner's entries (a few thousand after years). Add the index in a core migration if it shows up in a profile.
 export async function readLastTime(
@@ -29,12 +28,11 @@ export async function readLastTime(
   ownerId: Uuid,
   exerciseId: Uuid,
   workoutId: Uuid,
-): Promise<(LastSet & { startedAtMs: number | null })[]> {
-  const sets = await db.all<LastSet & { startedAtMs: number | null }>(
+): Promise<LastSet[]> {
+  const sets = await db.all<LastSet>(
     `SELECT type, side, weight_g AS weightG, reps, completed_at AS completedAt,
        other_weight_g AS otherWeightG, other_reps AS otherReps, other_completed_at AS otherCompletedAt,
-       duration_s AS durationS,
-       (SELECT started_at_ms FROM workouts w WHERE w.id = s.workout_id) AS startedAtMs
+       duration_s AS durationS
      FROM sets s
      WHERE ${ANY_SIDE_LOGGED_SQL} AND entry_id = (
        SELECT e.id FROM exercise_entries e JOIN workouts w ON w.id = e.workout_id
