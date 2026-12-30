@@ -357,6 +357,19 @@ describe("exercise picker and custom exercises", () => {
     return screen.findByLabelText("Search exercises");
   }
 
+  it("says an exercise to edit isn't there, with a way back", async () => {
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", {
+      initialUrl: "/exercises/edit?id=0193c8a1-0000-7000-8000-0000000000ff",
+    });
+    expect(await screen.findByText("Exercise not found")).toBeTruthy();
+    expect(
+      screen.getByText("You can only edit exercises you made."),
+    ).toBeTruthy();
+    await fireEvent.press(button("Back"));
+    await waitFor(() => expect(router.getPathname()).toBe("/"));
+  });
+
   it("opens the library from home, where a row shows details instead of adding", async () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });

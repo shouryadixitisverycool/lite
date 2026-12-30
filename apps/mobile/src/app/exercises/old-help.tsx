@@ -32,6 +32,7 @@ import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -94,7 +95,11 @@ export default function OldHelpScreen() {
       readItems(db, { ownerId: app.ownerId, exerciseId: id }, nowMs),
     [app.ownerId, id],
   );
-  const { data, refresh } = useSelfRead(read, "Couldn't load your sets");
+  const { data, failure, refresh } = useSelfRead(
+    read,
+    "Couldn't load your sets",
+    { failsOnPage: true },
+  );
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [logged, setLogged] = useState<readonly HelpChange[]>([]);
   const [planned, setPlanned] = useState<readonly PlannedHelpChange[]>([]);
@@ -164,9 +169,17 @@ export default function OldHelpScreen() {
     });
 
   const name = resolveExercise(id, catalog.customById)?.name;
+  const header = <Stack.Screen options={{ title: "Was it help?" }} />;
+  if (failure)
+    return (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    );
   return (
     <View style={styles.flex}>
-      <Stack.Screen options={{ title: "Was it help?" }} />
+      {header}
       <FlatList
         data={sets}
         keyExtractor={(s) => s.key}

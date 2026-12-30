@@ -26,6 +26,7 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { useReadFailure } from "@/data/use-read-failure";
 import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
 import {
   CommentBar,
@@ -69,10 +70,10 @@ import {
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
-import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -111,7 +112,10 @@ export default function FriendWorkoutScreen() {
   const [view, setView] = useState<Loaded | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
 
-  const failing = useRef(false);
+  const { failureFor, onSuccess, onFailure } = useReadFailure(
+    "Couldn't load workout",
+    true,
+  );
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -146,7 +150,7 @@ export default function FriendWorkoutScreen() {
       .then(
         ({ detail, bodies, social }) => {
           if (!mounted.current || ticket !== latest.current) return;
-          failing.current = false;
+          onSuccess();
           setView((prev) => {
             const before = prev ? new Set(setIds(prev.detail)) : null;
             const fresh = new Set(
@@ -156,13 +160,11 @@ export default function FriendWorkoutScreen() {
           });
         },
         (e: unknown) => {
-          if (failing.current || !mounted.current || ticket !== latest.current)
-            return;
-          failing.current = true;
-          notifyFailure("Couldn't load workout", e, COME_BACK);
+          if (!mounted.current || ticket !== latest.current) return;
+          onFailure(e);
         },
       );
-  }, [app, id]);
+  }, [app, id, onSuccess, onFailure]);
 
   const live = view?.detail?.isTrainingNow === true;
   useFocusEffect(
@@ -222,7 +224,16 @@ export default function FriendWorkoutScreen() {
   const title =
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
-  if (view === undefined) return header;
+  const failure = failureFor(refresh);
+  if (view === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   const { detail, bodies, social, nowMs, fresh } = view;
   const reactions = social?.reactions ?? [];
   if (awaiting)
@@ -235,15 +246,17 @@ export default function FriendWorkoutScreen() {
 
   if (detail === null || hidden) {
     return (
-      <View style={styles.screen}>
+      <>
         {header}
-        <Text role="heading">This workout is no longer available.</Text>
-        <Text role="small">
-          It was deleted or made private, or you're no longer friends.
-        </Text>
-        <UnpostedComments items={unposted} />
-        <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
-      </View>
+        <MessagePage
+          title="This workout is no longer available"
+          text="It was deleted or made private, or you're no longer friends."
+          button="Back"
+          onPress={goBack}
+        >
+          <UnpostedComments items={unposted} />
+        </MessagePage>
+      </>
     );
   }
 

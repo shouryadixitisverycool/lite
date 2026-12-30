@@ -779,7 +779,7 @@ describe("settings and Hevy import", () => {
         ),
       ).toBeTruthy();
       net.server.offline = false;
-      await fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
 
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
       expect(screen.getByText("This device")).toBeTruthy();

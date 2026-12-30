@@ -38,6 +38,7 @@ import {
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -139,10 +140,11 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
-  const { data, outdated, refresh } = useFocusedRead<GroupActivityLeaderboard>(
-    read,
-    { errorTitle: "Couldn't load leaderboard" },
-  );
+  const { data, outdated, failure, refresh } =
+    useFocusedRead<GroupActivityLeaderboard>(read, {
+      errorTitle: "Couldn't load leaderboard",
+      failsOnPage: true,
+    });
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {
@@ -166,6 +168,7 @@ function ActivityBoard({
       <Text role="small" style={styles.caption}>
         Ranked by workouts finished, then volume.
       </Text>
+      {failure && <FailedRead {...failure} embedded />}
       {entries && (
         <Card>
           {entries.map((e, i) => {
@@ -249,9 +252,10 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, outdated, refresh } =
+  const { data, outdated, failure, refresh } =
     useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
+      failsOnPage: true,
     });
   useEffect(() => {
     refreshRef.current = refresh;
@@ -349,6 +353,7 @@ function ExerciseBoard({
       <Text role="small" style={styles.caption}>
         Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
       </Text>
+      {failure && <FailedRead {...failure} embedded />}
       {shown && entries && (
         <>
           <SectionTitle title={nameOf(shown.exerciseId)} />

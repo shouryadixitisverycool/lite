@@ -48,12 +48,25 @@ import { todayTitle } from "./logic";
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
+/** Reads wait for this when a test sets it. */
+let mockReadGate: Promise<void> | null = null;
 
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
     if (!mockSqliteDb) throw new Error("test database not initialized");
     const { fakeExpoDatabase } = require("@/data/fake-expo-database");
-    return fakeExpoDatabase(mockSqliteDb);
+    const fake = fakeExpoDatabase(mockSqliteDb);
+    return {
+      ...fake,
+      getFirstAsync: async (sql: string, params: never[]) => {
+        await mockReadGate;
+        return fake.getFirstAsync(sql, params);
+      },
+      getAllAsync: async (sql: string, params: never[]) => {
+        await mockReadGate;
+        return fake.getAllAsync(sql, params);
+      },
+    };
   }),
 }));
 
@@ -298,6 +311,11 @@ async function pressAlert(
   });
 }
 
+const topHeaderHidden = () =>
+  screen.container
+    .queryAll((n) => n.type === "RNSScreenStackHeaderConfig")
+    .at(-1)?.props.hidden;
+
 /** Opens a finished workout's menu. */
 const openMenu = async () =>
   fireEvent.press(
@@ -341,6 +359,7 @@ describe("home, history and progress", () => {
   });
 
   afterEach(async () => {
+    mockReadGate = null;
     let errors: string[] = [];
     let unhandled: string[] = [];
     try {
@@ -647,6 +666,146 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByText("26 workouts. That's all of them."),
     ).toBeTruthy();
+  });
+
+  it("says on the page that a workout didn't load, and tries again from there", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+    // The preset's own mock keeps calls from earlier tests.
+    announce.mockClear();
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push(`/history/${push.id}`));
+    expect(await screen.findByText("Couldn't load workout")).toBeTruthy();
+    // Home, underneath, has alerts of its own.
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.anything(),
+    );
+    expect(announce.mock.calls).toEqual([["Couldn't load workout"]]);
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.objectContaining({ message: expect.stringMatching(/workouts/) }),
+    );
+
+    // Still broken: it says so again.
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Couldn't load workout")).toBeTruthy();
+
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Workout options" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load workout")).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.anything(),
+    );
+  });
+
+  it("says on Home that it didn't load, and tries again from there", async () => {
+    await open("/no/such/screen");
+    await screen.findByText("This link doesn't work");
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE routine_folders RENAME TO routine_folders_away");
+    await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
+    expect(await screen.findByText("Couldn't load home")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
+    db().exec("ALTER TABLE routine_folders_away RENAME TO routine_folders");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load home")).toBeNull();
+  });
+
+  it("keeps the back arrow when the page after Finish doesn't load, also while it tries again", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push(`/history/${push.id}?done=1`));
+    expect(await screen.findByText("Couldn't load workout")).toBeTruthy();
+    expect(topHeaderHidden()).toBe(false);
+
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    let release = () => {};
+    mockReadGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.queryByText("Couldn't load workout")).toBeNull();
+    expect(topHeaderHidden()).toBe(false);
+    mockReadGate = null;
+    await act(async () => release());
+    expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
+    expect(topHeaderHidden()).toBe(true);
+  });
+
+  it("says that old help didn't load, and tries again from there", async () => {
+    seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE sets RENAME TO sets_away");
+    await act(() => expoRouter.push(`/exercises/old-help?id=${BENCH}`));
+    expect(await screen.findByText("Couldn't load your sets")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load your sets",
+      expect.anything(),
+    );
+    db().exec("ALTER TABLE sets_away RENAME TO sets");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(BENCH_NAME)).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your sets")).toBeNull();
+  });
+
+  it("offers a way back from an achievement that doesn't exist", async () => {
+    const router = await open("/achievements/nope");
+    expect(await screen.findByText("Nothing to show here")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Back to achievements" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/achievements"));
+  });
+
+  it("keeps a workout on screen when a later read fails, and alerts", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    await screen.findByRole("button", { name: "Workout options" });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await act(() => expoRouter.push("/no/such/screen"));
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.back());
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't load workout",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Workout options" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("keeps the alert for a section that can't load", async () => {
+    seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE sets RENAME TO sets_away");
+    await act(() => expoRouter.push(`/exercises/${BENCH}`));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't load progress",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("says nothing changed when a delete fails, and keeps the workout", async () => {

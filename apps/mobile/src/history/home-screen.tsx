@@ -18,6 +18,7 @@ import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
 import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
+import { FailedRead } from "@/ui/message-page";
 import { useTabBottom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
@@ -74,7 +75,11 @@ export function HomeScreen({
     }),
     [app.ownerId],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load home");
+  const { data, failure, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load home",
+    { failsOnPage: true },
+  );
   const { refresh: refreshWorkout } = useActiveWorkout();
   const actions = useRoutineActions(refresh, async () => {
     // Home's Start buttons are gone before the workout covers them.
@@ -92,7 +97,13 @@ export function HomeScreen({
     return () => clearTimeout(t);
   }, [serverNow, refresh]);
   const header = <Stack.Screen options={{ headerShown: false }} />;
-  if (!data) return header;
+  if (!data)
+    return (
+      <View style={[styles.screen, { paddingTop: insets.top }]}>
+        {header}
+        {failure && <FailedRead {...failure} />}
+      </View>
+    );
   const { home } = data;
   const days = weekStrip(home.trainedDays, serverNow);
   const month = currentMonth(serverNow);

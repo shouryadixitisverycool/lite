@@ -6,6 +6,7 @@ import {
 } from "@lite/core";
 import { useCallback, useEffect, useState } from "react";
 import { useAppStore } from "@/data/app-store";
+import type { ReadFailure } from "@/data/use-read-failure";
 import { useHiddenFriends } from "@/friends/actions";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { type Reached, reachedBy } from "./logic";
@@ -28,6 +29,7 @@ interface AchievementsOf {
 /** Your achievements, or a friend's. `data` is null for someone who isn't a friend. */
 export function useAchievements(userId: Uuid | undefined): {
   data: AchievementsOf | null | undefined;
+  failure: ReadFailure | null;
   nowMs: number;
 } {
   const { ownerId } = useAppStore();
@@ -54,10 +56,15 @@ export function useAchievements(userId: Uuid | undefined): {
     [ownerId, friendId],
   );
   // Not useSelfRead: a friend who removes you arrives without any changed rows.
-  const { data, nowMs } = useFocusedRead(read, {
+  const { data, failure, nowMs } = useFocusedRead(read, {
     errorTitle: "Couldn't load achievements",
+    failsOnPage: true,
   });
-  return { data: friendId && removedIds.has(friendId) ? null : data, nowMs };
+  return {
+    data: friendId && removedIds.has(friendId) ? null : data,
+    failure,
+    nowMs,
+  };
 }
 
 /**

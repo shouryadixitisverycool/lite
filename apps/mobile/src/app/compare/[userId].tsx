@@ -32,6 +32,7 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // Shared exercises past this many sit behind "Show all".
@@ -57,14 +58,23 @@ export default function CompareScreen() {
       }),
     [app.ownerId, userId, range],
   );
-  const { data, refreshing, onRefresh } = useFocusedRead(read, {
+  const { data, failure, refreshing, onRefresh } = useFocusedRead(read, {
     errorTitle: "Couldn't compare",
+    failsOnPage: true,
   });
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 
   const header = <Stack.Screen options={{ title: "Compare" }} />;
-  if (!hidden && data === undefined) return header;
+  if (!hidden && data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   if (
     hidden ||
     data === undefined ||
@@ -72,16 +82,14 @@ export default function CompareScreen() {
     data.friend.owner.self
   )
     return (
-      <View style={styles.screen}>
+      <>
         {header}
-        <Text role="heading">You're no longer friends.</Text>
-        <Button
-          haptic="none"
-          label="Back to friends"
-          kind="primary"
+        <MessagePage
+          title="You're no longer friends"
+          button="Back to friends"
           onPress={() => router.dismissTo("/friends")}
         />
-      </View>
+      </>
     );
 
   const friendName = data.friend.owner.displayName;

@@ -60,6 +60,7 @@ import { compactVolume } from "@/history/logic";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Icon } from "@/ui/icon";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
@@ -111,10 +112,12 @@ export default function FriendProfileScreen() {
     },
     [userId],
   );
-  const { data, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
-    errorTitle: "Couldn't load profile",
-    clockMs: CLOCK_MS,
-  });
+  const { data, failure, nowMs, refresh, refreshing, onRefresh } =
+    useFocusedRead(read, {
+      errorTitle: "Couldn't load profile",
+      clockMs: CLOCK_MS,
+      failsOnPage: true,
+    });
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   const works = useGlWorks();
@@ -204,23 +207,27 @@ export default function FriendProfileScreen() {
     [name],
   );
   const header = <Stack.Screen options={{ title: name }} />;
-  if (!hidden && data === undefined) return header;
+  if (!hidden && data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   const menuHeader = <Stack.Screen options={{ title: name, headerRight }} />;
   if (hidden || data === null || data === undefined)
     return (
-      <View style={styles.screen}>
+      <>
         {header}
-        <Text role="heading">You're no longer friends.</Text>
-        <Text role="small">
-          To see their workouts again, one of you sends a new invite.
-        </Text>
-        <Button
-          haptic="none"
-          label="Back to friends"
-          kind="primary"
+        <MessagePage
+          title="You're no longer friends"
+          text="To see their workouts again, one of you sends a new invite."
+          button="Back to friends"
           onPress={goToFriends}
         />
-      </View>
+      </>
     );
 
   const serverNowMs = nowMs + data.serverClockOffsetMs;
