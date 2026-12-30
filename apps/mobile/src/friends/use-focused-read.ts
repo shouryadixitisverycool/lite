@@ -14,7 +14,7 @@ export interface FocusedRead<T> {
    * a read succeeds, so data that was dropped doesn't come back in between.
    */
   outdated: boolean;
-  /** The first read failed. Only with `failsOnPage`. */
+  /** A failed read left nothing to show. Only with `failsOnPage`. */
   failure: ReadFailure | null;
   /** The device clock when `data` was read. */
   nowMs: number;
@@ -29,6 +29,8 @@ export interface FocusedRead<T> {
  * cycle (so a friend's pulled sets or an unfriend show), and every `clockMs`
  * while the app is active, if given. A read that keeps failing alerts once. A
  * full page sets `failsOnPage` and shows `failure` when the first read fails.
+ * One that also hides `outdated` data sets `hidesOutdated`, so that failure goes
+ * on the page too.
  * Re-runs whenever `read` changes, so keep it in a `useCallback`.
  */
 export function useFocusedRead<T>(
@@ -37,7 +39,13 @@ export function useFocusedRead<T>(
     errorTitle,
     clockMs,
     failsOnPage = false,
-  }: { errorTitle: string; clockMs?: number; failsOnPage?: boolean },
+    hidesOutdated = false,
+  }: {
+    errorTitle: string;
+    clockMs?: number;
+    failsOnPage?: boolean;
+    hidesOutdated?: boolean;
+  },
 ): FocusedRead<T> {
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
@@ -74,11 +82,12 @@ export function useFocusedRead<T>(
         },
         (e: unknown) => {
           if (!mounted.current || ticket !== latest.current) return;
-          setOutdated(dataFrom.current !== read);
-          onFailure(e);
+          const old = dataFrom.current !== read;
+          setOutdated(old);
+          onFailure(e, hidesOutdated && old);
         },
       );
-  }, [app, read, onSuccess, onFailure]);
+  }, [app, read, hidesOutdated, onSuccess, onFailure]);
 
   useFocusEffect(
     useCallback(() => {

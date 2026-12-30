@@ -2802,15 +2802,26 @@ describe("friends and live follow-along", () => {
         await waitFor(() =>
           expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
         );
-        expect(alertSpy.mock.calls.at(-1)).toEqual([
-          "Couldn't load leaderboard",
-          "Leave this screen and come back to try again.",
-        ]);
-
-        // The next window that can be read shows again.
+        // The page says so, with no alert over an empty board.
+        const failed = () => screen.queryByText("Couldn't load leaderboard");
+        expect(failed()).toBeTruthy();
+        expect(alertSpy).not.toHaveBeenCalled();
         mockBoardGate = null;
-        await tap("90 days");
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Try again" }),
+        );
         expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        expect(failed()).toBeNull();
+
+        // So does the next window that can be read.
+        const next = holdBoard();
+        await tap("90 days");
+        await next.fail();
+        await waitFor(() => expect(failed()).toBeTruthy());
+        mockBoardGate = null;
+        await tap("30 days");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        expect(failed()).toBeNull();
       });
 
       it("keeps the rows after a failed re-read, until the next window is read", async () => {
@@ -2825,11 +2836,12 @@ describe("friends and live follow-along", () => {
         const read = holdBoard();
         await tap("7 days");
         expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
-        // A second failure in a row alerts nobody, and still drops the rows.
+        // A second failure in a row alerts nobody, and swaps the rows for "Try again".
         await read.fail();
         await waitFor(() =>
           expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
         );
+        expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
         expect(alertSpy).toHaveBeenCalledTimes(1);
       });
 

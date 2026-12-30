@@ -2,9 +2,10 @@ import { useCallback, useRef, useState } from "react";
 import { COME_BACK, notifyFailure } from "@/settings/failure";
 
 /**
- * What a screen's failed reads show. With `onPage`, a failure before anything
- * has loaded sets `failed`, and the screen shows `FailedRead` for it. Every
- * other failure alerts, once until a read succeeds.
+ * What a screen's failed reads show. With `onPage`, a failure that leaves the
+ * page with nothing to show sets `failed`, and the screen shows `FailedRead`
+ * for it. That is one before anything has loaded, or one passed as `emptied`.
+ * Every other failure alerts, once until a read succeeds.
  */
 export function useReadFailure(title: string, onPage: boolean) {
   const [failed, setFailed] = useState(false);
@@ -17,12 +18,12 @@ export function useReadFailure(title: string, onPage: boolean) {
     setFailed(false);
   }, []);
   const onFailure = useCallback(
-    (e: unknown) => {
-      const first = onPage && !loaded.current;
-      if (first) setFailed(true);
+    (e: unknown, emptied = false) => {
+      const empty = onPage && (emptied || !loaded.current);
+      if (empty) setFailed(true);
       if (reported.current) return;
       reported.current = true;
-      if (first) console.warn(title, e);
+      if (empty) console.warn(title, e);
       else notifyFailure(title, e, COME_BACK);
     },
     [title, onPage],
@@ -42,7 +43,7 @@ export function useReadFailure(title: string, onPage: boolean) {
   return { failureFor, onSuccess, onFailure };
 }
 
-/** Goes to `FailedRead`. Null unless the first read failed and the screen asked for it. */
+/** Goes to `FailedRead`. Null unless a failed read left the page empty and the screen asked for it. */
 export interface ReadFailure {
   title: string;
   retry: () => void;

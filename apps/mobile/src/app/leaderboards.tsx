@@ -144,6 +144,7 @@ function ActivityBoard({
     useFocusedRead<GroupActivityLeaderboard>(read, {
       errorTitle: "Couldn't load leaderboard",
       failsOnPage: true,
+      hidesOutdated: true,
     });
   useEffect(() => {
     refreshRef.current = refresh;
@@ -168,7 +169,7 @@ function ActivityBoard({
       <Text role="small" style={styles.caption}>
         Ranked by workouts finished, then volume.
       </Text>
-      {failure && <FailedRead {...failure} embedded />}
+      {!entries && failure && <FailedRead {...failure} embedded />}
       {entries && (
         <Card>
           {entries.map((e, i) => {
@@ -256,6 +257,7 @@ function ExerciseBoard({
     useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
       failsOnPage: true,
+      hidesOutdated: true,
     });
   useEffect(() => {
     refreshRef.current = refresh;
@@ -353,7 +355,7 @@ function ExerciseBoard({
       <Text role="small" style={styles.caption}>
         Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
       </Text>
-      {failure && <FailedRead {...failure} embedded />}
+      {!shown && failure && <FailedRead {...failure} embedded />}
       {shown && entries && (
         <>
           <SectionTitle title={nameOf(shown.exerciseId)} />

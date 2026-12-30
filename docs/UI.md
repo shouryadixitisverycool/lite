@@ -60,7 +60,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - An alert's title says what failed. The line under it says what is still safe or what to do next, and only if that's true there. With nothing useful to add, the title stands alone.
 - Never show a raw error. `notifyFailure` in `apps/mobile/src/settings/failure.ts` shows the alert and sends the error to the phone's log. When core or the server gives a known reason, show that reason.
 - A page with nothing to show, because something is missing or its first read failed, uses `MessagePage` in `apps/mobile/src/ui/message-page.tsx`: a heading with no full stop, at most one line, and one button.
-- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. A section inside a page always uses the alert.
+- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
 ## Text sizes
@@ -418,7 +418,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go.
+- On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go and "Try again" takes their place, with no alert.
 - A superset in a friend's workout is one block: a "Superset" tag with the number of exercises, no lines between them, and a line after the last.
 - In Compare, "ahead" is written next to the name of whoever leads an exercise. A long name is cut short before it.
 - A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
