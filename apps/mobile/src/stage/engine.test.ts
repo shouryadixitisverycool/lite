@@ -562,6 +562,20 @@ describe("turning the people by hand", () => {
     expect(angle(stage, "b")).toBeCloseTo(1.5);
   });
 
+  it("leaves the others where they are when someone who only stands there turns", () => {
+    const stage = ready({});
+    const one = scene({});
+    const other = { id: "b", person, at: [1, 0] as const };
+    stage.setScene({ ...one, figures: [...one.figures, other] });
+    frame(stage);
+    stage.paint();
+    const before = [...drawn.vp];
+    stage.hold("b").by(1.5, 0);
+    settle(stage);
+    stage.paint();
+    expect([...drawn.vp]).toEqual(before);
+  });
+
   for (const move of ["squat", "bench", "press", "deadlift", "pullup"] as const)
     it(`keeps the whole ${move} in view from every angle`, () => {
       for (const size of [

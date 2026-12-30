@@ -202,7 +202,7 @@ const FOCAL = 1 / Math.tan(FOV / 2);
 /** From how far below and above a finger can look, in radians. Higher and lower the figure is only a head or two soles. */
 export const LOWEST = -0.5;
 export const HIGHEST = 1.25;
-/** Someone turned among others comes this far forward, so a long bar passes in front of them. */
+/** Someone with a weight, turned among others, comes this far forward, so a long bar passes in front of them. */
 const FORWARD = 0.9;
 /** Turned this far from the start, in radians, nothing may be cropped. */
 const LEFT_START = 0.35;
@@ -809,14 +809,17 @@ export class StageEngine implements Layer {
     multiply(this.vp, proj, view);
   }
 
+  /** One of several, with a weight that needs more room as they turn. */
+  private crowds(a: Actor): boolean {
+    return this.actors.size > 1 && !!moveOf(a.spec.move ?? "idle").prop;
+  }
+
   /** Where someone stands, with every turn in it. */
   private spot(a: Actor): { x: number; z: number; yaw: number } {
     const { cam } = this;
-    // One of several steps forward, clear of the ones beside them.
-    const out =
-      this.actors.size > 1
-        ? FORWARD * smooth(Math.abs(short(a.turn.yaw)) / 0.8)
-        : 0;
+    const out = this.crowds(a)
+      ? FORWARD * smooth(Math.abs(short(a.turn.yaw)) / 0.8)
+      : 0;
     const [x, z] = this.around(a.x.v, a.z.v + out);
     return {
       x: x + cam.x.v,
@@ -841,7 +844,12 @@ export class StageEngine implements Layer {
     const { scene } = this;
     if (!scene) return start;
     const actors = [...this.actors.values()];
-    const turned = !this.turn.still || actors.some((a) => !a.turn.still);
+    // Someone who only stands there turns in their own place, above their name.
+    const turned =
+      !this.turn.still ||
+      actors.some(
+        (a) => !a.turn.still && (actors.length === 1 || this.crowds(a)),
+      );
     if (!turned) {
       this.extra = 0;
       return start * Math.exp(this.slack.v);
