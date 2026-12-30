@@ -33,9 +33,15 @@ export type Hint = WeightReps & {
   otherReps?: number | null;
 };
 
+/** Whether two weights read the same. Typed in pounds, one can be a few grams off (0.01 lb is 4.5 g). */
+const sameWeight = (a: number | null, b: number | null) =>
+  a === null || b === null ? a === b : Math.abs(a - b) <= 5;
+
 /** The hint's reps for a set at `weightG`, which can still be on the pad. Null takes the hint's weight. */
 export const hintReps = (hint: Hint | null, weightG: number | null) =>
-  hint?.otherReps != null && weightG !== null && weightG !== hint.weightG
+  hint?.otherReps != null &&
+  weightG !== null &&
+  !sameWeight(weightG, hint.weightG)
     ? hint.otherReps
     : (hint?.reps ?? null);
 
@@ -131,17 +137,18 @@ export function hintFor(
   const here = lastFor(index, lastTime, sets);
   const lastAbove = lastFor(from, lastTime, sets);
   // `here` has the set's own kind, so a set above of the other kind never leads to it.
-  if (!here || !lastAbove || prev?.weightG !== lastAbove.weightG) return prev;
+  if (!here || !lastAbove || !prev) return prev;
+  if (!sameWeight(prev.weightG, lastAbove.weightG)) return prev;
   // One set can match by chance: after going up on set 1, set 2 may be at last time's top weight.
   // An empty set needs no look, because its hint only leaves last time after one that did.
   if (
-    here.weightG !== lastAbove.weightG &&
+    !sameWeight(here.weightG, lastAbove.weightG) &&
     above.some(
       (s, i) =>
         s.weightG !== null &&
         alike(s) &&
         !isDrop(above, i) &&
-        s.weightG !== lastFor(i, lastTime, sets)?.weightG,
+        !sameWeight(s.weightG, lastFor(i, lastTime, sets)?.weightG ?? null),
     )
   )
     return prev;

@@ -94,6 +94,15 @@ describe("hintFor", () => {
     expect(hintFor(2, top, [...typed(60_000), empty])).toEqual(done(60_000, 5));
   });
 
+  it("takes a weight a pound's rounding away as the same one", () => {
+    // 60 kg reads 132.28 lb, and typing that gives 60,001 g.
+    const same = [done(60_000, 8), done(60_000, 5)];
+    const hint = hintWithOther(1, same, [done(60_001, 10), empty]);
+    expect(hintReps(hint, null)).toBe(5);
+    expect(hintReps(hint, 60_001)).toBe(5);
+    expect(hintReps(hint, 61_000)).toBe(10);
+  });
+
   it("repeats the set above when last time had fewer sets", () => {
     const sets = [done(60_000, 8), empty, empty];
     expect(hintFor(2, lastTime.slice(0, 2), sets)).toEqual(done(62_500, 6));
