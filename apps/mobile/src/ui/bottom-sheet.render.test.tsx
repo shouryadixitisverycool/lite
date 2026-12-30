@@ -145,14 +145,19 @@ describe("dragging it down", () => {
   });
 
   it("goes back without a spring when the system asks for less motion", async () => {
-    const asked = jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(true);
+    const asked = jest.spyOn(AccessibilityInfo, "isReduceMotionEnabled");
     const spring = jest.spyOn(Animated, "spring");
     try {
+      asked.mockResolvedValue(false);
       await open();
       await dragSheet(40);
-      expect(spring).not.toHaveBeenCalled();
+      expect(spring).toHaveBeenCalledTimes(1);
+      await screen.unmount();
+
+      asked.mockResolvedValue(true);
+      await open();
+      await dragSheet(40);
+      expect(spring).toHaveBeenCalledTimes(1);
       expect(offset()).toEqual([{ translateY: 0 }]);
     } finally {
       asked.mockResolvedValue(false);
@@ -201,7 +206,9 @@ describe("dragging it down", () => {
     await fireEvent(list(), "contentSizeChange", 320, 900);
     expect(list().props.scrollEnabled).toBe(true);
 
+    expect(sheetDrags()).toBe(true);
     await scrollTo(50);
+    expect(sheetDrags()).toBe(false);
     await dragSheet(200, { velocity: 900 });
     expect(onClose).not.toHaveBeenCalled();
     // What's in it got shorter, so there's nothing left to scroll.

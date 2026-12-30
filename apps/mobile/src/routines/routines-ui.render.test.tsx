@@ -921,6 +921,8 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Rename folder"));
     const rename = await screen.findByLabelText("Folder name");
     expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(screen.getByLabelText("Folder name")).toBeTruthy();
     expect(rename.props.value).toBe("Arms");
     await fireEvent.changeText(rename, "Arms & abs");
     await fireEvent.press(button("Save"));

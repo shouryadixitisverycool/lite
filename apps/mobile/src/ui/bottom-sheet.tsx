@@ -144,7 +144,8 @@ function Panel({
     setScrolled((n) => n + 1);
     return () => setScrolled((n) => n - 1);
   }, []);
-  const drag = useDragDown(drags && scrolled === 0, onClose);
+  const canDrag = drags && scrolled === 0;
+  const drag = useDragDown(canDrag, onClose);
   return (
     <GestureDetector gesture={drag.pan}>
       <Animated.View
@@ -155,7 +156,7 @@ function Panel({
         <ScrolledContext.Provider value={addScrolled}>
           {children}
         </ScrolledContext.Provider>
-        {drags && (
+        {canDrag && (
           <View
             testID="sheet-grabber"
             style={styles.grabber}
