@@ -1,5 +1,5 @@
 import { type Href, router, usePathname } from "expo-router";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "./appearance";
 import { Haptic } from "./haptic";
@@ -15,6 +15,9 @@ export const TAB_ICONS: Record<TabKey, IconName> = {
   friends: "group",
   settings: "tune",
 };
+
+/** "Routines" in bold at the normal text size, with a little room. */
+const LONGEST_LABEL = 60;
 
 /**
  * Goes to a tab from the `active` one. Home stays at the bottom of the stack. From home (or the workout above it) a
@@ -43,6 +46,9 @@ export function AppTabBar() {
   const c = useColors();
   const { bottom } = useSafeAreaInsets();
   const { nav } = useAppearance();
+  const { width } = useWindowDimensions();
+  // One word can't wrap, so all four stop growing where the longest fills its tab.
+  const biggest = Math.max(1, width / TABS.length / LONGEST_LABEL);
 
   if (active === null || nav === "one-ui") return null;
   return (
@@ -75,6 +81,7 @@ export function AppTabBar() {
             <Text
               style={[styles.label, selected && styles.labelOn]}
               numberOfLines={1}
+              maxFontSizeMultiplier={biggest}
             >
               {tab.label}
             </Text>
