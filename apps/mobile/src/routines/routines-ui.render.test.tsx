@@ -2039,6 +2039,8 @@ describe("routines, folders and the tab bar", () => {
       await screen.findByLabelText("Search exercises"),
       "barbell squat",
     );
+    // The same name as the filter on the Exercises screen.
+    expect(button("Mine, only my custom exercises")).toHaveTextContent("Mine");
     await fireEvent.press(await findButton(pickerRow(SQUAT)));
     await doubleTap(button("Add 1 exercise"));
     expect(await screen.findAllByText(SQUAT)).toHaveLength(1);

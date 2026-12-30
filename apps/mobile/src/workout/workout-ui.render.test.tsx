@@ -3352,6 +3352,28 @@ describe("active workout", () => {
     expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
   });
 
+  it("says Skip until the rest is over, then Done", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    const skip = () => screen.queryByRole("button", { name: "Skip rest" });
+    const done = () => screen.queryByRole("button", { name: "Done resting" });
+    await screen.findByRole("button", { name: /^Resting / });
+    expect(skip()).toHaveTextContent("Skip");
+    expect(done()).toBeNull();
+    await tick(95_000);
+    expect(screen.getByLabelText("Ready")).toBeTruthy();
+    expect(skip()).toHaveTextContent("Skip");
+    expect(done()).toBeNull();
+    await tick(90_000);
+    expect(skip()).toBeNull();
+    const button = screen.getByRole("button", { name: "Done resting" });
+    expect(button).toHaveTextContent("Done");
+    await fireEvent.press(button);
+    expect(done()).toBeNull();
+    expect(screen.queryByText("Rest over")).toBeNull();
+    expect(mockKvStore.has("rest")).toBe(false);
+  });
+
   it("counts rest up from the set through every phase, and −15 and +15 only move the end", async () => {
     mockKvStore.set("restDirection", "up");
     const haptics = require("expo-haptics") as {
@@ -4328,7 +4350,9 @@ describe("active workout", () => {
       write();
       await open();
       await tick(4 * MIN);
-      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /^(Skip rest|Done resting)$/ }),
+      ).toBeNull();
       expect(mockRestNotification.show).not.toHaveBeenCalled();
       // Anything the old rest left on the lock screen goes, with its alarm.
       expect(mockRestNotification.hide).toHaveBeenCalled();
@@ -4512,6 +4536,14 @@ describe("active workout", () => {
       expect(screen.getByLabelText(/^Left, (Ready|Rest over)/)).toBeTruthy();
       expect(rowOf(/^Right, /)).toBeTruthy();
       expect(await themeFaults()).toEqual([]);
+
+      // Once it's over its button says Done, and ends only that side's rest.
+      await wait(90_000);
+      expect(screen.getByLabelText(/^Left, Rest over/)).toBeTruthy();
+      expect(rowOf("Skip rest")).toBeNull();
+      await press("Done resting");
+      expect(screen.queryByLabelText(/^Left, Rest over/)).toBeNull();
+      expect(rowOf(/^Right, /)).toBeTruthy();
     });
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
@@ -5856,12 +5888,12 @@ describe("active workout", () => {
     );
   });
 
-  it("says when the server rejected a change and opens the refused list", async () => {
+  it("says when the server refuses to sync and opens Settings", async () => {
     await open();
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
     const link = await screen.findByRole("link", {
-      name: "Sync stopped: the server rejected a change",
+      name: "Your server refused to sync. Check Sync in Settings",
     });
     expect(screen.queryByText(/not synced yet/)).toBeNull();
     await fireEvent.press(link);

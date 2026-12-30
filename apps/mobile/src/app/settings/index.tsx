@@ -28,7 +28,7 @@ export default function SettingsScreen() {
   const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
-  // The workout header's "the server rejected a change" opens the refused list.
+  // The workout header's "Your server refused to sync" opens the refused list.
   const { errors } = useLocalSearchParams<{ errors?: string }>();
   const { data: diag, refresh } = useSyncDiagnostics();
 

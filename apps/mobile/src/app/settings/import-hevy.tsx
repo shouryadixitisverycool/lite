@@ -484,7 +484,7 @@ function PreviewStep({
       <Button
         label={
           n > 0
-            ? `Will import ${plural(n, "workout")}`
+            ? `Import ${plural(n, "workout")}`
             : recheck
               ? "Recheck PRs"
               : "Nothing new to import"

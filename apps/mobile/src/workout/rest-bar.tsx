@@ -23,7 +23,7 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
  * timer it shows the presets, so a rest is always one tap away. While resting
  * it shows the time, −15, +15 and Skip; tapping the time offers the presets.
  * The time is what's left, or with `direction` "up" the time since the set was
- * logged. Ready and over turn the strip solid accent.
+ * logged. Ready and over turn the strip solid accent. Once over, Skip says Done.
  *
  * While both sides of a split set rest, the big time is the side you do next. The
  * other one is small, and tapping it swaps them. It can also rest alone, when
@@ -123,15 +123,16 @@ export function RestBar(props: {
         </Text>
       </>
     );
+    // Once the rest is over there is nothing left to skip.
     const skip = (
       <Pressable
         haptic="tap"
         style={styles.skip}
         onPress={() => onChange(null)}
         accessibilityRole="button"
-        accessibilityLabel="Skip rest"
+        accessibilityLabel={ready ? "Skip rest" : "Done resting"}
       >
-        <Text style={styles.skipText}>Skip</Text>
+        <Text style={styles.skipText}>{ready ? "Skip" : "Done"}</Text>
       </Pressable>
     );
     return other ? (

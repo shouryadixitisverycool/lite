@@ -555,7 +555,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.changeText(again, "nordic");
     expect(await screen.findByText("0 exercises")).toBeTruthy();
     await fireEvent.changeText(again, "");
-    await fireEvent.press(button("Only my custom exercises"));
+    await fireEvent.press(button("Mine, only my custom exercises"));
     expect(await screen.findByText("Archived")).toBeTruthy();
     expect(screen.getByText("0 custom exercises")).toBeTruthy();
 
@@ -570,7 +570,7 @@ describe("exercise picker and custom exercises", () => {
   it("won't save a duplicate name and offers to unarchive the archived one", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Farmer hold",
@@ -580,14 +580,14 @@ describe("exercise picker and custom exercises", () => {
     expect(customRows()).toHaveLength(1);
 
     // Archive it from its details.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Farmer hold"));
     await fireEvent.press(await findButton("Archive"));
     await waitFor(() => expect(customRows()[0]?.archived).toBe(1));
     await act(() => expoRouter.back());
 
     // The same name again, in other case and spacing.
-    await fireEvent.press(await findButton("New custom exercise"));
+    await fireEvent.press(await findButton("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "  farmer   HOLD ",
@@ -607,7 +607,7 @@ describe("exercise picker and custom exercises", () => {
   it("saves only the fields the user changed when another phone edited the exercise meanwhile", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Zercher carry",
@@ -621,7 +621,7 @@ describe("exercise picker and custom exercises", () => {
     if (!row) throw new Error("not created");
 
     // Open the form on the exercise as it is now.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Zercher carry"));
     await fireEvent.press(await findButton("Edit"));
     const nameField = await screen.findByLabelText("Exercise name");
@@ -684,7 +684,7 @@ describe("exercise picker and custom exercises", () => {
   it("creates once when Save is tapped twice before the screen updates", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Nordic curl",
@@ -717,7 +717,7 @@ describe("exercise picker and custom exercises", () => {
   it("keeps the exercise but skips the add when Save and add meets a finished workout", async () => {
     const router = await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Nordic curl",
@@ -741,7 +741,7 @@ describe("exercise picker and custom exercises", () => {
     const router = await startWorkout();
     await openPicker();
     for (const name of ["Farmer hold", "Suitcase carry"]) {
-      await fireEvent.press(await findButton("New custom exercise"));
+      await fireEvent.press(await findButton("New exercise"));
       await fireEvent.changeText(
         await screen.findByLabelText("Exercise name"),
         name,
@@ -749,7 +749,7 @@ describe("exercise picker and custom exercises", () => {
       await fireEvent.press(button("Save"));
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
     }
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Farmer hold"));
     await fireEvent.press(await findButton("Archive"));
     await waitFor(() =>
@@ -782,7 +782,7 @@ describe("exercise picker and custom exercises", () => {
   it("reads muscles, equipment and custom out on picker rows", async () => {
     await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Nordic curl",
@@ -790,7 +790,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("Bodyweight"));
     await fireEvent.press(button("Primary muscles: Hamstrings"));
     await fireEvent.press(button("Save"));
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     expect(
       await findButton("Nordic curl, custom exercise, Hamstrings, Bodyweight"),
     ).toBeTruthy();
@@ -799,7 +799,7 @@ describe("exercise picker and custom exercises", () => {
   it("puts the bodyweight kinds under one chip, as three pictures", async () => {
     await startWorkout();
     await openPicker();
-    await fireEvent.press(button("New custom exercise"));
+    await fireEvent.press(button("New exercise"));
     await fireEvent.changeText(
       await screen.findByLabelText("Exercise name"),
       "Machine dip",
@@ -825,7 +825,7 @@ describe("exercise picker and custom exercises", () => {
     );
 
     // Saved, so the other cards are off.
-    await fireEvent.press(await findButton("Only my custom exercises"));
+    await fireEvent.press(await findButton("Mine, only my custom exercises"));
     await fireEvent.press(await findButton("Details for Machine dip"));
     await fireEvent.press(await findButton("Edit"));
     await screen.findByLabelText("Exercise name");
@@ -902,7 +902,7 @@ describe("exercise picker and custom exercises", () => {
 
     it("changes only the sets you tick, and undoes it", async () => {
       const router = await openExercise(30, 20);
-      await fireEvent.press(await findButton("Check"));
+      await fireEvent.press(await findButton("Check sets"));
       await waitFor(() =>
         expect(router.getPathname()).toBe("/exercises/old-help"),
       );
@@ -979,7 +979,7 @@ describe("exercise picker and custom exercises", () => {
         routine(2, "Upper", [20]),
       ];
       const router = await openExercise(30, 20);
-      await fireEvent.press(await findButton("Check"));
+      await fireEvent.press(await findButton("Check sets"));
       await waitFor(() =>
         expect(router.getPathname()).toBe("/exercises/old-help"),
       );
@@ -1035,6 +1035,12 @@ describe("exercise picker and custom exercises", () => {
     it("offers a check when only a routine has added weight", async () => {
       net.state.routines = [routine(1, "Pull", [20])];
       await openExercise();
+      // The question fits sets you haven't done yet.
+      expect(
+        await screen.findByText(
+          "Some sets say added weight. Is that help from a band or machine?",
+        ),
+      ).toBeTruthy();
       await fireEvent.press(await findButton("Don't ask again"));
       await fireEvent.press(await findButton("Check sets for help"));
       await fireEvent.press(
@@ -1055,7 +1061,7 @@ describe("exercise picker and custom exercises", () => {
       const router = await openExercise(20);
       await fireEvent.press(await findButton("Don't ask again"));
       const back = await findButton("Check sets for help");
-      expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Check sets" })).toBeNull();
       expect(weights()).toEqual([20_000]);
       await fireEvent.press(back);
       await waitFor(() =>
@@ -1063,7 +1069,7 @@ describe("exercise picker and custom exercises", () => {
       );
       await act(() => expoRouter.back());
       await findButton("Check sets for help");
-      expect(screen.queryByRole("button", { name: "Check" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Check sets" })).toBeNull();
     });
 
     it("offers nothing when every set is help already", async () => {

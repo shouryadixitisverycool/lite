@@ -704,6 +704,15 @@ describe("settings and Hevy import", () => {
         "The workout was deleted",
         NOW - 60_000,
       );
+      insert?.run(
+        "0193c8a1-0000-7000-8000-0000000000e3",
+        "0193c8a1-0000-7000-8000-0000000000f3",
+        "routine",
+        "0193c8a1-0000-7000-8000-0000000000c3",
+        "too_large",
+        "",
+        NOW - 30_000,
+      );
       mockSqliteDb
         ?.prepare(
           "UPDATE sync_meta SET hevy_deleted_skipped_ids_json = ? WHERE id = 1",
@@ -712,7 +721,7 @@ describe("settings and Hevy import", () => {
 
       await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
       const header = await screen.findByRole("button", {
-        name: "2 changes couldn't sync",
+        name: "3 changes couldn't sync",
       });
       expect(
         screen.getByText("3 workouts skipped because you deleted them"),
@@ -721,7 +730,9 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(header);
       expect(screen.getByText("reps must be between 0 and 1000")).toBeTruthy();
       expect(screen.getByText("The workout was deleted")).toBeTruthy();
-      expect(screen.getByText("invalid_field")).toBeTruthy();
+      // The code shows only when there is no message.
+      expect(screen.queryByText("invalid_field")).toBeNull();
+      expect(screen.getByText("too_large")).toBeTruthy();
       expect(screen.getByText(/^Set, \d+ min ago$/)).toBeTruthy();
 
       await fireEvent.press(
@@ -730,12 +741,15 @@ describe("settings and Hevy import", () => {
         }),
       );
       expect(
-        await screen.findByRole("button", { name: "1 change couldn't sync" }),
+        await screen.findByRole("button", { name: "2 changes couldn't sync" }),
       ).toBeTruthy();
       expect(screen.queryByText("reps must be between 0 and 1000")).toBeNull();
 
       await fireEvent.press(screen.getByRole("button", { name: "Clear all" }));
-      await answerAlert("Clear all sync errors?", "Clear all");
+      await answerAlert("Clear all these messages?", "Clear all");
+      expect(alertSpy.mock.lastCall?.[1]).toMatch(
+        /^This only hides the messages\./,
+      );
       await waitFor(() =>
         expect(screen.queryByText(/couldn't sync/)).toBeNull(),
       );
@@ -1409,7 +1423,7 @@ describe("settings and Hevy import", () => {
         expect(screen.queryByLabelText(/^Chin Up/)).toBeNull();
 
         const go = () =>
-          screen.getByRole("button", { name: "Will import 3 workouts" });
+          screen.getByRole("button", { name: "Import 3 workouts" });
         expect(go().props.accessibilityState.disabled).toBe(true);
         expect(screen.queryByRole("radio", { name: "Just you" })).toBeNull();
         await fireEvent.press(screen.getByRole("radio", { name: answer }));
@@ -1421,12 +1435,12 @@ describe("settings and Hevy import", () => {
           screen.getByLabelText("Chin Up (Assisted), 10 kg × 5"),
         ).toBeTruthy();
         const all = screen.getByRole("button", {
-          name: "Will import 5 workouts",
+          name: "Import 5 workouts",
         });
         expect(all.props.accessibilityState.disabled).toBe(true);
         await fireEvent.press(screen.getByRole("radio", { name: answer }));
         await fireEvent.press(
-          screen.getByRole("button", { name: "Will import 5 workouts" }),
+          screen.getByRole("button", { name: "Import 5 workouts" }),
         );
         expect(await screen.findByText("Imported 5 workouts")).toBeTruthy();
         expect(
@@ -1521,7 +1535,7 @@ describe("settings and Hevy import", () => {
       expect(screen.getByLabelText("Ready to import: 2")).toBeTruthy();
       expect(screen.getByLabelText("After you started lite: 1")).toBeTruthy();
       expect(
-        screen.getByRole("button", { name: "Will import 2 workouts" }),
+        screen.getByRole("button", { name: "Import 2 workouts" }),
       ).toBeTruthy();
 
       const toggle = screen.getByRole("switch", {
@@ -1532,7 +1546,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(screen.getByText(/^Also import 1 workout/));
       expect(screen.getByRole("switch")).toBeChecked();
       expect(haptic.mock.calls).toEqual([[true]]);
-      const go = screen.getByRole("button", { name: "Will import 3 workouts" });
+      const go = screen.getByRole("button", { name: "Import 3 workouts" });
       await fireEvent.press(go);
       // A second tap while it runs does nothing.
       await fireEvent.press(go);
@@ -1566,7 +1580,7 @@ describe("settings and Hevy import", () => {
         release = r;
       });
       await fireEvent.press(
-        await screen.findByRole("button", { name: "Will import 2 workouts" }),
+        await screen.findByRole("button", { name: "Import 2 workouts" }),
       );
       expect(await screen.findByRole("progressbar")).toBeTruthy();
       expect(screen.getByText("Writing workouts…")).toBeTruthy();

@@ -139,10 +139,10 @@ export default function ExercisePickerScreen() {
           headerRight: () => (
             <Button
               haptic="none"
-              label="Custom"
+              label="New"
               kind="plain"
               flush={headerHasGutter}
-              accessibilityLabel="New custom exercise"
+              accessibilityLabel="New exercise"
               onPress={createNew}
             />
           ),
@@ -186,7 +186,7 @@ export default function ExercisePickerScreen() {
           />
           <Chip
             label="Mine"
-            accessibilityLabel="Only my custom exercises"
+            accessibilityLabel="Mine, only my custom exercises"
             selected={filter.mine}
             onPress={() => update({ mine: !filter.mine })}
           />
