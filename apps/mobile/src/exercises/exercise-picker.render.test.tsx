@@ -379,11 +379,11 @@ describe("exercise picker and custom exercises", () => {
     expect(router.getPathname()).toBe("/exercises");
     await fireEvent.changeText(search, "barbell squat");
     await fireEvent.press(await findButton(row("Barbell Squat")));
-    expect(await screen.findByText("How to do it")).toBeTruthy();
+    expect(await screen.findByText("No sessions yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add to workout" })).toBeNull();
   });
 
-  it("searches, filters, shows instructions, adds a library exercise and remembers it as recent", async () => {
+  it("searches, filters, shows details, adds a library exercise and remembers it as recent", async () => {
     const router = await startWorkout();
     const search = await openPicker();
     expect(router.getPathname()).toBe("/exercises");
@@ -418,11 +418,10 @@ describe("exercise picker and custom exercises", () => {
 
     // ⓘ opens details without adding anything.
     await fireEvent.press(button(`Details for ${BENCH.name}`));
-    expect(await screen.findByText("How to do it")).toBeTruthy();
-    expect(screen.getByText(BENCH.instructions[0] ?? "")).toBeTruthy();
     expect(
-      screen.getByText(BENCH.primaryMuscles.map(muscleLabel).join(", ")),
+      await screen.findByText(BENCH.primaryMuscles.map(muscleLabel).join(", ")),
     ).toBeTruthy();
+    expect(screen.queryByText("How to do it")).toBeNull();
     expect(screen.getByText("Weight & Reps")).toBeTruthy();
     expect(screen.queryByText("Edit")).toBeNull();
 

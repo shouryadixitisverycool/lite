@@ -48,7 +48,8 @@ Every app in the research shows the same row: last time's values greyed out, and
 The theme's `accent` (`palettes.ts`) means training: work you did, how far along you are, and the button that moves you on. In Lite, the default theme, it's orange. `ink`, near black in light mode and near white in dark, means a choice or a control. Each theme changes the colours and none of the jobs.
 
 - Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the docked bar's selected tab. The floating bar's button is accent too.
-- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
+- `ink`: selected chips, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
+- The pill of a segmented control is neither. It's `surface` on a `secondary` track in light mode and a lighter grey in dark (`pillColor`), so a row of choices stays quieter than the chart or list it changes. The chosen label is `text` and the others are `muted`.
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - Errors stay red.
@@ -301,6 +302,9 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
 - Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
 - A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
+- One choice out of a few that changes what's below it uses the kit's `Segmented` (`src/ui/segmented.tsx`): a rounded track, 40 tall in a 48 touch area, with a pill on the choice. The look follows T3 Code's usage tab. The pill slides there in 220 ms, on the native driver. With "Remove animations" on it's there at once.
+  - The choices share the width evenly. When a label needs more than its share, such as "Estimated max" on a narrow phone, each choice gets what its label needs.
+  - Labels that don't fit in one row, as with large text, stack in the same track. They never shrink or lose words.
 - Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back, a tap outside or dragging it down closes it. All three do the same thing, on a sheet that drags.
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
@@ -396,7 +400,8 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 ## Progress
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
-- One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
+- One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys), and under it which number to draw, such as Estimated max, Weight or Volume. Both are the kit's `Segmented`. Nothing more.
+- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Edit and Archive.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
