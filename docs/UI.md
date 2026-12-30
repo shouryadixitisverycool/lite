@@ -79,7 +79,27 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
 
 - **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
-- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, as with Material.
+- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. That one is the start button, below, so Home has none of its own. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, as with Material.
+
+### The start button
+
+With One UI it sits beside the pill on all four screens. With Material it's pinned at the bottom of Home, with words in place of an icon ("Start Push day", "Choose a workout"). Both use `useStartButton` in `apps/mobile/src/workout/start-button.tsx`.
+
+| When | A tap | Icon |
+|---|---|---|
+| A workout runs | Goes back to it | A return arrow |
+| One routine planned today is still to do | Starts it | Play |
+| Several are still to do | Opens the drawer | Play |
+| None planned, or all of them done | Opens the drawer | Plus |
+
+- Holding it opens the drawer too, except while a workout runs. Then a hold does what a tap does.
+- A routine is done once you finish a workout from it today. "Today" is the phone's own day, as in "A routine's days".
+- The drawer has the routines still to do today, then the others, then "Empty workout". The others start with the one finished longest ago. The ones you never did come after that, then the ones you haven't done in the three weeks before your latest routine, and at the end the ones you did today (`planStart` in `apps/mobile/src/workout/start-plan.ts`).
+- The top one of the others says "Up next" when nothing is left for today and you've finished a routine before.
+- With no routines, the drawer has "New routine" and "Empty workout".
+- The button has no icon and takes no tap until the first read lands. It never changes under a finger: it does what it showed when the finger landed.
+- The icons shrink and grow into each other. With reduced motion they swap at once.
+- A screen reader hears what a tap does, like "Start Push day" or "Choose a workout, 2 planned today", and has the drawer as an action when a tap would start a routine.
 
 A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
 
@@ -258,6 +278,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Reaching last time's weight | Confirm |
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
+| Holding the start button to open its drawer | Tap |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
 | Stopwatch reaches the set's planned time | The same 300 ms vibration. None with "Vibration" off |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
@@ -411,7 +432,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 - A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
 - Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
-- The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
+- The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one. With Material the start button is pinned under the list.
 - One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words. One about an achievement has a small arrow and opens it.
 - That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
 - Then your totals, and a list of links: Exercises, the month so far and Achievements. Before your first finished workout only Exercises shows. Routines and Friends are tabs, so Home has no button for them.

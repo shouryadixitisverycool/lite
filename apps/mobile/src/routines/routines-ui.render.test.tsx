@@ -885,9 +885,9 @@ describe("routines, folders and the tab bar", () => {
     await settle();
     await fireEvent.press(tab("Workout"));
     await fireEvent.press(await findButton("Choose a workout"));
-    await fireEvent.press(await findButton("Pull (copy)"));
+    await fireEvent.press(await findButton("Pull (Copy)"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(openWorkouts()).toMatchObject([{ title: "Pull (copy)" }]);
+    expect(openWorkouts()).toMatchObject([{ title: "Pull (Copy)" }]);
   });
 
   it("lists pulled folders and routines with previews and counts, and folds a folder away", async () => {
