@@ -71,6 +71,8 @@ export function useStartButton(): StartButton {
     open: boolean;
     plan: StartPlan | null;
   }>({ open: false, plan: null });
+  // Opened after a failed read, it takes the first list that comes and keeps that.
+  if (drawer.open && !drawer.plan && plan) setDrawer({ open: true, plan });
   const close = () => setDrawer((d) => ({ ...d, open: false }));
   const choose = () => {
     // The last read failed, so the next tap may find them.
@@ -87,8 +89,7 @@ export function useStartButton(): StartButton {
     sheet: (
       <StartSheet
         visible={drawer.open}
-        // Opened after a failed read, it fills in once the next one works.
-        plan={drawer.plan ?? plan}
+        plan={drawer.plan}
         onClose={close}
         onRoutine={(r) => {
           close();

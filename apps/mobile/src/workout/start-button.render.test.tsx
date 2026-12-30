@@ -175,6 +175,10 @@ describe("the start button", () => {
     mockState.routines = routines([routine("Push", 1)]);
     await view.rerender(bar());
     expect(rows()[0]).toContain("Push");
+    // From then on it holds still, like any open drawer.
+    mockState.routines = routines([routine("Pull", 1)]);
+    await view.rerender(bar());
+    expect(rows()[0]).toContain("Push");
   });
 
   it("does what it said when the finger landed, whatever a sync brings", async () => {
@@ -187,6 +191,18 @@ describe("the start button", () => {
     await fireEvent(action(), "pressOut");
     expect(started()).toEqual(["Push"]);
     expect(button("Start Pull")).toBeTruthy();
+  });
+
+  it("still does what it shows on a second quick tap", async () => {
+    mockState.routines = routines([routine("Push", 1), routine("Pull", 2)]);
+    const view = await render(bar());
+    await fireEvent(action(), "pressIn");
+    mockState.routines = routines([routine("Push", 2), routine("Pull", 1)]);
+    await view.rerender(bar());
+    // React Native drops the first tap's late pressOut when the second one lands.
+    await fireEvent(action(), "pressIn");
+    await fireEvent.press(button("Start Push"));
+    expect(started()).toEqual(["Push"]);
   });
 
   it("follows the phone's day past midnight", async () => {

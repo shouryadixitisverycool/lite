@@ -183,7 +183,8 @@ describe("readRoutinesToStart", () => {
         });
       await workout(ME, push, at(-50), at(-49));
       await workout(ME, push, at(-5), at(-4));
-      await workout(ME, null, at(-3), at(-2));
+      // More than it looks back through, but none is from a routine.
+      for (let i = 0; i < 201; i++) await workout(ME, null, at(-3), at(-2));
       await workout(ME, pull, at(-1), null);
       await workout(FRIEND, legs, at(-9), at(-8));
     });
