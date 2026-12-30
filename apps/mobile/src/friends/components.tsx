@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
 import { spaceUnit } from "@/history/logic";
 import { Icon, type IconName } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
@@ -323,6 +324,7 @@ export function Avatar({
   highlight?: boolean;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const initial = [...name.trim()][0]?.toUpperCase() ?? "?";
   return (
     <View
@@ -339,6 +341,8 @@ export function Avatar({
           styles.avatarText,
           highlight && styles.avatarSelfText,
           { fontSize: size * 0.42 },
+          // Body text's line is taller than a big letter's square.
+          large && { lineHeight: size * 0.5 },
         ]}
       >
         {initial}
@@ -381,23 +385,24 @@ export function StatRow({
   stats: readonly { label: string; value: string | null }[];
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const shown = stats.filter(
     (s): s is { label: string; value: string } => s.value !== null,
   );
   if (shown.length === 0) return null;
   return (
-    <View style={styles.statRow}>
+    <View style={[styles.statRow, large && styles.statRowLarge]}>
       {shown.map((s) => (
         <View
           key={s.label}
-          style={styles.stat}
+          style={!large && styles.stat}
           accessible
           accessibilityLabel={`${s.label}: ${s.value}`}
         >
           <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
             {spaceUnit(s.value)}
           </Text>
-          <Text role="small" numberOfLines={1}>
+          <Text role="small" numberOfLines={large ? undefined : 1}>
             {s.label}
           </Text>
         </View>
@@ -435,8 +440,12 @@ export function Segmented<T extends string>({
   label: string;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
-    <View style={styles.segmented} accessibilityLabel={label}>
+    <View
+      style={[styles.segmented, large && styles.segmentedLarge]}
+      accessibilityLabel={label}
+    >
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -447,7 +456,11 @@ export function Segmented<T extends string>({
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={o.label}
-            style={[styles.segment, on && styles.segmentOn]}
+            style={[
+              styles.segment,
+              large ? styles.segmentLarge : styles.segmentEven,
+              on && styles.segmentOn,
+            ]}
           >
             {o.icon && (
               <Icon
@@ -458,8 +471,8 @@ export function Segmented<T extends string>({
             )}
             <Text
               style={[styles.segmentText, on && styles.segmentOnText]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
+              numberOfLines={large ? undefined : 1}
+              adjustsFontSizeToFit={!large}
             >
               {o.label}
             </Text>
@@ -483,6 +496,7 @@ export function LinkRow({
   accessibilityHint?: string;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <Pressable
       feedback="dim"
@@ -495,7 +509,7 @@ export function LinkRow({
       <View style={styles.linkBody}>
         <Text style={styles.linkTitle}>{title}</Text>
         {subtitle ? (
-          <Text role="small" numberOfLines={1}>
+          <Text role="small" numberOfLines={large ? undefined : 1}>
             {subtitle}
           </Text>
         ) : null}
@@ -526,10 +540,12 @@ const useStyles = themedStyles((c, dark) => ({
   tagText: { fontSize: 13, fontWeight: "600" },
   tagInkText: { color: c.onPrimary },
   statRow: { flexDirection: "row", gap: 16 },
+  // Each as wide as its own words, on the next line when the row is full.
+  statRowLarge: { flexWrap: "wrap", columnGap: 24, rowGap: 8 },
   stat: { flex: 1, gap: 0 },
   segmented: { flexDirection: "row", gap: 8 },
+  segmentEven: { flex: 1 },
   segment: {
-    flex: 1,
     flexDirection: "row",
     gap: 6,
     minHeight: 40,
@@ -542,6 +558,9 @@ const useStyles = themedStyles((c, dark) => ({
     borderColor: dark ? c.secondary : c.text,
     backgroundColor: dark ? c.secondary : undefined,
   },
+  // As wide as its label or wider, on the next line when the row is full.
+  segmentedLarge: { flexWrap: "wrap" },
+  segmentLarge: { flexGrow: 1, paddingHorizontal: 12 },
   segmentOn: { backgroundColor: c.primary, borderColor: c.primary },
   segmentText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   segmentOnText: { color: c.onPrimary },

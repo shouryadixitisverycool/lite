@@ -2,6 +2,7 @@ import type { RecapPeriod } from "@lite/core";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { IconButton } from "@/ui/icon-button";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { daysPerMonth, type MonthDay, monthWeeks, shiftPeriod } from "./logic";
@@ -105,13 +106,17 @@ export function PersonBar({
   max: number;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <View
       accessible
       accessibilityLabel={`${name}: ${count} ${count === 1 ? "workout" : "workouts"}`}
     >
       <View style={styles.person}>
-        <Text style={[styles.flex, styles.strong]} numberOfLines={1}>
+        <Text
+          style={[styles.flex, styles.strong]}
+          numberOfLines={large ? undefined : 1}
+        >
           {name}
         </Text>
         <Text role="date" style={styles.count}>
@@ -275,7 +280,7 @@ const useStyles = themedStyles((c) => ({
   letter: { flex: 1, textAlign: "center" },
   day: {
     flex: 1,
-    height: 32,
+    minHeight: 32,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",

@@ -22,6 +22,7 @@ import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
@@ -77,6 +78,7 @@ export function Comments({
   onRow: (id: Uuid, row: HostInstance | null) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const app = useAppStore();
   const [picked, setPicked] = useState<WorkoutCommentView | null>(null);
   const rows = useRef(new Map<Uuid, HostInstance | null>());
@@ -121,8 +123,14 @@ export function Comments({
           >
             <Avatar name={name} size={36} highlight={c.isSelf} />
             <View style={styles.body}>
-              <View style={styles.head}>
-                <Text style={styles.name} numberOfLines={1}>
+              <View style={[styles.head, large && styles.headLarge]}>
+                <Text
+                  style={[
+                    styles.name,
+                    large ? styles.nameLarge : styles.nameEven,
+                  ]}
+                  numberOfLines={large ? undefined : 1}
+                >
                   {name}
                 </Text>
                 <Text role="small">{when}</Text>
@@ -172,7 +180,7 @@ export function UnpostedComments({
       <Avatar name="You" size={36} highlight />
       <View style={styles.body}>
         <View style={styles.head}>
-          <Text style={styles.name}>You</Text>
+          <Text style={[styles.name, styles.nameEven]}>You</Text>
           <Text role="small" style={styles.error}>
             Not posted
           </Text>
@@ -305,7 +313,10 @@ const useStyles = themedStyles((c) => ({
   row: { flexDirection: "row", gap: 12, paddingVertical: 10 },
   body: { flex: 1, minWidth: 0, gap: 2 },
   head: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  name: { flex: 1, fontWeight: "600" },
+  headLarge: { flexWrap: "wrap", rowGap: 0 },
+  name: { fontWeight: "600" },
+  nameEven: { flex: 1 },
+  nameLarge: { flexGrow: 1, flexShrink: 1 },
   error: { color: c.error },
   actions: { flexDirection: "row", gap: 8, marginTop: 8 },
   closed: { paddingTop: 6 },

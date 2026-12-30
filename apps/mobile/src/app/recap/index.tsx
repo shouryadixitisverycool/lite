@@ -26,6 +26,7 @@ import {
   serverNow,
 } from "@/recap/logic";
 import { FailedRead } from "@/ui/message-page";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** Your month, or your year when the link has no month (docs/UI.md, "Recaps"). */
@@ -68,20 +69,20 @@ export default function RecapScreen() {
   const name = periodName(shown, nowMs);
   const compared = comparedWith(recap, nowMs);
   const header = (
-    <Stack.Screen
-      options={{
-        title: recapTitle(recap, nowMs),
-        // Which months there are isn't known before the first sync.
-        headerRight: () =>
-          recap.historyComplete && (
-            <PeriodArrows
-              period={shown}
-              canGoBack={hasEarlier(recap)}
-              canGoForward={recap.status === "complete"}
-              onChange={setPeriod}
-            />
-          ),
-      }}
+    <ScreenTitle
+      title={recapTitle(recap, nowMs)}
+      beside={84}
+      // Which months there are isn't known before the first sync.
+      headerRight={() =>
+        recap.historyComplete && (
+          <PeriodArrows
+            period={shown}
+            canGoBack={hasEarlier(recap)}
+            canGoForward={recap.status === "complete"}
+            onChange={setPeriod}
+          />
+        )
+      }
     />
   );
   if (!recap.historyComplete)

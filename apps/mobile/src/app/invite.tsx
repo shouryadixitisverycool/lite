@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,6 +8,7 @@ import { parseInviteParams } from "@/friends/invite-link";
 import { PairStage } from "@/friends/pair-stage";
 import { glWorks, useGlWorks } from "@/stage/gl-support";
 import { Button } from "@/ui/button";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 
 /**
@@ -71,7 +72,7 @@ export default function InviteScreen() {
 
   return (
     <View style={[styles.screen, { paddingBottom: 16 + insets.bottom }]}>
-      <Stack.Screen options={{ title: "Friend invite" }} />
+      <ScreenTitle title="Friend invite" />
       {parsed.ok ? (
         <>
           <View style={styles.top}>
