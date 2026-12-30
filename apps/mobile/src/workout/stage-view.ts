@@ -37,9 +37,9 @@ export function forgetStageView(): void {
 }
 
 export interface StageView {
-  /** `closed` while you rest: no 3D, and the deck is one row. */
+  /** `closed` while you rest, or when large text needs the room: no 3D, and the deck is one row. */
   show: Show;
-  /** You're resting, so the deck can be closed. */
+  /** You're resting, or large text needs the room, so the deck can be closed. */
   canClose: boolean;
   /** You're resting from a set of this exercise, and the time isn't up. */
   resting: boolean;
@@ -109,6 +109,7 @@ export function useStageView({
   entryId,
   swaps,
   closes,
+  tight,
   rest,
   restingHere,
   busy,
@@ -119,6 +120,8 @@ export function useStageView({
   swaps: boolean;
   /** There's a set to rest for, with a 3D area or a stepper to put away. */
   closes: boolean;
+  /** Large text leaves the list no room beside an open deck, so the deck can close without a rest too. */
+  tight: boolean;
   /** The rest on the strip below, whichever set it's from. */
   rest: RestTimer | null;
   /** It's from a set of this exercise. */
@@ -129,7 +132,7 @@ export function useStageView({
   const still = useReduceMotion() !== false;
   const reader = useScreenReader();
   const running = useBefore(rest?.endsAt ?? null);
-  const canClose = closes && running;
+  const canClose = closes && (running || tight);
   // What you asked for holds until a rest starts or ends. Outside a rest,
   // another exercise ends it too.
   const moment = running ? `rest ${rest?.startedAt}` : `${entryId} ${swaps}`;
@@ -137,11 +140,30 @@ export function useStageView({
   const fits = (s: Show) =>
     s === "closed" ? canClose : s === "weight" || (swaps && !canClose);
   // Gone for good, or it would come back after the rest.
-  if (asked && (asked.moment !== moment || !fits(asked.show))) setAsked(null);
+  // With large text, a deck you opened in a rest stays open after it, for the set you're about to do.
+  if (asked && (asked.moment !== moment || !fits(asked.show)))
+    setAsked(
+      tight &&
+        !running &&
+        asked.show === "weight" &&
+        asked.moment.startsWith("rest ")
+        ? { moment, show: "weight" }
+        : null,
+    );
   const held = asked ?? askedInRest;
-  let want: Show = canClose && reader === false ? "closed" : "weight";
-  if (held?.moment === moment && fits(held.show)) want = held.show;
+  const holds = held?.moment === moment && fits(held.show);
+  let want: Show =
+    canClose && (tight || reader === false) ? "closed" : "weight";
+  if (holds) want = held.show;
   const [shown, setShown] = useState({ entryId, show: want });
+  // Large text starts it closed for a screen reader too. Once you open it, it stays open until you close it.
+  if (
+    !holds &&
+    reader !== false &&
+    shown.entryId !== null &&
+    shown.show !== "closed"
+  )
+    want = "weight";
   // Your figure never waits, or you'd still do the last exercise. The bar just
   // used goes back in its rack before the deck closes. With no deck before, as
   // when the workout opens, there's nothing to wait for.

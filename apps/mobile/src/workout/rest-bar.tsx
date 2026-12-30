@@ -9,6 +9,7 @@ import { useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -44,6 +45,7 @@ export function RestBar(props: {
   onSwap(): void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const { timer, side, other, direction, onChange } = props;
   const up = direction === "up";
   const state = useRestTick(timer, direction);
@@ -80,11 +82,12 @@ export function RestBar(props: {
     return other ? (
       <View style={styles.row}>{small(false)}</View>
     ) : (
-      <View style={styles.row}>
+      <View style={[styles.row, large && styles.presetsLarge]}>
         {PRESETS.map((s) => (
           <View key={s} style={styles.grow}>
             <Button
               label={`${s / 60}:00`}
+              compact={large}
               accessibilityLabel={presetLabel(s)}
               haptic="tick"
               onPress={() => pickPreset(s)}
@@ -118,7 +121,7 @@ export function RestBar(props: {
           )}
           {ready && !up ? "0:00" : state.label}
         </Text>
-        <Text style={[styles.grow, styles.invertedText]}>
+        <Text style={[!large && styles.grow, styles.invertedText]}>
           {ready ? "Ready" : "Rest over"}
         </Text>
       </>
@@ -145,7 +148,7 @@ export function RestBar(props: {
       </View>
     ) : (
       <View style={[styles.row, styles.inverted]}>
-        {label}
+        {large ? <View style={styles.over}>{label}</View> : label}
         {skip}
       </View>
     );
@@ -227,11 +230,12 @@ export function RestBar(props: {
         onClose={() => setPresetsOpen(false)}
       >
         <Text role="heading">Rest</Text>
-        <View style={styles.sheetRow}>
+        <View style={[styles.sheetRow, large && styles.sheetRowLarge]}>
           {PRESETS.map((s) => (
             <View key={s} style={styles.grow}>
               <Button
                 label={`${s / 60}:00`}
+                compact={large}
                 accessibilityLabel={presetLabel(s)}
                 haptic="tick"
                 onPress={() => pickPreset(s)}
@@ -306,12 +310,23 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
+  // At 2x on a narrow phone, "1:00" only just fits in a third of the width.
+  presetsLarge: { gap: 4, paddingHorizontal: 12 },
+  sheetRowLarge: { gap: 4, marginHorizontal: -4 },
   grow: { flex: 1 },
   // Two times don't fit beside the buttons, so those go under them.
   sides: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
   // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
   times: { flexDirection: "row", alignItems: "center", gap: 8 },
+  // Large text puts the words under the time when both don't fit beside the button.
+  over: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 8,
+  },
   letter: { fontSize: 20, fontWeight: "600" },
   small: {
     marginLeft: "auto",

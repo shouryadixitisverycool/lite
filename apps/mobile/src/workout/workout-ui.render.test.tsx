@@ -1810,6 +1810,104 @@ describe("active workout", () => {
     }
   });
 
+  it.each([
+    ["1x text on a small phone", 1, 711, false, true],
+    ["1.3x text on a small phone", 1.2999999523162842, 711, true, true],
+    ["2x text on a small phone", 2, 711, true, false],
+    ["2x text on a tall phone", 2, 915, true, true],
+    ["1.3x text on a tall phone", 1.2999999523162842, 915, false, true],
+  ])(
+    "closes the 3D for the sets' sake only when they need it, at %s",
+    async (_, fontScale, height, tight, restFits) => {
+      const before = Dimensions.get("window");
+      Dimensions.set({ window: { width: 320, height, scale: 2, fontScale } });
+      try {
+        await open();
+        // Whether a screen reader is on comes back a moment after the first draw.
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(3000);
+        });
+        expect(screen.queryByTestId("lift-stage") === null).toBe(tight);
+        if (!tight) return;
+        const rest = () =>
+          screen.queryByRole("button", { name: "Rest 1 minute" });
+        expect(rest()).toBeTruthy();
+        await press("Show more controls");
+        expect(screen.queryByTestId("lift-stage")).toBeTruthy();
+        // Where it doesn't fit, the open deck would push it off the screen.
+        expect(rest() !== null).toBe(restFits);
+        await press("Show fewer controls");
+        expect(screen.queryByTestId("lift-stage")).toBeNull();
+        expect(rest()).toBeTruthy();
+      } finally {
+        await act(() => Dimensions.set({ window: before }));
+      }
+    },
+  );
+
+  it("starts closed for a screen reader too when large text needs the room, and then only your tap changes it", async () => {
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockResolvedValueOnce(true);
+    const before = Dimensions.get("window");
+    Dimensions.set({
+      window: { width: 320, height: 711, scale: 2, fontScale: 2 },
+    });
+    const later = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    try {
+      await open();
+      await later(5000);
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Rest 1 minute" }),
+      ).toBeTruthy();
+      await press("Show more controls");
+      // A rest starts, and it stays open.
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await screen.findByLabelText("Set 3 of 3");
+      await later(10_000);
+      expect(screen.queryByTestId("lift-stage")).toBeTruthy();
+      await press("Show fewer controls");
+      await later(5000);
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+    } finally {
+      await act(() => Dimensions.set({ window: before }));
+    }
+  });
+
+  it("keeps a deck you opened in a rest open after it, with large text on a small phone", async () => {
+    const before = Dimensions.get("window");
+    Dimensions.set({
+      window: { width: 320, height: 711, scale: 2, fontScale: 2 },
+    });
+    const later = (ms: number) =>
+      act(async () => {
+        await jest.advanceTimersByTimeAsync(ms);
+      });
+    try {
+      await open();
+      await later(3000);
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await later(5000);
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+      await press("Show more controls");
+      expect(await screen.findByLabelText("Set 3 of 3")).toBeTruthy();
+      await later(120_000);
+      expect(screen.queryByTestId("lift-stage")).toBeTruthy();
+      await press("Show fewer controls");
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+    } finally {
+      await act(() => Dimensions.set({ window: before }));
+    }
+  });
+
   it("gets the figure ready again after the pad hid the weight, and not while it's hidden", async () => {
     const before = Dimensions.get("window");
     const warmUp = jest.spyOn(stageBox, "warmUp");
@@ -3335,6 +3433,27 @@ describe("active workout", () => {
     expect(screen.getByLabelText("Ready")).toBeTruthy();
     await tick(90_000);
     expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
+  });
+
+  it("puts Ready under the time with large text, which has no room beside the button", async () => {
+    const before = Dimensions.get("window");
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await tick(95_000);
+    const ready = () =>
+      StyleSheet.flatten(screen.getByText("Ready").props.style);
+    try {
+      await act(() =>
+        Dimensions.set({ window: { ...before, width: 320, fontScale: 1 } }),
+      );
+      expect(ready().flex).toBe(1);
+      await act(() =>
+        Dimensions.set({ window: { ...before, width: 320, fontScale: 2 } }),
+      );
+      expect(ready().flex).toBeUndefined();
+    } finally {
+      await act(() => Dimensions.set({ window: before }));
+    }
   });
 
   it("says Skip until the rest is over, then Done", async () => {
@@ -5883,6 +6002,29 @@ describe("active workout", () => {
     await waitFor(() =>
       expect(screen.queryByText(/Can't reach your server/)).toBeNull(),
     );
+  });
+
+  it("gives the number pad the sync warning's room, with large text on a small phone", async () => {
+    const before = Dimensions.get("window");
+    Dimensions.set({
+      window: { width: 320, height: 711, scale: 2, fontScale: 2 },
+    });
+    try {
+      await open();
+      net.server.pushFails = "network";
+      await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
+      await act(() => jest.advanceTimersByTimeAsync(3_000));
+      expect(await screen.findByText(/Can't reach your server/)).toBeTruthy();
+      await press("Show more controls");
+      expect(screen.getByText(/Can't reach your server/)).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Weight \d+ kg/ }),
+      );
+      expect(screen.queryByText(/Can't reach your server/)).toBeNull();
+    } finally {
+      net.server.pushFails = null;
+      await act(() => Dimensions.set({ window: before }));
+    }
   });
 
   it("says when the server refuses to sync and opens Settings", async () => {
