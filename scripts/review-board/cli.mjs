@@ -10,15 +10,10 @@
 //   node scripts/review-board/cli.mjs marks [--unresolved]
 //   node scripts/review-board/cli.mjs list
 
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
-import { basename, dirname, extname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { addCard, loadBoard, saveBoard } from "./store.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const DEFAULT_BOARD = join(ROOT, ".review-board/board.json");
@@ -40,100 +35,6 @@ function parseArgs(argv) {
     }
   }
   return { cmd, flags };
-}
-
-function loadBoard(boardPath) {
-  if (!existsSync(boardPath)) {
-    return {
-      title: "lite Review Board",
-      updatedAt: new Date().toISOString(),
-      cards: [],
-    };
-  }
-  return JSON.parse(readFileSync(boardPath, "utf8"));
-}
-
-function saveBoard(boardPath, board) {
-  board.updatedAt = new Date().toISOString();
-  mkdirSync(dirname(boardPath), { recursive: true });
-  writeFileSync(boardPath, `${JSON.stringify(board, null, 2)}\n`);
-}
-
-function mediaKind(filePath) {
-  const ext = extname(filePath).toLowerCase();
-  if ([".mp4", ".webm", ".mov"].includes(ext)) return "video";
-  if ([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"].includes(ext)) {
-    return "image";
-  }
-  return "file";
-}
-
-function nextId(board, prefix = "c") {
-  const n = board.cards.length + 1;
-  return `${prefix}${String(n).padStart(3, "0")}`;
-}
-
-function computePosition(board, group, parentId) {
-  const CARD_W = 360;
-  const GAP_X = 64;
-  const ROW_H = 440;
-  if (parentId) {
-    const parent = board.cards.find((c) => c.id === parentId);
-    if (parent) {
-      const siblings = board.cards.filter((c) => c.parentId === parentId);
-      return {
-        x: parent.x + CARD_W + GAP_X,
-        y: parent.y + siblings.length * 320,
-      };
-    }
-  }
-  const groups = [...new Set(board.cards.map((c) => c.group || "default"))];
-  const groupIdx = groups.includes(group)
-    ? groups.indexOf(group)
-    : groups.length;
-  const inGroup = board.cards.filter((c) => (c.group || "default") === group);
-  return {
-    x: 80 + inGroup.length * (CARD_W + GAP_X),
-    y: 80 + groupIdx * ROW_H,
-  };
-}
-
-function stageAsset(boardPath, srcFile, id) {
-  const abs = resolve(srcFile);
-  if (!existsSync(abs)) throw new Error(`File not found: ${abs}`);
-  const assetsDir = join(dirname(boardPath), "assets");
-  mkdirSync(assetsDir, { recursive: true });
-  const filename = `${id}-${basename(abs).replace(/[^a-zA-Z0-9._-]/g, "_")}`;
-  const dest = join(assetsDir, filename);
-  copyFileSync(abs, dest);
-  return `assets/${filename}`;
-}
-
-function addCard(boardPath, board, opts) {
-  const id = opts.id || nextId(board);
-  const group = opts.group || "default";
-  const pos =
-    opts.x !== undefined && opts.y !== undefined
-      ? { x: Number(opts.x), y: Number(opts.y) }
-      : computePosition(board, group, opts.parent || null);
-  const asset = stageAsset(boardPath, opts.file, id);
-  const card = {
-    id,
-    title: opts.title || basename(opts.file),
-    group,
-    parentId: opts.parent || null,
-    kind: mediaKind(opts.file),
-    asset,
-    sourcePath: resolve(opts.file),
-    note: opts.note || "",
-    status: opts.status || "new",
-    x: pos.x,
-    y: pos.y,
-    createdAt: new Date().toISOString(),
-    marks: [],
-  };
-  board.cards.push(card);
-  return card;
 }
 
 function main() {

@@ -35,6 +35,20 @@ After you change `apps/mobile/src/ui/icon-glyphs.ts`, rebuild the font with `app
 - Use `scripts/verify-media.py` to check video codecs, frame grids, and `-14 LUFS` loudness rather than eyeballing.
 - When benchmarking speed changes, alternate before/after in ABBA order across rounds and report medians and worsts.
 
+## Trying out a design
+
+Don't put an unfinished design into a real screen. Build it as versions in the UI lab, where the user flips through them on their phone and leaves notes. [scripts/lab/README.md](scripts/lab/README.md) shows how to add an experiment.
+
+1. Add `apps/mobile/lab/experiments/<name>/` and run `pnpm lab up`. It prints the link to send, and your T3 Code thread gets a message when the user leaves a note.
+2. Run `pnpm lab sheet <name>` and look at every picture before you ask for feedback.
+3. Read the feedback with `pnpm lab notes --exp <name>`, and open each screenshot. The user sees that you read it. Run `pnpm lab working <id>` when you start on a note.
+4. Fix it and answer each note with `pnpm lab resolve <id> "what you changed"`. The user checks it, and may open it again.
+5. When the user picks a version, move it into `src/` and delete the experiment.
+
+To show a change you made to a screen in `src/`, add a folder with only an `index.ts`. The lab shows it as before and after.
+
+Nothing in `src/` may import from `apps/mobile/lab`. The lab has no password, so never expose it with Tailscale Funnel.
+
 ## Commits and pull requests
 
 - Branch from `origin/main` and open a pull request. Don't push to `main`.
