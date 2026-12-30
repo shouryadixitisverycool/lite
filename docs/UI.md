@@ -52,7 +52,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - Errors stay red.
-- Two accent buttons never sit side by side. On Routines only the routines planned for today have an accent Start. Every other Start, New routine and New folder are secondary buttons.
+- Two accent buttons never sit side by side. On Routines only the routines planned for today have an accent Start. Every other Start is a secondary button, and so are New routine and New folder above the cards.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
 
 ## When something fails

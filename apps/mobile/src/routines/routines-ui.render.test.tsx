@@ -701,7 +701,11 @@ describe("routines, folders and the tab bar", () => {
       await act(async () =>
         changeAppearance({ ...DEFAULT_APPEARANCE, mode: "dark" }),
       );
-      expect(accented("dark")).toEqual(["Push"]);
+      try {
+        expect(accented("dark")).toEqual(["Push"]);
+      } finally {
+        await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+      }
       expect(await themeFaults()).toEqual([]);
 
       // The quieter one still starts its routine.
