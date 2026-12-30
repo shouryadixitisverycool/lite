@@ -52,7 +52,7 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - Errors stay red.
-- Two accent buttons never sit side by side. On Routines the cards' Start buttons are accent, so New routine is a secondary button.
+- Two accent buttons never sit side by side. On Routines only the routines planned for today have an accent Start. Every other Start, New routine and New folder are secondary buttons.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
 
 ## When something fails
@@ -404,6 +404,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 ## A routine's days
 
 - A card on the Routines tab lists its days above the counts ("Mon Thu") with today's filled in. All seven read "Every day". A routine with none shows nothing.
+- Start is accent on the cards planned for today and secondary on the rest, at the same size. With two planned, both are accent. With none, no card is. The day on the card says the same without colour, and a screen reader hears "today".
 - "Today" is the phone's own date and time zone, here and on Home. It moves on at midnight and when the app comes back to the front.
 
 ## Friends screen

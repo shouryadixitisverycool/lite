@@ -45,7 +45,9 @@ import {
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
+import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
+import { DEFAULT_APPEARANCE } from "@/ui/themes";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -650,6 +652,83 @@ describe("routines, folders and the tab bar", () => {
     expect(
       button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
+  });
+
+  describe("the accent Start", () => {
+    /** Opens Routines at a time on Monday, with these days planned. */
+    const openPlanned = async (
+      days: Partial<Record<Uuid, Weekday[]>>,
+      now = NOW,
+    ) => {
+      const rows = seededRows();
+      Object.assign(net.state, {
+        ...rows,
+        routines: rows.routines.map((r) => ({
+          ...r,
+          weekdays: days[r.id] ?? [],
+        })),
+      });
+      jest.useFakeTimers({ now });
+      const router = await renderRouter("./src/app", {
+        initialUrl: "/routines",
+      });
+      await findButton("Start Push");
+      return router;
+    };
+    const look = (name: string) =>
+      StyleSheet.flatten(button(`Start ${name}`).props.style);
+    /** The routines whose Start is filled with the theme's accent. */
+    const accented = () =>
+      ["Push", "Pull", "Travel"].filter(
+        (name) => look(name).backgroundColor === PALETTES.lite.light.accent,
+      );
+
+    it("is on the one routine planned for today, at the size of the others", async () => {
+      const router = await openPlanned({ [PUSH]: [1, 4], [PULL]: [2] });
+      expect(accented()).toEqual(["Push"]);
+      for (const mode of ["light", "dark"] as const) {
+        await act(async () =>
+          changeAppearance({ ...DEFAULT_APPEARANCE, mode }),
+        );
+        const width = (name: string) =>
+          Number(look(name).paddingHorizontal) +
+          Number(look(name).borderWidth ?? 0);
+        expect(look("Pull").minHeight).toBe(look("Push").minHeight);
+        expect(width("Pull")).toBe(width("Push"));
+      }
+      expect(await themeFaults()).toEqual([]);
+
+      // The quieter one still starts its routine.
+      await fireEvent.press(button("Start Pull"));
+      await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+      await settle();
+      expect(openWorkouts()).toMatchObject([{ routine_id: PULL }]);
+    });
+
+    it("is on both of two planned for today, in a folder or out of one", async () => {
+      await openPlanned({ [PUSH]: [1], [PULL]: [2], [TRAVEL]: [1] });
+      expect(accented()).toEqual(["Push", "Travel"]);
+    });
+
+    it("is on none when nothing is planned for today", async () => {
+      await openPlanned({ [PULL]: [2] });
+      expect(accented()).toEqual([]);
+      expect(await themeFaults()).toEqual([]);
+    });
+
+    it("moves on at midnight and when the app comes back", async () => {
+      const late = new Date(NOW).setHours(23, 59, 0, 0);
+      await openPlanned({ [PUSH]: [1], [PULL]: [2], [TRAVEL]: [4] }, late);
+      expect(accented()).toEqual(["Push"]);
+      await act(() => jest.advanceTimersByTimeAsync(61_000));
+      expect(accented()).toEqual(["Pull"]);
+
+      jest.setSystemTime(late + 3 * 24 * 60 * 60_000);
+      await act(async () => {
+        for (const listener of [...appStateListeners]) listener("active");
+      });
+      expect(accented()).toEqual(["Travel"]);
+    });
   });
 
   it("plans days in the editor, and sends them on their own", async () => {
