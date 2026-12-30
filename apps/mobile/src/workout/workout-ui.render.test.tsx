@@ -7041,7 +7041,6 @@ describe("active workout", () => {
     expect(
       row("SELECT count(*) AS n FROM outbox WHERE entity = ?", "profile"),
     ).toEqual({ n: 0 });
-    expect(screen.queryByText("Your friends see this workout.")).toBeNull();
 
     // Right after Finish there's no header, so the menu sits by the title.
     await fireEvent.press(
@@ -7053,9 +7052,10 @@ describe("active workout", () => {
         .getAllByRole("button", { name: "Share with friends" })
         .at(-1) as never,
     );
-    expect(
-      await screen.findByText("Your friends see this workout."),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText("Only you can see this")).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 0 });
   });
 

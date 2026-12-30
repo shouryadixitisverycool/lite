@@ -600,9 +600,6 @@ export default function SelfWorkoutScreen() {
       </KeyboardAvoidingView>
       {afterFinish && (
         <View style={[styles.footer, { paddingBottom: insets.bottom + 16 }]}>
-          {!workout.private && (
-            <Text role="small">Your friends see this workout.</Text>
-          )}
           <Button haptic="none" label="Done" kind="primary" onPress={goHome} />
         </View>
       )}
@@ -955,7 +952,6 @@ const useStyles = themedStyles((c) => ({
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    gap: 12,
     backgroundColor: c.background,
   },
 }));
