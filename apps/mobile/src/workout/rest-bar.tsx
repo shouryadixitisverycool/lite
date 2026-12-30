@@ -23,6 +23,8 @@ const PRESETS = [60, 120, 180];
 const TRACK = 6;
 /** The buttons are 48 to tap, which is what sets the strip's height. */
 const ROW_PAD = 4;
+/** A button's touch area reaches this far past its box on each side. */
+const BUTTON_PAD = 6;
 
 const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
 
@@ -75,7 +77,7 @@ export function RestBar(props: {
     return other ? (
       <View style={styles.row}>{small(false)}</View>
     ) : (
-      <View style={[styles.row, large && styles.presetsLarge]}>
+      <View style={[styles.row, styles.presets]}>
         {PRESETS.map((s) => (
           <View key={s} style={styles.grow}>
             <StripButton
@@ -360,11 +362,12 @@ const useStyles = themedStyles((c) => ({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingHorizontal: 16,
+    paddingLeft: 16,
+    paddingRight: 16 - BUTTON_PAD,
     paddingVertical: ROW_PAD,
   },
-  // At 2x on a narrow phone, "1:00" only just fits in a third of the width.
-  presetsLarge: { gap: 4, paddingHorizontal: 12 },
+  // Also at 2x on a narrow phone, "1:00" fits in a third of this.
+  presets: { gap: 0, paddingLeft: 16 - BUTTON_PAD },
   sheetRowLarge: { gap: 4, marginHorizontal: -4 },
   grow: { flex: 1 },
   // On a narrow phone two times don't fit beside the buttons, so those go under them.
@@ -373,13 +376,13 @@ const useStyles = themedStyles((c) => ({
     flexWrap: "wrap",
     alignItems: "center",
     columnGap: 8,
-    paddingHorizontal: 16,
+    paddingLeft: 16,
+    paddingRight: 16 - BUTTON_PAD,
     paddingVertical: ROW_PAD,
   },
   // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
   times: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-  // Each one's touch area reaches past its box, which is the gap between them.
   buttons: { marginLeft: "auto", flexDirection: "row" },
   // Large text puts the words under the time when both don't fit beside the button.
   over: {
@@ -396,7 +399,7 @@ const useStyles = themedStyles((c) => ({
   button: {
     minHeight: 48,
     minWidth: 48,
-    paddingHorizontal: 6,
+    paddingHorizontal: BUTTON_PAD,
     justifyContent: "center",
   },
   small: { marginLeft: "auto" },
