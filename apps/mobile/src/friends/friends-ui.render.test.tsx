@@ -2451,8 +2451,8 @@ describe("friends and live follow-along", () => {
         );
         expect(await screen.findByText("Latest set")).toBeTruthy();
         expect(
-          screen.getByRole("button", {
-            name: /^Turn Mira around\. Lit up: .*Quadriceps/,
+          screen.getByRole("adjustable", {
+            name: /^Mira\. Lit up: .*Quadriceps/,
           }),
         ).toBeTruthy();
       });
@@ -2754,8 +2754,8 @@ describe("friends and live follow-along", () => {
       expect(screen.getByLabelText("Workouts: 26")).toBeTruthy();
       expect(screen.getByText("Trained lately")).toBeTruthy();
       expect(
-        screen.getByRole("button", {
-          name: /^Turn Jun around\. Lit up: .*Chest/,
+        screen.getByRole("adjustable", {
+          name: /^Jun\. Lit up: .*Chest/,
         }),
       ).toBeTruthy();
       expect(screen.getByText("Best lifts")).toBeTruthy();

@@ -39,7 +39,7 @@ export function FriendPanel({
       person={person}
       figure={figure}
       training={training}
-      label={`Turn ${owner.displayName} around${worked ? `. Lit up: ${worked}` : ""}`}
+      label={`${owner.displayName}${worked ? `. Lit up: ${worked}` : ""}`}
       style={styles.panel}
     >
       {children}
