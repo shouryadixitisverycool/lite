@@ -98,7 +98,7 @@ Wear OS only pairs with Android phones. The one watch in the group belongs to an
 
 One screen, at most one row per friend:
 
-- **Training now.** Live dot, current exercise, set count. Tap to follow along.
+- **Training now.** Live dot while connected ([UI.md](UI.md)), current exercise, set count. Tap to follow along.
 - **Last workout.** When, how long, muscles worked, PRs. Tap for the full sets.
 - **Reactions and comments.** One tap to react to a workout or a completed set, plus short plain-text comments. Everyone who can see the workout sees them. No replies or threads. [sync/social.md](sync/social.md) has the rules.
 - **Private workouts.** The server never sends one to anyone but its owner.

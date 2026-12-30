@@ -69,6 +69,7 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
+import { useIsLive } from "@/friends/use-is-live";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
@@ -88,6 +89,8 @@ interface Loaded {
   /** Reactions and comments, with everyone's name. */
   social: WorkoutSocialView | null;
   nowMs: number;
+  /** `sync.liveData.era()` when this was read. */
+  era: number | null;
   /** Sets that weren't there on the previous read. They fade in. */
   fresh: ReadonlySet<string>;
 }
@@ -125,6 +128,7 @@ export default function FriendWorkoutScreen() {
   }, []);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const era = app.sync.liveData.era();
     const ticket = ++latest.current;
     return app.store
       .read(async (db) => {
@@ -155,7 +159,7 @@ export default function FriendWorkoutScreen() {
             const fresh = new Set(
               before ? setIds(detail).filter((s) => !before.has(s)) : [],
             );
-            return { detail, bodies, social, nowMs, fresh };
+            return { detail, bodies, social, nowMs, era, fresh };
           });
         },
         (e: unknown) => {
@@ -165,6 +169,7 @@ export default function FriendWorkoutScreen() {
       );
   }, [app, id, onSuccess, onFailure]);
 
+  const isLive = useIsLive(view?.era ?? null);
   const live = view?.detail?.isTrainingNow === true;
   useFocusEffect(
     useCallback(() => {
@@ -303,11 +308,17 @@ export default function FriendWorkoutScreen() {
           <LatestSet
             detail={detail}
             bodies={bodies}
+            isLive={isLive}
             selfId={app.ownerId}
             unit={app.weightUnit}
           />
         )}
-        <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
+        <StatusCard
+          detail={detail}
+          isLive={isLive}
+          nowMs={nowMs}
+          unit={app.weightUnit}
+        />
         <WorkoutReactions
           summary={summarize(null)}
           onReact={(emoji) => reactTo(null, emoji)}
@@ -342,7 +353,9 @@ export default function FriendWorkoutScreen() {
         )}
         {detail.isTrainingNow && detail.entries.length === 0 && (
           <Text role="small" style={styles.waiting}>
-            Just started. Sets will appear here as they log them.
+            {isLive
+              ? "Just started. Sets will appear here as they log them."
+              : "No sets yet"}
           </Text>
         )}
         {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
@@ -406,11 +419,14 @@ export default function FriendWorkoutScreen() {
 function LatestSet({
   detail,
   bodies,
+  isLive,
   selfId,
   unit,
 }: {
   detail: FriendWorkoutDetail;
   bodies: FriendBodies;
+  /** False when this may be out of date. The ring goes, like the dot. */
+  isLive: boolean;
   selfId: string;
   unit: WeightUnit;
 }) {
@@ -425,7 +441,7 @@ function LatestSet({
       bodies={bodies}
       selfId={selfId}
       figure={friendLifting(body, unit)}
-      training
+      training={isLive}
     >
       <Text role="small">Latest set</Text>
       <Text role="heading">{lift.exercise.name}</Text>
@@ -438,10 +454,13 @@ function LatestSet({
 
 function StatusCard({
   detail,
+  isLive,
   nowMs,
   unit,
 }: {
   detail: FriendWorkoutDetail;
+  /** False when this may be out of date, so it doesn't say they're training now. */
+  isLive: boolean;
   nowMs: number;
   unit: WeightUnit;
 }) {
@@ -462,11 +481,13 @@ function StatusCard({
     />
   );
   if (detail.isTrainingNow) {
-    // The workout's times are server time.
-    const elapsed = elapsedLabel(
-      Date.parse(detail.workout.startedAt),
-      nowMs + detail.serverClockOffsetMs,
-    );
+    // A running clock says it's still going, so it needs a connection. The workout's times are server time.
+    const when = isLive
+      ? elapsedLabel(
+          Date.parse(detail.workout.startedAt),
+          nowMs + detail.serverClockOffsetMs,
+        )
+      : "Last seen training";
     const title = detail.workout.title.trim();
     return (
       <View style={styles.status}>
@@ -474,17 +495,17 @@ function StatusCard({
         <View
           style={styles.statusRow}
           accessible
-          accessibilityLabel={`${title || "Workout"}, training now`}
+          accessibilityLabel={`${title || "Workout"}${isLive ? ", training now" : ""}`}
         >
           <Text role="title" style={styles.grow}>
             {title || "Workout"}
           </Text>
-          <LiveDot size={10} />
+          {isLive && <LiveDot size={10} />}
         </View>
         <View style={styles.metaRow}>
-          {elapsed && (
+          {when && (
             <>
-              <Text role="small">{elapsed}</Text>
+              <Text role="small">{when}</Text>
               {/* Visual only, so the two lines read as one sentence. */}
               <Text
                 role="small"
@@ -503,7 +524,11 @@ function StatusCard({
         </View>
         {detail.completedSetCount > 0 && stats}
         <TagRow labels={muscles} />
-        {notes && <Note text={notes} />}
+        {notes && (
+          <View style={styles.notes}>
+            <Note text={notes} />
+          </View>
+        )}
       </View>
     );
   }
@@ -528,7 +553,11 @@ function StatusCard({
       <Text role="small">{meta}</Text>
       {detail.completedSetCount > 0 && stats}
       <TagRow labels={muscles} />
-      {notes && <Note text={notes} />}
+      {notes && (
+        <View style={styles.notes}>
+          <Note text={notes} />
+        </View>
+      )}
     </View>
   );
 }
@@ -614,10 +643,13 @@ function EntryCard({
 }
 
 const useStyles = themedStyles(() => ({
-  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  // 24 between groups, and 8 to 16 inside one, so what belongs together reads that way.
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 24, paddingBottom: 32 },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   status: { gap: 8 },
+  // With the 8 above, as far from the numbers as from the reactions.
+  notes: { marginTop: 16 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   waiting: { textAlign: "center", padding: 24 },

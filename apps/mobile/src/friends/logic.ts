@@ -64,9 +64,11 @@ export function setsLabel(
 export function trainingNowLabel(
   activity: { completedSetCount: number; currentExerciseId: string | null },
   nameOf: NameOf,
+  /** False when this may be out of date (`useIsLive`). */
+  isLive: boolean,
 ): string {
   if (activity.completedSetCount === 0 || activity.currentExerciseId === null)
-    return "Just started";
+    return isLive ? "Just started" : "No sets yet";
   const name = nameOf(activity.currentExerciseId) ?? "Unknown exercise";
   const n = activity.completedSetCount;
   return `${name}, ${n} ${n === 1 ? "set" : "sets"} done`;
