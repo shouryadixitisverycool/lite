@@ -26,6 +26,7 @@ import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useOpenWorkout } from "@/workout/active-workout";
+import { PrMark } from "@/workout/pr-mark";
 import {
   FirstSteps,
   Head,
@@ -113,7 +114,17 @@ export default function HomeB() {
           {headline}
         </Text>
         {/* Keeps its line when there's nothing to say, so the bars don't jump. */}
-        <Text>{line ?? " "}</Text>
+        <View style={styles.line}>
+          <Text>
+            {none ? (line ?? " ") : count(week.workouts.length, "workout")}
+          </Text>
+          {week.records > 0 && (
+            <View style={styles.records}>
+              <PrMark />
+              <Text>{count(week.records, "record")}</Text>
+            </View>
+          )}
+        </View>
         <Bars
           weeks={weeks}
           blockOf={blockOf}
@@ -404,6 +415,14 @@ const monthsOf = (weeks: readonly Week[]): string[] =>
 const useStyles = themedStyles((c) => ({
   top: { paddingHorizontal: 16, paddingTop: 8 },
   big: { lineHeight: 68, letterSpacing: -0.5 },
+  records: { flexDirection: "row", alignItems: "center", gap: 6 },
+  line: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 12,
+    minHeight: 24,
+  },
   section: { paddingHorizontal: 16, marginTop: 24 },
   bars: {
     flexDirection: "row",

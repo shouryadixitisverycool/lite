@@ -89,7 +89,7 @@ export default function HomeA() {
           </>
         ) : (
           <Text role="timer" style={styles.name} maxFontSizeMultiplier={1.3}>
-            {started ? "Nothing planned" : "What goes on the bar?"}
+            {started ? "Nothing planned" : "Load your first bar"}
           </Text>
         )}
       </View>
@@ -224,7 +224,8 @@ function Lifts({ session }: { session: Session }) {
         onScroll={scrolled}
         testID="sideways-lifts"
       >
-        {lifts.map((l) => {
+        {lifts.map((l, i) => {
+          const next = lifts[i + 1];
           const weight = weightText(l, weightUnit);
           return (
             <Pressable
@@ -261,7 +262,15 @@ function Lifts({ session }: { session: Session }) {
               <Text role="heading" numberOfLines={large ? undefined : 1}>
                 {l.name}
               </Text>
-              {weight && <Text role="small">{l.sets}</Text>}
+              <View style={styles.setsRow}>
+                <Text role="small">{weight ? l.sets : " "}</Text>
+                {/* What a swipe brings. */}
+                {next && !large && (
+                  <Text role="small" style={styles.next} numberOfLines={1}>
+                    {next.name}
+                  </Text>
+                )}
+              </View>
             </Pressable>
           );
         })}
@@ -303,7 +312,7 @@ function Lifts({ session }: { session: Session }) {
           />
         ) : (
           <More
-            label="Edit"
+            label={`Edit ${session.name}`}
             onPress={() =>
               router.push({
                 pathname: "/routines/edit",
@@ -334,6 +343,8 @@ const useStyles = themedStyles((c) => ({
   page: { paddingTop: STAGE - WORDS, paddingHorizontal: 16 },
   weightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   weight: { lineHeight: 66 },
+  setsRow: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
+  next: { flexShrink: 1 },
   ticks: { flexDirection: "row", paddingHorizontal: 14, marginTop: 4 },
   tickBox: {
     flex: 1,
