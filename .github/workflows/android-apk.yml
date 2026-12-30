@@ -24,6 +24,7 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/android-apk.yml"
+      - "scripts/lab/check-release.mjs"
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -469,6 +470,9 @@ jobs:
             if stray_libs:
               sys.exit(f"Found removed native libraries in APK: {stray_libs}")
           PY
+
+          unzip -p "$apk" assets/index.android.bundle > "$RUNNER_TEMP/index.android.bundle"
+          node scripts/lab/check-release.mjs "$RUNNER_TEMP/index.android.bundle"
 
           certs=$("$bt_dir/apksigner" verify --print-certs "$apk")
           echo "$certs"
