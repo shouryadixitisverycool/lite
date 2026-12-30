@@ -754,9 +754,7 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       await screen.findByRole("button", { name: "Load more" }),
     );
-    expect(
-      await screen.findByText("26 workouts. That's all of them."),
-    ).toBeTruthy();
+    expect(await screen.findByText("26 workouts")).toBeTruthy();
   });
 
   it("says on the page that a workout didn't load, and tries again from there", async () => {
