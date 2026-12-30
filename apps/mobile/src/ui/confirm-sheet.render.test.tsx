@@ -104,14 +104,13 @@ async function drag(
       props.onResponderRelease(end);
       return;
     }
-    const start = { x: dx / 2, y: dy / 2, t: 1 + ms / 2 };
+    const start = { x: dx / 4, y: dy / 4, t: 1 + ms / 4 };
     const move = at(start.x, start.y, start.t);
     props.onMoveShouldSetResponderCapture(move);
     took = props.onMoveShouldSetResponder(move);
     if (!took) return;
     props.onResponderGrant(move);
-    // The distance counts from where the sheet took over.
-    const end = at(start.x + dx, start.y + dy, start.t + ms, start);
+    const end = at(dx, dy, 1 + ms, start);
     props.onResponderMove(end);
     props.onResponderRelease(end);
   });
@@ -346,6 +345,10 @@ describe("what it says", () => {
     expect(scroll().props.scrollEnabled).toBe(false);
     await fireEvent(scroll(), "contentSizeChange", 320, 700);
     expect(scroll().props.scrollEnabled).toBe(true);
+    // The sheet would take the touch from it, and the buttons would stay out of reach.
+    const { props } = screen.getByTestId("confirm-sheet");
+    expect(props.onStartShouldSetResponder).toBeUndefined();
+    expect(props.onMoveShouldSetResponder).toBeUndefined();
     const buttons = screen.getByRole("button", { name: "Cancel" }).parent;
     expect(StyleSheet.flatten(buttons?.props.style).flexWrap).toBe("wrap");
   });

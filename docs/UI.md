@@ -274,7 +274,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back or a tap outside closes it. It has no grabber.
 - Every yes or no question uses `confirmAction`, which asks in that same sheet. Never use `Alert.alert` for one. It looks like another app, and in a browser it does nothing. `Alert.alert` is only for a message with one OK button.
 - The title says what will happen, as a question. Add one short line only for a consequence the title doesn't say. Then come Cancel and a button that names the action, in red if it deletes or removes something.
-- Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no.
+- Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no. A question too tall for the screen scrolls, so it can't be dragged.
 - An open sheet steps aside while a question is up, then comes back. State it must keep lives outside it.
 - The check pops when you tick a set. A set another device logged fills in without it.
 - With the system's reduced motion setting on, nothing shrinks or pops. It only dims.

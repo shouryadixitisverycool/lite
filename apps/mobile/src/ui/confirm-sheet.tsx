@@ -34,6 +34,8 @@ function ConfirmSheet({ question }: { question: Question }) {
   const title = useRef<TextInstance>(null);
   const [room, setRoom] = useState(0);
   const [height, setHeight] = useState(0);
+  // Only for text too large to fit, so it doesn't take the drag that closes the sheet.
+  const scrolls = height > room + 1;
   const no = () => question.answer(false);
   // One that's already up would cover the buttons.
   useEffect(() => Keyboard.dismiss(), []);
@@ -41,6 +43,7 @@ function ConfirmSheet({ question }: { question: Question }) {
     <BottomSheet
       testID="confirm-sheet"
       question
+      scrolls={scrolls}
       style={styles.sheet}
       closeLabel={null}
       onShow={() => focusScreenReader(title.current)}
@@ -50,8 +53,7 @@ function ConfirmSheet({ question }: { question: Question }) {
         testID="confirm-sheet-scroll"
         style={styles.scroll}
         bounces={false}
-        // Only for text too large to fit, so it doesn't take the drag that closes the sheet.
-        scrollEnabled={height > room + 1}
+        scrollEnabled={scrolls}
         onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
         onContentSizeChange={(_, h) => setHeight(h)}
       >

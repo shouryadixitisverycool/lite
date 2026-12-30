@@ -36,6 +36,7 @@ export function BottomSheet({
   closeLabel = "Close",
   avoidsKeyboard = false,
   question = false,
+  scrolls = false,
   testID,
   style,
   onShow,
@@ -49,6 +50,8 @@ export function BottomSheet({
   avoidsKeyboard?: boolean;
   /** The one `confirmAction` asks with. Dragging it down closes it too. */
   question?: boolean;
+  /** Its content is too tall and scrolls. A drag would take the touch from it, so there is none. */
+  scrolls?: boolean;
   /** The dim's is this with "-scrim" after it. */
   testID?: string;
   /** Give a sheet that scrolls a `maxHeight`. */
@@ -90,7 +93,7 @@ export function BottomSheet({
         />
         <Animated.View
           testID={testID}
-          {...(question && drag.handlers)}
+          {...(question && !scrolls && drag.handlers)}
           style={[
             styles.sheet,
             { paddingBottom: 16 + bottom },
@@ -154,11 +157,14 @@ function useDragDown(onClose: () => void) {
     let dragging = false;
     pan.current = PanResponder.create({
       // RN's Modal takes any touch nobody else does, and then the sheet would never hear of the drag.
-      onStartShouldSetPanResponder: () => true,
-      // A button has the touch until it turns into a drag.
-      onMoveShouldSetPanResponder: (_, g) => isDown(g),
-      onPanResponderGrant: () => {
+      onStartShouldSetPanResponder: () => {
         dragging = false;
+        return true;
+      },
+      // A button has the touch until it turns into a drag. The distance starts again from there.
+      onMoveShouldSetPanResponder: (_, g) => {
+        dragging = isDown(g);
+        return dragging;
       },
       onPanResponderMove: (_, g) => {
         dragging ||= isDown(g);
@@ -166,7 +172,7 @@ function useDragDown(onClose: () => void) {
       },
       onPanResponderRelease: (_, g) => {
         if (!dragging) return;
-        if (g.dy > DRAG_CLOSES || (g.dy > 8 && g.vy > FLICK)) close.current();
+        if (g.dy > DRAG_CLOSES || g.vy > FLICK) close.current();
         else back();
       },
       onPanResponderTerminate: back,
