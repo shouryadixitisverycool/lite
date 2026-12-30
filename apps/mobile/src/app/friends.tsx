@@ -80,6 +80,7 @@ import { useIsLive } from "@/friends/use-is-live";
 import { currentMonth, groupTitle } from "@/recap/logic";
 import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { useTabRoom } from "@/ui/tab-room";
@@ -458,11 +459,11 @@ const renderAddFriendButton = () => <AddFriendButton />;
 
 function AddFriendButton() {
   const router = useRouter();
-  // The kit's text button, whose own padding keeps "Add friend" clear of the screen edge.
   return (
     <Button
       label="Add friend"
       kind="plain"
+      flush={headerHasGutter}
       onPress={() => router.push("/add-friend")}
     />
   );

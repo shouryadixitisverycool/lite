@@ -48,6 +48,7 @@ import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { LIVE_GRACE_MS } from "@/sync/live-data";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
 import { glyphs, type IconName } from "@/ui/icon-glyphs";
 import { PALETTES } from "@/ui/palettes";
 import { whenLabel } from "./logic";
@@ -1982,6 +1983,14 @@ describe("friends and live follow-along", () => {
       | { routes: { name: string }[] }
       | undefined;
     expect(stack?.routes.map((r) => r.name)).toEqual(["index", "friends"]);
+  });
+
+  it("ends Add friend at the page's gutter, which the header already keeps", async () => {
+    await open("/friends");
+    const add = await screen.findByRole("button", { name: "Add friend" });
+    expect(StyleSheet.flatten(add.props.style).paddingRight).toBe(
+      headerHasGutter ? 0 : undefined,
+    );
   });
 
   it("shows an empty state with a way to add a friend", async () => {
