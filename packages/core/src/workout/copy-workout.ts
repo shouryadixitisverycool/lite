@@ -34,13 +34,14 @@ import {
   planEven,
   planFromLogged,
   routineLeftLift,
-  routineRightLifts,
+  routineRightLift,
 } from "./planned-sides.ts";
 import { computeNextRoutinePosition } from "./routines.ts";
 import { canHaveSides } from "./set-actions.ts";
 import {
   applySidePatch,
   chooseSides,
+  hasTwoSides,
   isAnySideLogged,
   type SplitFields,
 } from "./split-sets.ts";
@@ -654,19 +655,18 @@ export async function saveFriendWorkoutAsRoutine(
 
   const exercises: RoutineExerciseTemplate[] = [];
   let setCount = 0;
-  // Under the resolved IDs, and only for the sets that weren't cut.
-  const withRights: Parameters<typeof buildRightSides>[0][number][] = [];
+  // The exercises to plan left and right, under their resolved IDs. A planned
+  // split wins over the setting, so one that disagrees stays out. So does an
+  // exercise with only one-sided sets, because a routine can't plan those. Next
+  // to a set with both sides, a one-sided one is a skipped side.
+  const split = new Set<Uuid>();
   for (const [i, draft] of draftExercises.entries()) {
     const exerciseId = await resolver.resolve(draft.exerciseId);
     setCount += groupSets(draft.sets).length;
-    // A planned split wins over the setting, so one that disagrees stays out.
-    const doneAs = await readExerciseSetting(db, { ownerId, exerciseId });
-    const splits = doneAs === null || doneAs === "leftRight";
-    withRights.push({
-      exerciseId,
-      sets: draft.sets,
-      rights: splits ? routineRightLifts(keptEntries[i]?.sets ?? []) : [],
-    });
+    if ((keptEntries[i]?.sets ?? []).some(hasTwoSides)) {
+      const doneAs = await readExerciseSetting(db, { ownerId, exerciseId });
+      if (doneAs === null || doneAs === "leftRight") split.add(exerciseId);
+    }
     exercises.push({
       ...draft,
       exerciseId,
@@ -679,7 +679,16 @@ export async function saveFriendWorkoutAsRoutine(
     position,
     notes: null,
     exercises,
-    rightSides: buildRightSides(withRights),
+    rightSides: buildRightSides(
+      exercises.map(({ exerciseId, sets }, i) => ({
+        exerciseId,
+        sets,
+        // Only the sets that weren't cut.
+        rights: split.has(exerciseId)
+          ? (keptEntries[i]?.sets ?? []).map(routineRightLift)
+          : [],
+      })),
+    ),
   });
   const createdRoutine = await tx.getRoutine(routineId);
   if (createdRoutine && createdRoutine.ownerId !== ownerId) {

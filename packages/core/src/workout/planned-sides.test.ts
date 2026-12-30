@@ -7,7 +7,7 @@ import {
   createRightSideReader,
   planFromLogged,
   routineLeftLift,
-  routineRightLifts,
+  routineRightLift,
 } from "./planned-sides.ts";
 import type { SplitFields } from "./split-sets.ts";
 
@@ -72,10 +72,10 @@ describe("planFromLogged", () => {
 describe("a set's sides in a routine", () => {
   it("gives left and right whichever was logged first", () => {
     expect(routineLeftLift(split)).toEqual({ weightG: 17_500, reps: 6 });
-    expect(routineRightLifts([split])).toEqual([{ weightG: 20_000, reps: 8 }]);
+    expect(routineRightLift(split)).toEqual({ weightG: 20_000, reps: 8 });
   });
 
-  it("plans both sides for a one-sided set only beside one with both, and never for an even one", () => {
+  it("plans both sides for a one-sided set and no right side for an even one", () => {
     const only: SplitFields = {
       ...EVEN_SET,
       weightG: 15_000,
@@ -84,13 +84,8 @@ describe("a set's sides in a routine", () => {
       side: "leftOnly",
     };
     expect(routineLeftLift(only)).toEqual({ weightG: 15_000, reps: 10 });
-    const even = { ...only, side: null };
-    expect(routineRightLifts([only, even])).toEqual([null, null]);
-    expect(routineRightLifts([split, only, even])).toEqual([
-      { weightG: 20_000, reps: 8 },
-      { weightG: 15_000, reps: 10 },
-      null,
-    ]);
+    expect(routineRightLift(only)).toEqual({ weightG: 15_000, reps: 10 });
+    expect(routineRightLift({ ...only, side: null })).toBeNull();
   });
 });
 

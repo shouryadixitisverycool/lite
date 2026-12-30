@@ -414,6 +414,36 @@ describe("a workout saved as a routine", () => {
     expect(await save([SPLIT_DONE, RIGHT_ONLY], "leftRight")).toEqual([1, 2]);
   });
 
+  it("plans both sides when the skipped one is in another block", async () => {
+    const { db, store, log } = await setup();
+    const { workoutId } = await log(CURL, [SPLIT_DONE]);
+    await store.transaction(async (tx) => {
+      const entryId = nextId();
+      await sam.createEntry(tx, entryId, {
+        workoutId,
+        exerciseId: CURL,
+        position: 1,
+      });
+      await sam.createSet(tx, nextId(), {
+        workoutId,
+        entryId,
+        position: 0,
+        ...RIGHT_ONLY,
+      });
+    });
+    const routineId = nextId();
+    const routine = await store.transaction(async (tx) => {
+      await saveFriendWorkoutAsRoutine(tx, sam, db, {
+        ownerId: SAM,
+        sourceWorkoutId: workoutId,
+        routineId,
+        nextId,
+      });
+      return tx.getRoutine(routineId);
+    });
+    expect(routine?.rightSides.map((r) => r.setNumber)).toEqual([1, 2]);
+  });
+
   it("plans no split that the setting says otherwise", async () => {
     expect(await save([SPLIT_DONE], "each")).toEqual([]);
   });
