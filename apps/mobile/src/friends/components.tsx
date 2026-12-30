@@ -2,7 +2,7 @@ import { REACTION_EMOJI, type ReactionEmoji } from "@lite/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
 import { spaceUnit } from "@/history/logic";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
