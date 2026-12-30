@@ -365,7 +365,11 @@ export function DeckFrame({
     starts: CARD_STARTS,
   });
   return (
-    <View pointerEvents="box-none" style={!deck.docked && styles.over}>
+    <View
+      collapsable={false}
+      pointerEvents="box-none"
+      style={!deck.docked && styles.over}
+    >
       <Animated.View
         ref={deck.panelRef}
         testID="deck-panel"
