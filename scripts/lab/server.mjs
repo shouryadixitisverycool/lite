@@ -3,16 +3,26 @@
 //   node scripts/lab/server.mjs --port 8440 [--name home]
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, watch } from "node:fs";
 import { createServer, request } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { basename, join } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { gzip } from "node:zlib";
 import { loadBoard } from "../review-board/store.mjs";
-import { BOARD, HOME, ROOT, readExperiments, readLabs } from "./labs.mjs";
-import { addNote, answerNote, setVerdict } from "./notes.mjs";
+import { codeBefore } from "./before.mjs";
+import {
+  BOARD,
+  HOME,
+  isExample,
+  LABS,
+  ROOT,
+  readExperiments,
+  readLabs,
+} from "./labs.mjs";
+import { addNote, answerNote, progressOf, setVerdict } from "./notes.mjs";
 import { DEFAULT_NOW, SWITCHES } from "./switches.mjs";
+import { makeWaker } from "./wake.mjs";
 
 const { values: args } = parseArgs({
   options: {
@@ -31,6 +41,41 @@ const freePort = () =>
       probe.close(() => done(free));
     });
   });
+
+/** Every open page, to tell about news. */
+const pages = new Set();
+let telling;
+const tellPages = () => {
+  clearTimeout(telling);
+  telling = setTimeout(() => {
+    for (const page of pages) page.write("data: news\n\n");
+  }, 50);
+};
+// Phones and proxies drop a line that stays silent, and the page notices when these stop.
+setInterval(() => {
+  for (const page of pages) page.write("data: beat\n\n");
+}, 10_000);
+
+const waker = makeWaker(args.name, tellPages);
+const EXPERIMENTS = join(ROOT, "apps/mobile/lab/experiments");
+mkdirSync(EXPERIMENTS, { recursive: true });
+watch(HOME, (_, file) => {
+  if (file !== basename(BOARD)) return; // The board's lock comes and goes too.
+  tellPages();
+  void waker.poke();
+});
+watch(LABS, tellPages);
+watch(EXPERIMENTS, { recursive: true }, tellPages);
+void waker.poke(); // For notes from while this was down.
+
+// Metro sees files that are there when it starts at once, and later ones after a moment.
+for (const { versions, before } of await readExperiments(ROOT))
+  if (versions.includes("before"))
+    try {
+      codeBefore(before);
+    } catch (e) {
+      console.error("No code from before the change:", e.message);
+    }
 
 const metroPort = await freePort();
 const metro = spawn(
@@ -107,7 +152,17 @@ async function sendCached(req, res, body, headers) {
   res.writeHead(200, { ...head, "content-encoding": "gzip" }).end(small);
 }
 
-function proxy(req, res) {
+/** Metro's option for the app as it was before a change, or nothing. */
+async function beforeOption({ searchParams }) {
+  if (searchParams.get("v") !== "before") return "";
+  const id = searchParams.get("exp");
+  const experiment = (await readExperiments(ROOT)).find((e) => e.id === id);
+  const { name, isNew } = codeBefore(experiment?.before);
+  if (isNew) await new Promise((r) => setTimeout(r, 3000));
+  return `resolver.before=${name}&`;
+}
+
+function proxy(req, res, option) {
   const up = request(toMetro(req), (from) => {
     if (req.method !== "GET" || from.statusCode !== 200) {
       res.writeHead(from.statusCode, from.headers);
@@ -124,8 +179,8 @@ function proxy(req, res) {
           body
             .toString()
             .replace(
-              /\/[^"]*?expo-router\/entry\.bundle/,
-              "/apps/mobile/lab/entry.bundle",
+              /\/[^"]*?expo-router\/entry\.bundle\?/,
+              `/apps/mobile/lab/entry.bundle?${option}`,
             ),
         );
       sendCached(req, res, body, from.headers).catch(() => res.destroy());
@@ -152,6 +207,14 @@ async function readJson(req) {
   return JSON.parse(text);
 }
 
+/** Only for what's in this lab. The names go into an id, and that into a message to the agent. */
+async function known(sent) {
+  const all = await readExperiments(ROOT);
+  if (!all.find((e) => e.id === sent.exp)?.versions.includes(sent.v))
+    throw new Error("This lab doesn't have that version any more");
+  return sent;
+}
+
 const FILES = {
   "/lab/": ["page.html", "text/html; charset=utf-8"],
   "/lab/page.mjs": ["page.mjs", "text/javascript"],
@@ -173,38 +236,50 @@ async function answerLab(req, res, url) {
     });
   }
   if (req.method === "GET" && pathname === "/lab/api/state") {
-    const others = readLabs().filter((lab) => lab.name !== args.name);
+    const labs = readLabs();
+    const others = labs.filter((lab) => lab.name !== args.name);
     return json({
       name: args.name,
       now: DEFAULT_NOW,
       switches: SWITCHES,
-      experiments: await readExperiments(ROOT),
-      cards: loadBoard(BOARD).cards.filter((card) => card.lab),
+      experiments: (await readExperiments(ROOT)).map((e) => ({
+        ...e,
+        example: isExample(e),
+      })),
+      cards: loadBoard(BOARD)
+        .cards.filter((card) => card.lab)
+        .map((card) => ({ ...card, progress: progressOf(card) })),
+      // Why new notes haven't reached the agent, if they haven't.
+      held: waker.problem(),
       others: await Promise.all(
-        others.map(async ({ name, url: at, dir }) => ({
-          name,
+        others.map(async ({ url: at, dir }) => ({
           url: at,
-          experiments: (await readExperiments(dir)).map(({ id, title }) => ({
-            id,
-            title,
-          })),
+          experiments: (await readExperiments(dir))
+            .filter((e) => !isExample(e))
+            .map(({ id, title, whatsNew, versions }) => ({
+              id,
+              title,
+              whatsNew,
+              versions,
+            })),
         })),
       ),
     });
   }
-  if (req.method === "GET" && pathname.startsWith("/lab/assets/")) {
-    const file = join(HOME, "assets", basename(pathname));
-    if (!existsSync(file)) return json({ error: "No such file" }, 404);
+  if (req.method === "GET" && pathname === "/lab/api/events") {
     res.writeHead(200, {
-      "content-type": "image/png",
-      "cache-control": "max-age=31536000",
+      "content-type": "text/event-stream",
+      "cache-control": "no-store",
     });
-    return createReadStream(file).pipe(res);
+    res.write("data: news\n\n");
+    pages.add(res);
+    res.on("close", () => pages.delete(res));
+    return;
   }
   if (req.method === "POST" && pathname === "/lab/api/notes")
-    return json(addNote(await readJson(req), args.name, port));
+    return json(addNote(await known(await readJson(req)), args.name, port));
   if (req.method === "POST" && pathname === "/lab/api/verdict")
-    return json(setVerdict(await readJson(req), args.name, port));
+    return json(setVerdict(await known(await readJson(req)), args.name, port));
   if (req.method === "POST" && pathname === "/lab/api/answer")
     return json(answerNote(await readJson(req)));
   return json({ error: "No such page" }, 404);
@@ -221,7 +296,8 @@ const isOurs = (host = "") => {
 
 const server = createServer((req, res) => {
   const url = URL.parse(req.url, "http://lab");
-  if (!url || !isOurs(req.headers.host)) {
+  // Metro reads "//open-x" as "/open-x", and URL.parse as a host.
+  if (!url || req.url.startsWith("//") || !isOurs(req.headers.host)) {
     res.writeHead(400).end();
     return;
   }
@@ -249,16 +325,23 @@ const server = createServer((req, res) => {
     req.method === "GET" ||
     req.method === "HEAD" ||
     url.pathname === "/symbolicate";
-  if (!allowed || url.pathname.startsWith("/open-")) {
+  if (!allowed || /^\/(open|%6f|%4f)/i.test(url.pathname)) {
     res.writeHead(403).end();
     return;
   }
-  proxy(req, res);
+  beforeOption(url)
+    .then((option) => proxy(req, res, option))
+    .catch((e) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end(`There's no code from before this change. ${e.message}`);
+    });
 });
 
 // Fast Refresh talks over a web socket.
 server.on("upgrade", (req, socket, head) => {
   socket.on("error", () => socket.destroy());
+  // Metro also has sockets for debuggers. The page needs Fast Refresh and its messages.
+  if (!/^\/(hot|message)(\?|$)/.test(req.url)) return socket.destroy();
   // `toMetro` hides where the page came from, so check here that it's the lab's own.
   if (
     !isOurs(req.headers.host) ||
@@ -282,11 +365,12 @@ server.on("upgrade", (req, socket, head) => {
   up.end();
 });
 
-/** Builds the bundle now, so the first person to open the link doesn't wait for it. */
-async function warmUp() {
+/** Builds the app now, so the first person to open the link doesn't wait for it. */
+async function warmUp(query) {
   const own = `http://127.0.0.1:${port}`;
   for (;;) {
-    const page = await fetch(`${own}/?exp=`).then((r) => r.text());
+    const page = await fetch(`${own}/?${query}`).then((r) => r.text());
+    if (page.startsWith("There's no code")) return;
     const [script] =
       page.match(/\/apps\/mobile\/lab\/entry\.bundle[^"]*/) ?? [];
     if (script)
@@ -297,5 +381,11 @@ async function warmUp() {
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`UI lab "${args.name}" at http://127.0.0.1:${port}/lab/`);
-  warmUp().catch(console.error);
+  warmUp("exp=")
+    .then(() => readExperiments(ROOT))
+    .then(async (all) => {
+      for (const { id, versions } of all)
+        if (versions.includes("before")) await warmUp(`exp=${id}&v=before`);
+    })
+    .catch(console.error);
 });

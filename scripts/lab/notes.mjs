@@ -2,13 +2,14 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { addCard, changeBoard } from "../review-board/store.mjs";
+import { addCard, changeBoard, loadBoard } from "../review-board/store.mjs";
 import { BOARD, loadPlaywright } from "./labs.mjs";
 
 const text = (value, max) =>
   String(value ?? "")
     .trim()
     .slice(0, max);
+const now = () => new Date().toISOString();
 const share = (value) => Math.min(1, Math.max(0, Number(value) || 0));
 
 /** What the card is about: version, switches, link and what was under the finger. */
@@ -36,6 +37,36 @@ const about = (sent, lab) => ({
   worktree: lab,
 });
 
+/**
+ * How far a note or a verdict has come: `sent`, `seen` by an agent, `working`, `ready` for the user to check, `done`.
+ * A card's `log` has every step that happened. Cards from before the log only have what their mark says.
+ */
+export function progressOf(card) {
+  const last = card.log?.at(-1) ?? { state: "sent", at: card.createdAt };
+  const [mark] = card.marks;
+  const state = !mark?.resolved ? null : mark.checked ? "done" : "ready";
+  if (!state || state === last.state) return last;
+  return { state, reply: mark.reply };
+}
+
+/** The next step. A new one takes the place of an earlier one of the same kind. */
+function log(card, state, more = {}) {
+  card.log = (card.log ?? [progressOf(card)]).filter((step, i, all) => {
+    return i < all.length - 1 || step.state !== state;
+  });
+  card.log.push({ state, at: now(), ...more });
+}
+
+export const hasVerdict = (card) =>
+  Boolean(card.pick) || ["approved", "rejected"].includes(card.status);
+
+/** What an agent still has to deal with. A verdict the user took back counts until an agent has read that. */
+export const isOpen = (card) => {
+  const { state } = progressOf(card);
+  if (card.marks.length) return !["ready", "done"].includes(state);
+  return hasVerdict(card) || (Boolean(card.log) && state === "sent");
+};
+
 export function addNote(sent, lab, port) {
   const note = text(sent.text, 4000);
   if (!note) throw new Error("A note needs words");
@@ -48,6 +79,7 @@ export function addNote(sent, lab, port) {
       status: "needs-work",
     });
     added.lab = where;
+    added.log = [{ state: "sent", at: added.createdAt }];
     added.marks.push({
       id: added.id,
       text: note,
@@ -56,7 +88,7 @@ export function addNote(sent, lab, port) {
       x: share(sent.x),
       y: share(sent.y),
       resolved: false,
-      createdAt: new Date().toISOString(),
+      createdAt: added.createdAt,
     });
     return added;
   });
@@ -85,36 +117,65 @@ export function setVerdict(sent, lab, port) {
       for (const c of board.cards)
         if (c.lab?.exp === where.exp && !c.marks.length)
           c.pick = c.id === id && Boolean(sent.pick);
+    log(mine, "sent");
     return mine;
   });
-  void takeShot(id, sent, port);
+  if (hasVerdict(card)) void takeShot(id, sent, port);
   return card;
 }
 
-function changeMark(id, change) {
+function changeCard(id, change) {
   return changeBoard(BOARD, (board) => {
-    const card = board.cards.find((c) => c.id === id && c.marks.length > 0);
+    const card = board.cards.find((c) => c.id === id && c.lab);
     if (!card) throw new Error(`No note ${id}`);
-    change(card.marks[0], card);
+    change(card, card.marks[0]);
     return card;
   });
 }
 
+/** Picks the cards an agent is about to read, and notes that it read the new ones. They come back as they were. */
+export function readCards(wanted) {
+  const read = loadBoard(BOARD).cards.filter((c) => c.lab && wanted(c));
+  const isNew = (c) => progressOf(c).state === "sent";
+  if (read.some(isNew))
+    changeBoard(BOARD, (board) => {
+      for (const { id, log: steps } of read.filter(isNew)) {
+        const card = board.cards.find((c) => c.id === id);
+        // One that changed since isn't what the agent is reading.
+        if (card && card.log?.at(-1).at === steps?.at(-1).at) log(card, "seen");
+      }
+    });
+  return read;
+}
+
+/** An agent started on it. */
+export const startNote = (id, reply) =>
+  changeCard(id, (card) => {
+    if (!isOpen(card)) throw new Error(`${id} is already answered`);
+    log(card, "working", { reply: text(reply, 2000) });
+  });
+
 /** An agent is done with a note. It shows on its version again until the user checks it. */
 export const resolveNote = (id, reply) =>
-  changeMark(id, (mark) => {
-    mark.resolved = true;
-    mark.checked = false;
-    mark.reply = text(reply, 2000);
+  changeCard(id, (card, mark) => {
+    const words = text(reply, 2000);
+    if (mark)
+      Object.assign(mark, { resolved: true, checked: false, reply: words });
+    log(card, "ready", { reply: words });
   });
 
 /** The user's answer to a resolved note: good, or open again with why. */
 export const answerNote = ({ id, ok, text: why }) =>
-  changeMark(id, (mark, card) => {
+  changeCard(id, (card, mark) => {
+    const words = text(why, 2000);
+    const { reply } = progressOf(card);
+    if (ok) log(card, "done", { reply });
+    else log(card, "sent", { why: words });
+    if (!mark) return;
     mark.checked = Boolean(ok);
     mark.resolved = Boolean(ok);
     if (ok) card.status = "approved";
-    else if (text(why, 2000)) mark.text += `\nStill open: ${text(why, 2000)}`;
+    else if (words) mark.text += `\nStill open: ${words}`;
   });
 
 /** Draws the page the phone sent, as it was, and pins the spot. The note is already saved if this fails. */
@@ -128,7 +189,7 @@ function takeShot(id, sent, port) {
   return shooting;
 }
 
-async function shoot(id, { html, width, height, x, y }, port) {
+async function shoot(id, { html, width, height, ...spot }, port) {
   if (typeof html !== "string") return;
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch();
@@ -144,10 +205,14 @@ async function shoot(id, { html, width, height, x, y }, port) {
     });
     const page = await context.newPage();
     const origin = `http://127.0.0.1:${port}`;
+    let shown = false;
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
-      if (url.href === `${origin}/lab/shot`)
+      // Once only, so the markup can't put itself in a frame.
+      if (url.href === `${origin}/lab/shot` && !shown) {
+        shown = true;
         return route.fulfill({ body: html, contentType: "text/html" });
+      }
       return url.origin === origin && route.request().method() === "GET"
         ? route.continue()
         : route.abort();
@@ -165,7 +230,7 @@ async function shoot(id, { html, width, height, x, y }, port) {
         pin.style.cssText = `position:fixed;left:${left * 100}%;top:${top * 100}%;width:26px;height:26px;margin:-16px;border:3px solid #e5006d;outline:2px solid #fff;border-radius:50%;z-index:2147483647`;
         document.body.append(pin);
       },
-      { left: x, top: y },
+      spot.x === undefined ? {} : { left: share(spot.x), top: share(spot.y) },
     );
     const name = `${id}-${Date.now().toString(36)}.png`;
     const file = join(dirname(BOARD), "assets", name);

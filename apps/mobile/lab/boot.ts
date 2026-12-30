@@ -7,6 +7,16 @@ import { nearestTo, snapshot } from "./inspect";
 import { seedCase } from "./seed";
 import { type LabState, labState, setLabState, subscribe } from "./state";
 
+// "Before" is another build of the app, and only a link that says so gets it. After you move around in the app, a
+// reload has a link that doesn't.
+const isBefore = [...document.scripts].some((s) =>
+  s.src.includes("resolver.before="),
+);
+if (isBefore !== (labState().v === "before"))
+  window.location.search = new URLSearchParams(
+    labState() as Record<string, string>,
+  ).toString();
+
 const textScale = Number(labState().text) || 1;
 
 // react-native-web always says 1 here, and passes this same object to every listener. Ours is the first.

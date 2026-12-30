@@ -19,11 +19,21 @@ export const BOARD = join(HOME, "board.json");
 export const LABS = join(HOME, "labs");
 mkdirSync(LABS, { recursive: true });
 
-/** Every lab `up` has set up: `{ name, dir, port, url }`. */
+/** Every lab `up` has set up: `{ name, dir, port, url, agent }`. `agent` is what wake.mjs needs. */
 export const readLabs = () =>
   readdirSync(LABS)
     .filter((file) => file.endsWith(".json"))
-    .map((file) => JSON.parse(readFileSync(join(LABS, file), "utf8")));
+    .flatMap((file) => {
+      try {
+        return [JSON.parse(readFileSync(join(LABS, file), "utf8"))];
+      } catch (e) {
+        if (e.code === "ENOENT") return []; // `down` took it away just now.
+        throw e;
+      }
+    });
+
+/** The working example is for whoever writes experiments. The page never offers it for review. */
+export const isExample = ({ id }) => id === "sample";
 
 /** The experiments in a checkout, read fresh each time. One that can't load says so instead of hiding the rest. */
 export async function readExperiments(dir) {
@@ -35,18 +45,21 @@ export async function readExperiments(dir) {
   return Promise.all(
     found.map(async ({ name: id }) => {
       const file = join(folder, id, "index.ts");
-      const versions = [
-        "current",
-        ...readdirSync(join(folder, id))
-          .filter((name) => /^[a-z]\.tsx$/.test(name))
-          .map((name) => name[0].toUpperCase())
-          .sort(),
-      ];
+      const letters = readdirSync(join(folder, id))
+        .filter((name) => /^[a-z]\.tsx$/.test(name))
+        .map((name) => name[0].toUpperCase())
+        .sort();
+      // Without versions it's a change to the screen itself, shown next to how the screen was.
+      const versions = letters.length
+        ? ["current", ...letters]
+        : ["before", "current"];
       try {
         const { default: meta } = await import(
           `${pathToFileURL(file)}?${statSync(file).mtimeMs}`
         );
         const path = meta.path ?? `/${meta.route.replace(/(^|\/)index$/, "")}`;
+        if (path.includes("["))
+          throw new Error(`${meta.route} needs a \`path\` to open`);
         return { id, versions, about: {}, switches: {}, ...meta, path };
       } catch (e) {
         return {

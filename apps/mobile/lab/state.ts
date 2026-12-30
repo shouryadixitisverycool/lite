@@ -4,7 +4,7 @@ import type { Experiment } from "./experiment";
 /** What the link says. Every value is text, as it is in the URL. */
 export interface LabState {
   exp: string;
-  /** "current", or a version's letter. */
+  /** "current", "before", or a version's letter. */
   v: string;
   data: string;
   scheme: string;

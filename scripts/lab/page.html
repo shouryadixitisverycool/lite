@@ -15,10 +15,32 @@
       button { border: 1px solid #555; background: #222; border-radius: 10px; min-height: 40px; padding: 6px 12px; cursor: pointer; }
       button[aria-pressed="true"] { background: #eee; color: #111; border-color: #eee; }
       button.main { background: #eee; color: #111; }
-      h2 { font-size: 15px; margin: 18px 0 6px; }
+      h1 { font-size: 22px; line-height: 1.2; margin: 0 0 4px; }
+      h2 { font-size: 17px; margin: 28px 0 8px; }
+      h3 { font-size: 13px; font-weight: 600; color: #aaa; margin: 14px 0 6px; }
+      summary { cursor: pointer; padding: 10px 0; min-height: 40px; }
       p { margin: 4px 0; }
       .quiet { color: #aaa; font-size: 13px; }
-      .row { display: flex; flex-wrap: wrap; gap: 8px; }
+      .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .top { justify-content: space-between; min-height: 40px; }
+      body:not(.wide) .top { position: sticky; top: -14px; background: #181818; z-index: 1; }
+      .row + .row { margin-top: 8px; }
+      .last { margin: 28px 0 12px; }
+      .big { display: block; width: 100%; text-align: left; margin-top: 8px; padding: 10px 14px; }
+      .big b, .big span { display: block; }
+      .big span { font-size: 13px; opacity: 0.75; }
+      .verdict:not(:empty) { padding: 8px 0 8px 14px; }
+      .state { font-size: 13px; color: #bbb; }
+      .state b, .chip { display: inline-block; border-radius: 9px; padding: 0 8px; line-height: 20px; font-size: 12px; background: #444; color: #fff; }
+      .state.seen b, .chip.seen { background: #1f5fa8; }
+      .state.working b, .chip.working { background: #7a4bc2; }
+      .state.ready b, .chip.ready { background: var(--pin); }
+      .state.done b { background: #2d6e3a; }
+      .empty { width: 100%; max-width: 420px; padding: 48px 20px; overflow: auto; }
+
+      #hint { position: fixed; z-index: 8; width: 250px; background: #fff; color: #111; border-radius: 12px; padding: 12px 14px; box-shadow: 0 4px 24px rgb(0 0 0 / 50%); }
+      #hint::before { content: ""; position: absolute; top: -6px; left: calc(var(--tip) - 7px); width: 14px; height: 14px; background: #fff; transform: rotate(45deg); }
+      #hint button { background: #111; color: #fff; margin-top: 8px; }
 
       #stage { height: 100%; display: flex; justify-content: center; }
       .phone { position: relative; height: 100%; flex: none; transform-origin: top center; }
@@ -29,10 +51,14 @@
       .bar button { all: unset; cursor: pointer; height: 100%; padding: 0 14px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
       .bar .right { display: flex; height: 100%; }
       .bar .right button + button { padding-left: 4px; }
-      .dots { display: flex; gap: 5px; }
+      .bar button { white-space: nowrap; }
+      .bar .title { min-width: 0; font-weight: 400; }
+      .bar .title span { overflow: hidden; text-overflow: ellipsis; }
+      .caret { flex: none; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; }
+      .dots { display: flex; gap: 5px; flex: none; }
+      @media (max-width: 379px) { .dots { display: none; } }
       .dots i { width: 6px; height: 6px; border-radius: 3px; background: currentColor; opacity: 0.3; }
       .dots i.on { opacity: 1; }
-      .count { background: var(--pin); color: #fff; border-radius: 9px; min-width: 18px; padding: 0 5px; text-align: center; font-size: 12px; line-height: 18px; }
       .home { position: absolute; bottom: 8px; left: 50%; width: 108px; height: 4px; margin-left: -54px; border-radius: 2px; background: #888; pointer-events: none; }
       .pin { position: absolute; width: 26px; height: 26px; margin: -13px; border-radius: 50%; border: 3px solid var(--pin); outline: 2px solid #fff; pointer-events: none; }
       .aim { position: absolute; inset: 0; cursor: crosshair; background: rgb(229 0 109 / 8%); touch-action: none; }
@@ -44,12 +70,12 @@
       .note { padding: 10px 0; border-top: 1px solid #333; }
       .note p { white-space: pre-wrap; overflow-wrap: anywhere; }
       .reply { color: #9fd8a4; }
-      #toast { position: fixed; z-index: 9; bottom: 40px; left: 50%; transform: translateX(-50%); max-width: 90%; background: #000; color: #fff; border: 1px solid #444; padding: 8px 14px; border-radius: 10px; }
+      #toast { position: fixed; z-index: 9; bottom: 40px; left: 16px; right: 16px; width: fit-content; max-width: 420px; margin: auto; background: #000; color: #fff; border: 1px solid #444; padding: 8px 14px; border-radius: 10px; }
       [hidden] { display: none !important; }
 
       /* A laptop has the switches beside the phones. */
       body.wide { display: flex; }
-      body.wide #menu { position: static; width: 320px; flex: none; max-height: none; height: 100%; border-radius: 0; border: 0; border-right: 1px solid #333; }
+      body.wide #menu { position: static; width: 340px; flex: none; max-height: none; height: 100%; border-radius: 0; border: 0; border-right: 1px solid #333; }
       body.wide #shade, body.wide #close { display: none; }
       body.wide #stage { flex: 1; min-width: 0; overflow: auto; justify-content: flex-start; gap: 24px; padding: 16px 24px; }
       body.wide .column { flex: none; }
@@ -68,10 +94,11 @@
       <div id="where" class="quiet"></div>
       <textarea aria-label="Note" placeholder="What do you like, or not?"></textarea>
       <div class="row">
-        <button class="main" type="submit">Save note</button>
+        <button class="main" type="submit">Send note</button>
         <button type="button" id="cancel">Cancel</button>
       </div>
     </form>
+    <div id="hint" role="dialog" aria-label="How this works" hidden></div>
     <div id="toast" role="status" hidden></div>
     <script type="module" src="page.mjs"></script>
   </body>

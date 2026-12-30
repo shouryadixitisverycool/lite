@@ -60,7 +60,7 @@ function LabScreen() {
   }, [workout, waiting]);
 
   const file = `./${exp}/${v.toLowerCase()}.tsx`;
-  if (v === "current") {
+  if (v === "current" || v === "before") {
     const Current = screenIn(routeFile);
     return <Current />;
   }

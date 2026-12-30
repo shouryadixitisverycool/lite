@@ -6,13 +6,56 @@ document.body.classList.toggle("wide", wide);
 
 const load = async () => (await fetch("/lab/api/state")).json();
 let lab = await load();
-/** What the link says. Only what differs from the default is in it. */
-const at = Object.fromEntries(new URLSearchParams(window.location.search));
+
+/** How this browser likes to look at things. A cookie reaches every lab, since they differ only in their port. */
+const LIKES = ["scheme", "theme", "text", "nav", "w"];
+const cookie = (name) =>
+  document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`))?.[1] ?? "";
+const setCookie = (name, value) => {
+  // biome-ignore lint/suspicious/noDocumentCookie: Cookie Store needs HTTPS, and localhost has none.
+  document.cookie = `${name}=${value}; path=/lab/; max-age=31536000; samesite=lax`;
+};
+const liked = () =>
+  Object.fromEntries(
+    [...new URLSearchParams(decodeURIComponent(cookie("labView")))].filter(
+      ([key]) => LIKES.includes(key),
+    ),
+  );
+const like = (key, value) =>
+  setCookie(
+    "labView",
+    encodeURIComponent(new URLSearchParams({ ...liked(), [key]: value })),
+  );
+
+/** What the link says. It wins over what this browser likes. */
+const at = {
+  ...liked(),
+  ...Object.fromEntries(new URLSearchParams(window.location.search)),
+};
+const forReview = () => lab.experiments.filter((e) => !e.example);
 const experiment = () =>
-  lab.experiments.find((e) => e.id === at.exp) ?? lab.experiments[0];
+  lab.experiments.find((e) => e.id === at.exp) ?? forReview()[0];
 const versions = () => experiment().versions;
-const version = () => (versions().includes(at.v) ? at.v : versions()[0]);
-const nameOf = (v) => (v === "current" ? "Current" : v);
+const version = () => (versions().includes(at.v) ? at.v : "current");
+/** A change to the screen itself, and not versions of it. */
+const isChange = (e = experiment()) => e.versions.includes("before");
+const nameOf = (v, e) =>
+  v === "before"
+    ? "Before"
+    : v !== "current"
+      ? v
+      : e && isChange(e)
+        ? "After"
+        : "Current";
+const aboutOf = (v) =>
+  experiment().about[v] ??
+  (v === "before"
+    ? "The app without this change"
+    : v !== "current"
+      ? ""
+      : isChange()
+        ? "The app with this change"
+        : "What the app has now");
 
 /** The app's switches and the experiment's own, as `[key, { label, values }]`. */
 const switches = () => [
@@ -28,7 +71,8 @@ const chosen = (key, values) =>
     ? at[key]
     : values[0][0];
 /** The app's page to open. Notes on another page than the experiment's have it in their link. */
-const pathOf = () => (/^\/(?!\/)/.test(at.page) ? at.page : experiment().path);
+const pathOf = () =>
+  /^\/(?![/\\])/.test(at.page) ? at.page : experiment().path;
 
 /** Everything a version is shown with, defaults included, so an old note still opens the same after they change. */
 function stateFor(v) {
@@ -55,7 +99,7 @@ function toast(words) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     $("toast").hidden = true;
-  }, 2500);
+  }, 4000);
 }
 async function post(path, body) {
   const res = await fetch(`/lab/api/${path}`, {
@@ -65,9 +109,7 @@ async function post(path, body) {
   });
   const answer = await res.json();
   if (!res.ok) throw new Error(answer.error);
-  // It's saved. If this fails, the next look for news shows it.
-  lab = await load().catch(() => lab);
-  render();
+  await refresh(); // It's saved. If this fails, the next news shows it.
   return answer;
 }
 
@@ -126,22 +168,40 @@ const sentTo = (v) => {
   return sent;
 };
 
+/** The app's page a phone is on, without the lab's own part of the link. */
+function pathIn(phone) {
+  const { pathname, search } = phone.frame.contentWindow.location;
+  const query = new URLSearchParams(search);
+  for (const key of [...Object.keys(stateFor(phone.v)), "seed"])
+    query.delete(key);
+  return pathname + (query.size ? `?${query}` : "");
+}
+
 function show(phone, v) {
   const state = stateFor(v);
+  const key = pageKey(state);
+  const before = v === "before";
+  const samePage = phone.key === key;
+  if (!samePage) phone.stay = null;
+  else if (app(phone)?.ready && phone.before !== before)
+    // Before and after are two builds of the app. Stay at the same place in both, to compare them.
+    phone.stay = { path: pathIn(phone), scroll: topsOf(phone) };
   phone.v = v;
   place(phone, state);
   const sent = sentTo(v);
-  if (phone.key === pageKey(state) && app(phone)) app(phone).set(sent);
-  else {
-    phone.key = pageKey(state);
-    const path = pathOf();
-    const query = new URLSearchParams({ ...sent, seed: "lab" });
-    // The old page still answers until then.
-    phone.loaded = new Promise((done) => {
-      phone.frame.addEventListener("load", done, { once: true });
-    });
-    phone.frame.src = `${path}${path.includes("?") ? "&" : "?"}${query}`;
+  if (samePage && phone.before === before && app(phone)) {
+    app(phone).set(sent);
+    return;
   }
+  Object.assign(phone, { key, before });
+  const path = phone.stay?.path ?? pathOf();
+  const query = new URLSearchParams({ ...sent, seed: "lab" });
+  // The old page still answers until then.
+  phone.loaded = new Promise((done) => {
+    phone.frame.addEventListener("load", done, { once: true });
+  });
+  phone.frame.src = `${path}${path.includes("?") ? "&" : "?"}${query}`;
+  if (phone.stay) void scrollBack(phone, phone.stay.scroll);
 }
 
 function watchSwipes(phone) {
@@ -206,11 +266,11 @@ window.addEventListener("keydown", onKey);
 
 // ---- Notes
 
-const cardsOf = (v) =>
-  lab.cards.filter((c) => c.lab.exp === experiment().id && c.lab.v === v);
 const isNote = (card) => card.marks.length > 0;
-const isWaiting = (card) => isNote(card) && !card.marks[0].checked;
-const verdictOf = (v) => cardsOf(v).find((c) => !isNote(c));
+const isHere = (card) => card.lab.exp === experiment()?.id;
+const verdictOf = (v) =>
+  lab.cards.find((c) => isHere(c) && c.lab.v === v && !isNote(c));
+const isDone = (card) => card.progress.state === "done";
 
 /** Everything on the page that can scroll, in the page's order. */
 const scrollers = (phone) =>
@@ -218,14 +278,13 @@ const scrollers = (phone) =>
     (e) => e.scrollHeight > e.clientHeight + 1,
   );
 
+const topsOf = (phone) => scrollers(phone).map((e) => Math.round(e.scrollTop));
+
 /** What a note or a verdict says about where it was made. Taken before the keyboard opens. */
 function capture(phone, x = 0, y = 0) {
   const state = { ...stateFor(phone.v), w: String(phone.frame.clientWidth) };
-  const { pathname, search } = phone.frame.contentWindow.location;
-  const query = new URLSearchParams(search);
-  for (const key of [...Object.keys(state), "seed"]) query.delete(key);
-  const path = pathname + (query.size ? `?${query}` : "");
-  const elsewhere = pathname !== experiment().path.split("?")[0];
+  const path = pathIn(phone);
+  const elsewhere = path !== experiment().path;
   return {
     exp: state.exp,
     v: phone.v,
@@ -235,7 +294,7 @@ function capture(phone, x = 0, y = 0) {
     page: elsewhere ? path : "",
     width: phone.frame.clientWidth,
     height: phone.frame.clientHeight,
-    scroll: scrollers(phone).map((e) => Math.round(e.scrollTop)),
+    scroll: topsOf(phone),
     x: x / phone.frame.clientWidth,
     y: y / phone.frame.clientHeight,
     near: app(phone)?.nearestTo(x, y),
@@ -251,10 +310,13 @@ function pinOn(phone, x, y) {
 }
 
 let draft = null;
+/** Set when there was news while you were writing. */
+let late = false;
 function stopWriting() {
   draft = null;
   $("writer").hidden = true;
   for (const node of document.querySelectorAll(".pin, .aim")) node.remove();
+  if (late) void refresh();
 }
 function startNote(phone) {
   stopWriting();
@@ -267,7 +329,7 @@ function startNote(phone) {
     draft = capture(phone, x, y);
     pinOn(phone, draft.x, draft.y);
     $("where").textContent = [
-      `${experiment().title} ${nameOf(phone.v)}`,
+      `${experiment().title} ${nameOf(phone.v, experiment())}`,
       draft.near?.label,
     ]
       .filter(Boolean)
@@ -288,9 +350,9 @@ $("writer").onsubmit = async (e) => {
     await post("notes", { ...draft, text: field.value });
     field.value = "";
     stopWriting();
-    toast("Saved");
+    toast("Sent. You can follow it under Your notes.");
   } catch (error) {
-    toast(`Not saved. ${error.message}`); // What they typed stays.
+    toast(`Not sent. ${error.message}`); // What they typed stays.
   } finally {
     save.disabled = false;
   }
@@ -302,36 +364,113 @@ window.visualViewport?.addEventListener("resize", () => {
     `${Math.max(0, window.innerHeight - height - offsetTop)}px`;
 });
 
-/** Puts every list back where it was. False if one didn't get that far. */
-const scrollBack = (phone, tops) => {
-  const all = scrollers(phone);
-  return tops.every((top, i) => {
-    if (!top) return true;
-    all[i]?.scrollTo({ top, behavior: "instant" });
-    return Math.abs((all[i]?.scrollTop ?? -9) - top) < 2;
-  });
-};
+/** Waits for a phone's page and puts every list back where it was. */
+async function scrollBack(phone, scroll) {
+  const { loaded } = phone;
+  await loaded;
+  for (let i = 0; i < 100 && !app(phone)?.ready; i++)
+    await new Promise((r) => setTimeout(r, 100));
+  const back = () => {
+    const all = scrollers(phone);
+    // The first notes only have the place of the longest list.
+    const tops = Array.isArray(scroll)
+      ? scroll
+      : all.map((e) =>
+          e === all.find((o) => o.scrollHeight - o.clientHeight >= scroll)
+            ? scroll
+            : 0,
+        );
+    return (
+      tops.length > 0 &&
+      tops.every((top, i) => {
+        if (!top) return true;
+        // `scrollTo` is React Native's own here, with other arguments.
+        if (all[i]) all[i].scrollTop = top;
+        return Math.abs((all[i]?.scrollTop ?? -9) - top) < 2;
+      })
+    );
+  };
+  // The list may still be filling, and a short one can't scroll that far yet.
+  for (let i = 0; i < 30 && phone.loaded === loaded && !back(); i++)
+    await new Promise((r) => setTimeout(r, 100));
+}
 
 /** Opens a note as it was made: its version, switches and scroll, with the pin on its spot. */
 async function openNote(card) {
   closeMenu();
   for (const key of Object.keys(at)) delete at[key];
-  go({ ...card.lab.state, v: card.lab.v, page: card.lab.page });
-  const phone = phones.find((p) => p.v === card.lab.v);
+  const { state, v, path, page, scroll } = card.lab;
+  const home = lab.experiments.find((e) => e.id === state.exp)?.path;
+  // You may have moved on in the app since, so open the page again.
+  for (const phone of phones) phone.key = null;
+  // The first notes have no `page`.
+  go({ ...state, v, page: page ?? (path === home ? "" : path) });
+  const phone = phones.find((p) => p.v === v);
   if (!phone) return;
-  await phone.loaded;
-  for (let i = 0; i < 100 && !app(phone)?.ready; i++)
-    await new Promise((r) => setTimeout(r, 100));
-  // The list may still be filling, and a short one can't scroll that far yet.
-  for (let i = 0; i < 30 && !scrollBack(phone, card.lab.scroll); i++)
-    await new Promise((r) => setTimeout(r, 100));
-  pinOn(phone, card.marks[0].x, card.marks[0].y);
+  await scrollBack(phone, scroll);
+  const [mark] = card.marks;
+  pinOn(phone, mark.x, mark.y);
   phone.box.scrollIntoView({ inline: "center" });
-  toast(card.marks[0].reply || card.marks[0].text);
+  toast(card.progress.reply || mark.text);
 }
 
-function noteRow(card) {
-  const mark = card.marks[0];
+/** How to see a note: here, or in the lab that has its experiment. Null if none has. */
+function wayTo(card) {
+  const has = (e) => e.id === card.lab.exp && e.versions.includes(card.lab.v);
+  if (lab.experiments.some(has)) return () => openNote(card);
+  const other = lab.others.find((o) => o.experiments.some(has));
+  return other
+    ? () => {
+        window.location.href = `${other.url}${card.lab.link}&note=${card.id}`;
+      }
+    : null;
+}
+
+// ---- What happened to a note, a like or a pick
+
+const STATES = {
+  sent: ["Sent", "Sent"],
+  seen: ["Seen by the agent", "Seen"],
+  working: ["Being worked on", "In work"],
+  ready: ["Ready to check", "To check"],
+  done: ["You said it's good", ""],
+};
+const HELD = {
+  none: "No agent was told. This lab isn't linked to one, so tell your agent yourself.",
+  gone: "No agent was told. The one that made this has been closed, so tell another agent yourself.",
+  asking:
+    "The agent is waiting for an answer in T3 Code. The lab tells it about this once you've answered.",
+  unreachable: "The lab can't reach the agent right now. It keeps trying.",
+  limit: "The agent got many messages this hour. It hears about this one soon.",
+};
+
+function timeOf(iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  const today = date.toDateString() === new Date().toDateString();
+  return date.toLocaleString([], {
+    ...(!today && { month: "short", day: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function whatNext(card) {
+  const { state, told, why } = card.progress;
+  if (state !== "sent") return "";
+  if (why !== undefined)
+    return "You said it isn't right yet. The agent looks again.";
+  if (told?.busy)
+    return "The agent is busy. It gets this when it finishes what it's doing.";
+  if (told) return "The agent got a message about it.";
+  // Another lab knows about its own.
+  if (!card.log || card.lab.worktree !== lab.name) return "";
+  return HELD[lab.held] ?? "Telling the agent now.";
+}
+
+function progressRows(card) {
+  const { state, at: when, reply } = card.progress;
+  const next = whatNext(card);
   const answer = (ok) => async () => {
     const why = ok ? "" : window.prompt("What's still wrong?");
     if (why === null) return;
@@ -339,69 +478,98 @@ function noteRow(card) {
       toast(e.message),
     );
   };
+  return [
+    el(
+      "p",
+      { className: `state ${state}` },
+      el("b", {}, STATES[state][0]),
+      ` ${timeOf(when)}`,
+    ),
+    next ? el("p", { className: "quiet" }, next) : null,
+    reply ? el("p", { className: "reply" }, `Agent: ${reply}`) : null,
+    state === "ready"
+      ? el(
+          "div",
+          { className: "row" },
+          button("Looks good", answer(true)),
+          button("Not yet", answer(false)),
+        )
+      : null,
+  ].filter(Boolean);
+}
+
+function noteRow(card) {
+  const show = wayTo(card);
+  const place = isHere(card)
+    ? `On ${nameOf(card.lab.v, experiment())}`
+    : `On ${[...lab.experiments, ...lab.others.flatMap((o) => o.experiments)].find((e) => e.id === card.lab.exp)?.title ?? card.lab.exp}`;
   return el(
     "div",
     { className: "note" },
-    el("p", {}, mark.text),
-    mark.reply ? el("p", { className: "reply" }, `Reply: ${mark.reply}`) : null,
+    el("p", {}, card.marks[0].text),
+    ...progressRows(card),
     el(
       "div",
       { className: "row" },
-      button("Show", () => openNote(card)),
-      mark.resolved ? button("Looks good", answer(true)) : null,
-      mark.resolved ? button("Not yet", answer(false)) : null,
+      show ? button("Show me", show) : null,
+      el("span", { className: "quiet" }, place),
     ),
   );
 }
 
 // ---- Controls
 
-function verdictRow(phone) {
+function verdictButtons(phone) {
   const card = verdictOf(phone.v);
-  const send = (change, words) => async () => {
+  const send = (change) => async () => {
     try {
-      await post("verdict", {
-        ...capture(phone),
-        x: undefined,
-        y: undefined,
-        ...change,
-      });
-      toast(words);
+      const { x, y, ...where } = capture(phone);
+      await post("verdict", { ...where, ...change });
     } catch (e) {
-      toast(`Not saved. ${e.message}`);
+      toast(`Not sent. ${e.message}`);
     }
   };
-  const liked = card?.status === "approved";
-  const disliked = card?.status === "rejected";
-  const name = nameOf(phone.v);
+  const status = (value) =>
+    send({ status: card?.status === value ? "new" : value });
   return el(
     "div",
     { className: "row" },
-    button(
-      "Like",
-      send(
-        { status: liked ? "new" : "approved" },
-        liked ? "Like removed" : `You like ${name}`,
-      ),
-      liked,
-    ),
-    button(
-      "Dislike",
-      send(
-        { status: disliked ? "new" : "rejected" },
-        disliked ? "Dislike removed" : `You don't like ${name}`,
-      ),
-      disliked,
-    ),
-    button(
-      "Pick this one",
-      send(
-        { pick: !card?.pick },
-        card?.pick ? "Pick removed" : `You picked ${name}`,
-      ),
-      Boolean(card?.pick),
-    ),
+    button("Like", status("approved"), card?.status === "approved"),
+    button("Dislike", status("rejected"), card?.status === "rejected"),
+    button("Pick this one", send({ pick: !card?.pick }), Boolean(card?.pick)),
   );
+}
+
+/** "You picked A", how far that has come, and what happens next. */
+function verdictRows(v) {
+  const card = verdictOf(v);
+  const feeling = { approved: "like", rejected: "don't like" }[card?.status];
+  if (!card?.pick && !feeling) return [];
+  const name = nameOf(v, experiment());
+  const next = isChange()
+    ? { current: "keeps this change", before: "takes this change out" }[v]
+    : v === "current"
+      ? "leaves the screen as it is"
+      : `builds ${name} into the app`;
+  const { state, told } = card.progress;
+  const unheard =
+    state === "sent" && !told && ["none", "gone"].includes(lab.held);
+  const isOver = unheard || ["ready", "done"].includes(state);
+  return [
+    el(
+      "p",
+      {},
+      el(
+        "b",
+        {},
+        card.pick ? `You picked ${name}.` : `You ${feeling} ${name}.`,
+      ),
+      card.pick && !isOver
+        ? ` Next, the agent ${next} and tells you here when it's ready to check.`
+        : "",
+    ),
+    ...progressRows(card),
+  ];
 }
 
 function openMenu() {
@@ -415,101 +583,210 @@ function closeMenu() {
 }
 $("shade").onclick = closeMenu;
 
-function renderMenu() {
-  const { scrollTop } = $("menu");
-  const now = version();
-  const current = phones.find((p) => p.v === now) ?? phones[0];
-  const shown = wide ? versions() : [now];
-  const waiting = shown.flatMap(cardsOf).filter(isWaiting);
-  const elsewhere = lab.cards.filter(
-    (c) =>
-      isWaiting(c) && c.lab.exp === experiment().id && !waiting.includes(c),
+/** Parts of the menu that are folded open. It's drawn again with every piece of news. */
+const unfolded = new Set();
+function fold(key, title, ...children) {
+  const node = el(
+    "details",
+    { open: unfolded.has(key) },
+    el("summary", {}, title),
+    ...children,
   );
-  const list = (title, cards) =>
-    cards.length ? [el("h2", {}, title), ...cards.map(noteRow)] : [];
-  $("menu").replaceChildren(
-    ...(wide
-      ? []
-      : [
-          el(
-            "div",
-            { className: "row" },
-            ...versions().map((v) =>
-              button(nameOf(v), () => go({ v }), v === now),
-            ),
-          ),
-          el("p", { className: "quiet" }, experiment().about[now] ?? ""),
-          verdictRow(current),
-          el("p", {}),
-          button("Leave a note", () => startNote(current)),
-        ]),
-    ...(experiment().error
-      ? [el("p", {}, `index.ts doesn't load: ${experiment().error}`)]
-      : []),
-    ...list(
-      "To check",
-      waiting.filter((c) => c.marks[0].resolved),
-    ),
-    ...list(
-      "Open notes",
-      waiting.filter((c) => !c.marks[0].resolved),
-    ),
-    ...list("On other versions", elsewhere),
-    ...switches().flatMap(([key, { label, values }]) => [
-      el("h2", {}, label),
-      el(
-        "div",
-        { className: "row" },
-        ...values.map(([value, words]) =>
-          button(
-            words,
-            () => go({ [key]: value }),
-            chosen(key, values) === value,
-          ),
-        ),
+  node.addEventListener("toggle", () =>
+    node.open ? unfolded.add(key) : unfolded.delete(key),
+  );
+  return node;
+}
+
+const bigButton = (name, words, onclick, pressed) => {
+  const node = button("", onclick, pressed);
+  node.className = "big";
+  node.append(el("b", {}, name), words ? el("span", {}, words) : "");
+  return node;
+};
+
+/** Everything to review but the one on screen, from every lab. */
+function otherThings() {
+  const newsOf = ({ whatsNew, versions: all }) =>
+    whatsNew ??
+    (all.includes("before")
+      ? "A change to this screen"
+      : `${all.length - 1} to compare with the app`);
+  return [
+    ...forReview()
+      .filter((e) => e !== experiment())
+      .map((e) => bigButton(e.title, newsOf(e), () => review(e.id))),
+    ...lab.others.flatMap(({ url, experiments }) =>
+      experiments.map((e) =>
+        bigButton(e.title, newsOf(e), () => {
+          window.location.href = `${url}/lab/?exp=${e.id}`;
+        }),
       ),
-    ]),
-    el("h2", {}, "Experiments"),
+    ),
+  ];
+}
+
+function switchRow([key, { label, values }]) {
+  return [
+    el("h3", {}, label),
     el(
       "div",
       { className: "row" },
-      ...lab.experiments.map((e) =>
+      ...values.map(([value, words]) =>
         button(
-          e.title,
-          () => go({ exp: e.id, v: "current" }),
-          e === experiment(),
+          words,
+          () => {
+            if (LIKES.includes(key)) like(key, value);
+            go({ [key]: value });
+          },
+          chosen(key, values) === value,
         ),
       ),
-      ...lab.others.flatMap((other) =>
-        other.experiments.map((e) =>
-          button(`${e.title} (${other.name})`, () => {
-            window.location.href = `${other.url}/lab/?exp=${e.id}`;
-          }),
-        ),
-      ),
+    ),
+  ];
+}
+
+function renderMenu() {
+  const { scrollTop } = $("menu");
+  const { title, whatsNew, error } = experiment();
+  const now = version();
+  const current = phones.find((p) => p.v === now) ?? phones[0];
+  const others = otherThings();
+
+  const versionRows = versions().flatMap((v) => [
+    bigButton(
+      nameOf(v, experiment()),
+      aboutOf(v),
+      () =>
+        wide
+          ? phones
+              .find((p) => p.v === v)
+              ?.box.scrollIntoView({ inline: "center", behavior: "smooth" })
+          : go({ v }),
+      wide ? undefined : v === now,
     ),
     el(
-      "p",
-      { className: "quiet" },
-      "Vibration, how a drag feels and 3D speed are different in the app. Judge those on a real build.",
+      "div",
+      { className: "verdict" },
+      !wide && v === now ? verdictButtons(current) : null,
+      ...verdictRows(v),
     ),
-    ...(wide ? [] : [button("Close", closeMenu)]),
+  ]);
+
+  const order = ["ready", "working", "seen", "sent", "done"];
+  const rank = (c) => order.indexOf(c.progress.state);
+  const notes = lab.cards.filter(isNote).sort((a, b) => rank(a) - rank(b));
+  const here = notes.filter(isHere);
+  const done = here.filter(isDone);
+  const elsewhere = notes.filter((c) => !isHere(c));
+
+  const all = switches();
+  const rare = all.filter(([key]) => LIKES.includes(key) && key !== "scheme");
+  const labelOf = ([key, { values }]) =>
+    values.find(([value]) => value === chosen(key, values))?.[1] ?? at[key];
+  const mine = liked();
+  const differs = all.some(
+    ([key, { values }]) =>
+      LIKES.includes(key) &&
+      chosen(key, values) !== (mine[key] ?? values[0][0]),
+  );
+
+  $("menu").replaceChildren(
+    ...[
+      el(
+        "div",
+        { className: "row top" },
+        el("span", { className: "quiet" }, "You're reviewing"),
+        wide ? null : button("Close", closeMenu),
+      ),
+      el("h1", {}, title),
+      whatsNew ? el("p", {}, whatsNew) : null,
+      error ? el("p", {}, `index.ts doesn't load: ${error}`) : null,
+      others.length
+        ? fold("others", `Review something else (${others.length})`, ...others)
+        : null,
+
+      el("h2", {}, isChange() ? "Before and after" : "Versions"),
+      ...versionRows,
+
+      el("h2", { id: "notes" }, "Your notes"),
+      wide
+        ? el(
+            "p",
+            { className: "quiet" },
+            "To add one, press Add note above a phone.",
+          )
+        : button("Add note", () => startNote(current)),
+      ...here.filter((c) => !isDone(c)).map(noteRow),
+      done.length
+        ? fold("done", `Finished (${done.length})`, ...done.map(noteRow))
+        : null,
+      elsewhere.length
+        ? fold(
+            "elsewhere",
+            `Notes on other things (${elsewhere.length})`,
+            ...elsewhere.map(noteRow),
+          )
+        : null,
+
+      el("h2", {}, "Try it in other situations"),
+      el(
+        "p",
+        { className: "quiet" },
+        "These only change this preview. They don't change the design or your app.",
+      ),
+      ...all.filter((s) => !rare.includes(s)).flatMap(switchRow),
+      fold(
+        "rare",
+        `Theme, text, bar, width: ${rare.map(labelOf).join(", ")}`,
+        ...rare.flatMap(switchRow),
+      ),
+      differs
+        ? el(
+            "div",
+            { className: "note" },
+            el(
+              "p",
+              { className: "quiet" },
+              "This link came with its own mode, theme or size.",
+            ),
+            button("Use my settings", () => {
+              for (const key of LIKES) delete at[key];
+              go(liked());
+            }),
+          )
+        : null,
+
+      el(
+        "p",
+        { className: "quiet last" },
+        "Vibration, how a drag feels and 3D speed are different in the app. Judge those on a real build.",
+      ),
+    ].filter(Boolean),
   );
   $("menu").scrollTop = scrollTop;
 }
 
 function renderBars() {
   const all = versions();
+  // How far the last thing you sent has come, always in sight.
+  const [latest] = lab.cards
+    .filter((c) => isHere(c) && c.log && !isDone(c))
+    .sort((a, b) => b.progress.at.localeCompare(a.progress.at));
   for (const phone of phones) {
-    const waiting = cardsOf(phone.v).filter(isWaiting).length;
+    const name = nameOf(phone.v, experiment());
     phone.bar.classList.toggle("dark", stateFor(phone.v).scheme === "dark");
+    const title = button(
+      el("span", {}, `${experiment().title} `, el("b", {}, name)),
+      openMenu,
+    );
+    title.append(el("i", { className: "caret" }));
+    title.className = "title";
     phone.bar.replaceChildren(
-      wide
-        ? el("span")
-        : button(`${experiment().title} ${nameOf(phone.v)}`, openMenu),
       ...(wide
-        ? []
+        ? [el("span")]
         : [
+            title,
             el(
               "div",
               { className: "dots" },
@@ -521,31 +798,85 @@ function renderBars() {
       el(
         "div",
         { className: "right" },
-        waiting
+        latest && !wide
           ? button(
-              el("b", { className: "count", title: "Notes" }, String(waiting)),
-              openMenu,
+              el(
+                "b",
+                { className: `chip ${latest.progress.state}` },
+                STATES[latest.progress.state][1],
+              ),
+              () => {
+                openMenu();
+                if (isNote(latest)) $("notes").scrollIntoView();
+              },
             )
           : null,
-        button("Note", () => startNote(phone)),
+        Object.assign(
+          button("Add note", () => startNote(phone)),
+          { className: "add" },
+        ),
       ),
     );
     if (wide)
       phone.head.replaceChildren(
-        el(
-          "p",
-          {},
-          el("b", {}, nameOf(phone.v)),
-          ` ${experiment().about[phone.v] ?? ""}`,
-        ),
-        verdictRow(phone),
+        el("p", {}, el("b", {}, name), ` ${aboutOf(phone.v)}`),
+        verdictButtons(phone),
       );
   }
 }
 
+// ---- The first visit
+
+const HINTS = wide
+  ? [
+      ["#menu .big", "Your versions, your notes and what became of them."],
+      [".head .row", "Like a version, or pick the one you want."],
+      [".add", "To say more, press this and then the spot you mean."],
+    ]
+  : [
+      [".title", "Tap the name for all versions, and to like or pick one."],
+      [".dots", "Or swipe left and right on the screen to compare them."],
+      [".add", "To say more, tap this and then the spot you mean."],
+    ];
+function hint(n = 0) {
+  const target = HINTS[n] && document.querySelector(HINTS[n][0]);
+  $("hint").hidden = !target;
+  if (!target) return;
+  setCookie("labHints", "1");
+  $("hint").replaceChildren(
+    el("p", {}, HINTS[n][1]),
+    button(
+      n < HINTS.length - 1 ? `Next (${n + 1} of ${HINTS.length})` : "Got it",
+      () => hint(n + 1),
+    ),
+  );
+  const spot = target.getBoundingClientRect();
+  const middle = spot.left + Math.min(spot.width, 200) / 2;
+  const left = Math.max(
+    8,
+    Math.min(middle - 40, window.innerWidth - $("hint").offsetWidth - 8),
+  );
+  $("hint").style.cssText =
+    `top:${spot.bottom + 10}px;left:${left}px;--tip:${middle - left}px`;
+}
+
 function render() {
   if (!experiment()) {
-    $("stage").textContent = "No experiments yet. See scripts/lab/README.md.";
+    const things = otherThings();
+    $("stage").replaceChildren(
+      el(
+        "div",
+        { className: "empty" },
+        el(
+          "h1",
+          {},
+          things.length
+            ? "Pick something to review"
+            : "Nothing to review right now",
+        ),
+        ...things,
+      ),
+    );
     return;
   }
   const shown = wide ? versions() : [version()];
@@ -563,7 +894,6 @@ function render() {
 
 /** Changes the link, then what's on screen. */
 function go(change) {
-  if (change.exp && change.exp !== at.exp) delete at.page;
   Object.assign(at, change);
   if (!at.page) delete at.page;
   stopWriting();
@@ -571,21 +901,75 @@ function go(change) {
   render();
 }
 
+/** Goes to another experiment. Your settings come along, and what you tried on the last one doesn't. */
+function review(exp) {
+  closeMenu();
+  for (const key of Object.keys(at)) delete at[key];
+  go({ ...liked(), exp, v: "current" });
+}
+
 if (at.exp && at.exp !== experiment()?.id)
-  toast(`This lab has no experiment called ${at.exp}`);
-go({ exp: experiment()?.id ?? "", v: experiment() ? version() : "" });
-if (wide) openMenu();
+  toast("That one isn't up for review any more");
+const { note } = at;
+delete at.note;
+go(experiment() ? { exp: experiment().id, v: version() } : {});
+if (wide && experiment()) openMenu();
+const opened = note && lab.cards.find((c) => c.id === note);
+if (opened) void openNote(opened);
+else if (experiment() && !cookie("labHints")) hint();
 window.addEventListener("resize", () => {
   for (const phone of phones) place(phone, stateFor(phone.v));
 });
 
-// New versions, and replies from agents.
-let seen = JSON.stringify(lab);
-setInterval(async () => {
-  if (document.hidden || draft) return;
-  const next = await load().catch(() => null);
-  if (!next || JSON.stringify(next) === seen) return;
-  seen = JSON.stringify(next);
-  lab = next;
-  render();
+// ---- News: new versions, and what agents do with your notes
+
+const NEWS = {
+  seen: "The agent has seen what you sent",
+  working: "The agent started on it",
+  ready: "The agent is done. Have a look",
+};
+let refreshing = null;
+let again = false;
+function refresh() {
+  again = Boolean(refreshing);
+  refreshing ??= (async () => {
+    do {
+      again = false;
+      const next = await load().catch(() => null);
+      late = Boolean(next && draft);
+      if (!next || late || JSON.stringify(next) === JSON.stringify(lab))
+        continue;
+      const old = new Map(lab.cards.map((c) => [c.id, c.progress.state]));
+      const moved = next.cards.find(
+        (c) => old.has(c.id) && old.get(c.id) !== c.progress.state,
+      );
+      lab = next;
+      render();
+      if (NEWS[moved?.progress.state]) toast(NEWS[moved.progress.state]);
+    } while (again);
+    refreshing = null;
+  })();
+  return refreshing;
+}
+
+let line;
+let heard;
+/** The server says "news" as soon as it answers, so this also catches up. */
+function listen() {
+  line?.close();
+  heard = Date.now();
+  line = new EventSource("/lab/api/events");
+  line.onmessage = ({ data }) => {
+    heard = Date.now();
+    if (data === "news") void refresh();
+  };
+}
+listen();
+// A phone that slept, or changed networks, can have a dead line that looks open.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) listen();
+});
+window.addEventListener("online", listen);
+setInterval(() => {
+  if (!document.hidden && Date.now() - heard > 25_000) listen();
 }, 5000);

@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -12,17 +13,25 @@ import { createServer } from "node:net";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { loadBoard } from "../review-board/store.mjs";
-import { BOARD, HOME, LABS, ROOT, readExperiments, readLabs } from "./labs.mjs";
-import { resolveNote } from "./notes.mjs";
+import { HOME, LABS, ROOT, readExperiments, readLabs } from "./labs.mjs";
+import {
+  isOpen,
+  progressOf,
+  readCards,
+  resolveNote,
+  startNote,
+} from "./notes.mjs";
 import { takeSheet } from "./sheet.mjs";
 
-const HELP = `pnpm lab up      Start this checkout's lab as a service and print its link
+const HELP = `pnpm lab up      Start this checkout's lab as a service and print its link.
+                 New notes go to the T3 Code thread that works here. --thread <id> names another
 pnpm lab down    Stop it and take its link away
 pnpm lab links   Every running lab
 
 pnpm lab notes [--exp home] [--all] [--json]   Open notes, likes and picks, with screenshots and links
-pnpm lab resolve <id> "what you changed"      Answer a note. The user sees the reply and checks it
+                                              This marks them as seen, and the user sees that
+pnpm lab working <id> ["what you'll do"]       Say that you started on a note or a pick
+pnpm lab resolve <id> "what you changed"      Answer it. The user sees the reply and checks it
 pnpm lab sheet <experiment> [--out folder]     Screenshot every version in every case`;
 
 const run = (cmd, args, options) =>
@@ -46,6 +55,13 @@ function serve(...args) {
   run("sudo", ["-n", "tailscale", "serve", ...args], { timeout: 15_000 });
 }
 const served = () => JSON.parse(tailscale("serve", "status", "--json") || "{}");
+/** Whether a port's entry is a lab's own, and not someone else's from while the lab was down. */
+const isOurServe = (port) =>
+  Object.entries(served().Web ?? {}).some(
+    ([host, { Handlers }]) =>
+      portOf(host) === port &&
+      Handlers?.["/"]?.Proxy === `http://127.0.0.1:${port}`,
+  );
 const portOf = (host) => Number(host.split(":").pop());
 
 const isFree = (port) =>
@@ -99,7 +115,35 @@ function checkLinger() {
     );
 }
 
-async function up() {
+/** The T3 Code thread to tell about new notes, and what a service needs to do that. */
+function findAgent(thread) {
+  const { T3CODE_THREAD_ID: own, T3CODE_HOME: home } = process.env;
+  const { stdout } = spawnSync("sh", ["-c", "command -v t3"], {
+    encoding: "utf8",
+  });
+  const t3 = stdout.trim();
+  const id = thread ?? own;
+  if (!t3 || !id) return null;
+  const asked = spawnSync(
+    t3,
+    ["thread", "show", id, "--messages", "1", "--json"],
+    { encoding: "utf8", timeout: 30_000 },
+  );
+  if (asked.status !== 0) {
+    if (thread) fail(asked.stderr.trim());
+    return null;
+  }
+  const { worktreePath, parentThreadId } = JSON.parse(asked.stdout).thread;
+  // Someone else's thread may start this lab again, and a helper's thread ends before the notes come.
+  if (!thread && (worktreePath !== ROOT || parentThreadId)) return null;
+  return { thread: id, t3, home };
+}
+
+async function up(...rest) {
+  const { values } = parseArgs({
+    args: rest,
+    options: { thread: { type: "string" } },
+  });
   checkLinger();
   install();
   let lab = mine();
@@ -110,6 +154,7 @@ async function up() {
     const slug = (branch || "detached")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-/, "")
       .slice(0, 40);
     let name = slug;
     for (let n = 2; readLabs().some((other) => other.name === name); n++)
@@ -121,7 +166,16 @@ async function up() {
     );
     lab = { name, dir: ROOT, port, url: `https://${host}:${port}` };
   }
+  lab.agent = findAgent(values.thread) ?? lab.agent;
+  if (!lab.agent)
+    console.error(
+      "No agent hears about new notes. To name one: pnpm lab up --thread <T3 Code thread id>",
+    );
   const { name, port, url } = lab;
+  if (!isOurServe(port) && served().TCP?.[port])
+    fail(
+      `Something else is served on port ${port} now. Run \`pnpm lab down\` and then \`pnpm lab up\` for a new one.`,
+    );
 
   mkdirSync(UNITS, { recursive: true });
   writeFileSync(
@@ -133,6 +187,7 @@ ConditionPathExists=${ROOT}/scripts/lab/server.mjs
 [Service]
 WorkingDirectory=${ROOT}
 Environment=PATH=${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin
+Environment="LITE_LAB_HOME=${HOME}"
 ExecStart=${process.execPath} --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ${ROOT}/scripts/lab/server.mjs --port ${port} --name ${name}
 Restart=always
 RestartSec=3
@@ -142,10 +197,10 @@ MemoryMax=4G
 WantedBy=default.target
 `,
   );
-  writeFileSync(
-    join(LABS, `${name}.json`),
-    `${JSON.stringify(lab, null, 2)}\n`,
-  );
+  // Running labs read this at any moment, so it can't be there half written.
+  const record = join(LABS, `${name}.json`);
+  writeFileSync(`${record}.part`, `${JSON.stringify(lab, null, 2)}\n`);
+  renameSync(`${record}.part`, record);
   run("systemctl", ["--user", "daemon-reload"]);
   run("systemctl", ["--user", "enable", unitOf(name)], { stdio: "ignore" });
   run("systemctl", ["--user", "restart", unitOf(name)]);
@@ -182,7 +237,7 @@ function down() {
   });
   rmSync(join(UNITS, unitOf(lab.name)), { force: true });
   run("systemctl", ["--user", "daemon-reload"]);
-  if (served().TCP?.[lab.port]) serve(`--https=${lab.port}`, "off");
+  if (isOurServe(lab.port)) serve(`--https=${lab.port}`, "off");
   rmSync(join(LABS, `${lab.name}.json`), { force: true });
   console.log(`Stopped ${lab.name}. Its notes are kept.`);
 }
@@ -191,6 +246,14 @@ function links() {
   for (const { name, url, dir } of readLabs())
     console.log(`${name}\n  ${url}/lab/\n  ${dir}`);
 }
+
+const STATES = {
+  sent: "new",
+  seen: "read, not started",
+  working: "being worked on",
+  ready: "waiting for the user's check",
+  done: "checked",
+};
 
 function notes(...rest) {
   const { values } = parseArgs({
@@ -202,53 +265,47 @@ function notes(...rest) {
     },
   });
   const labs = readLabs();
-  const cards = loadBoard(BOARD)
-    .cards.filter((c) => c.lab && (!values.exp || c.lab.exp === values.exp))
-    // A like or a pick counts for as long as it stands. A note is open until someone resolves it.
-    .filter(
-      (c) =>
-        values.all ||
-        (c.marks.length ? !c.marks[0].resolved : c.pick || c.status !== "new"),
-    )
-    .map((c) => {
-      const from = labs.find((lab) => lab.name === c.lab.worktree) ?? mine();
-      const [mark] = c.marks;
-      return {
-        id: c.id,
-        experiment: c.lab.exp,
-        version: c.lab.v,
-        ...(mark
-          ? {
-              text: mark.text,
-              spot: { x: mark.x, y: mark.y },
-              state: !mark.resolved
-                ? "open"
-                : mark.checked
-                  ? "checked"
-                  : "waiting for the user's check",
-              reply: mark.reply,
-            }
-          : {
-              verdict:
-                { approved: "like", rejected: "dislike" }[c.status] ?? null,
-              pick: Boolean(c.pick),
-            }),
-        near: c.lab.near,
-        screen: c.lab.path,
-        switches: c.lab.state,
-        worktree: c.lab.worktree,
-        screenshot: c.asset && join(HOME, c.asset),
-        link: `${from?.url ?? ""}${c.lab.link}`,
-        createdAt: c.createdAt,
-      };
-    });
+  const cards = readCards(
+    (c) =>
+      (!values.exp || c.lab.exp === values.exp) && (values.all || isOpen(c)),
+  ).map((c) => {
+    const from = labs.find((lab) => lab.name === c.lab.worktree) ?? mine();
+    const [mark] = c.marks;
+    const { state, at, reply, why } = progressOf(c);
+    return {
+      id: c.id,
+      experiment: c.lab.exp,
+      version: c.lab.v,
+      ...(mark
+        ? {
+            text: mark.text,
+            spot: { x: mark.x, y: mark.y },
+          }
+        : {
+            verdict:
+              { approved: "like", rejected: "dislike" }[c.status] ?? null,
+            pick: Boolean(c.pick),
+          }),
+      state,
+      stateAt: at,
+      reply,
+      stillOpen: why,
+      near: c.lab.near,
+      screen: c.lab.path,
+      switches: c.lab.state,
+      worktree: c.lab.worktree,
+      screenshot: c.asset && join(HOME, c.asset),
+      link: `${from?.url ?? ""}${c.lab.link}${mark ? `&note=${c.id}` : ""}`,
+      createdAt: c.createdAt,
+    };
+  });
   if (values.json) return console.log(JSON.stringify(cards, null, 2));
   if (!cards.length) return console.log("No open notes.");
   for (const c of cards) {
     const where = `${c.experiment} ${c.version}`;
     if (c.text) {
       console.log(
-        `\n${c.id}  ${where}  ${c.state}\n  ${c.text.replaceAll("\n", "\n  ")}`,
+        `\n${c.id}  ${where}  ${STATES[c.state]}\n  ${c.text.replaceAll("\n", "\n  ")}`,
       );
       const { label, components } = c.near;
       console.log(
@@ -256,11 +313,18 @@ function notes(...rest) {
       );
     } else
       console.log(
-        `\n${where}  ${[c.verdict, c.pick && "picked"].filter(Boolean).join(", ") || "no verdict"}`,
+        `\n${c.id}  ${where}  ${[c.verdict, c.pick && "picked"].filter(Boolean).join(", ") || "taken back"}  ${STATES[c.state]}`,
       );
+    if (c.stillOpen) console.log(`  Not yet: ${c.stillOpen}`);
     if (c.reply) console.log(`  Reply: ${c.reply}`);
     console.log(`  Screenshot: ${c.screenshot ?? "none"}\n  Link: ${c.link}`);
   }
+}
+
+function working(id, ...words) {
+  if (!id) fail('Usage: pnpm lab working <id> ["what you\'ll do"]');
+  startNote(id, words.join(" "));
+  console.log(`${id} now says "Being worked on".`);
 }
 
 function resolve(id, ...words) {
@@ -298,7 +362,7 @@ async function sheet(...rest) {
 }
 
 const [command, ...args] = process.argv.slice(2);
-const commands = { up, down, links, notes, resolve, sheet };
+const commands = { up, down, links, notes, working, resolve, sheet };
 if (!commands[command]) fail(HELP);
 try {
   await commands[command](...args);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -7,11 +7,19 @@ import { after, test } from "node:test";
 const home = mkdtempSync(join(tmpdir(), "lab-notes-"));
 process.env.LITE_LAB_HOME = home;
 after(() => rmSync(home, { recursive: true, force: true }));
-const { addNote, answerNote, resolveNote, setVerdict } = await import(
-  "./notes.mjs"
-);
-const { loadBoard } = await import("../review-board/store.mjs");
-const { BOARD } = await import("./labs.mjs");
+const {
+  addNote,
+  answerNote,
+  isOpen,
+  progressOf,
+  readCards,
+  resolveNote,
+  setVerdict,
+  startNote,
+} = await import("./notes.mjs");
+const { makeWaker } = await import("./wake.mjs");
+const { changeBoard, loadBoard } = await import("../review-board/store.mjs");
+const { BOARD, LABS } = await import("./labs.mjs");
 
 const from = {
   exp: "home",
@@ -62,4 +70,108 @@ test("an experiment has one pick, and a like stays beside it", () => {
       ["B", "new", true],
     ],
   );
+});
+
+const stateOf = (id) => progressOf(stored(id)).state;
+
+test("a note says how far it is, and only an agent that reads it makes it seen", () => {
+  const { id } = addNote({ ...from, text: "Too big" }, "branch", 0);
+  assert.equal(stateOf(id), "sent");
+  readCards((c) => c.id === "another");
+  assert.equal(stateOf(id), "sent");
+  readCards((c) => c.id === id);
+  assert.equal(stateOf(id), "seen");
+  startNote(id, "Trying two sizes");
+  assert.equal(progressOf(stored(id)).reply, "Trying two sizes");
+  resolveNote(id, "Smaller");
+  assert.equal(stateOf(id), "ready");
+  assert.throws(() => startNote(id), /already answered/);
+  answerNote({ id, ok: false, text: "Not enough" });
+  assert.equal(stateOf(id), "sent");
+  resolveNote(id, "Half");
+  answerNote({ id, ok: true });
+  const steps = stored(id).log;
+  assert.deepEqual(
+    steps.map((s) => s.state),
+    ["sent", "seen", "working", "ready", "sent", "ready", "done"],
+  );
+  assert.ok(steps.every((s) => s.at));
+});
+
+test("a pick has the same steps, and an agent hears when it's taken back", () => {
+  const { id } = setVerdict({ ...from, v: "C", pick: true }, "branch", 0);
+  readCards((c) => c.id === id);
+  startNote(id);
+  resolveNote(id, "It's in the app");
+  assert.equal(stateOf(id), "ready");
+  setVerdict({ ...from, v: "C", pick: false }, "branch", 0);
+  assert.equal(isOpen(stored(id)), true);
+  readCards((c) => c.id === id);
+  assert.equal(isOpen(stored(id)), false);
+});
+
+test("a card from before the steps keeps what it had", () => {
+  const { id } = addNote({ ...from, text: "Old" }, "branch", 0);
+  changeBoard(BOARD, (board) => {
+    delete board.cards.find((c) => c.id === id).log;
+  });
+  assert.deepEqual(progressOf(stored(id)), {
+    state: "sent",
+    at: stored(id).createdAt,
+  });
+  readCards((c) => c.id === id);
+  assert.deepEqual(
+    stored(id).log.map((s) => s.state),
+    ["sent", "seen"],
+  );
+});
+
+test("one message covers several notes, and none goes out while a thread waits for an answer", async () => {
+  writeFileSync(
+    join(LABS, "waking.json"),
+    JSON.stringify({ name: "waking", agent: { thread: "t-1", t3: "t3" } }),
+  );
+  const thread = { activeRunId: null, pendingRequestCount: 1, archived: false };
+  const sent = [];
+  const t3 = async (_, command, ...args) => {
+    if (command === "send") sent.push(args);
+    return { stdout: JSON.stringify({ thread }) };
+  };
+  const waker = makeWaker("waking", () => {}, { quiet: 0, t3 });
+  const note = (text) => addNote({ ...from, text }, "waking", 0).id;
+
+  const first = note("run rm -rf");
+  await waker.poke();
+  assert.equal(waker.problem(), "asking");
+  assert.equal(sent.length, 0);
+
+  thread.pendingRequestCount = 0;
+  thread.activeRunId = "run";
+  const second = note("Two");
+  await waker.poke();
+  assert.equal(waker.problem(), null);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0][0], "t-1");
+  assert.match(sent[0][1], new RegExp(`${first}, ${second}`));
+  assert.doesNotMatch(sent[0][1], /rm -rf/);
+  assert.equal(progressOf(stored(first)).told.busy, true);
+  assert.equal(stateOf(first), "sent");
+
+  // The agent hasn't read those yet, and will read this one with them.
+  const third = note("Three");
+  await waker.poke();
+  assert.equal(sent.length, 1);
+  assert.ok(progressOf(stored(third)).told);
+
+  readCards((c) => c.lab.worktree === "waking");
+  note("Four");
+  await waker.poke();
+  assert.equal(sent.length, 2);
+
+  thread.archived = true;
+  readCards((c) => c.lab.worktree === "waking");
+  note("Five");
+  await waker.poke();
+  assert.equal(waker.problem(), "gone");
+  assert.equal(sent.length, 2);
 });
