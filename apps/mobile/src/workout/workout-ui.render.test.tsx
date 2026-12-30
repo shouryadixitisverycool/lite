@@ -1709,6 +1709,15 @@ describe("active workout", () => {
     expect(heavy()).toEqual({ weight_g: 120_000 });
   });
 
+  it("saves a number you typed before opening the exercise", async () => {
+    await open();
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "0"]) await press(key);
+    await press(BENCH_NAME);
+    expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
+    expect(heavy()).toEqual({ weight_g: 100_000 });
+  });
+
   it("changes the weight in one place at a time while the pad is open", async () => {
     await open();
     await step("increment");
@@ -4945,7 +4954,7 @@ describe("active workout", () => {
       await press("Save changes");
       await waitFor(() =>
         expect(alert).toHaveBeenCalledWith(
-          "Saved for next time",
+          "This workout keeps its count",
           expect.stringContaining(BENCH_NAME),
         ),
       );

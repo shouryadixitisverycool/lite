@@ -576,6 +576,14 @@ export function WorkoutScreen({
     if ((await savePad()) && navigation.isFocused()) onLeave();
   };
 
+  const openExercise = async (id: Uuid) => {
+    // Changing how you do it there can change the set in the deck, so what you typed saves first.
+    if (!(await savePad()) || !navigation.isFocused()) return;
+    // Its page shows the note too.
+    lastingDrafts.flush();
+    router.push({ pathname: "/exercises/[id]", params: { id } });
+  };
+
   const openZen = async () => {
     // What you typed or loaded on this screen saves first. A running stopwatch runs on.
     if (!(await savePad())) return;
@@ -1391,14 +1399,7 @@ export function WorkoutScreen({
                 justTicked={justTicked}
                 dropOn={dropOn?.id ?? null}
                 onAddDrop={(set) => void addDrop(entry, set)}
-                onOpenExercise={() => {
-                  // Its page shows the note too.
-                  lastingDrafts.flush();
-                  router.push({
-                    pathname: "/exercises/[id]",
-                    params: { id: entry.exerciseId },
-                  });
-                }}
+                onOpenExercise={() => void openExercise(entry.exerciseId)}
                 onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
                 onSetMenu={(setId) =>
                   setSheet({ kind: "set", entryId: entry.id, setId })

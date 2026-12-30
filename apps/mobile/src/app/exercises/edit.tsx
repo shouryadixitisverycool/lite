@@ -109,7 +109,11 @@ function EditExisting({ id, catalog }: { id: Uuid; catalog: ExerciseCatalog }) {
         {title}
         <MessagePage
           title={builtIn ? "Nothing to edit" : "Exercise not found"}
-          text="You can only edit exercises you made."
+          text={
+            builtIn
+              ? "This exercise has no settings."
+              : "It isn't on this phone."
+          }
           button="Back"
           onPress={() =>
             router.canGoBack() ? router.back() : router.replace("/exercises")
@@ -205,8 +209,8 @@ function BuiltInForm({
 /** The running workout has sets logged with the old count, which holds for the whole exercise. */
 const sayKeptCount = (name: string) =>
   notify(
-    "Saved for next time",
-    `${name} has logged sets in this workout, so its volume counts as before. You can change that in History when you're done.`,
+    "This workout keeps its count",
+    `${name} already has logged sets, so its volume counts as before in this workout. You can correct it in History when you're done.`,
   );
 
 function Form({
@@ -497,7 +501,7 @@ async function saveDraft(
       return { added: true, keptCount };
     }
     const id = app.newId();
-    await createCustomExercise(app, tx, id, draft, name, doneAs ?? "once");
+    await createCustomExercise(app, tx, id, draft, name, doneAs);
     // A finished workout keeps the new exercise; it just isn't added.
     const added =
       !addTo ||

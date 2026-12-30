@@ -528,6 +528,8 @@ export default function RoutineEditorScreen() {
           remaining={MAX_ROUTINE_EXERCISES - draft.exercises.length}
           onCancel={() => setPicking(false)}
           onAdd={(ids) => {
+            // Closes first, so a second tap can't add them twice.
+            setPicking(false);
             void readSplits(ids).then((split) => {
               change((d) => ({
                 ...d,
@@ -536,7 +538,6 @@ export default function RoutineEditorScreen() {
                   ...ids.map((id) => newExercise(id, split.has(id))),
                 ],
               }));
-              setPicking(false);
               Haptic.confirm();
             });
           }}

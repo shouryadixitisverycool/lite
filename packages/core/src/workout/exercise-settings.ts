@@ -10,7 +10,7 @@ import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
 import { plannedSplit } from "./planned-sides.ts";
 import { recomputeExercisePrsFromWorkout } from "./pr-detection.ts";
 import { createPrLoaders, recountAfterUnsplit } from "./recount.ts";
-import { canHaveSides } from "./set-actions.ts";
+import { canHaveSides, hasVolume } from "./set-actions.ts";
 import {
   chooseSides,
   isAnySideLogged,
@@ -107,8 +107,9 @@ export interface SetExerciseDoneAsOptions {
 
 export interface SetExerciseDoneAsResult {
   /**
-   * True when the running workout still counts this exercise's even sets the
-   * old way, because one is already logged and `sides` is for the whole entry.
+   * True when even sets still to do in the running workout count the old way,
+   * because one is already logged and `sides` is for the whole entry. Split and
+   * one-sided sets count what's logged on each side, so they never set it.
    */
   keptCount: boolean;
 }
@@ -134,6 +135,7 @@ export async function setExerciseDoneAs(
   const layout = (await canHaveSides(tx, exerciseId))
     ? LAYOUTS[doneAs]
     : "even";
+  const counts = await hasVolume(tx, exerciseId);
   const running = await db.all<{ id: string }>(
     `SELECT e.id
      FROM workouts w INDEXED BY workouts_owner_in_progress
@@ -149,7 +151,7 @@ export async function setExerciseDoneAs(
     const sets = await tx.listSetsByEntry(id);
     if (sets.some(isAnySideLogged)) {
       const before = resolveEffectiveSides(entry, custom ? [custom] : []);
-      keptCount ||= layout === "even" && before !== count;
+      keptCount ||= counts && layout === "even" && before !== count;
     } else {
       await updateExerciseEntryMeta(tx, writer, {
         ownerId,

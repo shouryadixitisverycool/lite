@@ -15,6 +15,7 @@ import type {
 } from "../protocol/types.ts";
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
+import { readExerciseSetting } from "../sqlite/exercise-settings.ts";
 import { readCustomExercises } from "../sqlite/exercises.ts";
 import {
   type LocalWriter,
@@ -33,7 +34,7 @@ import {
   planEven,
   planFromLogged,
   routineLeftLift,
-  routineRightLift,
+  routineRightLifts,
 } from "./planned-sides.ts";
 import { computeNextRoutinePosition } from "./routines.ts";
 import { canHaveSides } from "./set-actions.ts";
@@ -658,10 +659,13 @@ export async function saveFriendWorkoutAsRoutine(
   for (const [i, draft] of draftExercises.entries()) {
     const exerciseId = await resolver.resolve(draft.exerciseId);
     setCount += groupSets(draft.sets).length;
+    // A planned split wins over the setting, so one that disagrees stays out.
+    const doneAs = await readExerciseSetting(db, { ownerId, exerciseId });
+    const splits = doneAs === null || doneAs === "leftRight";
     withRights.push({
       exerciseId,
       sets: draft.sets,
-      rights: (keptEntries[i]?.sets ?? []).map(routineRightLift),
+      rights: splits ? routineRightLifts(keptEntries[i]?.sets ?? []) : [],
     });
     exercises.push({
       ...draft,

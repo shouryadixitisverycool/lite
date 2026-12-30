@@ -50,9 +50,12 @@ async function setup() {
 }
 
 describe("custom exercises", () => {
-  it("keeps how you do a new one, as its default and what the default can't say", async () => {
+  it("keeps how you do a new one, once you pick it", async () => {
     const { own, db, write, outbox } = await setup();
-    const make = async (doneAs: DoneAs, kind: ExerciseKind = "weightReps") => {
+    const make = async (
+      doneAs: DoneAs | null,
+      kind: ExerciseKind = "weightReps",
+    ) => {
       const id = nextId();
       const draft = { ...emptyDraft(), kind };
       await write((tx) =>
@@ -60,8 +63,15 @@ describe("custom exercises", () => {
       );
       return readDoneAs(db, { ownerId: ME, exerciseId: id });
     };
-    expect(await make("each")).toBe("each");
+    // Nothing picked, so there's no setting to keep.
+    expect(await make(null)).toBe("once");
     expect((await outbox()).map((op) => op.entity)).toEqual(["customExercise"]);
+    expect(await make("once")).toBe("once");
+    expect((await outbox()).at(-1)).toMatchObject({
+      entity: "exerciseSetting",
+      fields: { doneAs: "once" },
+    });
+    expect(await make("each")).toBe("each");
     expect(await make("leftRight")).toBe("leftRight");
     expect(await make("right")).toBe("right");
     // Picked before switching to a kind without it.

@@ -11,7 +11,7 @@ import {
   updateCustomExercise as updateInCore,
 } from "@lite/core";
 import type { AppStore } from "@/data/app-store";
-import { doneAsFor } from "../workout/sides-logic";
+import { doneAsFor, hasDoneAs } from "../workout/sides-logic";
 import { type CustomExerciseDraft, createFields, patchFields } from "./logic";
 
 /** How many recently logged exercises to read. The picker shows fewer, but search uses them all to rank. */
@@ -42,12 +42,12 @@ export async function createCustomExercise(
   id: Uuid,
   draft: CustomExerciseDraft,
   name: string,
-  picked: DoneAs = "once",
+  /** Null when you didn't pick how you do it. */
+  picked: DoneAs | null = null,
 ): Promise<void> {
-  const doneAs = doneAsFor(draft.kind, picked);
+  const doneAs = doneAsFor(draft.kind, picked ?? "once");
   await writer.createCustomExercise(tx, id, createFields(draft, name, doneAs));
-  // The other two are what `sides` says already.
-  if (doneAs !== "once" && doneAs !== "each")
+  if (picked && hasDoneAs(draft.kind))
     await setExerciseDoneAs(tx, writer, db, {
       ownerId,
       exerciseId: id,

@@ -46,9 +46,20 @@ export function planEven(set: SplitFields): SplitFields {
   return { ...EVEN_SET, ...routineLeftLift(set), completedAt: null };
 }
 
-/** The right side to plan for a logged set in a routine, or null for an even set. */
-export function routineRightLift(set: SplitFields): SideLift | null {
-  return isSplit(set) ? previousLift(set, "right") : null;
+/**
+ * The right side to plan in a routine for each of an exercise's logged sets, or
+ * null for an even one. Finish makes a one-sided set out of a skipped side, so
+ * beside a set with both sides it's planned with both. An exercise with only
+ * one-sided sets is done that way, and a routine can't say so. Its sets go in
+ * even and start the way the exercise does.
+ */
+export function routineRightLifts(
+  sets: readonly SplitFields[],
+): (SideLift | null)[] {
+  const twoSided = sets.some(hasTwoSides);
+  return sets.map((set) =>
+    twoSided && isSplit(set) ? previousLift(set, "right") : null,
+  );
 }
 
 /** The left side, or the set's own numbers when it's even. */

@@ -15,6 +15,7 @@ import {
   type Sides,
   type SplitFields,
   SqliteSyncStore,
+  saveFriendWorkoutAsRoutine,
   setExerciseDoneAs,
   sidesOfDoneAs,
   startOn,
@@ -29,6 +30,8 @@ const BENCH = libraryExerciseId("Barbell_Bench_Press_-_Medium_Grip");
 /** Counts twice by default. */
 const CURL = libraryExerciseId("Dumbbell_Bicep_Curl");
 const PLANK = libraryExerciseId("Plank");
+/** Reps only. */
+const PUSHUP = libraryExerciseId("Pushups");
 
 let seq = 0;
 const nextId = (): Uuid =>
@@ -298,8 +301,10 @@ describe("changing it during a workout", () => {
     expect(after.entries).toEqual(before.entries);
     expect(after.sets.slice(0, 2)).toEqual(before.sets.slice(0, 2));
     expect(after.sets.map((s) => s.side)).toEqual([null, "left", null, null]);
-    // The same count needs no warning.
+    // The same count needs no warning, and neither does an exercise without volume.
     expect(await set(CURL, "each")).toEqual({ keptCount: false });
+    await log(PUSHUP, [DONE, OPEN], { open: true, sides: 2 });
+    expect(await set(PUSHUP, "once")).toEqual({ keptCount: false });
   });
 
   it("never touches finished workouts or a friend's running one", async () => {
@@ -332,7 +337,13 @@ describe("changing it during a workout", () => {
 
   it("keeps a record that was logged before it", async () => {
     const { store, log, rows, set } = await setup();
+    const lighter = { weightG: 10_000, reps: 8, completedAt: at(9, 1) };
+    await log(CURL, [lighter], { day: 9 });
     const { workoutId } = await log(CURL, [DONE, OPEN], { open: true });
+    const [doneSet] = (await rows(workoutId)).sets;
+    await store.transaction((tx) =>
+      sam.patchSet(tx, doneSet?.id as Uuid, { prKinds: ["weight"] }),
+    );
     await set(CURL, "leftRight");
     await set(CURL, "each");
     await store.transaction((tx) =>
@@ -340,6 +351,7 @@ describe("changing it during a workout", () => {
     );
     const [logged] = (await rows(workoutId)).sets;
     expect(logged).toMatchObject({ ...LIFT, completedAt: at(10, 1) });
+    expect(logged?.prKinds).toContain("weight");
   });
 });
 
@@ -357,6 +369,41 @@ describe("a routine", () => {
     await set(BENCH, "once");
     const { sets } = await startRoutine(BENCH, "split");
     expect(sets.map((s) => s.side)).toEqual(["left", null]);
+  });
+});
+
+describe("a workout saved as a routine", () => {
+  const RIGHT_ONLY: SetSpec = { ...DONE, side: "rightOnly" };
+  const save = async (sets: SetSpec[], doneAs: DoneAs | null) => {
+    const { db, store, log, set } = await setup();
+    const source = await log(CURL, sets);
+    if (doneAs) await set(CURL, doneAs);
+    const routineId = nextId();
+    return store.transaction(async (tx) => {
+      await saveFriendWorkoutAsRoutine(tx, sam, db, {
+        ownerId: SAM,
+        sourceWorkoutId: source.workoutId,
+        routineId,
+        nextId,
+      });
+      const routine = await tx.getRoutine(routineId);
+      expect(routine?.exercises[0]?.sets).toMatchObject(sets.map(() => LIFT));
+      return routine?.rightSides.map((r) => r.setNumber);
+    });
+  };
+
+  it("leaves one-sided sets to the setting", async () => {
+    expect(await save([RIGHT_ONLY, RIGHT_ONLY], "right")).toEqual([]);
+    expect(await save([RIGHT_ONLY], null)).toEqual([]);
+  });
+
+  it("plans both sides where one was skipped", async () => {
+    expect(await save([SPLIT_DONE, RIGHT_ONLY], null)).toEqual([1, 2]);
+    expect(await save([SPLIT_DONE, RIGHT_ONLY], "leftRight")).toEqual([1, 2]);
+  });
+
+  it("plans no split that the setting says otherwise", async () => {
+    expect(await save([SPLIT_DONE], "each")).toEqual([]);
   });
 });
 

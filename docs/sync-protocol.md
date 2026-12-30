@@ -1,6 +1,6 @@
 # Sync protocol
 
-lite. Status: draft for review, 2026-12-15. Protocol version 6.
+lite. Status: draft for review, 2026-12-15. Protocol version 7.
 
 This is the contract between the phone app, the watch, the shared `core` package and the Go server. If the code and this document disagree, one of them is a bug. Fix whichever is wrong and update the other in the same PR. Once `packages/protocol` exists, its types are the source of truth for field names and this document explains the rules around them.
 
