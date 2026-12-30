@@ -94,6 +94,9 @@ export function Today({
 /** The biggest text already fills a narrow phone, so it grows less than the rest. */
 const MAX_SCALE = 1.3;
 
+/** Android cuts off what's outside the line, and at 64 a "g" or an "Å" needs this much. */
+const BIG_LINE = 78;
+
 /** A routine's name, as large as it goes. With several today, a tap shows that one's lifts. */
 function Name({
   name,
@@ -311,14 +314,14 @@ function EmptyBar() {
 }
 
 const useStyles = themedStyles((c) => ({
-  top: { paddingHorizontal: 16, paddingTop: 12 },
+  top: { paddingHorizontal: 16, paddingTop: 8 },
   names: { flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
-  name: { lineHeight: 68, letterSpacing: -0.5 },
+  name: { lineHeight: BIG_LINE, letterSpacing: -0.5 },
   off: { color: c.faint },
   stage: { position: "absolute", top: 0, left: 0, right: 0 },
   page: { paddingTop: STAGE - WORDS, paddingHorizontal: 16 },
   weightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  weight: { lineHeight: 66, flexShrink: 1 },
+  weight: { lineHeight: BIG_LINE, flexShrink: 1 },
   setsRow: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
   next: { flexShrink: 1 },
   ticks: { flexDirection: "row", paddingHorizontal: 14, marginTop: 4 },
