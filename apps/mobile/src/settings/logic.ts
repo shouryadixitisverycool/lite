@@ -9,10 +9,12 @@ import type {
   SyncEngineStatus,
 } from "@lite/core";
 import type { AccountDevice } from "@/account/client";
+import { groupDigits } from "../friends/stats";
+import { dayMonthLabel } from "../history/logic";
 
 /** "1 workout", "3 workouts". */
 export function plural(n: number, one: string, many = `${one}s`): string {
-  return `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+  return `${groupDigits(n)} ${n === 1 ? one : many}`;
 }
 
 /**
@@ -87,7 +89,7 @@ export function syncSummary(
           ? "They upload on the next sync."
           : diag.heldOutboxCount === diag.pendingOutboxCount
             ? "Waiting for a server update."
-            : `${diag.heldOutboxCount} waiting for a server update.`),
+            : `${groupDigits(diag.heldOutboxCount)} waiting for a server update.`),
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   return { title: "Synced", detail, tone: "ok" };
@@ -143,7 +145,7 @@ export function entityLabel(entity: string): string {
   return ENTITY_LABELS[entity] ?? "Change";
 }
 
-/** How long ago, to go after a comma: "just now", "5 min ago", "3 h ago", "Dec 18". */
+/** How long ago, to go after a comma: "just now", "5 min ago", "3 h ago", "18 Dec". */
 export function agoLabel(ms: number, nowMs: number): string {
   const diff = Math.max(0, nowMs - ms);
   const min = Math.floor(diff / 60_000);
@@ -153,10 +155,7 @@ export function agoLabel(ms: number, nowMs: number): string {
   if (h < 24) return `${h} h ago`;
   const d = Math.floor(h / 24);
   if (d < 7) return d === 1 ? "yesterday" : `${d} days ago`;
-  return new Date(ms).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
+  return dayMonthLabel(ms, nowMs);
 }
 
 /** A device's subtitle: "Android, active now", "iOS, 3 days ago". */

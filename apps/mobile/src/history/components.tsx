@@ -22,8 +22,8 @@ import {
   rangeChange,
 } from "./chart";
 import {
-  axisDateLabel,
   type DeltaItem,
+  dayMonthLabel,
   longDateLabel,
   otherMonthLabel,
   shortDateLabel,
@@ -417,11 +417,17 @@ export function ProgressChart({
       {first && last && points[first.index] && points[last.index] && (
         <View style={styles.xAxis}>
           <Text style={styles.axisText}>
-            {axisDateLabel(Date.parse(points[first.index]?.startedAt ?? ""))}
+            {dayMonthLabel(
+              Date.parse(points[first.index]?.startedAt ?? ""),
+              nowMs,
+            )}
           </Text>
           {valid.length > 1 && (
             <Text style={styles.axisText}>
-              {axisDateLabel(Date.parse(points[last.index]?.startedAt ?? ""))}
+              {dayMonthLabel(
+                Date.parse(points[last.index]?.startedAt ?? ""),
+                nowMs,
+              )}
             </Text>
           )}
         </View>
@@ -510,6 +516,11 @@ const useStyles = themedStyles((c) => ({
   },
   dotBest: { backgroundColor: c.secondary, borderColor: c.accent },
   dotOn: { borderColor: c.text, borderWidth: 3 },
-  xAxis: { flexDirection: "row", justifyContent: "space-between" },
+  xAxis: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    columnGap: 12,
+  },
   axisText: { fontSize: 13, color: c.muted },
 }));

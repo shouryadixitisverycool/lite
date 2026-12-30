@@ -38,6 +38,7 @@ import {
 import { durationLabel, groupByEmoji, reactedLabel } from "@/friends/logic";
 import {
   countLabel,
+  groupDigits,
   groupSupersets,
   muscleTags,
   noteText,
@@ -85,7 +86,6 @@ import {
   earnedReps,
   minutesBetween,
   recordRows,
-  thousands,
   timeRange,
 } from "@/workout/summary-logic";
 
@@ -389,11 +389,11 @@ export default function SelfWorkoutScreen() {
             </View>
             <View style={styles.stats}>
               <Stat
-                value={thousands(data.completedSetCount)}
+                value={groupDigits(data.completedSetCount)}
                 label={data.completedSetCount === 1 ? "set" : "sets"}
               />
               <Stat
-                value={thousands(gramsToUnit(data.totalVolumeG, unit))}
+                value={groupDigits(gramsToUnit(data.totalVolumeG, unit))}
                 label={`${unit} lifted`}
               />
             </View>

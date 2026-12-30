@@ -10,7 +10,7 @@ import {
   sidesOf,
   type WeightUnit,
 } from "@lite/core";
-import { axisDateLabel, DAYS_SHORT } from "../history/logic";
+import { DAYS_SHORT, dayMonthLabel } from "../history/logic";
 
 type NameOf = (exerciseId: string) => string | undefined;
 
@@ -20,14 +20,14 @@ const midnight = (ms: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
-/** "Today", "Yesterday" or "N days ago", by local calendar day. Null when the start time didn't parse. */
+/** "Today", "Yesterday", "N days ago" up to 6, then "9 Dec", by local calendar day. Null when the start time didn't parse. */
 export function whenLabel(startedMs: number, nowMs: number): string | null {
   if (Number.isNaN(startedMs)) return null;
   // Round, because a day across a DST change is 23 or 25 hours long.
   const days = Math.round((midnight(nowMs) - midnight(startedMs)) / DAY_MS);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  return `${days} days ago`;
+  return days < 7 ? `${days} days ago` : dayMonthLabel(startedMs, nowMs);
 }
 
 /** When someone reacted or commented, short: "now", "5 min", "2 h", "Sun", "14 Dec". */
@@ -39,10 +39,7 @@ export function agoShort(ms: number, nowMs: number): string {
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
   const days = Math.round((midnight(nowMs) - midnight(ms)) / DAY_MS);
   if (days < 7) return DAYS_SHORT[new Date(ms).getDay()] ?? "";
-  const year = new Date(ms).getFullYear();
-  return year === new Date(nowMs).getFullYear()
-    ? axisDateLabel(ms)
-    : `${axisDateLabel(ms)} ${year}`;
+  return dayMonthLabel(ms, nowMs);
 }
 
 export function durationLabel(ms: number | null): string | null {

@@ -7,6 +7,7 @@ import {
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -181,7 +182,8 @@ function SyncErrors({
           ))}
           {diag.totalErrorCount > diag.errors.length && (
             <Text style={styles.muted}>
-              Showing the newest {diag.errors.length} of {diag.totalErrorCount}.
+              Showing the newest {diag.errors.length} of{" "}
+              {groupDigits(diag.totalErrorCount)}.
             </Text>
           )}
           <View style={styles.clearRow}>

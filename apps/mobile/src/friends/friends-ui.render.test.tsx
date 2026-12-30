@@ -1778,7 +1778,7 @@ describe("friends and live follow-along", () => {
       expect(screen.getByText("On your workouts")).toBeTruthy();
       expect(
         screen.getByRole("button", {
-          name: "Jun reacted 👏. Incline Dumbbell Press 50 kg × 6, Upper, 29 min",
+          name: "Jun reacted 👏. 29 min. Incline Dumbbell Press 50 kg × 6, Upper",
         }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
@@ -1819,10 +1819,10 @@ describe("friends and live follow-along", () => {
         { ownerId: JUN, text: "When?" },
       ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i), ...c }));
       await net.changed(USER_ID);
-      const oldest = /^New\. Mira reacted 💪\. Upper, 2 days ago, 4 min$/;
+      const oldest = /^New\. Mira reacted 💪\. 4 min\. Upper, 2 days ago$/;
       expect(
         await screen.findByRole("button", {
-          name: /^New\. Dee commented: Nice\. ?\. Upper, 2 days ago, 2 min$/,
+          name: /^New\. Dee commented: Nice\. ?\. 2 min\. Upper, 2 days ago$/,
         }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: oldest })).toBeNull();
@@ -1904,7 +1904,7 @@ describe("friends and live follow-along", () => {
       await open("/friends");
       expect(
         await screen.findByRole("button", {
-          name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
+          name: "Mira reacted 👏. 30 min. Plank 1:35, Core",
         }),
       ).toBeTruthy();
       await fireEvent.press(
