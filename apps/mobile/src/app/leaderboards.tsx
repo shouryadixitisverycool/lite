@@ -416,7 +416,8 @@ function RankRow({
 }) {
   const styles = useStyles();
   // Large text leaves no room beside the name, so the numbers go under it.
-  const stacked = useWindowDimensions().fontScale >= 1.3;
+  // Android's 1.3x setting arrives as 1.2999999.
+  const stacked = useWindowDimensions().fontScale > 1.29;
   return (
     <View
       style={[

@@ -2834,7 +2834,7 @@ describe("friends and live follow-along", () => {
 
     it.each([
       [1, "beside", undefined],
-      [1.3, "under", "100%"],
+      [Math.fround(1.3), "under", "100%"],
       [2, "under", "100%"],
     ])(
       "at %sx text, shows a whole estimated max %s the name",
