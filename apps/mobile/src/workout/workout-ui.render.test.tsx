@@ -43,6 +43,10 @@ import {
   StyleSheet,
   Vibration,
 } from "react-native";
+import {
+  createGestureController,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
 import { Director } from "@/stage/director";
@@ -55,6 +59,7 @@ import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
 import { confirmAction } from "@/ui/question";
+import * as sizes from "@/ui/size-of";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import * as readWorkout from "@/workout/read-workout";
@@ -711,7 +716,7 @@ describe("active workout", () => {
       const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
       await fireEvent(typing, "focus");
       await fireEvent.changeText(typing, "Seat 4");
-      await fireEvent.press(screen.getByRole("button", { name: BENCH_NAME }));
+      await menu("Exercise details");
       const field = await screen.findByPlaceholderText(
         "Add a note, like seat height",
       );
@@ -2971,6 +2976,393 @@ describe("active workout", () => {
     await fireEvent(list(), "layout", layout(0, 300));
     await later(50);
     expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  describe("drawers", () => {
+    const benchName = () => screen.getByRole("button", { name: BENCH_NAME });
+    const check = () => screen.getByRole("checkbox", { name: "This set done" });
+    const logged = (id: Uuid) =>
+      waitFor(() =>
+        expect(
+          row("SELECT completed_at FROM sets WHERE id = ?", id)?.completed_at,
+        ).not.toBeNull(),
+      );
+    /** Pulls the deck by `dy` and lets go at `velocity`, in points a second. */
+    const pull = async (
+      from: "deck-drag" | "card-drag",
+      dy: number,
+      { velocity = 0, cancel = false } = {},
+    ) => {
+      const finger = createGestureController(from);
+      const at = { translationY: dy, velocityY: velocity };
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+        finger.update(at);
+        if (cancel) finger.cancel(at);
+        else finger.end(at);
+      });
+    };
+    /** Gives views a size, so the slides play as on a phone. */
+    const slides = () => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(false);
+      jest.spyOn(sizes, "sizeOf").mockImplementation((view) => {
+        if (!view) return null;
+        const id = (view as { props?: { testID?: string } }).props?.testID;
+        return {
+          width: id === "deck-card" ? 358 : 390,
+          height: id === "deck-panel" ? 600 : 150,
+        };
+      });
+    };
+
+    it("closes an exercise on a second tap, and the deck keeps its set", async () => {
+      const router = await open();
+      const played = recordHaptics();
+      expect(benchName()).toBeExpanded();
+      await fireEvent.press(benchName());
+      expect(router.getPathname()).toBe("/workout");
+      expect(played.splice(0)).toEqual(["tick"]);
+      expect(
+        screen.queryByRole("button", { name: `${BENCH_NAME} options` }),
+      ).toBeNull();
+      const closed = screen.getByRole("button", {
+        name: `${BENCH_NAME}, 1 of 3 sets logged`,
+      });
+      expect(closed).toBeCollapsed();
+      expect(
+        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
+      ).toBeCollapsed();
+
+      // The set still logs in one tap, and the next one comes.
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+      await fireEvent.press(check());
+      await screen.findByLabelText("Set 3 of 3");
+      await fireEvent.press(
+        screen.getByRole("button", {
+          name: `${BENCH_NAME}, 2 of 3 sets logged`,
+        }),
+      );
+      expect(benchName()).toBeExpanded();
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("opens the next exercise after the last set, also with this one closed", async () => {
+      await open();
+      await fireEvent.press(benchName());
+      await fireEvent.press(check());
+      await screen.findByLabelText("Set 3 of 3");
+      await fireEvent.press(check());
+      expect(
+        await screen.findByRole("button", { name: ROW_NAME }),
+      ).toBeExpanded();
+    });
+
+    it("has the details first in the exercise's menu, then this workout, then the exercise", async () => {
+      await open();
+      await press(`${BENCH_NAME} options`);
+      const all = screen.getAllByText(
+        /^(Exercise details|This workout|Exercise|Add note for this workout|Rest timer|Add exercise note|Move up|Move down|Remove exercise)$/,
+      );
+      expect(all.map((t) => t.props.children)).toEqual([
+        "Exercise details",
+        "This workout",
+        "Add note for this workout",
+        "Rest timer",
+        "Exercise",
+        "Add exercise note",
+        "Move up",
+        "Move down",
+        "Remove exercise",
+      ]);
+    });
+
+    it("closes the deck by hand with no rest running, until you open it", async () => {
+      await open();
+      await press("Show fewer controls");
+      expect(inView()).toBe("one row");
+      // The next exercise keeps it closed.
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
+      await later(10_000);
+      expect(inView()).toBe("one row");
+      await press("Show more controls");
+      expect(inView()).toBe("the weight");
+    });
+
+    it("goes back to closing and opening around rests after one starts", async () => {
+      await open();
+      await press("Show fewer controls");
+      await fireEvent.press(check());
+      await logged(SET_HEAVY);
+      await later(2000);
+      expect(inView()).toBe("one row");
+      await press("Skip rest");
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it.each([false, true])("drags closed and open (slides: %s)", async (s) => {
+      if (s) slides();
+      await open();
+      const played = recordHaptics();
+      await later(100);
+      await pull("deck-drag", 40);
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(played).toEqual([]);
+      await pull("deck-drag", 400);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      expect(played.splice(0)).toEqual(["tick"]);
+      await pull("card-drag", -40);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      await pull("card-drag", -400);
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      // A short flick is enough. A touch the phone takes away isn't one.
+      await pull("deck-drag", 30, { velocity: 900, cancel: true });
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      await pull("deck-drag", 30, { velocity: 900 });
+      await later(1500);
+      expect(inView()).toBe("one row");
+      await pull("card-drag", -30, { velocity: -900 });
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it("closes and opens on a tap on the grabber", async () => {
+      await open();
+      const grabber = () =>
+        screen.getByTestId("deck-grabber", { includeHiddenElements: true });
+      await fireEvent.press(grabber());
+      expect(inView()).toBe("one row");
+      await fireEvent.press(grabber());
+      expect(inView()).toBe("the weight");
+    });
+
+    it("doesn't drag while the number pad is open", async () => {
+      await open();
+      await press(/^Weight \d/);
+      expect(
+        screen.queryByTestId("deck-grabber", { includeHiddenElements: true }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Show fewer controls" }),
+      ).toBeNull();
+      await press("Done");
+      expect(
+        screen.getByRole("button", { name: "Show fewer controls" }),
+      ).toBeTruthy();
+    });
+
+    // On Android a field loses focus, and an empty note goes away, when the deck moves in the layout.
+    it("stays over the list when the keyboard comes up for a note", async () => {
+      await open();
+      const place = () =>
+        StyleSheet.flatten(screen.getByTestId("deck-panel").parent?.props.style)
+          .position;
+      expect(place()).toBe("absolute");
+      await act(async () => {
+        DeviceEventEmitter.emit("keyboardDidShow", {
+          endCoordinates: { screenX: 0, screenY: 500, width: 390, height: 344 },
+        });
+      });
+      expect(place()).toBe("absolute");
+      await act(async () => {
+        DeviceEventEmitter.emit("keyboardDidHide");
+      });
+    });
+
+    it("doesn't drag the closed deck while its number pad is open", async () => {
+      await open();
+      await press("Show fewer controls");
+      await press(/^Weight \d/);
+      await press("9");
+      expect(getByGestureTestId("card-drag").config.enabled).toBe(false);
+      await press("Done");
+      expect(getByGestureTestId("card-drag").config.enabled).toBe(true);
+    });
+
+    it("keeps a deck you closed closed through a rest with a screen reader", async () => {
+      jest
+        .mocked(AccessibilityInfo.isScreenReaderEnabled)
+        .mockResolvedValue(true);
+      try {
+        await open();
+        await press("Show fewer controls");
+        await fireEvent.press(check());
+        await logged(SET_HEAVY);
+        await later(6000);
+        expect(inView()).toBe("one row");
+        // The rest being over does open it, as with one you closed in the rest.
+        await press("Skip rest");
+        await later(1500);
+        expect(inView()).toBe("the weight");
+      } finally {
+        jest
+          .mocked(AccessibilityInfo.isScreenReaderEnabled)
+          .mockResolvedValue(false);
+      }
+    });
+
+    it("doesn't go back to a note when its exercise opens again", async () => {
+      await open();
+      await press(`${BENCH_NAME} options`);
+      await press("Add note for this workout");
+      const label = `${BENCH_NAME} note for this workout`;
+      const field = () => screen.queryByLabelText(label);
+      expect(field()).toBeTruthy();
+      await fireEvent.press(benchName());
+      await later(1500);
+      await press(`${BENCH_NAME}, 1 of 3 sets logged`);
+      expect(benchName()).toBeExpanded();
+      // Nothing was typed, so it's gone, and no request to focus it is left.
+      expect(field()).toBeNull();
+    });
+
+    it("counts a tap on the check while the deck and an exercise slide", async () => {
+      slides();
+      await open();
+      await later(100);
+      await fireEvent.press(benchName());
+      await press("Show fewer controls");
+      // Both decks are there on the way, and a screen reader finds only the one that comes.
+      const panel = screen.getByTestId("deck-panel", {
+        includeHiddenElements: true,
+      });
+      expect(panel).toHaveProp("accessibilityElementsHidden", true);
+      expect(check()).toBeTruthy();
+      // The open deck still covers the card at first, so a finger lands on its check.
+      expect(panel).toHaveProp("pointerEvents", "box-none");
+      expect(screen.getByTestId("deck-card")).toHaveProp(
+        "pointerEvents",
+        "none",
+      );
+      await fireEvent.press(
+        within(panel).getByRole("checkbox", {
+          name: "This set done",
+          includeHiddenElements: true,
+        }),
+      );
+      await logged(SET_HEAVY);
+      // Then the card does.
+      await later(250);
+      expect(panel).toHaveProp("pointerEvents", "none");
+      expect(screen.getByTestId("deck-card")).toHaveProp(
+        "pointerEvents",
+        "auto",
+      );
+      await later(1500);
+      expect(inView()).toBe("one row");
+    });
+
+    it("comes back up with the weight, also when you were looking at the muscles", async () => {
+      slides();
+      await open();
+      await later(100);
+      await press("Show the muscles");
+      await press("Show fewer controls");
+      await later(1500);
+      expect(inView()).toBe("one row");
+      // A finger takes the card and holds it.
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      expect(
+        screen.queryByLabelText(/^Works /, { includeHiddenElements: true }),
+      ).toBeNull();
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it.each([false, true])(
+      "leaves no gap after a one-digit number, and still lets a finger hit it (closed: %s)",
+      async (closed) => {
+        await open();
+        if (closed) await press("Show fewer controls");
+        for (const name of [/^Weight \d/, /^(Reps \d|\d+ reps?$)/]) {
+          const [number] = screen.getAllByRole("button", { name });
+          if (!number) throw new Error("no number");
+          expect(
+            StyleSheet.flatten(number.props.style).minWidth,
+          ).toBeUndefined();
+          const { left, right } = number.props.hitSlop;
+          // The narrowest digit is about 14 wide.
+          expect(14 + left + right).toBeGreaterThanOrEqual(44);
+        }
+      },
+    );
+
+    it("is where it was going when you come back from Zen, also from halfway", async () => {
+      mockKvStore.set(
+        "zen",
+        JSON.stringify({ started: true, quietSeen: true }),
+      );
+      slides();
+      await open();
+      await later(100);
+      // Tests end every animation at once. These never do, as when their views go away.
+      const endless = () => ({
+        start() {},
+        stop() {},
+        reset() {},
+      });
+      const springs = [
+        jest.spyOn(Animated, "spring").mockImplementation(endless as never),
+        jest.spyOn(Animated, "parallel").mockImplementation(endless as never),
+      ];
+      await fireEvent.press(benchName());
+      await press("Show fewer controls");
+      const panel = () =>
+        StyleSheet.flatten(
+          screen.getByTestId("deck-panel", { includeHiddenElements: true })
+            .props.style,
+        );
+      const benchMenu = () =>
+        screen.queryByRole("button", {
+          name: `${BENCH_NAME} options`,
+          includeHiddenElements: true,
+        });
+      // Both are on their way.
+      expect(panel().display).toBeUndefined();
+      expect(benchMenu()).toBeTruthy();
+      await press("Zen mode");
+      await press("Leave Zen");
+      expect(panel().display).toBe("none");
+      expect(benchMenu()).toBeNull();
+      expect(inView()).toBe("one row");
+      for (const s of springs) s.mockRestore();
+      await press("Show more controls");
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it("turns back when an exercise is tapped again halfway", async () => {
+      slides();
+      await open();
+      await later(100);
+      const chevron = () =>
+        screen.getByTestId(`drawer-${BENCH_ENTRY}`, {
+          includeHiddenElements: true,
+        });
+      await fireEvent.press(chevron());
+      await later(60);
+      await fireEvent.press(chevron());
+      await later(1500);
+      expect(benchName()).toBeExpanded();
+      expect(
+        screen.queryByRole("button", {
+          name: `${BENCH_NAME}, 1 of 3 sets logged`,
+        }),
+      ).toBeNull();
+    });
   });
 
   it("keeps a drop's row in view when the deck opens", async () => {
@@ -6261,13 +6653,14 @@ describe("active workout", () => {
     it("stays silent for screens, back and what another phone changed", async () => {
       const router = await open();
       const played = recordHaptics();
-      await button(BENCH_NAME);
+      // Opening the menu taps. The item that opens a screen adds nothing.
+      await button(`${BENCH_NAME} options`);
+      await button("Exercise details");
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
       );
       await act(async () => expoRouter.back());
-      expect(played).toEqual([]);
-      // Opening the menu taps. The item that opens a screen adds nothing.
+      expect(played.splice(0)).toEqual(["tap"]);
       await button("Workout options");
       await button("Add exercise");
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));

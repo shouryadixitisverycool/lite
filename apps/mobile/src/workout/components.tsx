@@ -1,6 +1,7 @@
 import { MAX_NOTES_LENGTH, MAX_TITLE_LENGTH } from "@lite/core";
 import {
   type ComponentRef,
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -19,6 +20,8 @@ import { PrMark } from "./pr-mark";
 export interface SheetAction {
   label: string;
   onPress: () => void;
+  /** The heading over this action and the ones after it with the same one. */
+  section?: string;
   /** A second line, like "A working set". */
   hint?: string;
   /** Before the label, in a column of its own. */
@@ -77,47 +80,61 @@ export function ActionSheet({
       {children}
       {/* Long lists, like the rest picker, scroll instead of running off a small screen. */}
       <SheetScroll style={styles.actions}>
-        {actions.map((a) => (
-          <Pressable
-            haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
-            feedback="dim"
-            key={a.label}
-            disabled={a.disabled}
-            onPress={() => {
-              onClose();
-              a.onPress();
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={a.accessibilityLabel ?? a.label}
-            accessibilityHint={a.hint}
-            accessibilityState={{
-              disabled: a.disabled === true,
-              selected: a.selected === true,
-            }}
-            style={[styles.action, a.disabled && styles.disabled]}
-          >
-            {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
-            <View style={styles.flex}>
-              <Text
-                style={[
-                  styles.actionText,
-                  a.danger && styles.danger,
-                  a.selected && styles.selectedText,
-                ]}
-              >
-                {a.label}
-              </Text>
-              {a.hint ? (
+        {actions.map((a, i) => (
+          <Fragment key={a.label}>
+            {a.section !== undefined &&
+              a.section !== actions[i - 1]?.section && (
                 <Text
-                  style={[styles.actionHint, a.selected && styles.selectedText]}
+                  role="small"
+                  accessibilityRole="header"
+                  style={styles.section}
                 >
-                  {a.hint}
+                  {a.section}
                 </Text>
-              ) : null}
-            </View>
-            {a.icon && <Icon name={a.icon} size="small" />}
-            {a.selected && <Icon name="check" />}
-          </Pressable>
+              )}
+            <Pressable
+              haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
+              feedback="dim"
+              disabled={a.disabled}
+              onPress={() => {
+                onClose();
+                a.onPress();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={a.accessibilityLabel ?? a.label}
+              accessibilityHint={a.hint}
+              accessibilityState={{
+                disabled: a.disabled === true,
+                selected: a.selected === true,
+              }}
+              style={[styles.action, a.disabled && styles.disabled]}
+            >
+              {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
+              <View style={styles.flex}>
+                <Text
+                  style={[
+                    styles.actionText,
+                    a.danger && styles.danger,
+                    a.selected && styles.selectedText,
+                  ]}
+                >
+                  {a.label}
+                </Text>
+                {a.hint ? (
+                  <Text
+                    style={[
+                      styles.actionHint,
+                      a.selected && styles.selectedText,
+                    ]}
+                  >
+                    {a.hint}
+                  </Text>
+                ) : null}
+              </View>
+              {a.icon && <Icon name={a.icon} size="small" />}
+              {a.selected && <Icon name="check" />}
+            </Pressable>
+          </Fragment>
         ))}
       </SheetScroll>
       <Pressable
@@ -488,6 +505,7 @@ const useStyles = themedStyles((c, dark) => ({
     borderBottomWidth: 1,
     borderBottomColor: c.line,
   },
+  section: { marginTop: 12 },
   actionMark: { minWidth: 28, alignItems: "center" },
   actionText: { fontSize: 16, fontWeight: "600" },
   actionHint: { fontSize: 14, color: c.muted, marginTop: 1 },
