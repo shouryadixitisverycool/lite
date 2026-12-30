@@ -22,7 +22,7 @@ import { validationMessage } from "@/routines/logic";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
-import { useOpenWorkout } from "@/workout/active-workout";
+import { useActiveWorkout, useOpenWorkout } from "@/workout/active-workout";
 import { startOnce } from "@/workout/start-once";
 
 /** What's saving, so its button can show busy. One write at a time. */
@@ -100,17 +100,23 @@ export function useGuardedWrite() {
 
 /**
  * The routines list's writes: start a workout, duplicate, move, delete, and
- * the folder operations. Each calls `onChanged` to re-read when it lands. With
+ * the folder operations. Each calls `onListChanged` to re-read when it lands. With
  * `openStarted`, a started workout opens that way instead of replacing the screen.
  */
 export function useRoutineActions(
-  onChanged: () => unknown,
+  onListChanged: () => unknown,
   openStarted?: () => unknown,
 ) {
   const app = useAppStore();
   const router = useRouter();
   const openWorkout = useOpenWorkout();
   const { write, busy, mounted } = useGuardedWrite();
+  // The start button beside the tabs has its own copy of the routines.
+  const { refresh: refreshStart } = useActiveWorkout();
+  const onChanged = useCallback(
+    () => Promise.all([onListChanged(), refreshStart()]),
+    [onListChanged, refreshStart],
+  );
 
   const failed = useCallback(
     (title: string, e: unknown) => {

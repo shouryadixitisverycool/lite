@@ -53,13 +53,15 @@ export function spokenWeekdays(
   return names.join(", ");
 }
 
+/** Every routine, in the order the Routines tab lists them. */
+export function routinesInOrder(list: ReadRoutinesResult): RoutineSummary[] {
+  const { folders, unfiled } = groupRoutines(list);
+  return [...folders.flatMap((f) => f.routines), ...unfiled];
+}
+
 /** The routines planned for a day, in the order the Routines tab lists them. */
-export function routinesOn(
+export const routinesOn = (
   list: ReadRoutinesResult,
   day: Weekday,
-): RoutineSummary[] {
-  const { folders, unfiled } = groupRoutines(list);
-  return [...folders.flatMap((f) => f.routines), ...unfiled].filter((r) =>
-    r.weekdays.includes(day),
-  );
-}
+): RoutineSummary[] =>
+  routinesInOrder(list).filter((r) => r.weekdays.includes(day));

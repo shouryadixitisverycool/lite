@@ -57,6 +57,7 @@ import {
   turnTo,
 } from "./saved-rest";
 import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
+import { type Routines, readRoutinesToStart } from "./start-plan";
 import {
   COUNTDOWN_S,
   type Stopwatch,
@@ -94,6 +95,12 @@ export interface OtherRest {
 interface ActiveWorkoutState {
   /** Undefined until the first read lands. */
   workout: RunningWorkout | null | undefined;
+  /**
+   * What the start button picks from, read together with `workout` so the two
+   * never disagree. It keeps its last value while a workout runs. Null when it
+   * couldn't be read.
+   */
+  routines: Routines | null;
   refresh(): Promise<void>;
   /** The rest timer lives here, so it keeps counting while you're off the workout screen. With a rest on each side, it's the one of the side you do next. */
   rest: RestTimer | null;
@@ -173,6 +180,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const [workout, setWorkout] = useState<RunningWorkout | null | undefined>(
     undefined,
   );
+  const [routines, setRoutines] = useState<Routines | null>(null);
   const [savedRests, setSavedRests] = useState(NO_RESTS);
   // The same, before the next render: a set's save can end after the next set started its rest.
   const latestRests = useRef(NO_RESTS);
@@ -370,23 +378,33 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(
     () =>
       app.store
-        .read((db) => readActiveWorkout(db, app.ownerId))
-        .then(
-          (v) =>
-            setWorkout(
-              v && {
-                id: v.id,
-                title: v.title,
-                startedAt: v.startedAt,
-                openSetIds: new Set(
-                  v.entries.flatMap((e) =>
-                    e.sets.filter((s) => !isDone(s)).map((s) => s.id),
-                  ),
+        .read(async (db) => {
+          const v = await readActiveWorkout(db, app.ownerId);
+          // Nothing starts while one runs, and this runs after every logged set.
+          if (v) return { v, routines: null };
+          const routines = await readRoutinesToStart(db, app.ownerId).catch(
+            (e: unknown) => {
+              console.warn("Couldn't load the routines to start", e);
+              return null;
+            },
+          );
+          return { v, routines };
+        })
+        .then(({ v, routines }) => {
+          if (routines) setRoutines(routines);
+          setWorkout(
+            v && {
+              id: v.id,
+              title: v.title,
+              startedAt: v.startedAt,
+              openSetIds: new Set(
+                v.entries.flatMap((e) =>
+                  e.sets.filter((s) => !isDone(s)).map((s) => s.id),
                 ),
-              },
-            ),
-          notifyLoadError,
-        ),
+              ),
+            },
+          );
+        }, notifyLoadError),
     [app],
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: pathname is the trigger, not an input.
@@ -428,6 +446,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       workout,
+      routines,
       refresh,
       rest,
       restSetId,
@@ -449,6 +468,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     }),
     [
       workout,
+      routines,
       refresh,
       rest,
       restSetId,

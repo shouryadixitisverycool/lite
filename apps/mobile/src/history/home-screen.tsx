@@ -23,6 +23,7 @@ import { FailedRead } from "@/ui/message-page";
 import { useTabBottom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
+import { useStartButton } from "@/workout/start-button";
 import { BoostLine } from "./boost-line";
 import { StreakLine, WeekStrip, WorkoutSummaryRow } from "./components";
 import { compactVolume, todayTitle, weekStrip } from "./logic";
@@ -36,15 +37,11 @@ const RECENT_READ = 10;
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
  * date, the routines planned for today, this week's days and streak, one true
  * line about your training, totals, what others left on your workouts, your
- * last three workouts, and Start pinned at the bottom. With no `onStart` a
- * workout is running, so the planned routines and the line go too, and the
- * in-progress bar under home replaces Start.
+ * last three workouts, and the start button pinned at the bottom. While a
+ * workout runs, the planned routines and the line go, and the in-progress bar
+ * under home replaces the button.
  */
-export function HomeScreen({
-  onStart,
-}: {
-  onStart: (() => Promise<void>) | undefined;
-}) {
+export function HomeScreen({ running }: { running: boolean }) {
   const styles = useStyles();
   const large = useLargeText();
   const headText = large ? styles.headLarge : styles.flex;
@@ -53,7 +50,7 @@ export function HomeScreen({
   const insets = useSafeAreaInsets();
   // The docked tab bar under home keeps clear of the home indicator. It hides under the add-friend sheet.
   const bottom = useTabBottom();
-  // The One UI bar floats over the list, and its own button starts an empty workout.
+  // The One UI bar floats over the list, with the start button beside it.
   const floating = useAppearance().nav === "one-ui";
   const read = useCallback(
     async (db: SqlDatabase, nowMs: number) => ({
@@ -113,7 +110,7 @@ export function HomeScreen({
   const recent = home.recentWorkouts
     .filter((w) => w.totalSets > 0)
     .slice(0, RECENT_SHOWN);
-  const planned = onStart ? routinesOn(data.routines, today) : [];
+  const planned = running ? [] : routinesOn(data.routines, today);
   const openWorkout = (id: string) =>
     router.push({ pathname: "/history/[id]", params: { id } });
 
@@ -171,7 +168,7 @@ export function HomeScreen({
           current={home.streak.currentStreakWeeks}
           longest={home.streak.longestStreakWeeks}
         />
-        {onStart && <BoostLine readKey={data} />}
+        {!running && <BoostLine readKey={data} />}
 
         {home.stats.totalWorkouts > 0 && (
           <View style={styles.stats}>
@@ -281,18 +278,36 @@ export function HomeScreen({
           ))
         )}
       </ScrollView>
-      {floating ? null : onStart ? (
-        <View style={[styles.pinned, { paddingBottom: 16 + bottom }]}>
-          <Button
-            label="Start empty workout"
-            kind="primary"
-            onPress={() => void onStart()}
-          />
-        </View>
-      ) : (
-        // The in-progress bar sits under home instead of Start.
+      {floating ? null : running ? (
+        // The in-progress bar sits under home instead of the start button.
         <View style={{ height: bottom }} />
+      ) : (
+        <PinnedStart bottom={bottom} />
       )}
+    </View>
+  );
+}
+
+/** What the One UI bar's button does, with the Material bar. */
+function PinnedStart({ bottom }: { bottom: number }) {
+  const styles = useStyles();
+  const start = useStartButton();
+  return (
+    <View style={[styles.pinned, { paddingBottom: 16 + bottom }]}>
+      <Button
+        label={start.label}
+        accessibilityLabel={start.spoken}
+        kind="primary"
+        numberOfLines={2}
+        haptic={start.haptic}
+        busy={start.busy}
+        onPress={start.onPress}
+        onLongPress={start.onLongPress}
+        onPressIn={start.onPressIn}
+        onPressOut={start.onPressOut}
+        longPressLabel={start.longPressLabel}
+      />
+      {start.sheet}
     </View>
   );
 }
