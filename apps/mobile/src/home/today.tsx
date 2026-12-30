@@ -252,6 +252,7 @@ function Lifts({ session }: { session: Session }) {
             <Pressable
               key={l.key}
               style={styles.tickBox}
+              hitSlop={{ top: 8, bottom: 8 }}
               onPress={() => go(i)}
               accessibilityRole="button"
               accessibilityLabel={`Show ${l.name}, ${i + 1} of ${lifts.length}${l.done ? ", done" : ""}`}
@@ -317,7 +318,7 @@ const useStyles = themedStyles((c) => ({
   stage: { position: "absolute", top: 0, left: 0, right: 0 },
   page: { paddingTop: STAGE - WORDS, paddingHorizontal: 16 },
   weightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  weight: { lineHeight: 66 },
+  weight: { lineHeight: 66, flexShrink: 1 },
   setsRow: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
   next: { flexShrink: 1 },
   ticks: { flexDirection: "row", paddingHorizontal: 14, marginTop: 4 },

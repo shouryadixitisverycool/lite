@@ -135,6 +135,15 @@ describe("readHome", () => {
     expect(home.sessions[0]?.lifts.map((l) => l.done)).toEqual([false, false]);
   });
 
+  it("shows the planned weight on a lift you haven't begun, over last time's", async () => {
+    const t = await setup();
+    await t.workout("Old", [-50, -49], [[CURL, [kg(30, 10)]]]);
+    await t.workout("Arms", [-0.5], [[CURL, [kg(32.5, 8, { done: false })]]]);
+    expect(said(await t.read())).toEqual([
+      ["running", "Arms", "32.5 kg, 0 of 1 set done"],
+    ]);
+  });
+
   it("keeps what's left today ahead of what you did", async () => {
     const t = await setup();
     const push = await t.routine("Push", [3], [[BENCH, [kg(80, 5)]]]);

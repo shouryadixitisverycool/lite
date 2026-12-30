@@ -445,7 +445,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - "This week" lists what you did since Monday and what's planned from today on. A done row opens the workout and a planned one opens the routine. The count says "2 of 3 complete" when routines have days, otherwise "2 complete". A planned day you missed isn't in the list or the count.
 - Each row has a small picture of you doing its first lift, with the muscles it works lit up. Each picture is drawn once, off screen, after Home shows (`src/stage/stills.ts`), so the list has no live 3D. Without 3D it's an icon.
 - Then comes the achievement you're closest to. It's read after Home has drawn, because it goes through your whole history, and its room is held until then. It opens the collection.
-- Last come what others left on your workouts and the last two workouts from before this week. Before your first finished workout there's a way to make a routine, import from Hevy, look at the exercises and invite a friend. Routines and Friends are tabs, so Home has no button for them.
+- Last come what others left on your workouts and the last two workouts from before this week. With nothing to train there's a way to make a routine, look at the exercises and invite a friend, and to import from Hevy before your first finished workout. Routines and Friends are tabs, so Home has no button for them.
 
 ## A routine's days
 

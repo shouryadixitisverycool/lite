@@ -74,7 +74,7 @@ export async function readHome(
   while (more) {
     const last = read[read.length - 1] as SelfWorkoutSummary;
     const startedAtMs = Date.parse(last.startedAt);
-    if (startedAtMs < nowMs - 8 * 86_400_000) break;
+    if (startedAtMs < nowMs + home.serverClockOffsetMs - 8 * 86_400_000) break;
     const page = await readSelfWorkouts(db, {
       ownerId,
       limit: RECENT_READ,

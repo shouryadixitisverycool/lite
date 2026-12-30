@@ -119,8 +119,8 @@ export function runningLifts(w: WorkoutView, customs: Customs): LiftView[] {
       exerciseId: e.exerciseId,
       name: item?.name ?? "Unknown exercise",
       item,
-      // Nothing logged yet shows what you lifted last time.
-      weightG: heaviest(logged) ?? heaviest(e.lastTime),
+      // Nothing logged yet shows what's planned, then what you lifted last time, as the workout does.
+      weightG: heaviest(logged) ?? heaviest(e.sets) ?? heaviest(e.lastTime),
       sets: `${done} of ${countLabel(groups.length, "set")} done`,
       done: groups.length > 0 && done === groups.length,
       record: logged.some((s) => s.prKinds.length > 0),
