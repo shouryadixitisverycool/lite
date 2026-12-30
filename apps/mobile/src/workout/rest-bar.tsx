@@ -21,8 +21,6 @@ const PRESET_TEXT = 1.7;
 const PRESETS = [60, 120, 180];
 /** The progress line, which also divides the strip from what's above it. */
 const TRACK = 6;
-/** The buttons are 48 to tap, which is what sets the strip's height. */
-const ROW_PAD = 4;
 /** A button's touch area reaches this far past its box on each side. */
 const BUTTON_PAD = 6;
 
@@ -57,7 +55,6 @@ export function RestBar(props: {
   onPresets(): void;
 }) {
   const styles = useStyles();
-  const large = useLargeText();
   const { timer, side, other, direction, onChange } = props;
   const up = direction === "up";
   const state = useRestTick(timer, direction);
@@ -116,7 +113,7 @@ export function RestBar(props: {
           )}
           {ready && !up ? "0:00" : state.label}
         </Text>
-        <Text style={[!large && styles.grow, styles.invertedText]}>
+        <Text maxFontSizeMultiplier={BESIDE_TIME} style={styles.invertedText}>
           {ready ? "Ready" : "Rest over"}
         </Text>
       </>
@@ -136,11 +133,11 @@ export function RestBar(props: {
           {label}
           {small(true)}
         </View>
-        {skip}
+        <View style={styles.buttons}>{skip}</View>
       </View>
     ) : (
       <View style={[styles.row, styles.inverted]}>
-        {large ? <View style={styles.over}>{label}</View> : label}
+        <View style={styles.over}>{label}</View>
         {skip}
       </View>
     );
@@ -364,7 +361,6 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     paddingLeft: 16,
     paddingRight: 16 - BUTTON_PAD,
-    paddingVertical: ROW_PAD,
   },
   // Also at 2x on a narrow phone, "1:00" fits in a third of this.
   presets: { gap: 0, paddingLeft: 16 - BUTTON_PAD },
@@ -378,7 +374,6 @@ const useStyles = themedStyles((c) => ({
     columnGap: 8,
     paddingLeft: 16,
     paddingRight: 16 - BUTTON_PAD,
-    paddingVertical: ROW_PAD,
   },
   // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
@@ -387,6 +382,7 @@ const useStyles = themedStyles((c) => ({
   // Large text puts the words under the time when both don't fit beside the button.
   over: {
     flex: 1,
+    minHeight: 48,
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
@@ -394,7 +390,13 @@ const useStyles = themedStyles((c) => ({
   },
   // Well under the 44 of the set's own numbers above it.
   time: { fontSize: 28, lineHeight: 34 },
-  timeButton: { flex: 1, minHeight: 48, justifyContent: "center" },
+  // Its own width counts when the row decides whether the buttons fit beside it.
+  timeButton: {
+    flexGrow: 1,
+    flexShrink: 1,
+    minHeight: 48,
+    justifyContent: "center",
+  },
   letter: { fontSize: 16, fontWeight: "600" },
   button: {
     minHeight: 48,
@@ -421,7 +423,7 @@ const useStyles = themedStyles((c) => ({
   track: { height: TRACK, backgroundColor: c.line },
   fill: { height: TRACK, backgroundColor: c.accent },
   // As tall as with the track, so nothing moves when the rest is over.
-  inverted: { backgroundColor: c.accent, paddingTop: TRACK + ROW_PAD },
+  inverted: { backgroundColor: c.accent, paddingTop: TRACK },
   invertedText: { color: c.onAccent },
   sheet: { gap: 16 },
   sheetRow: { flexDirection: "row", gap: 8 },

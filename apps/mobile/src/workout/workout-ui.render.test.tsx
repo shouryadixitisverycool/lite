@@ -3903,27 +3903,6 @@ describe("active workout", () => {
     expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
   });
 
-  it("puts Ready under the time with large text, which has no room beside the button", async () => {
-    const before = Dimensions.get("window");
-    await open();
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    await tick(95_000);
-    const ready = () =>
-      StyleSheet.flatten(screen.getByText("Ready").props.style);
-    try {
-      await act(() =>
-        Dimensions.set({ window: { ...before, width: 320, fontScale: 1 } }),
-      );
-      expect(ready().flex).toBe(1);
-      await act(() =>
-        Dimensions.set({ window: { ...before, width: 320, fontScale: 2 } }),
-      );
-      expect(ready().flex).toBeUndefined();
-    } finally {
-      await act(() => Dimensions.set({ window: before }));
-    }
-  });
-
   it("has a skip icon until the rest is over, then Done", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
