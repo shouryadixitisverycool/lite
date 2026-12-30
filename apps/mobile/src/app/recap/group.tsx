@@ -7,6 +7,7 @@ import { useHiddenFriends } from "@/friends/actions";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Block, FactRow, PeriodArrows, PersonBar } from "@/recap/components";
 import {
+  BLANK_TITLE,
   currentMonth,
   groupSummary,
   groupTitle,
@@ -46,7 +47,7 @@ export default function GroupRecapScreen() {
   if (!data)
     return (
       <>
-        <Stack.Screen options={{ title: "" }} />
+        <Stack.Screen options={{ title: BLANK_TITLE }} />
         {failure && <FailedRead {...failure} />}
       </>
     );

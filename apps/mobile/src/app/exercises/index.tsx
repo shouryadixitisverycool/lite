@@ -39,6 +39,7 @@ import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { revealSet } from "@/workout/use-reveal-added";
@@ -140,6 +141,7 @@ export default function ExercisePickerScreen() {
               haptic="none"
               label="Custom"
               kind="plain"
+              flush={headerHasGutter}
               accessibilityLabel="New custom exercise"
               onPress={createNew}
             />

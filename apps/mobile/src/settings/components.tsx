@@ -274,10 +274,9 @@ const useStyles = themedStyles((c) => ({
   sectionTitle: {
     fontSize: 18,
     fontWeight: "600",
-    paddingHorizontal: 4,
   },
   card: { borderRadius: 8, backgroundColor: c.surface, overflow: "hidden" },
-  footer: { fontSize: 13, color: c.muted, paddingHorizontal: 4 },
+  footer: { fontSize: 13, color: c.muted },
   block: { padding: 16, gap: 12 },
   divider: {
     height: 1,

@@ -14,6 +14,7 @@ import {
   YearMonths,
 } from "@/recap/components";
 import {
+  BLANK_TITLE,
   comparedWith,
   groupTitle,
   hasEarlier,
@@ -56,7 +57,7 @@ export default function RecapScreen() {
   if (!data)
     return (
       <>
-        <Stack.Screen options={{ title: "" }} />
+        <Stack.Screen options={{ title: BLANK_TITLE }} />
         {failure && <FailedRead {...failure} />}
       </>
     );

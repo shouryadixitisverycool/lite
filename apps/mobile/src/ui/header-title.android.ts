@@ -3,3 +3,6 @@
  * set here is in sp, so it grows with the system text size.
  */
 export const headerTitleStyle = { fontSize: 20 };
+
+/** Whether a native header keeps 16 beside its buttons. Android's does. */
+export const headerHasGutter = true;

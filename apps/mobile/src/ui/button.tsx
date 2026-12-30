@@ -15,6 +15,7 @@ export function Button({
   haptic = "tap",
   fill = false,
   compact = false,
+  flush = false,
   accessibilityLabel,
   accessibilityHint,
   longPressLabel,
@@ -33,6 +34,8 @@ export function Button({
   fill?: boolean;
   /** Less padding beside the label, for a row shared with something that needs the width. */
   compact?: boolean;
+  /** Ends the label at the button's right edge, where a negative margin can't: Android's header ignores taps outside its box. */
+  flush?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string | undefined;
   /** What holding does. Screen readers offer it as an action only with this. */
@@ -73,6 +76,7 @@ export function Button({
         (kind === "plain" || kind === "danger") && styles.plain,
         fill && styles.fill,
         compact && styles.compact,
+        flush && styles.flush,
         off && styles.disabled,
       ]}
     >
@@ -111,6 +115,8 @@ const useStyles = themedStyles((c, dark) => ({
   plain: { paddingHorizontal: 12 },
   fill: { flexGrow: 1 },
   compact: { paddingHorizontal: 12 },
+  // A short label still has 48 to tap.
+  flush: { minWidth: 48, paddingRight: 0, alignItems: "flex-end" },
   disabled: { opacity: 0.5 },
   text: { fontSize: 16, fontWeight: "600" },
   primaryText: { color: c.onAccent },
