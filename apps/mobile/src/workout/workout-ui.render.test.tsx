@@ -6246,7 +6246,7 @@ describe("active workout", () => {
     );
 
     // On Friends too.
-    await fireEvent.press(screen.getByRole("button", { name: "Friends" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(await screen.findByTestId("workout-bar"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
@@ -6422,7 +6422,7 @@ describe("active workout", () => {
         screen.getByRole("button", { name: "Leave workout" }),
       );
       await waitFor(() => expect(router.getPathname()).toBe("/"));
-      await fireEvent.press(screen.getByRole("button", { name: "Friends" }));
+      await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
       await waitFor(() => expect(router.getPathname()).toBe("/friends"));
       await fireEvent.press(await screen.findByTestId("workout-bar"));
       await fireEvent.press(

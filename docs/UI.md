@@ -398,6 +398,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
 - One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words. One about an achievement has a small arrow and opens it.
 - That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
+- Then your totals, and a list of links: Exercises, the month so far and Achievements. Before your first finished workout only Exercises shows. Routines and Friends are tabs, so Home has no button for them.
 
 ## A routine's days
 

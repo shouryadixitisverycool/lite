@@ -443,8 +443,13 @@ describe("home, history and progress", () => {
     expect(
       screen.getByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
+    // The tab bar has Routines and Friends, so Home has no button for either.
+    for (const name of ["Routines", "Friends"]) {
+      expect(screen.getByRole("tab", { name })).toBeTruthy();
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    for (const name of ["Exercises", "June so far", "Achievements"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
 
     // Three recent workouts, newest first; the oldest one waits in History.
     expect(screen.getByRole("button", { name: /^Push, / })).toBeTruthy();
@@ -683,8 +688,14 @@ describe("home, history and progress", () => {
     await open("/");
     expect(await screen.findByText("Your workouts show up here")).toBeTruthy();
     expect(screen.getByText("Nothing logged yet")).toBeTruthy();
-    expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
+    // Three zeros say nothing, so the totals wait for a workout too.
+    for (const label of [/^Workouts: /, /^Last 30 days: /, /^Total volume: /])
+      expect(screen.queryByLabelText(label)).toBeNull();
     expect(screen.queryByRole("button", { name: "All workouts" })).toBeNull();
+    // Exercises leads somewhere before the first workout. The month and achievements don't yet.
+    expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
+    for (const name of ["June so far", "Achievements"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("pages through history 20 at a time", async () => {

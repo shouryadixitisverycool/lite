@@ -4,7 +4,7 @@ import {
   readSelfHome,
   type SqlDatabase,
 } from "@lite/core";
-import { type Href, Stack, useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -30,8 +30,6 @@ import { useSelfRead } from "./use-self-read";
 const RECENT_SHOWN = 3;
 /** Read a few extra, since Recent skips workouts finished with no sets. */
 const RECENT_READ = 10;
-/** Pushed like the tab bar does from home, so back returns here. Cast like the tab bar's paths. */
-const ROUTINES_HREF = "/routines" as Href;
 
 /**
  * Home when no workout is open (docs/UI.md, "Home"; UI v1 spec, "Home"): the
@@ -120,15 +118,9 @@ export function HomeScreen({
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {header}
       <View style={styles.header}>
-        <Text role="title" style={styles.flex} accessibilityRole="header">
+        <Text role="title" accessibilityRole="header">
           {todayTitle(serverNow)}
         </Text>
-        <Button
-          haptic="none"
-          label="Friends"
-          kind="plain"
-          onPress={() => router.push("/friends")}
-        />
       </View>
       <ScrollView
         contentContainerStyle={[
@@ -171,65 +163,58 @@ export function HomeScreen({
         />
         {onStart && <BoostLine readKey={data} />}
 
-        <View style={styles.stats}>
-          <StatRow
-            stats={[
-              {
-                label: "Workouts",
-                value: groupDigits(home.stats.totalWorkouts),
-              },
-              {
-                label: "Last 30 days",
-                value: groupDigits(home.stats.workoutsLast30Days),
-              },
-              {
-                label: "Total volume",
-                value: compactVolume(home.stats.totalVolumeG, app.weightUnit),
-              },
-            ]}
-          />
-        </View>
-
-        <View style={styles.actionRow}>
-          <View style={styles.flex}>
-            <Button
-              haptic="none"
-              label="Routines"
-              onPress={() => router.push(ROUTINES_HREF)}
-            />
-          </View>
-          <View style={styles.flex}>
-            <Button
-              haptic="none"
-              label="Exercises"
-              onPress={() => router.push("/exercises")}
-            />
-          </View>
-        </View>
-
         {home.stats.totalWorkouts > 0 && (
-          <View style={styles.recap}>
-            <LinkRow
-              title={recapTitle(
-                { period: month, status: "partial" },
-                serverNow,
-              )}
-              accessibilityHint="Shows your month"
-              onPress={() =>
-                router.push({
-                  pathname: "/recap",
-                  params: { year: month.year, month: month.month },
-                })
-              }
+          <View style={styles.stats}>
+            <StatRow
+              stats={[
+                {
+                  label: "Workouts",
+                  value: groupDigits(home.stats.totalWorkouts),
+                },
+                {
+                  label: "Last 30 days",
+                  value: groupDigits(home.stats.workoutsLast30Days),
+                },
+                {
+                  label: "Total volume",
+                  value: compactVolume(home.stats.totalVolumeG, app.weightUnit),
+                },
+              ]}
             />
-            <View style={styles.joined}>
-              <LinkRow
-                title="Achievements"
-                onPress={() => router.push("/achievements")}
-              />
-            </View>
           </View>
         )}
+
+        <View style={styles.links}>
+          <LinkRow
+            title="Exercises"
+            onPress={() => router.push("/exercises")}
+          />
+          {home.stats.totalWorkouts > 0 && (
+            <>
+              <View style={styles.joined}>
+                <LinkRow
+                  title={recapTitle(
+                    { period: month, status: "partial" },
+                    serverNow,
+                  )}
+                  accessibilityHint="Shows your month"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/recap",
+                      params: { year: month.year, month: month.month },
+                    })
+                  }
+                />
+              </View>
+              <View style={styles.joined}>
+                <LinkRow
+                  title="Achievements"
+                  onPress={() => router.push("/achievements")}
+                />
+              </View>
+            </>
+          )}
+        </View>
 
         <OnYourWorkouts
           activity={data.incoming}
@@ -299,15 +284,7 @@ export function HomeScreen({
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   flex: { flex: 1, minWidth: 0 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingLeft: 16,
-    paddingRight: 4,
-    paddingTop: 12,
-    paddingBottom: 12,
-  },
+  header: { paddingHorizontal: 16, paddingVertical: 12 },
   scroll: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
   sectionHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },
   plan: { gap: 10, marginBottom: 14 },
@@ -323,9 +300,8 @@ const useStyles = themedStyles((c) => ({
   },
   recentHead: { alignItems: "center", marginTop: 14, marginBottom: -6 },
   stats: { marginTop: 14 },
-  actionRow: { flexDirection: "row", gap: 8, marginTop: 6 },
-  recap: { marginTop: 14 },
-  // Two link rows share the line between them.
+  links: { marginTop: 14 },
+  // Link rows share the line between them.
   joined: { marginTop: -1 },
   firstRun: { gap: 16, alignItems: "flex-start", paddingTop: 4 },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
