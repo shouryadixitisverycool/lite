@@ -70,7 +70,7 @@ export function RestForm({
   const styles = useStyles();
   return (
     <View style={styles.form}>
-      <Text style={styles.title} accessibilityRole="header">
+      <Text role="heading" accessibilityRole="header">
         Rest
       </Text>
       <View style={styles.chips}>
@@ -200,7 +200,7 @@ export function ReorderForm({
   };
   return (
     <View style={[styles.form, styles.shrink]}>
-      <Text style={styles.title} accessibilityRole="header">
+      <Text role="heading" accessibilityRole="header">
         Reorder
       </Text>
       <ScrollView ref={list} style={styles.list}>
@@ -259,8 +259,7 @@ export function ReorderForm({
 }
 
 const useStyles = themedStyles((c) => ({
-  form: { paddingHorizontal: 8, gap: 12 },
-  title: { fontSize: 17, fontWeight: "700", padding: 4 },
+  form: { gap: 12 },
   // 12 apart, so the chips' 48 touch areas don't overlap.
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   row: {

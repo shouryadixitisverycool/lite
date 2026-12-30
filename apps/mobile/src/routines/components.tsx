@@ -5,15 +5,8 @@ import {
   type Weekday,
 } from "@lite/core";
 import { type ComponentProps, type ReactNode, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Pressable as NativePressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ScrollView, TextInput, View } from "react-native";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
@@ -267,44 +260,27 @@ export function Sheet({
   children: ReactNode;
 }) {
   const styles = useStyles();
-  const { bottom } = useSafeAreaInsets();
   return (
-    <Modal
+    // Screen readers close the sheet with Cancel or back, so the dim stays out of their way.
+    <BottomSheet
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-      navigationBarTranslucent
+      style={styles.sheet}
+      closeLabel={null}
+      avoidsKeyboard
+      onClose={onClose}
     >
-      {/* A modal doesn't resize for the keyboard, so the name form would sit under it. */}
-      <KeyboardAvoidingView style={styles.dim} behavior="padding">
-        {/* Screen readers close the sheet with Cancel or back, so the backdrop stays out of their way. */}
-        <NativePressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessible={false}
-          importantForAccessibility="no"
-        />
-        <View
-          style={[styles.sheet, { paddingBottom: 16 + bottom }]}
-          accessibilityViewIsModal
+      {scrolls ? (
+        <ScrollView
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.sheetContent}
         >
-          <View style={styles.grabber} />
-          {scrolls ? (
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.sheetContent}
-            >
-              {children}
-            </ScrollView>
-          ) : (
-            <View style={styles.sheetFixed}>{children}</View>
-          )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={styles.sheetFixed}>{children}</View>
+      )}
+    </BottomSheet>
   );
 }
 
@@ -328,6 +304,7 @@ export function SheetActions({
     <>
       {title !== undefined && (
         <Text
+          role="heading"
           style={styles.sheetTitle}
           numberOfLines={2}
           accessibilityRole="header"
@@ -409,7 +386,7 @@ export function NameForm({
   };
   return (
     <View style={styles.form}>
-      <Text style={styles.sheetTitle} accessibilityRole="header">
+      <Text role="heading" accessibilityRole="header">
         {title}
       </Text>
       <TextField
@@ -457,7 +434,7 @@ export function ConfirmForm({
   const styles = useStyles();
   return (
     <View style={styles.form}>
-      <Text style={styles.sheetTitle} accessibilityRole="header">
+      <Text role="heading" accessibilityRole="header">
         {title}
       </Text>
       <Text style={styles.sheetSubtitle}>{message}</Text>
@@ -607,50 +584,19 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     marginTop: 8,
   },
-  // On the container, so the corners outside the sheet's rounding are dimmed too.
-  dim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
-  backdrop: { flex: 1 },
-  sheet: {
-    maxHeight: "85%",
-    backgroundColor: c.surface,
-    // The edge separates the sheet from a dimmed screen of the same colour in dark mode.
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: c.secondary,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-  },
-  form: { paddingHorizontal: 8, gap: 12 },
-  grabber: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.secondary,
-    marginBottom: 8,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
+  sheet: { maxHeight: "90%" },
+  form: { gap: 12 },
+  sheetTitle: { paddingBottom: 8 },
   sheetSubtitle: {
     fontSize: 15,
     lineHeight: 21,
     color: c.muted,
-    paddingHorizontal: 12,
     paddingBottom: 8,
   },
   sheetRow: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: 52,
-    paddingHorizontal: 12,
-    borderRadius: 8,
   },
   sheetContent: { flexGrow: 0 },
   sheetFixed: { flexShrink: 1 },

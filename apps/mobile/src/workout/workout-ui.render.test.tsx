@@ -5240,7 +5240,12 @@ describe("active workout", () => {
         await open();
         const t0 = await start();
         await jumpTo(t0, 700);
-        await fireEvent(screen.getByTestId("still-going-scrim"), event);
+        await fireEvent(
+          screen.getByTestId("still-going-sheet-scrim", {
+            includeHiddenElements: true,
+          }),
+          event,
+        );
         expect(asks()).toBe(false);
         await jumpTo(t0, 1399);
         expect(asks()).toBe(false);
