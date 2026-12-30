@@ -10,8 +10,8 @@ export interface FocusedRead<T> {
   /** Undefined until the first read lands. */
   data: T | undefined;
   /**
-   * A newer `read` than the one `data` came from has failed. Stays true until
-   * a read succeeds, so data that was dropped doesn't come back in between.
+   * A read has failed that `data` doesn't answer, going by `answers`. Stays
+   * true until that changes, so data that was dropped doesn't come back in between.
    */
   outdated: boolean;
   /** A failed read left nothing to show. Only with `failsOnPage`. */
@@ -29,8 +29,8 @@ export interface FocusedRead<T> {
  * cycle (so a friend's pulled sets or an unfriend show), and every `clockMs`
  * while the app is active, if given. A read that keeps failing alerts once. A
  * full page sets `failsOnPage` and shows `failure` when the first read fails.
- * One that also hides `outdated` data sets `hidesOutdated`, so that failure goes
- * on the page too.
+ * One that also hides `outdated` data passes `answers`, which says whether data
+ * is for what's picked now, so that failure goes on the page too.
  * Re-runs whenever `read` changes, so keep it in a `useCallback`.
  */
 export function useFocusedRead<T>(
@@ -39,19 +39,21 @@ export function useFocusedRead<T>(
     errorTitle,
     clockMs,
     failsOnPage = false,
-    hidesOutdated = false,
+    answers,
   }: {
     errorTitle: string;
     clockMs?: number;
     failsOnPage?: boolean;
-    hidesOutdated?: boolean;
+    answers?: (data: T) => boolean;
   },
 ): FocusedRead<T> {
   const app = useAppStore();
   const [state, setState] = useState<{ data: T; nowMs: number }>();
   const [refreshing, setRefreshing] = useState(false);
   const [outdated, setOutdated] = useState(false);
-  const dataFrom = useRef<unknown>(null);
+  const held = useRef<{ data: T } | null>(null);
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
   const { failureFor, onSuccess, onFailure } = useReadFailure(
     errorTitle,
     failsOnPage,
@@ -76,18 +78,20 @@ export function useFocusedRead<T>(
         (data) => {
           if (!mounted.current || ticket !== latest.current) return;
           onSuccess();
-          dataFrom.current = read;
+          held.current = { data };
           setOutdated(false);
           setState({ data, nowMs });
         },
         (e: unknown) => {
           if (!mounted.current || ticket !== latest.current) return;
-          const old = dataFrom.current !== read;
+          const old =
+            held.current !== null &&
+            answersRef.current?.(held.current.data) === false;
           setOutdated(old);
-          onFailure(e, hidesOutdated && old);
+          onFailure(e, old);
         },
       );
-  }, [app, read, hidesOutdated, onSuccess, onFailure]);
+  }, [app, read, onSuccess, onFailure]);
 
   useFocusEffect(
     useCallback(() => {

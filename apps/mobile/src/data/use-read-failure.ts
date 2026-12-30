@@ -10,19 +10,20 @@ import { COME_BACK, notifyFailure } from "@/settings/failure";
 export function useReadFailure(title: string, onPage: boolean) {
   const [failed, setFailed] = useState(false);
   const loaded = useRef(false);
-  const reported = useRef(false);
+  const reported = useRef<"page" | "alert" | null>(null);
 
   const onSuccess = useCallback(() => {
     loaded.current = true;
-    reported.current = false;
+    reported.current = null;
     setFailed(false);
   }, []);
   const onFailure = useCallback(
     (e: unknown, emptied = false) => {
       const empty = onPage && (emptied || !loaded.current);
       if (empty) setFailed(true);
-      if (reported.current) return;
-      reported.current = true;
+      // One on the page doesn't use up the alert: older data can come back over it.
+      if (reported.current === "alert" || (empty && reported.current)) return;
+      reported.current = empty ? "page" : "alert";
       if (empty) console.warn(title, e);
       else notifyFailure(title, e, COME_BACK);
     },
@@ -34,7 +35,7 @@ export function useReadFailure(title: string, onPage: boolean) {
           title,
           retry: () => {
             // The page goes until the answer, so the tap shows, and a second failure is announced again.
-            reported.current = false;
+            reported.current = null;
             setFailed(false);
             void refresh();
           },

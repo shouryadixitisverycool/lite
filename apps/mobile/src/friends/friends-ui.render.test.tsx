@@ -2874,6 +2874,27 @@ describe("friends and live follow-along", () => {
         expect(title("Barbell Squat")).toBeTruthy();
         await range.fail();
         await waitFor(() => expect(title("Barbell Squat")).toBeNull());
+        expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      });
+
+      it("alerts when a window it still has can't be read again", async () => {
+        const retry = () => screen.queryByRole("button", { name: "Try again" });
+        await open("/leaderboards");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        const read = holdBoard();
+        await tap("7 days");
+        await read.fail();
+        await waitFor(() => expect(retry()).toBeTruthy());
+        expect(alertSpy).not.toHaveBeenCalled();
+
+        // The 30 days' rows come back, and stay when their own re-read fails.
+        const again = holdBoard();
+        await tap("30 days");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        await again.fail();
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+        expect(retry()).toBeNull();
       });
     });
 

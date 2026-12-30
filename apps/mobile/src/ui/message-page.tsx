@@ -56,7 +56,7 @@ export function MessagePage({
   );
 }
 
-/** A first read that failed, with another go. */
+/** A failed read that left nothing to show, with another go. */
 export function FailedRead({
   title,
   retry,

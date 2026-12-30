@@ -140,11 +140,12 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
+  const answers = (d: GroupActivityLeaderboard) => d.days === windowDays;
   const { data, outdated, failure, refresh } =
     useFocusedRead<GroupActivityLeaderboard>(read, {
       errorTitle: "Couldn't load leaderboard",
       failsOnPage: true,
-      hidesOutdated: true,
+      answers,
     });
   useEffect(() => {
     refreshRef.current = refresh;
@@ -155,7 +156,7 @@ function ActivityBoard({
   // The last window's board stays until this one's is read, so nothing jumps.
   // If that read fails it goes, or its numbers would pass for this window's.
   const entries =
-    data && (data.days === windowDays || !outdated)
+    data && (answers(data) || !outdated)
       ? filterRankedEntries(data.entries, removedIds)
       : null;
   return (
@@ -253,11 +254,13 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
+  const answers = (d: GroupExerciseLeaderboard | null) =>
+    d !== null && d.exerciseId === exerciseId && d.range === range;
   const { data, outdated, failure, refresh } =
     useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
       failsOnPage: true,
-      hidesOutdated: true,
+      answers,
     });
   useEffect(() => {
     refreshRef.current = refresh;
@@ -273,11 +276,7 @@ function ExerciseBoard({
   const pickedName = exerciseId ? nameOf(exerciseId) : "Pick an exercise";
   // Like the activity board: the last one stays until the next is read. Its
   // title comes from the same read, so it names the exercise it's about.
-  const shown =
-    data &&
-    ((data.exerciseId === exerciseId && data.range === range) || !outdated)
-      ? data
-      : null;
+  const shown = data && (answers(data) || !outdated) ? data : null;
   const entries = shown ? filterRankedEntries(shown.entries, removedIds) : null;
 
   return (
