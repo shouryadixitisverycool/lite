@@ -10,6 +10,8 @@ on:
     paths: &paths
       - "apps/mobile/**"
       - "packages/**"
+      - "scripts/lab/**"
+      - "scripts/review-board/**"
       - "patches/**"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -77,6 +79,19 @@ jobs:
       # Same as pnpm test, with core and mobile side by side.
       - name: Test
         run: pnpm -r --parallel --if-present test
+      - name: Test the UI lab's scripts
+        run: node --test scripts/lab/*.test.mjs
+
+  # The APK has the same check in android-apk.yml.
+  demo:
+    name: no UI lab in the demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pnpm-install
+      - run: pnpm --filter @lite/mobile demo
+      - run: node scripts/lab/check-release.mjs apps/mobile/dist/demo
 
   # Each shard runs a quarter of the three largest UI suites (workout-ui,
   # routines-ui, friends-ui) plus its share of the other files.

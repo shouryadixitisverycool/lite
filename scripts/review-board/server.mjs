@@ -3,17 +3,11 @@
 // Usage:
 //   node scripts/review-board/server.mjs [--port 4173] [--host 127.0.0.1] [--board .review-board/board.json]
 
-import {
-  createReadStream,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadBoard, saveBoard } from "./store.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "../..");
@@ -45,23 +39,6 @@ function parseArgs(argv) {
     else if (a === "--board") args.board = resolve(argv[++i]);
   }
   return args;
-}
-
-function readBoard(boardPath) {
-  if (!existsSync(boardPath)) {
-    return {
-      title: "lite Review Board",
-      updatedAt: new Date().toISOString(),
-      cards: [],
-    };
-  }
-  return JSON.parse(readFileSync(boardPath, "utf8"));
-}
-
-function writeBoard(boardPath, board) {
-  board.updatedAt = new Date().toISOString();
-  mkdirSync(dirname(boardPath), { recursive: true });
-  writeFileSync(boardPath, `${JSON.stringify(board, null, 2)}\n`);
 }
 
 function readJsonBody(req) {
@@ -127,15 +104,19 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && pathname === "/api/board") {
       res.writeHead(200, { "Content-Type": MIME[".json"] });
-      res.end(JSON.stringify(readBoard(args.board)));
+      res.end(JSON.stringify(loadBoard(args.board)));
       return;
     }
 
     if (req.method === "POST" && pathname === "/api/board") {
       const next = await readJsonBody(req);
-      writeBoard(args.board, next);
-      res.writeHead(200, { "Content-Type": MIME[".json"] });
-      res.end(JSON.stringify({ ok: true }));
+      // A tab opened before the last change would write over it.
+      const stale =
+        existsSync(args.board) &&
+        loadBoard(args.board).updatedAt !== next.updatedAt;
+      if (!stale) saveBoard(args.board, next);
+      res.writeHead(stale ? 409 : 200, { "Content-Type": MIME[".json"] });
+      res.end(JSON.stringify({ updatedAt: next.updatedAt }));
       return;
     }
 

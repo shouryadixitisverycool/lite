@@ -40,6 +40,9 @@ jobs:
       - name: Build the demo
         run: pnpm --filter @lite/mobile demo
 
+      - name: Check that the UI lab isn't in it
+        run: node scripts/lab/check-release.mjs apps/mobile/dist/demo
+
       - name: Install the browser test
         working-directory: tests/demo
         run: |
