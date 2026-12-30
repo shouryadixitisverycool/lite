@@ -22,7 +22,7 @@ export interface Hold {
   stop(): void;
   /** Eases back to the angle it started at. */
   home(): void;
-  /** What you see of it now, in words. */
+  /** What you see of it now, in words. On its way back, it's what you'll see at the start. */
   seen(): string;
 }
 
@@ -89,6 +89,11 @@ export class Turn {
     this.touched = false;
     this.yaw = 0;
     this.tilt = 0;
+  }
+
+  /** Where it's going: its start once it eases back, or else where it is. */
+  get to(): { yaw: number; tilt: number } {
+    return this.homing ? { yaw: 0, tilt: 0 } : this;
   }
 
   /** At its start. */

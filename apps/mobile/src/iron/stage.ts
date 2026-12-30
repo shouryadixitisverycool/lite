@@ -207,7 +207,7 @@ export class Stage implements Layer {
     let: (round, up) => this.turn.let(round, up),
     stop: () => this.turn.stop(),
     home: () => this.turn.home(),
-    seen: () => turnSeen(this.turn.yaw, this.turn.tilt),
+    seen: () => turnSeen(this.turn.to.yaw, this.turn.to.tilt),
   };
 
   private fitOf(t: Turntable): Fit {

@@ -56,19 +56,19 @@ describe("loading a weight", () => {
       const from = last;
       last = x;
       return {
-        nativeEvent: { pageX: x, pageY: 150, touches: [{}] },
+        nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
         touchHistory: {
           touchBank: [
             {
               touchActive: true,
               startPageX: 200,
-              startPageY: 150,
+              startPageY: 60,
               startTimeStamp: 0,
               previousPageX: from,
-              previousPageY: 150,
+              previousPageY: 60,
               previousTimeStamp: at - 16,
               currentPageX: x,
-              currentPageY: 150,
+              currentPageY: 60,
               currentTimeStamp: at,
             },
           ],
@@ -97,10 +97,10 @@ describe("loading a weight", () => {
     const onLive = jest.fn();
     await render(<Bar grams={60_000} onLive={onLive} />);
     stage.turn.forget();
+    let at = 0;
     const drag = async (x0: number, y0: number, dx: number, dy: number) => {
       const on = screen.getByLabelText("Weight").props;
       let last = { x: x0, y: y0 };
-      let at = 0;
       const touch = (x: number, y: number) => {
         at += 16;
         const before = last;
@@ -140,7 +140,7 @@ describe("loading a weight", () => {
     expect(stage.turn.yaw).toBeGreaterThan(0.5);
     expect(stage.turn.tilt).toBeGreaterThan(0.05);
     expect(onLive).not.toHaveBeenCalled();
-    const { yaw } = stage.turn;
+    const { yaw, tilt } = stage.turn;
     // Where a plate shows now.
     const plate = set.mock.lastCall?.[0].find(
       (n) => n.model.kind === "plate" && n.turntable,
@@ -155,6 +155,7 @@ describe("loading a weight", () => {
     );
     await drag(p.x, p.y, 0, 100);
     expect(stage.turn.yaw).toBe(yaw);
+    expect(stage.turn.tilt).toBe(tilt);
     expect(onLive).toHaveBeenCalledTimes(1);
     stage.turn.forget();
   });

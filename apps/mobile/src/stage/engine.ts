@@ -566,7 +566,7 @@ export class StageEngine implements Layer {
         const one = id ?? this.scene?.figures.find((f) => !f.ghost)?.id ?? "";
         return sideSeen(
           this.angleOf(one) ?? 0,
-          this.cam.pitch.to + this.turn.tilt,
+          this.cam.pitch.to + this.turn.to.tilt,
         );
       },
     };
@@ -575,7 +575,7 @@ export class StageEngine implements Layer {
   /** How far someone is turned away from facing you, in radians. Null when they aren't there. */
   angleOf(id: string): number | null {
     const a = this.actors.get(id);
-    return a ? a.yaw.to + a.turn.yaw + this.turn.yaw : null;
+    return a ? a.yaw.to + a.turn.to.yaw + this.turn.to.yaw : null;
   }
 
   // --- the loop --------------------------------------------------------------
