@@ -2,6 +2,7 @@ import type { Experiment } from "../../experiment";
 
 export default {
   title: "Home",
+  whatsNew: "The week is a line at the top now, and D adds a list of it",
   route: "index",
   about: {
     A: "Today's lifts, on the bar",
