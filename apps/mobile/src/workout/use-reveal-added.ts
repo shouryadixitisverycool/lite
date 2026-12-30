@@ -111,6 +111,13 @@ export function useRevealAdded() {
     requestAnimationFrame(scrollToShown);
     return true;
   };
+  /** You see more of the list, or less. */
+  const resized = (before: number) => {
+    // The keyboard makes the list shorter too, but then you're typing somewhere else.
+    const grew = Date.now() - deckAtMs.current < 1000 && seen() < before;
+    // The rest bar that comes with a ticked set makes the list shorter just after.
+    if (!grew || !lessSeen(before)) settle();
+  };
   return {
     /** How tall everything in the list is. */
     contentHeight: () => content.current,
@@ -131,7 +138,7 @@ export function useRevealAdded() {
     setCover: (height: number) => {
       const before = seen();
       cover.current = height;
-      if (seen() < before) lessSeen(before);
+      if (seen() !== before) resized(before);
     },
     /** The deck or its pad is about to open. */
     deckGrows: useCallback(() => {
@@ -167,10 +174,7 @@ export function useRevealAdded() {
       onLayout: (e: LayoutChangeEvent) => {
         const before = seen();
         frame.current = e.nativeEvent.layout.height;
-        // The keyboard makes the list shorter too, but then you're typing somewhere else.
-        const grew = Date.now() - deckAtMs.current < 1000 && seen() < before;
-        // The rest bar that comes with a ticked set makes the list shorter just after.
-        if (!grew || !lessSeen(before)) settle();
+        resized(before);
       },
     },
     onEntryLayout: (

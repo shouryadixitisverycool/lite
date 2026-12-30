@@ -711,7 +711,7 @@ describe("active workout", () => {
       const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
       await fireEvent(typing, "focus");
       await fireEvent.changeText(typing, "Seat 4");
-      await fireEvent.press(screen.getByRole("button", { name: BENCH_NAME }));
+      await menu("Exercise details");
       const field = await screen.findByPlaceholderText(
         "Add a note, like seat height",
       );
@@ -6255,13 +6255,14 @@ describe("active workout", () => {
     it("stays silent for screens, back and what another phone changed", async () => {
       const router = await open();
       const played = recordHaptics();
-      await button(BENCH_NAME);
+      // Opening the menu taps. The item that opens a screen adds nothing.
+      await button(`${BENCH_NAME} options`);
+      await button("Exercise details");
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
       );
       await act(async () => expoRouter.back());
-      expect(played).toEqual([]);
-      // Opening the menu taps. The item that opens a screen adds nothing.
+      expect(played.splice(0)).toEqual(["tap"]);
       await button("Workout options");
       await button("Add exercise");
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));

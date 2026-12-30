@@ -209,7 +209,11 @@ export function EntryDrawer({
   id: Uuid;
   closed(): ReactNode;
   /** `head` is how much of its name and menu to show. */
-  open(head: Animated.AnimatedInterpolation<number> | null): ReactNode;
+  open(
+    head: Animated.AnimatedInterpolation<number> | null,
+    /** Takes how tall that line is, for the chevron's place. */
+    onHead: (height: number) => void,
+  ): ReactNode;
   onToggle(): void;
   onLayout(e: LayoutChangeEvent): void;
 }) {
@@ -218,6 +222,9 @@ export function EntryDrawer({
   const both = drawers.both(id);
   const isOpen = drawers.flow === id;
   const part = slide?.parts.get(id);
+  const [head, setHead] = useState(HEAD_TOP + TOUCH);
+  /** In the middle of the name's line, and of the whole closed one. */
+  const openTop = (HEAD_TOP + head - TOUCH) / 2;
   const fades = useMemo(
     () =>
       part && {
@@ -235,8 +242,12 @@ export function EntryDrawer({
           inputRange: [0, 1],
           outputRange: ["0deg", "180deg"],
         }),
+        top: part.at.interpolate({
+          inputRange: [0, 1],
+          outputRange: [(part.closed - 1 - TOUCH) / 2, openTop],
+        }),
       },
-    [part],
+    [part, openTop],
   );
   const edge = useMemo(() => part && edgeOf(part, isOpen), [part, isOpen]);
   const closedRef = useCallback(
@@ -270,7 +281,7 @@ export function EntryDrawer({
           {...away(!isOpen)}
           style={[!isOpen && styles.away, !isOpen && !part && styles.unseen]}
         >
-          {open(fades?.open ?? null)}
+          {open(fades?.open ?? null, setHead)}
         </Animated.View>
       )}
       {(!isOpen || both) && (
@@ -292,25 +303,36 @@ export function EntryDrawer({
         style={[styles.line, moved(edge ?? null)]}
       />
       {/* A finger can use it too. A screen reader has the name, which says whether it's open. */}
-      <Pressable
-        haptic="none"
-        onPress={onToggle}
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        testID={`drawer-${id}`}
-        style={styles.chevron}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          styles.chevronPlace,
+          (part || isOpen) && {
+            bottom: undefined,
+            transform: [{ translateY: fades?.top ?? openTop }],
+          },
+        ]}
       >
-        <Animated.View
-          style={{
-            transform: [
-              { rotate: fades?.turn ?? (isOpen ? "180deg" : "0deg") },
-            ],
-          }}
+        <Pressable
+          haptic="none"
+          onPress={onToggle}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          testID={`drawer-${id}`}
+          style={styles.chevron}
         >
-          <Icon name="keyboard_arrow_down" size="small" color="faint" />
-        </Animated.View>
-      </Pressable>
+          <Animated.View
+            style={{
+              transform: [
+                { rotate: fades?.turn ?? (isOpen ? "180deg" : "0deg") },
+              ],
+            }}
+          >
+            <Icon name="keyboard_arrow_down" size="small" color="faint" />
+          </Animated.View>
+        </Pressable>
+      </Animated.View>
     </Animated.View>
   );
 }
@@ -334,6 +356,9 @@ export function DrawersEnd({ drawers }: { drawers: Drawers }) {
 
 /** How much room the chevron takes at the right of an exercise's name. */
 export const CHEVRON = 36;
+/** The room above an open exercise's name. */
+export const HEAD_TOP = 8;
+const TOUCH = 48;
 
 const useStyles = themedStyles((c) => ({
   covers: { backgroundColor: c.background },
@@ -348,13 +373,16 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.line,
   },
   end: { height: 0 },
-  // Its middle is on the name's, open or closed.
-  chevron: {
+  chevronPlace: {
     position: "absolute",
     top: 0,
+    bottom: 1,
     right: 4,
+    justifyContent: "center",
+  },
+  chevron: {
     width: CHEVRON,
-    height: 62,
+    height: TOUCH,
     alignItems: "center",
     justifyContent: "center",
   },

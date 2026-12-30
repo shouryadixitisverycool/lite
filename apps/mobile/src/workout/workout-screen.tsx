@@ -113,6 +113,7 @@ import {
   CHEVRON,
   DrawersEnd,
   EntryDrawer,
+  HEAD_TOP,
   useEntryDrawers,
 } from "./entry-drawers";
 import { saveFirstSplit, wasFirstSplit } from "./first-splits";
@@ -1024,6 +1025,7 @@ export function WorkoutScreen({
   useLayoutEffect(() => {
     if (!deckClosed || padPhase !== "closed") deckGrows();
   }, [deckClosed, padPhase, deckGrows]);
+  const [panelHeight, setPanelHeight] = useState(0);
   const [cardHeight, setCardHeight] = useState(0);
   /** What the list keeps free at its end, so its last row clears the deck. */
   const cardRoom =
@@ -1032,7 +1034,9 @@ export function WorkoutScreen({
     ? LIST_END
     : deck.slide
       ? deck.slide.panel + LIST_END
-      : cardRoom;
+      : deck.stands
+        ? panelHeight + LIST_END
+        : cardRoom;
   useLayoutEffect(() => {
     latestAdded.current.setCover(listEnd - LIST_END);
   }, [listEnd]);
@@ -1606,7 +1610,7 @@ export function WorkoutScreen({
                   ...nextPart(entry.sets),
                 });
             };
-            const open = (head: Fade) => (
+            const open = (head: Fade, onHead: (height: number) => void) => (
               <OpenEntry
                 app={app}
                 entry={entry}
@@ -1615,6 +1619,7 @@ export function WorkoutScreen({
                 // One that slides shut has nothing to keep in view.
                 showSet={drawers.flow === entry.id ? added.showSet : null}
                 head={head}
+                onHead={onHead}
                 exercise={exercise}
                 rest={restOf(entry)}
                 sides={sidesOf(entry)}
@@ -1724,6 +1729,7 @@ export function WorkoutScreen({
       <ScreenNavigationBar color={deckClosed ? c.background : c.surface} />
       <DeckFrame
         deck={deck}
+        onPanelHeight={setPanelHeight}
         onCardHeight={setCardHeight}
         panel={
           <>
@@ -2336,6 +2342,8 @@ function OpenEntry(props: {
   showSet: ((id: Uuid, above: Uuid | null) => () => void) | null;
   /** Its name and menu come in as the closed line goes. */
   head: Fade;
+  /** How tall the line with its name is. */
+  onHead(height: number): void;
   /** The set or side in the deck, as its `partKey`. */
   deck: string | null;
   /** The running stopwatch, for the row of its set. */
@@ -2396,6 +2404,7 @@ function OpenEntry(props: {
   return (
     <View style={styles.open}>
       <Animated.View
+        onLayout={(e) => props.onHead(e.nativeEvent.layout.height)}
         style={[styles.openHead, props.head && { opacity: props.head }]}
       >
         <Pressable
@@ -3737,7 +3746,7 @@ const useStyles = themedStyles((c, dark) => ({
     gap: 12,
     paddingLeft: 16,
     paddingRight: CHEVRON + 4,
-    paddingTop: 8,
+    paddingTop: HEAD_TOP,
   },
   setRow: {
     minHeight: 52,

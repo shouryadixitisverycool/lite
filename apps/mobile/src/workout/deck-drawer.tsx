@@ -12,7 +12,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, View, type ViewInstance } from "react-native";
+import {
+  Animated,
+  Keyboard,
+  Platform,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { CARD_RADIUS, floatingCard } from "@/ui/floating-card";
 import { Haptic } from "@/ui/haptic";
@@ -57,7 +63,13 @@ export interface DeckDrawer {
   panel: boolean;
   /** The closed one is, also on its way. */
   card: boolean;
-  /** The open deck has its own room under the list. If not, it's over the list. */
+  /** Open, and not on its way. */
+  stands: boolean;
+  /**
+   * The list ends at the deck. Only with the keyboard up, so a note you type scrolls clear
+   * of both. Else the list goes on under the deck. It would jump if it got taller as the
+   * deck starts to close.
+   */
   docked: boolean;
   slide: Slide | null;
   open: boolean;
@@ -101,6 +113,16 @@ export function useDeckDrawer({
     setHeld(false);
   }
   const moving = !still && (held || settled !== open);
+  const [keyboard, setKeyboard] = useState(false);
+  useEffect(() => {
+    const subs = [
+      Keyboard.addListener("keyboardDidShow", () => setKeyboard(true)),
+      Keyboard.addListener("keyboardDidHide", () => setKeyboard(false)),
+    ];
+    return () => {
+      for (const s of subs) s.remove();
+    };
+  }, []);
   const panelRef = useRef<ViewInstance>(null);
   const cardRef = useRef<ViewInstance>(null);
 
@@ -182,7 +204,8 @@ export function useDeckDrawer({
   return {
     panel: settled || moving || slide !== null,
     card: !settled || moving || slide !== null,
-    docked: settled && !slide,
+    stands: settled && !slide,
+    docked: settled && !slide && keyboard,
     slide,
     open,
     front,
@@ -283,6 +306,7 @@ export function DeckFrame({
   panel,
   rest,
   card,
+  onPanelHeight,
   onCardHeight,
 }: {
   deck: DeckDrawer;
@@ -290,6 +314,7 @@ export function DeckFrame({
   /** The rest strip of the open deck. It stays in sight as the rest of it closes. */
   rest: ReactNode;
   card: ReactNode;
+  onPanelHeight(height: number): void;
   onCardHeight(height: number): void;
 }) {
   const styles = useStyles();
@@ -325,7 +350,7 @@ export function DeckFrame({
       rest: { transform: [{ translateY: to(0, bottom - down) }] },
       card: {
         opacity: (y as Animated.Value).interpolate({
-          inputRange: [travel * 0.55, travel],
+          inputRange: [travel * 0.65, travel],
           outputRange: [0, 1],
           extrapolate: "clamp",
         }),
@@ -342,12 +367,13 @@ export function DeckFrame({
       <Animated.View
         ref={deck.panelRef}
         testID="deck-panel"
+        onLayout={(e) => onPanelHeight(e.nativeEvent.layout.height)}
         collapsable={false}
         pointerEvents={deck.front === "panel" ? "box-none" : "none"}
         {...away(!open)}
         style={[
           !deck.panel && styles.hidden,
-          !deck.docked && !slide && styles.unseen,
+          !deck.stands && !slide && styles.unseen,
           rig && styles.clips,
           rig?.frame,
         ]}
@@ -364,6 +390,11 @@ export function DeckFrame({
           {panel}
           <Animated.View collapsable={false} style={[styles.rest, rig?.rest]}>
             {rest}
+            {rig && (
+              <View
+                style={[styles.under, { height: bottom, bottom: -bottom }]}
+              />
+            )}
           </Animated.View>
         </Animated.View>
       </Animated.View>
@@ -380,11 +411,7 @@ export function DeckFrame({
               collapsable={false}
               pointerEvents={deck.front === "card" ? "auto" : "none"}
               {...away(open)}
-              style={[
-                styles.card,
-                rig?.card,
-                !slide && deck.docked && styles.unseen,
-              ]}
+              style={[styles.card, rig?.card, deck.stands && styles.unseen]}
             >
               <View style={styles.cardClip}>{card}</View>
             </Animated.View>
@@ -496,8 +523,14 @@ const useStyles = themedStyles((c, dark) => ({
   body: dark
     ? { backgroundColor: c.surface }
     : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
-  // Over what it slides across.
-  rest: { backgroundColor: c.surface },
+  // Over all it slides across, also the buttons beside the numbers.
+  rest: { zIndex: 2, backgroundColor: c.surface },
+  under: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    backgroundColor: c.surface,
+  },
   cardPlace: {
     position: "absolute",
     left: 0,
