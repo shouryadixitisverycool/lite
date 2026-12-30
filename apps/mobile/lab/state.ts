@@ -1,3 +1,6 @@
+/// <reference types="expo/types" />
+// Expo writes that line to expo-env.d.ts too, but CI doesn't have the file. It has the type of `require.context`.
+
 import { useSyncExternalStore } from "react";
 import type { Experiment } from "./experiment";
 

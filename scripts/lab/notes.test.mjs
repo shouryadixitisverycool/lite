@@ -16,6 +16,7 @@ const {
   resolveNote,
   setVerdict,
   startNote,
+  stillOpen,
 } = await import("./notes.mjs");
 const { makeWaker } = await import("./wake.mjs");
 const { changeBoard, loadBoard } = await import("../review-board/store.mjs");
@@ -56,6 +57,7 @@ test("a note goes from open to answered, back to open, and to checked", () => {
   resolveNote(id, "Half the size");
   answerNote({ id, ok: true });
   assert.equal(stored(id).marks[0].checked, true);
+  assert.throws(() => resolveNote(id, "Again"), /already said/);
 });
 
 test("a note needs words", () => {
@@ -118,6 +120,26 @@ test("a pick has the same steps, and an agent hears when it's taken back", () =>
   assert.equal(isOpen(stored(id)), true);
   read(id);
   assert.equal(isOpen(stored(id)), false);
+});
+
+test("changing a pick keeps why it wasn't right, and the agent hears about the old pick", () => {
+  const D = { ...from, exp: "switch", v: "D" };
+  const { id } = setVerdict({ ...D, pick: true }, "branch", 0);
+  assert.throws(() => answerNote({ id, ok: true }), /isn't ready/);
+  read(id);
+  resolveNote(id, "Built it");
+  answerNote({ id, ok: false, text: "Buttons too small" });
+  setVerdict({ ...D, status: "approved" }, "branch", 0);
+  assert.equal(progressOf(stored(id)).why, "Buttons too small");
+
+  read(id);
+  startNote(id);
+  setVerdict({ ...D, status: "new" }, "branch", 0);
+  assert.equal(stillOpen(stored(id)), "Buttons too small");
+  setVerdict({ ...D, v: "E", pick: true }, "branch", 0);
+  assert.equal(stored(id).pick, false);
+  assert.equal(stored(id).log.at(-1).moved, true);
+  assert.throws(() => resolveNote(id, "Built it"), /has changed/);
 });
 
 test("a card from before the steps keeps what it had", () => {

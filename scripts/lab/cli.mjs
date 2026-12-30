@@ -20,6 +20,7 @@ import {
   readCards,
   resolveNote,
   startNote,
+  stillOpen,
 } from "./notes.mjs";
 import { takeSheet } from "./sheet.mjs";
 
@@ -296,7 +297,8 @@ function notes(...rest) {
               { approved: "like", rejected: "dislike" }[c.status] ?? null,
             pick: Boolean(c.pick),
             // A note has this in its text.
-            stillOpen: c.log?.findLast((step) => step.state === "sent")?.why,
+            stillOpen: stillOpen(c),
+            pickMoved: !c.pick && Boolean(c.log?.at(-1).moved),
           }),
       state,
       stateAt: at,
@@ -324,7 +326,7 @@ function notes(...rest) {
       );
     } else
       console.log(
-        `\n${c.id}  ${where}  ${[c.verdict, c.pick && "picked"].filter(Boolean).join(", ") || "taken back"}  ${STATES[c.state]}`,
+        `\n${c.id}  ${where}  ${[c.verdict, c.pick && "picked", c.pickMoved && "no longer picked"].filter(Boolean).join(", ") || "taken back"}  ${STATES[c.state]}`,
       );
     if (c.stillOpen) console.log(`  Not yet: ${c.stillOpen}`);
     if (c.reply) console.log(`  Reply: ${c.reply}`);

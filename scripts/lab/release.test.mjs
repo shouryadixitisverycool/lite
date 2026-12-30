@@ -5,8 +5,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { ROOT } from "./labs.mjs";
 
+// Importing it from labs.mjs would make the notes folder in your home.
+const ROOT = join(import.meta.dirname, "../..");
 const mobile = join(ROOT, "apps/mobile");
 const { resolver } = createRequire(import.meta.url)(
   join(mobile, "metro.config.js"),

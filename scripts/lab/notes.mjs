@@ -65,12 +65,19 @@ function log(card, state, more = {}) {
     at: now(),
     // The agent reads what's there when it gets the message, so it needs no second one.
     ...(same && isOnItsWay(last.told) && { told: last.told }),
+    ...(same && last.why && { why: last.why }),
     ...more,
   });
 }
 
 export const hasVerdict = (card) =>
   Boolean(card.pick) || ["approved", "rejected"].includes(card.status);
+
+/** Why the user's last "Not yet" was, until the agent answers again. */
+export const stillOpen = ({ log: steps = [] }) =>
+  steps
+    .slice(steps.findLastIndex((step) => step.state === "ready") + 1)
+    .findLast((step) => step.why)?.why;
 
 /** What an agent still has to deal with. A verdict the user took back counts until an agent has read that. */
 export const isOpen = (card) => {
@@ -131,8 +138,11 @@ export function setVerdict(sent, lab, port) {
         : "new";
     if ("pick" in sent)
       for (const c of board.cards)
-        if (c.lab?.exp === where.exp && !c.marks.length)
+        if (c.lab?.exp === where.exp && !c.marks.length) {
+          // The agent may be building the one you picked before.
+          if (c.pick && c.id !== id) log(c, "sent", { moved: true });
           c.pick = c.id === id && Boolean(sent.pick);
+        }
     log(mine, "sent");
     return mine;
   });
@@ -184,6 +194,8 @@ export const startNote = (id, reply) =>
 export const resolveNote = (id, reply) =>
   changeCard(id, (card, mark) => {
     mustBeRead(card);
+    if (progressOf(card).state === "done")
+      throw new Error(`The user already said ${id} is good`);
     const words = text(reply, 2000);
     if (mark)
       Object.assign(mark, { resolved: true, checked: false, reply: words });
@@ -194,7 +206,8 @@ export const resolveNote = (id, reply) =>
 export const answerNote = ({ id, ok, text: why }) =>
   changeCard(id, (card, mark) => {
     const words = text(why, 2000);
-    const { reply } = progressOf(card);
+    const { state, reply } = progressOf(card);
+    if (state !== "ready") throw new Error("This one isn't ready to check");
     if (ok) log(card, "done", { reply });
     else log(card, "sent", { why: words });
     if (!mark) return;
