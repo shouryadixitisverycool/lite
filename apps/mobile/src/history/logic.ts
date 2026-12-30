@@ -96,12 +96,6 @@ export function shortDateLabel(ms: number, nowMs: number): string | null {
   return `${DAYS_SHORT[new Date(ms).getDay()]}, ${dayMonthLabel(ms, nowMs)}`;
 }
 
-/** "Wednesday 16 December", home's title. */
-export function todayTitle(ms: number): string {
-  const d = new Date(ms);
-  return `${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
-}
-
 /** "09:05". Local time, 24-hour like the rest of the app. */
 export function clockTime(ms: number): string {
   const d = new Date(ms);

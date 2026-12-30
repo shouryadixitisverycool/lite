@@ -61,8 +61,6 @@ let mockSqliteDb: DatabaseSync | null = null;
 // When set, the friends screen's reads wait for it, so a test can look at the
 // screen between a sync cycle and the re-read it triggers.
 let mockOverviewGate: Promise<void> | null = null;
-// The same for the line on Home. A rejected one makes that read fail.
-let mockBoostsGate: Promise<void> | null = null;
 // The same for both leaderboards.
 let mockBoardGate: Promise<void> | null = null;
 // The same for both recaps.
@@ -79,10 +77,6 @@ jest.mock("@lite/core", () => {
     ) => {
       if (mockOverviewGate) await mockOverviewGate;
       return actual.readFriendsOverview(...args);
-    },
-    readBoosts: async (...args: Parameters<typeof actual.readBoosts>) => {
-      if (mockBoostsGate) await mockBoostsGate;
-      return actual.readBoosts(...args);
     },
     readGroupActivityLeaderboard: async (
       ...args: Parameters<typeof actual.readGroupActivityLeaderboard>
@@ -622,7 +616,6 @@ describe("friends and live follow-along", () => {
 
   beforeEach(() => {
     mockOverviewGate = null;
-    mockBoostsGate = null;
     mockBoardGate = null;
     mockRecapGate = null;
     mockZenGate = null;
@@ -3254,7 +3247,7 @@ describe("friends and live follow-along", () => {
       );
       const router = await open("/");
       await fireEvent.press(
-        await screen.findByRole("button", { name: "June so far" }),
+        await screen.findByRole("button", { name: "June" }),
       );
       await waitFor(() => expect(router.getPathname()).toBe("/recap"));
       expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
@@ -3397,7 +3390,7 @@ describe("friends and live follow-along", () => {
       net.server.clockOffsetMs = 200 * 24 * 60 * 60 * 1000;
       await open("/");
       await fireEvent.press(
-        await screen.findByRole("button", { name: "January so far" }),
+        await screen.findByRole("button", { name: "January" }),
       );
       await fireEvent.press(
         await screen.findByRole("button", { name: "2027 so far" }),
@@ -3420,120 +3413,6 @@ describe("friends and live follow-along", () => {
       }
     });
 
-    describe("the line on Home", () => {
-      const wait = () => act(() => jest.advanceTimersByTimeAsync(1_000));
-      /** Nine workouts, so the next one is the tenth. */
-      const nine = () => {
-        for (let day = 1; day <= 9; day++)
-          net.server.workouts.push(
-            finished(USER_ID, "Push", day, [
-              [exerciseId("Barbell Curl"), 20, 5],
-            ]),
-          );
-      };
-
-      it("arrives after Home has drawn, and goes away while a workout runs", async () => {
-        nine();
-        let release = () => {};
-        mockBoostsGate = new Promise((r) => {
-          release = r;
-        });
-        const router = await open("/");
-        expect(
-          await screen.findByRole("button", { name: "June so far" }),
-        ).toBeTruthy();
-        await wait();
-        expect(screen.queryByText("One more workout makes 10")).toBeNull();
-        await act(async () => release());
-        expect(
-          await screen.findByText("One more workout makes 10"),
-        ).toBeTruthy();
-
-        await fireEvent.press(
-          screen.getByRole("button", { name: "Choose a workout" }),
-        );
-        await fireEvent.press(
-          screen.getByRole("button", { name: "Empty workout" }),
-        );
-        await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-        await act(async () => appRouter.back());
-        await wait();
-        expect(
-          await screen.findByRole("button", { name: "June so far" }),
-        ).toBeTruthy();
-        expect(screen.queryByText("One more workout makes 10")).toBeNull();
-      });
-
-      it("stays empty when its read fails, without an alert", async () => {
-        nine();
-        mockBoostsGate = Promise.reject(new Error("disk I/O error"));
-        mockBoostsGate.catch(() => {});
-        await open("/");
-        expect(
-          await screen.findByRole("button", { name: "June so far" }),
-        ).toBeTruthy();
-        await wait();
-        expect(screen.queryByText("One more workout makes 10")).toBeNull();
-        expect(alertSpy).not.toHaveBeenCalled();
-      });
-
-      it("doesn't name a friend you just removed", async () => {
-        net.server.workouts.push(
-          finished(JUN, "Pull", 0, [[exerciseId("Barbell Curl"), 20, 5]]),
-        );
-        const router = await open("/");
-        await wait();
-        expect(await screen.findByText("Jun trained today")).toBeTruthy();
-        await act(async () => appRouter.push(`/friend/${JUN}`));
-        net.server.failPulls = true;
-        await pressRemoveFriend();
-        await answerSheet("Remove");
-        await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-        await act(async () => appRouter.dismissTo("/"));
-        await wait();
-        expect(
-          await screen.findByRole("button", { name: "Choose a workout" }),
-        ).toBeTruthy();
-        expect(screen.queryByText("Jun trained today")).toBeNull();
-      });
-
-      it("says nothing until the first sync is done, also when workouts are here already", async () => {
-        nine();
-        await open("/");
-        await wait();
-        expect(
-          await screen.findByText("One more workout makes 10"),
-        ).toBeTruthy();
-        // A full resync starts over with the workouts still on the phone.
-        mockSqliteDb?.exec("UPDATE sync_meta SET first_sync_done = 0");
-        net.server.failPulls = true;
-        await act(async () => appRouter.push("/friends"));
-        await act(async () => appRouter.back());
-        await wait();
-        expect(
-          screen.getByRole("button", { name: "June so far" }),
-        ).toBeTruthy();
-        expect(screen.queryByText("One more workout makes 10")).toBeNull();
-      });
-
-      it("opens the achievement it's about", async () => {
-        nine();
-        const router = await open("/");
-        await wait();
-        await fireEvent.press(
-          await screen.findByRole("button", {
-            name: "One more workout makes 10",
-          }),
-        );
-        await waitFor(() =>
-          expect(router.getPathname()).toBe("/achievements/workouts"),
-        );
-        expect(
-          await screen.findByLabelText("1 workout to go. 9 of 10"),
-        ).toBeTruthy();
-      });
-    });
-
     describe("achievements", () => {
       const bench = exerciseId("Barbell Bench Press - Medium Grip");
 
@@ -3542,7 +3421,7 @@ describe("friends and live follow-along", () => {
         net.server.workouts.push(mine);
         const router = await open("/");
         await fireEvent.press(
-          await screen.findByRole("button", { name: "Achievements" }),
+          await screen.findByRole("button", { name: /^Achievements/ }),
         );
         await waitFor(() => expect(router.getPathname()).toBe("/achievements"));
         expect(await screen.findByText("Next up")).toBeTruthy();
@@ -3585,7 +3464,7 @@ describe("friends and live follow-along", () => {
         net.server.workouts.push(theirs);
         const router = await open(`/friend/${JUN}`);
         await fireEvent.press(
-          await screen.findByRole("button", { name: "Achievements" }),
+          await screen.findByRole("button", { name: /^Achievements/ }),
         );
         expect(await screen.findByText("Reached")).toBeTruthy();
         expect(router.getPathname()).toBe("/achievements");

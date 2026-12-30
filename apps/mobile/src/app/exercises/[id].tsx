@@ -33,6 +33,7 @@ import { headerHasGutter } from "@/ui/header-title";
 import { IconButton } from "@/ui/icon-button";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
@@ -47,6 +48,7 @@ import { revealSet } from "@/workout/use-reveal-added";
  */
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const app = useAppStore();
   const router = useRouter();
   const { id, workoutId } = useLocalSearchParams<{
@@ -193,7 +195,7 @@ export default function ExerciseDetailsScreen() {
 
   return (
     <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.screen, !canAdd && end]}>
         <ScreenTitle
           title={custom ? "Your exercise" : "Exercise"}
           {...((custom || hasDoneAs(exercise.kind)) && {

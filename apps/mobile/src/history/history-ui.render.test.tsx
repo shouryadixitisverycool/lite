@@ -46,8 +46,8 @@ import { changeAppearance } from "@/ui/appearance";
 import { contrast } from "@/ui/color-math";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { PALETTES } from "@/ui/palettes";
+import * as tabRoom from "@/ui/tab-room";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
-import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -411,19 +411,15 @@ describe("home, history and progress", () => {
     return { push, pull, legs, old, benchSet };
   }
 
-  it("shows this week, totals, reactions and the last three workouts on Home", async () => {
+  it("shows this week, reactions and what came before on Home", async () => {
     const { push } = seedHistory();
     const router = await open("/");
 
-    expect(await screen.findByText("This week")).toBeTruthy();
-    expect(await screen.findByLabelText("Workouts: 4")).toBeTruthy();
-    expect(screen.getByLabelText("Last 30 days: 3")).toBeTruthy();
-    expect(screen.getByLabelText(/^Total volume: /)).toBeTruthy();
+    // Last week and this one.
+    expect(await screen.findByText("2 weeks in a row")).toBeTruthy();
+    expect(screen.getByLabelText("Wednesday 17, today")).toBeTruthy();
     expect(
-      screen.getByLabelText(/^Weekly streak: [1-9]\d* weeks?\. Best: /),
-    ).toBeTruthy();
-    expect(
-      screen.getByLabelText(/^Trained [1-9] days? this week/),
+      screen.getByRole("button", { name: "Tuesday 16, trained" }),
     ).toBeTruthy();
 
     expect(
@@ -434,7 +430,7 @@ describe("home, history and progress", () => {
       expect(screen.getByRole("tab", { name })).toBeTruthy();
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
-    for (const name of ["Exercises", "June so far", "Achievements"])
+    for (const name of ["June", /^Achievements/, "Exercises"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
 
     // Three recent workouts, newest first; the oldest one waits in History.
@@ -487,17 +483,16 @@ describe("home, history and progress", () => {
     ).toBeTruthy();
   });
 
-  it("leaves a workout finished with no sets out of Recent", async () => {
+  it("leaves a workout finished with no sets out of Home", async () => {
     seedHistory();
     net.server.workouts.push(finished("Empty", 0, []));
     await open("/");
     expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
-    // Push, Pull and Legs still fill the three rows.
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
   });
 
-  it("adds the month in Recent to a workout from an earlier one", async () => {
+  it("adds the month on Home to a workout from an earlier one", async () => {
     net.server.workouts.push(
       finished("Push", 1, [[BENCH, 100, 5]]),
       finished("May legs", 20, [[SQUAT, 120, 5]]),
@@ -625,7 +620,7 @@ describe("home, history and progress", () => {
     expect(await screen.findByText("This link doesn't work")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(await screen.findByText("Load your first bar")).toBeTruthy();
   });
 
   it("leaves a workout finished with no sets out of History", async () => {
@@ -637,24 +632,33 @@ describe("home, history and progress", () => {
     expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
-  it("keeps the way to older workouts when the ten newest have no sets", async () => {
+  it("reads past this week's workouts with no sets", async () => {
     seedHistory();
-    for (let i = 0; i < 10; i++)
+    for (let i = 0; i < 16; i++)
       net.server.workouts.push(finished(`Empty ${i}`, 0, []));
     await open("/");
+    expect(await screen.findByText("Earlier")).toBeTruthy();
+  });
+
+  it("keeps the way to older workouts when the newest ones have no sets", async () => {
+    for (let i = 0; i < 16; i++)
+      net.server.workouts.push(finished(`Empty ${i}`, 9, []));
+    await open("/");
     expect(
-      await screen.findByText("Nothing logged in your latest workouts"),
+      await screen.findByRole("button", { name: "All workouts" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "All workouts" })).toBeTruthy();
+    expect(screen.queryByText("Earlier")).toBeNull();
   });
 
   it("moves Home to the new day at midnight", async () => {
     const lateMs = new Date(NOW).setHours(23, 59, 0, 0);
+    const today = (ms: number) =>
+      new RegExp(` ${new Date(ms).getDate()}, today`);
     jest.useFakeTimers({ now: lateMs });
     await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await screen.findByText(todayTitle(lateMs))).toBeTruthy();
+    expect(await screen.findByLabelText(today(lateMs))).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(61_000));
-    expect(screen.getByText(todayTitle(lateMs + 61_000))).toBeTruthy();
+    expect(screen.getByLabelText(today(lateMs + 61_000))).toBeTruthy();
   });
 
   it("opens all history from Home", async () => {
@@ -672,15 +676,16 @@ describe("home, history and progress", () => {
 
   it("shows an empty Home for a new account", async () => {
     await open("/");
-    expect(await screen.findByText("Your workouts show up here")).toBeTruthy();
-    expect(screen.getByText("Nothing logged yet")).toBeTruthy();
-    // Three zeros say nothing, so the totals wait for a workout too.
-    for (const label of [/^Workouts: /, /^Last 30 days: /, /^Total volume: /])
-      expect(screen.queryByLabelText(label)).toBeNull();
-    expect(screen.queryByRole("button", { name: "All workouts" })).toBeNull();
-    // Exercises leads somewhere before the first workout. The month and achievements don't yet.
-    expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
-    for (const name of ["June so far", "Achievements"])
+    expect(await screen.findByText("Load your first bar")).toBeTruthy();
+    for (const name of ["Make a routine", "Import from Hevy", "Exercises"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    // Mira and Jun are friends already.
+    expect(
+      screen.queryByRole("button", { name: "Invite a friend" }),
+    ).toBeNull();
+    // An empty week, month and collection lead nowhere yet.
+    expect(screen.queryByText("This week")).toBeNull();
+    for (const name of ["All workouts", "June", /^Achievements/])
       expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
@@ -792,7 +797,7 @@ describe("home, history and progress", () => {
     expect(alertSpy).not.toHaveBeenCalled();
     db().exec("ALTER TABLE routine_folders_away RENAME TO routine_folders");
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(await screen.findByText("Load your first bar")).toBeTruthy();
     expect(screen.queryByText("Couldn't load home")).toBeNull();
   });
 
@@ -1090,6 +1095,16 @@ describe("home, history and progress", () => {
   });
 
   it("shows comments on your workout, deletes a friend's, and takes no new ones while it's private", async () => {
+    // What the floating workout card covers, which the comment box takes care of while it shows.
+    jest
+      .spyOn(tabRoom, "useListEnd")
+      .mockImplementation((padding) => ({ paddingBottom: padding + 300 }));
+    const clearsCard = () =>
+      screen.container.queryAll(
+        (n) =>
+          StyleSheet.flatten(n.props.contentContainerStyle)?.paddingBottom ===
+          24 + 300,
+      ).length > 0;
     const { push } = seedHistory();
     push.comments = [
       { ownerId: JUN, text: "Dinner is on you." },
@@ -1104,6 +1119,8 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: "You, 1 h: Deal." }),
     ).toBeTruthy();
+
+    expect(clearsCard()).toBe(false);
 
     // One you post scrolls into view.
     await fireEvent.changeText(
@@ -1142,6 +1159,7 @@ describe("home, history and progress", () => {
       screen.getByRole("button", { name: "You, 1 h: Deal." }),
     ).toBeTruthy();
     expect(screen.queryByLabelText("Add a comment")).toBeNull();
+    expect(clearsCard()).toBe(true);
   });
 
   it("deletes a workout after confirming and goes back", async () => {

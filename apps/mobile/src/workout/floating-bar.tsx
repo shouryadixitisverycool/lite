@@ -23,9 +23,44 @@ export const FLOATING_MAX = PILL_MAX + 12 + HEIGHT;
 /** The in-progress card, with its border. */
 const CARD = 58;
 
+/** What the card alone covers before it's measured, on a screen with no tabs. */
+export const cardRoom = (inset: number) => CARD + BELOW + inset;
+
 /** The room a screen keeps for the bar before it's measured, with the in-progress card or without. */
 export const floatingRoom = (inset: number, card: boolean) =>
   ABOVE + (card ? CARD + GAP : 0) + HEIGHT + BELOW + inset;
+
+/** Where the in-progress card floats on a screen with no tabs: at the bottom, as wide as it is above them. */
+export function FloatingCard({
+  bottomInset,
+  onRoom,
+  children,
+}: {
+  bottomInset: number;
+  /** Told how much of the screen it covers. */
+  onRoom: (room: number) => void;
+  children: ReactNode;
+}) {
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        styles.over,
+        {
+          paddingBottom: BELOW + bottomInset,
+          paddingLeft: 16 + insets.left,
+          paddingRight: 16 + insets.right,
+        },
+      ]}
+      pointerEvents="box-none"
+      testID="floating-card"
+      onLayout={(e) => onRoom(e.nativeEvent.layout.height)}
+    >
+      {children}
+    </View>
+  );
+}
 
 /**
  * The One UI bar: the four tabs as icons on a pill that floats over the

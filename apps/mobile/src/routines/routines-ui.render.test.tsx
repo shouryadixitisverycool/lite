@@ -835,10 +835,11 @@ describe("routines, folders and the tab bar", () => {
     const late = new Date(NOW).setHours(23, 58, 0, 0);
     jest.useFakeTimers({ now: late });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    // Its card, and the pinned button.
+    // One Start, with the routine's name over its lifts.
     expect(
       await screen.findAllByRole("button", { name: "Start Push" }),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    expect(screen.getByRole("header", { name: "Push" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start Pull" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Start Travel" })).toBeNull();
 
@@ -846,13 +847,11 @@ describe("routines, folders and the tab bar", () => {
     await act(() => jest.advanceTimersByTimeAsync(121_000));
     expect(screen.queryByRole("button", { name: "Start Push" })).toBeNull();
 
-    // A slip onto the other Start before the first has saved does nothing.
-    const [card, pinned] = screen.getAllByRole("button", {
-      name: "Start Pull",
-    });
+    // A second tap before the first has saved does nothing.
+    const start = screen.getByRole("button", { name: "Start Pull" });
     await act(async () => {
-      for (const b of [card, pinned, card])
-        (b?.props.onClick as ((e: unknown) => void) | undefined)?.({
+      for (let i = 0; i < 3; i++)
+        (start.props.onClick as ((e: unknown) => void) | undefined)?.({
           nativeEvent: {},
         });
     });
@@ -864,7 +863,7 @@ describe("routines, folders and the tab bar", () => {
     // The workout opened on top of Home.
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(await screen.findByText("Training now")).toBeTruthy();
     expect(expoRouter.canGoBack()).toBe(false);
     expect(screen.queryByRole("button", { name: "Start Pull" })).toBeNull();
   });

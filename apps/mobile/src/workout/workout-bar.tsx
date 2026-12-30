@@ -15,7 +15,7 @@ import { Icon } from "@/ui/icon";
 import { NavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
 import { tabForPath } from "@/ui/tab-paths";
-import { TabRoom } from "@/ui/tab-room";
+import { CardRoom, TabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import {
   type RunningWorkout,
@@ -24,8 +24,10 @@ import {
   useStopwatchState,
 } from "./active-workout";
 import {
+  cardRoom,
   FLOATING_MAX,
   FloatingBar,
+  FloatingCard,
   floatingRoom,
   useKeyboardUp,
 } from "./floating-bar";
@@ -40,11 +42,13 @@ const NO_BAR = new Set(["/workout", "/add-friend"]);
  * buttons stay clear, and the screens get no bottom inset, since the bar
  * carries it.
  *
- * With the One UI choice, a tab screen fills the whole height instead. The
- * tabs and the in-progress bar float over it, and `TabRoom` tells it how much
- * they cover. With the keyboard up they'd take room from the field you type in,
- * so the tabs hide and the in-progress bar docks at the bottom of the window,
- * where it is with the Material choice.
+ * With the One UI choice, a screen fills the whole height instead. The
+ * in-progress bar floats over it as a card, above the tabs where there are any.
+ * `TabRoom` tells a tab screen how much they cover. Any other screen has it in
+ * its bottom inset, for what's pinned there, and in `CardRoom`, for the end of
+ * a list. With the keyboard up they'd take room from the field you type in, so
+ * the tabs hide and the in-progress bar docks at the bottom of the window,
+ * behind the keyboard, where it is with the Material choice.
  */
 export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const styles = useStyles();
@@ -55,7 +59,7 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const oneUi = useAppearance().nav === "one-ui";
   const tab = tabForPath(pathname);
   const keyboardUp = useKeyboardUp();
-  const floats = oneUi && tab !== null && !keyboardUp;
+  const floats = oneUi && !keyboardUp;
   const under = useBannerShown() ? 0 : insets.bottom;
   // The in-progress card and the inset change its height, so one measured with others doesn't count.
   const card = !!workout;
@@ -64,25 +68,43 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
     measured.room > 0 && measured.card === card && measured.under === under
       ? measured.room
       : floatingRoom(under, card);
+  const [alone, setAlone] = useState({ under, room: 0 });
+  // Kept on the tab screens, so a list doesn't jump while its screen leaves for one.
+  const covered =
+    !show || !floats
+      ? 0
+      : alone.room > 0 && alone.under === under
+        ? alone.room
+        : cardRoom(under);
   return (
     <WindowBottomInset.Provider value={insets.bottom}>
       <View style={styles.flex}>
         <SafeAreaInsetsContext.Provider
-          value={show && !floats ? { ...insets, bottom: 0 } : insets}
+          value={show ? { ...insets, bottom: covered } : insets}
         >
           {/* Kept off the tab screens too, so a list doesn't jump while its screen leaves. */}
           <TabRoom.Provider value={oneUi ? room : null}>
-            {children}
+            <CardRoom.Provider value={covered}>{children}</CardRoom.Provider>
           </TabRoom.Provider>
         </SafeAreaInsetsContext.Provider>
-        {floats && (
+        {floats && tab !== null && (
           <FloatingBar
             active={tab}
             bottomInset={under}
             onRoom={(room) => setMeasured({ card, under, room })}
           >
-            {show && <WorkoutBar workout={workout} bottomInset={0} floating />}
+            {show && (
+              <WorkoutBar workout={workout} bottomInset={0} floats="tabs" />
+            )}
           </FloatingBar>
+        )}
+        {floats && tab === null && show && (
+          <FloatingCard
+            bottomInset={under}
+            onRoom={(room) => setAlone({ under, room })}
+          >
+            <WorkoutBar workout={workout} bottomInset={0} floats="alone" />
+          </FloatingCard>
         )}
       </View>
       {show && !floats && (
@@ -100,12 +122,12 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
 export function WorkoutBar({
   workout,
   bottomInset,
-  floating = false,
+  floats,
 }: {
   workout: RunningWorkout;
   bottomInset: number;
-  /** A card over the screen, with the One UI tabs, rather than a strip under it. */
-  floating?: boolean;
+  /** With One UI, a card over the screen rather than a strip under it. It's above the tabs or on its own. */
+  floats?: "tabs" | "alone";
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -176,12 +198,12 @@ export function WorkoutBar({
       testID="workout-bar"
       style={[
         styles.bar,
-        floating && styles.floating,
+        floats && styles.floating,
         inverted && styles.inverted,
         { paddingBottom: bottomInset },
       ]}
     >
-      {!floating && (
+      {!floats && (
         <NavigationBar
           color={inverted ? c.accent : c.surface}
           layer="workout bar"
@@ -204,7 +226,13 @@ export function WorkoutBar({
             {timeText}
           </Text>
         )}
-        <Icon name="keyboard_arrow_up" color={inverted ? "onAccent" : "text"} />
+        {/* The button beside the tabs goes there too, so one sign is enough. */}
+        {floats !== "tabs" && (
+          <Icon
+            name="keyboard_arrow_up"
+            color={inverted ? "onAccent" : "text"}
+          />
+        )}
       </View>
     </Pressable>
   );
