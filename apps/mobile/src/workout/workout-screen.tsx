@@ -1484,7 +1484,8 @@ export function WorkoutScreen({
           <PrBanner
             key={pr.seq}
             title={prBannerTitle(pr.kinds)}
-            subtitle={prSubtitle(pr, view, nameOf(pr.exerciseId), app)}
+            name={nameOf(pr.exerciseId)}
+            detail={prDetail(pr, view, app)}
             onDismiss={() => setPr(null)}
           />
         )}
@@ -1948,17 +1949,16 @@ function isPartDone(view: WorkoutView, key: string): boolean {
   return set !== undefined && onSide(set, side).completedAt !== null;
 }
 
-/** "Bench Press, 80 kg × 5, e1RM 93 kg". */
-function prSubtitle(
+/** "Left, 80 kg × 5, Estimated max 93.5 kg". Empty when the set is gone. */
+function prDetail(
   pr: PrMoment,
   view: WorkoutView,
-  name: string,
   app: Pick<AppStore, "weightUnit">,
 ): string {
   const row = view.entries
     .flatMap((e) => e.sets)
     .find((s) => s.id === pr.setId);
-  if (!row) return name;
+  if (!row) return "";
   const set = onSide(row, pr.side);
   const value = setValueLabel(
     {
@@ -1969,12 +1969,12 @@ function prSubtitle(
     },
     app.weightUnit,
   );
-  const e1rm =
+  const estimatedMax =
     pr.kinds.includes("oneRm") && set.weightG && set.reps && set.reps > 1
       ? oneRmLabel(epley1RM(set.weightG, set.reps), app.weightUnit)
       : "";
   const side = pr.side && SIDE_NAMES[pr.side];
-  return [name, side, value, e1rm].filter(Boolean).join(", ");
+  return [side, value, estimatedMax].filter(Boolean).join(", ");
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */

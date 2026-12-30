@@ -1,3 +1,4 @@
+import { epley1RM } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   availableMetrics,
@@ -171,9 +172,11 @@ describe("vs last time", () => {
 
 describe("PR labels", () => {
   it("names one, two or many records", () => {
-    expect(prBannerTitle(["oneRm"])).toBe("New e1RM PR");
+    expect(prBannerTitle(["oneRm"])).toBe("New estimated max PR");
     expect(prBannerTitle(["duration"])).toBe("New time PR");
-    expect(prBannerTitle(["weight", "oneRm"])).toBe("New weight and e1RM PRs");
+    expect(prBannerTitle(["weight", "oneRm"])).toBe(
+      "New weight and estimated max PRs",
+    );
     expect(prBannerTitle(["weight", "oneRm", "volume"])).toBe("3 new PRs");
     expect(prBannerTitle(["fromTheFuture"])).toBe("New personal PR");
     expect(prBannerTitle([])).toBe("New PR");
@@ -221,9 +224,16 @@ describe("numbers", () => {
     expect(spaceUnit("38 h 20 min")).toBe("38 h 20 min");
   });
 
-  it("rounds an e1RM to half kilos", () => {
+  it("rounds an estimated max to half kilos", () => {
     expect(roundOneRm(93_333, "kg")).toBe(93_500);
     expect(roundOneRm(null, "kg")).toBeNull();
+  });
+
+  it("rounds an estimated max the same before and after core rounds it to a gram", () => {
+    // 225 lb × 5, right at the edge between 262 and 263 lb.
+    const raw = epley1RM(102_058, 5);
+    expect(roundOneRm(raw, "lb")).toBe(roundOneRm(Math.round(raw), "lb"));
+    expect(formatMetric(raw, "oneRm", "lb")).toBe("263 lb");
   });
 });
 

@@ -12,7 +12,12 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import {
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
@@ -447,7 +452,7 @@ interface BestRow {
   exerciseName: string | null;
   achievedAt: string;
   value: string;
-  /** A second number under the value, like the estimated 1RM. */
+  /** A second number under the value, like the estimated max. */
   note?: string;
 }
 
@@ -463,6 +468,8 @@ function BestList({
 }) {
   const styles = useStyles();
   const [all, setAll] = useState(false);
+  // Large text leaves no room beside the name, so the numbers go under it.
+  const stacked = useWindowDimensions().fontScale >= 1.3;
   if (rows.length === 0) return null;
   return (
     <>
@@ -473,7 +480,11 @@ function BestList({
           return (
             <View
               key={row.exerciseId}
-              style={[styles.prRow, i > 0 && styles.divider]}
+              style={[
+                styles.prRow,
+                stacked && styles.wrap,
+                i > 0 && styles.divider,
+              ]}
               accessible
               accessibilityLabel={[name, row.value, row.note]
                 .filter(Boolean)
@@ -490,9 +501,15 @@ function BestList({
                   {whenLabel(Date.parse(row.achievedAt), nowMs)}
                 </Text>
               </View>
-              <View style={styles.prNumbers}>
-                <Text style={styles.prValue}>{row.value}</Text>
-                {row.note && <Text role="small">{row.note}</Text>}
+              <View style={stacked ? styles.under : styles.prNumbers}>
+                <Text style={[styles.prValue, !stacked && styles.right]}>
+                  {row.value}
+                </Text>
+                {row.note && (
+                  <Text role="small" style={!stacked && styles.right}>
+                    {row.note}
+                  </Text>
+                )}
               </View>
             </View>
           );
@@ -822,7 +839,10 @@ const useStyles = themedStyles((c) => ({
   prRank: { width: 24, color: c.muted, textAlign: "center" },
   prBody: { flex: 1, gap: 2 },
   prName: { fontWeight: "600" },
-  prNumbers: { alignItems: "flex-end", gap: 2 },
+  prNumbers: { alignItems: "flex-end", gap: 2, maxWidth: "45%" },
+  wrap: { flexWrap: "wrap" },
+  under: { width: "100%", gap: 2 },
+  right: { textAlign: "right" },
   prValue: { fontWeight: "600" },
   prCount: { fontSize: 14, fontWeight: "600" },
   rowHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },

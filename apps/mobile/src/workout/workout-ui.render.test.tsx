@@ -6175,9 +6175,7 @@ describe("active workout", () => {
     // 90 kg × 5 beats last week's 80 kg × 5.
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     expect(await screen.findByText("3 new PRs")).toBeTruthy();
-    expect(
-      screen.getByText(`${BENCH_NAME}, 90 kg × 5, e1RM 105 kg`),
-    ).toBeTruthy();
+    expect(screen.getByText("90 kg × 5, Estimated max 105 kg")).toBeTruthy();
     // The logged set carries the PR mark.
     expect(
       screen.getByRole("button", { name: "Set 2, 90 × 5, new best" }),
@@ -6188,7 +6186,8 @@ describe("active workout", () => {
     while (card.props.accessibilityRole !== "alert" && card.parent)
       card = card.parent;
     const around = within(card.parent as typeof card);
-    expect(around.getByText(BENCH_NAME)).toBeTruthy();
+    // Once on the card, once in the list.
+    expect(around.getAllByText(BENCH_NAME)).toHaveLength(2);
     expect(around.queryByRole("button", { name: "Finish" })).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));

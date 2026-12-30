@@ -21,7 +21,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import {
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
@@ -352,7 +357,8 @@ function ExerciseBoard({
         options={COMPARE_RANGES}
       />
       <Text role="small" style={styles.caption}>
-        Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
+        Ranked by best working set (estimated max for weighted lifts), warm-ups
+        left out.
       </Text>
       {!shown && failure && <FailedRead {...failure} embedded />}
       {shown && entries && (
@@ -409,9 +415,16 @@ function RankRow({
   detail: string;
 }) {
   const styles = useStyles();
+  // Large text leaves no room beside the name, so the numbers go under it.
+  const stacked = useWindowDimensions().fontScale >= 1.3;
   return (
     <View
-      style={[styles.rankRow, !first && styles.divider, self && styles.selfRow]}
+      style={[
+        styles.rankRow,
+        stacked && styles.wrap,
+        !first && styles.divider,
+        self && styles.selfRow,
+      ]}
       accessible
       accessibilityLabel={`Rank ${rank}, ${name}, ${value}${valueLabel ? ` ${valueLabel}` : ""}, ${detail}`}
     >
@@ -427,12 +440,12 @@ function RankRow({
           {detail}
         </Text>
       </View>
-      <View style={styles.rankValueBox}>
-        <Text style={styles.rankValue} numberOfLines={1}>
+      <View style={stacked ? styles.under : styles.rankValueBox}>
+        <Text style={styles.rankValue} numberOfLines={stacked ? undefined : 1}>
           {value}
         </Text>
         {valueLabel ? (
-          <Text role="small" numberOfLines={1}>
+          <Text role="small" style={!stacked && styles.right}>
             {valueLabel}
           </Text>
         ) : null}
@@ -484,5 +497,8 @@ const useStyles = themedStyles((c) => ({
   rankBody: { flex: 1, gap: 2 },
   rankName: { fontWeight: "600" },
   rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
+  wrap: { flexWrap: "wrap" },
+  under: { width: "100%" },
+  right: { textAlign: "right" },
   rankValue: { fontSize: 20, fontWeight: "600" },
 }));

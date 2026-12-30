@@ -1032,6 +1032,9 @@ describe("home, history and progress", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("New bests")).toBeTruthy();
     expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
+    // Large text leaves no room for both, so the numbers can go under the label.
+    const max = screen.getByLabelText("Estimated max, 105 to 116.5 kg");
+    expect(StyleSheet.flatten(max.props.style).flexWrap).toBe("wrap");
   });
 
   it("saves your own workout as a routine", async () => {
@@ -1217,7 +1220,7 @@ describe("home, history and progress", () => {
     await open(`/exercises/${BENCH}`);
 
     expect(await screen.findByText("Progress")).toBeTruthy();
-    expect(screen.getByLabelText("Best e1RM: 116.5 kg")).toBeTruthy();
+    expect(screen.getByLabelText("Best estimated max: 116.5 kg")).toBeTruthy();
     expect(screen.getByLabelText("Best weight: 100 kg")).toBeTruthy();
     expect(screen.getByLabelText("Best set volume: 500 kg")).toBeTruthy();
     expect(screen.getByLabelText("Sessions: 2")).toBeTruthy();
@@ -1225,7 +1228,9 @@ describe("home, history and progress", () => {
     // Six months holds both bench sessions.
     expect(screen.getByRole("tab", { name: "6M" })).toBeTruthy();
     expect(
-      screen.getByLabelText("e1RM chart, 2 sessions, from 105 kg to 116.5 kg"),
+      screen.getByLabelText(
+        "Estimated max chart, 2 sessions, from 105 kg to 116.5 kg",
+      ),
     ).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("button", { name: "Weight" }));
