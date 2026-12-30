@@ -171,9 +171,11 @@ describe("vs last time", () => {
 
 describe("PR labels", () => {
   it("names one, two or many records", () => {
-    expect(prBannerTitle(["oneRm"])).toBe("New e1RM PR");
+    expect(prBannerTitle(["oneRm"])).toBe("New estimated max PR");
     expect(prBannerTitle(["duration"])).toBe("New time PR");
-    expect(prBannerTitle(["weight", "oneRm"])).toBe("New weight and e1RM PRs");
+    expect(prBannerTitle(["weight", "oneRm"])).toBe(
+      "New weight and estimated max PRs",
+    );
     expect(prBannerTitle(["weight", "oneRm", "volume"])).toBe("3 new PRs");
     expect(prBannerTitle(["fromTheFuture"])).toBe("New personal PR");
     expect(prBannerTitle([])).toBe("New PR");
@@ -221,7 +223,7 @@ describe("numbers", () => {
     expect(spaceUnit("38 h 20 min")).toBe("38 h 20 min");
   });
 
-  it("rounds an e1RM to half kilos", () => {
+  it("rounds an estimated max to half kilos", () => {
     expect(roundOneRm(93_333, "kg")).toBe(93_500);
     expect(roundOneRm(null, "kg")).toBeNull();
   });

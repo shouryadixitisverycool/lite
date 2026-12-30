@@ -38,6 +38,7 @@ import {
   Animated,
   AppState,
   Clipboard,
+  Dimensions,
   Keyboard,
   ScrollView,
   Share,
@@ -2588,7 +2589,9 @@ describe("friends and live follow-along", () => {
       // Best set is by estimated max: Jun's 60 kg × 8 beats their 65 kg × 5,
       // and your 55 kg × 5, in the last 30 days.
       expect(
-        screen.getByLabelText("Jun: best 60 kg × 8, e1RM 76 kg, 3 sets, ahead"),
+        screen.getByLabelText(
+          "Jun: best 60 kg × 8, Estimated max 76 kg, 3 sets, ahead",
+        ),
       ).toBeTruthy();
       // In words, not a colour, and only on the side that leads.
       expect(
@@ -2611,7 +2614,7 @@ describe("friends and live follow-along", () => {
       // Your older 70 kg set now counts and leads.
       expect(
         screen.getByLabelText(
-          /^You: best 70 kg × 5, e1RM [\d.]+ kg, 2 sets, ahead$/,
+          /^You: best 70 kg × 5, Estimated max [\d.]+ kg, 2 sets, ahead$/,
         ),
       ).toBeTruthy();
     });
@@ -2669,11 +2672,50 @@ describe("friends and live follow-along", () => {
       // live sets don't count until she finishes.
       expect(
         await screen.findByLabelText(
-          /^Rank 1, You, 100 kg × 5 e1RM [\d.]+ kg, 2 sets$/,
+          /^Rank 1, You, 100 kg × 5 Estimated max [\d.]+ kg, 2 sets$/,
         ),
       ).toBeTruthy();
       expect(screen.queryByLabelText(/^Rank 2,/)).toBeNull();
     });
+
+    it.each([
+      [1, "beside", undefined],
+      [2, "under", "100%"],
+    ])(
+      "at %sx text, shows a whole estimated max %s the name",
+      async (fontScale, _place, width) => {
+        const real = Dimensions.get;
+        const get = jest.spyOn(Dimensions, "get").mockImplementation((of) => ({
+          ...real.call(Dimensions, of),
+          fontScale,
+        }));
+        const check = async () => {
+          const [label] = await screen.findAllByText(
+            /^Estimated max [\d.]+ kg$/,
+          );
+          expect(label?.props.numberOfLines).toBeUndefined();
+          const box = StyleSheet.flatten(label?.parent?.props.style);
+          expect(box.width).toBe(width);
+          expect(box.maxWidth).toBe(width ? undefined : "45%");
+        };
+        // The board opens on the bench press.
+        const bench = exerciseId("Barbell Bench Press - Medium Grip");
+        net.server.workouts.push(
+          finished(USER_ID, "Push", 2, [[bench, 100, 5]]),
+        );
+        try {
+          await open(`/friend/${JUN}`);
+          await check();
+          await act(async () => appRouter.replace("/leaderboards"));
+          await fireEvent.press(
+            await screen.findByRole("tab", { name: "Exercise" }),
+          );
+          await check();
+        } finally {
+          get.mockRestore();
+        }
+      },
+    );
 
     it("uses server time for the profile calendar when server clock crosses into a new month", async () => {
       // Device clock is Mon Jun 15; server clock is 21 days ahead (Mon Jul 6).

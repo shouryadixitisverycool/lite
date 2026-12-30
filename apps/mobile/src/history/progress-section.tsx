@@ -84,7 +84,7 @@ export function ExerciseProgress({
     ...(weighted
       ? [
           {
-            label: "Best e1RM",
+            label: "Best estimated max",
             value: weightOrDash(roundOneRm(summary.bestOneRmG, unit), unit),
           },
           {

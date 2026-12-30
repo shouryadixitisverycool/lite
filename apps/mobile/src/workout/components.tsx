@@ -144,11 +144,14 @@ export function ActionSheet({
  */
 export function PrBanner({
   title,
-  subtitle,
+  name,
+  detail,
   onDismiss,
 }: {
   title: string;
-  subtitle: string;
+  /** The exercise. A long one is cut short, so the numbers under it always show. */
+  name: string;
+  detail: string;
   onDismiss: () => void;
 }) {
   const styles = useStyles();
@@ -197,9 +200,10 @@ export function PrBanner({
       <PrMark />
       <View style={styles.flex}>
         <Text style={styles.bannerTitle}>{title}</Text>
-        <Text role="small" numberOfLines={2}>
-          {subtitle}
+        <Text role="small" numberOfLines={1}>
+          {name}
         </Text>
+        {detail ? <Text role="small">{detail}</Text> : null}
       </View>
       <Pressable
         haptic="tap"

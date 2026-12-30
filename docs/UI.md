@@ -14,7 +14,7 @@ The goal is an app that's minimal and still powerful. Two things decide most cas
 - Dates have the day before the month: "18 Dec", with the year when it isn't this one. In a set row a comma keeps the year off the weight: "18 Dec 2025, 77.5 × 7".
 - A friend's workout says "Today", "Yesterday" or "3 days ago" for up to 6 days, then its date.
 - Counts and volumes from 1,000 have commas (`groupDigits`). Weights don't. Don't use `toLocaleString`, since Hermes' Intl support varies by build.
-- An estimated 1RM shows to the nearest 0.5 kg or 1 lb on every screen (`roundOneRm`). Only the text is rounded, never what lite stores or compares.
+- An estimated one-rep max is always called "Estimated max", never "e1RM" or "1RM". It shows to the nearest 0.5 kg or 1 lb on every screen (`roundOneRm`). Only the text is rounded, never what lite stores or compares.
 
 ## The set row
 
@@ -225,7 +225,7 @@ An exercise of kind `duration` logs one time per set. The kinds with a distance,
 - Tapping the time opens the number pad in place of the button. Digits fill from the right, so 1, 1, 0 is 1:10. Done, Android's back, moving on and leaving work as they do for a weight. The longest time is 24 hours.
 - There is one stopwatch. Start ends a running rest, and logging the set starts the rest as usual. Moving to another set or exercise, adding a set, logging another set, or Finish stops it and keeps the time on its set, unlogged.
 - Store when the time started, never a counter. The stopwatch stays on the phone and doesn't sync. Leaving the workout, locking the phone or closing the app doesn't stop it, and the set being timed is in the deck when you come back. Discarding or finishing the workout, signing out, deleting the set, or logging it on another device ends it.
-- The exercise's screen shows the all-time best time, like best weight and e1RM. The picked range changes only the chart. An exercise logged with a weight or a distance has no best time.
+- The exercise's screen shows the all-time best time, like best weight and best estimated max. The picked range changes only the chart. An exercise logged with a weight or a distance has no best time.
 
 ## Haptics: `Haptic`
 
@@ -326,7 +326,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 
 Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is the best moment of the session.
 
-- A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
+- A PR card names the record ("New estimated max PR", then the exercise and "100 kg × 5, Estimated max 116.5 kg") with one chart line for that exercise, and plays the success haptic.
 - The card opens right under the header, over the top of the list, so it never covers Finish.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
@@ -421,7 +421,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go and "Try again" takes their place, with no alert.
 - A superset in a friend's workout is one block: a "Superset" tag with the number of exercises, no lines between them, and a line after the last.
 - In Compare, "ahead" is written next to the name of whoever leads an exercise. A long name is cut short before it.
-- A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
+- A friend's profile lists their best lifts by estimated max. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Reactions
 

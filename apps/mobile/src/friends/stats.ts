@@ -180,7 +180,7 @@ export function leader(a: number | null, b: number | null): -1 | 0 | 1 {
 
 /**
  * Comparable score tuple matching `@lite/core`'s exercise ranking order:
- * weighted e1RM -> weighted max -> unassisted reps -> assisted weight/reps ->
+ * weighted estimated max -> weighted max -> unassisted reps -> assisted weight/reps ->
  * duration -> distance -> no working set.
  */
 function lifterScore(stats: SharedExerciseLifterStats): readonly number[] {
@@ -292,10 +292,12 @@ export function totalTimeLabel(ms: number): string {
   return durationLabel(Math.max(0, ms)) ?? "0 min";
 }
 
-/** "e1RM 117.5 kg", rounded to the nearest 0.5 kg or 1 lb. */
+/** "Estimated max 117.5 kg", rounded to the nearest 0.5 kg or 1 lb. When it wraps, the number keeps its unit. */
 export function oneRmLabel(grams: number | null, unit: WeightUnit): string {
   const rounded = roundOneRm(grams, unit);
-  return rounded === null ? "" : `e1RM ${formatWeight(rounded, unit)}`;
+  return rounded === null
+    ? ""
+    : `Estimated max ${formatWeight(rounded, unit).replace(" ", "\u00a0")}`;
 }
 
 /** "1st", "2nd", "3rd", "11th". */

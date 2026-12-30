@@ -211,14 +211,14 @@ export function vsLastTimeItems(
 
 const PR_NAMES: Record<string, string> = {
   weight: "weight",
-  oneRm: "e1RM",
+  oneRm: "estimated max",
   volume: "volume",
   reps: "reps",
   duration: "time",
   distance: "distance",
 };
 
-/** The PR moment's headline: "New e1RM PR", "New weight and e1RM PRs", "3 new PRs". */
+/** The PR moment's headline: "New estimated max PR", "New weight and estimated max PRs", "3 new PRs". */
 export function prBannerTitle(kinds: readonly string[]): string {
   const names = kinds.map((k) => PR_NAMES[k] ?? "personal");
   if (names.length === 0) return "New PR";

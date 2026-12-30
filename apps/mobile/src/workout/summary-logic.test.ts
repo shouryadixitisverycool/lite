@@ -139,7 +139,7 @@ describe("records", () => {
     const row = (unit: "kg" | "lb") =>
       recordRows(["oneRm"], emptyExercisePrBests(), after, unit)[0]?.after;
     for (const unit of ["kg", "lb"] as const)
-      expect(`e1RM ${row(unit)} ${unit}`).toBe(
+      expect(`Estimated max ${row(unit)}\u00a0${unit}`).toBe(
         oneRmLabel(epley1RM(100_000, 5), unit),
       );
     expect(row("kg")).toBe("116.5");
