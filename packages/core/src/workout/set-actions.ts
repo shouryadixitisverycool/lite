@@ -1,4 +1,5 @@
 import { getLibraryExercise } from "../library/catalog.ts";
+import { isExerciseKind } from "../library/taxonomy.ts";
 import type {
   ExerciseKind,
   PrKind,
@@ -82,6 +83,20 @@ export async function canHaveSides(
 ): Promise<boolean> {
   const kind = await kindOf(tx, exerciseId);
   return kind === undefined || REP_KINDS.has(kind);
+}
+
+/** False for an exercise known to have no volume, like reps-only. `sides` changes nothing there. */
+export async function hasVolume(
+  tx: SyncStoreTx,
+  exerciseId: Uuid,
+): Promise<boolean> {
+  const kind = await kindOf(tx, exerciseId);
+  return (
+    kind === undefined ||
+    kind === "weightReps" ||
+    kind === "weightedBodyweight" ||
+    !isExerciseKind(kind)
+  );
 }
 
 /**

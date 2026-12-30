@@ -12,6 +12,7 @@ import {
   type CreateInviteResponse,
   deleteComment,
   exerciseNoteId,
+  exerciseSettingId,
   libraryExerciseId,
   newWorkoutPrivacy,
   setWorkoutPrivate,
@@ -581,6 +582,36 @@ describe("who sees reactions, comments and private workouts", {
     assert.equal(await noteOn(ben), null);
     await ben.write((tx, w) => w.deleteRow(tx, "workout", workoutId));
     await syncAll(ben, ana, cal);
+  });
+
+  test("how Ben does an exercise reaches his phones and nobody else", async () => {
+    await syncAll(ana, cal);
+    const cursors = [ana, cal].map((d) => d.store.getMetadata().cursor);
+    const mark = wire.mark();
+    const id = exerciseSettingId(ben.userId, SQUAT);
+    const doneAsOn = (d: Device) =>
+      d.store.transaction(
+        async (tx) => (await tx.getExerciseSetting(id))?.doneAs,
+      );
+
+    await ben.write((tx, w) => w.setExerciseSetting(tx, SQUAT, "leftRight"));
+    await ben.sync();
+    assert.deepEqual(ben.store.getOutbox(), []);
+    const benNew = fresh(ben, "ben-settings-phone");
+    await benNew.sync();
+    assert.equal(await doneAsOn(benNew), "leftRight");
+    await benNew.write((tx, w) => w.setExerciseSetting(tx, SQUAT, "right"));
+    await benNew.sync();
+    await ben.sync();
+    assert.equal(await doneAsOn(ben), "right");
+
+    await syncAll(ana, cal);
+    assert.deepEqual(
+      [ana, cal].map((d) => d.store.getMetadata().cursor),
+      cursors,
+      "the counter friends see didn't move",
+    );
+    for (const name of ["ana", "cal"]) assertNeverReceived(name, [id], mark);
   });
 
   test("showing it again brings everything back", async () => {

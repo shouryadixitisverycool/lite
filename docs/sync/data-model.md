@@ -29,7 +29,7 @@ A deleted row becomes a tombstone on the server. Its ID can never be used again:
 | `exerciseEntry` | Yes | Only entries with at least one completed set |
 | `set` | Yes | Only sets with `completedAt` set. The other side of a [split set](#split-sets) only once it's logged. |
 | `customExercise` | Yes | Only with a visible workout that has a completed set of it. Needed to show the name. |
-| `exerciseNote` | Yes | No |
+| `exerciseNote`, `exerciseSetting` | Yes | No |
 | `routine`, `routineFolder` | Yes | No |
 | `bodyWeight` | Yes | No |
 | `reaction`, `comment` | Yes, while they can see the workout | Everyone who can see the workout it's on: the workout's owner and the owner's friends. Whether they're friends with the author doesn't matter. See [social.md](social.md#who-sees-what). |
@@ -137,7 +137,9 @@ For dumbbell curls you enter one dumbbell's weight and lift two. For one-arm lat
 
 Only volume uses `sides`. Weight and estimated 1RM stay per side, and reps show as entered.
 
-A new entry gets `sides` only to repeat an override. An entry from a routine, a copied workout or the app's exercise picker takes the `sides` of the owner's latest entry for that exercise, and stays null if that was null. Copying a friend's workout never uses the friend's override, because it says how the friend logs. A cloned custom exercise does keep its `sides`, because that describes the exercise.
+A new entry takes its `sides` from the owner's [`exerciseSetting`](#exercisesetting), and stores null if that says the same as the exercise's default. Without a setting it repeats the `sides` of the owner's latest entry for that exercise, and stays null if that was null. That holds for an entry from a routine, a copied workout or the app's exercise picker. Copying a friend's workout never uses the friend's override, because it says how the friend logs. A cloned custom exercise does keep its `sides`, because that describes the exercise.
+
+The app sets `customExercise.sides` when it creates the exercise and doesn't change it later, because that would recount finished workouts. Older apps still can.
 
 When you pick a value in the app, it stores null if the value is the exercise's current default, and `1` or `2` if it isn't. So an entry on the default follows a later correction of that default, and the next workout has no override to repeat.
 
@@ -234,7 +236,7 @@ The server accepts the days in any order and stores them ascending. Duplicates, 
 
 `setNumber` starts at 1 and counts every set of that exercise in the routine, also when the routine has the exercise twice. `weightG` and `reps` repeat the left values the item goes with. An older app rewrites `exercises` whole and doesn't know this field, so if its edit changed that set, the values no longer match and `core` reads the set as even. `exerciseId` and `setNumber` are required, and the other four can be null.
 
-Starting a workout from the routine gives a set with an item both sides, left first and nothing logged. If no item in the routine matches an exercise and your last logged set of it was split, not counting drops, its sets start split too, with the routine's numbers on both sides. Drops in the routine always start even. Saving a workout as a routine writes the items. A set with only one side goes in with the same numbers on both.
+Starting a workout from the routine gives a set with an item both sides, left first and nothing logged. If an exercise has no items at all, its sets start the way its [`exerciseSetting`](#exercisesetting) says, with the routine's numbers on both sides if that's split. Without a setting they start split if your last logged set of it was, not counting drops. Drops in the routine always start even. Saving a workout as a routine writes the items, unless you have a setting for the exercise other than `leftRight`. A set with only one side goes in with the same numbers on both if another set of that exercise has both sides. If none has, the sets go in even.
 
 It isn't inside `exercises` because an older app would drop it there on its next save, and an older server rejects a set with a key it doesn't know. Like `weekdays`, it goes in an op of its own.
 
@@ -254,6 +256,28 @@ Clearing a note sets `text` to `null`. Notes can't be deleted, because a tombsto
 Only its owner ever gets it. A change doesn't move the counter friends see. Nothing copies it into `exerciseEntry.notes` or a routine, because friends see workouts: the app reads it beside them.
 
 `core` always sends both fields, so an op works whether or not the server has the row. It needs version 5, and [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) on an older one.
+
+### exerciseSetting
+
+How a user does an exercise. One per user and exercise, built-in or custom. Without one, the app goes by what they did last.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `exerciseId` | UUID | yes | Immutable. The server doesn't check that it exists, as for `exerciseEntry`. |
+| `doneAs` | string, see below | yes | Never null |
+
+| `doneAs` | New sets | The new entry's `sides` |
+|---|---|---|
+| `"once"` | Even | 1 |
+| `"each"` | Even | 2 |
+| `"leftRight"` | [Split](#split-sets) | 2 |
+| `"left"`, `"right"` | `leftOnly` or `rightOnly` | 1 |
+
+It only decides how new entries and sets start. The app writes the result on the entry and its sets, so what a workout counts as never depends on this row. The server, friends and older apps need nothing from it. Changing it also changes the sets with nothing logged in a running workout, as ordinary set edits. `packages/core/src/workout/exercise-settings.ts` has the rules.
+
+The ID is `uuidv5(NS_EXERCISE_SETTING, ownerId + ":" + exerciseId)`. Like an [`exerciseNote`](#exercisenote), it can't be deleted, the last one sent wins, the server rejects any other ID as `invalid`, only its owner ever gets it, and a change doesn't move the counter friends see.
+
+`core` always sends both fields. It needs version 7, and [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) on an older one. The app that made it uses it meanwhile. A client that gets a `doneAs` it doesn't know acts as if there were no setting.
 
 ### bodyWeight
 

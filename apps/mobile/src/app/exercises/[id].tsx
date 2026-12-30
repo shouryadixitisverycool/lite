@@ -29,18 +29,21 @@ import { showing } from "@/stage/person-figure";
 import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
 import { IconButton } from "@/ui/icon-button";
-import { useLargeText } from "@/ui/large-text";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
 import { isAssisted } from "@/workout/help";
+import { hasDoneAs } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
  * One exercise: your note, your progress and all-time bests, muscles and
- * equipment. Custom exercises can be edited and archived here.
+ * equipment. Edit sets how you do it. Custom exercises can be changed and
+ * archived too.
  */
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
@@ -51,6 +54,7 @@ export default function ExerciseDetailsScreen() {
     workoutId?: string;
   }>();
   const catalog = useExerciseCatalog();
+  const scale = useTextScale();
   const [busy, setBusy] = useState(false);
   // Set synchronously, so a second tap before the re-render can't add twice.
   const inFlight = useRef(false);
@@ -190,7 +194,27 @@ export default function ExerciseDetailsScreen() {
   return (
     <View style={styles.flex}>
       <ScrollView contentContainerStyle={styles.screen}>
-        <ScreenTitle title={custom ? "Your exercise" : "Exercise"} />
+        <ScreenTitle
+          title={custom ? "Your exercise" : "Exercise"}
+          {...((custom || hasDoneAs(exercise.kind)) && {
+            beside: 48 * scale,
+            headerRight: () => (
+              <Button
+                haptic="none"
+                label="Edit"
+                kind="plain"
+                flush={headerHasGutter}
+                disabled={busy}
+                onPress={() =>
+                  router.push({
+                    pathname: "/exercises/edit",
+                    params: { id: exercise.id },
+                  })
+                }
+              />
+            ),
+          })}
+        />
         <View style={styles.head}>
           <Text role="title" accessibilityRole="header">
             {exercise.name}
@@ -298,19 +322,6 @@ export default function ExerciseDetailsScreen() {
                 label="Check sets for help"
                 kind="plain"
                 onPress={openOldHelp}
-              />
-            )}
-            {custom && (
-              <Button
-                haptic="none"
-                label="Edit"
-                disabled={busy}
-                onPress={() =>
-                  router.push({
-                    pathname: "/exercises/edit",
-                    params: { id: exercise.id },
-                  })
-                }
               />
             )}
             {custom &&

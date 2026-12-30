@@ -7,12 +7,11 @@ import {
   type SqlDatabase,
   SqliteSyncStore,
   type Uuid,
+  updateCustomExercise,
 } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
-import { updateCustomExercise } from "../exercises/data";
-import { draftFrom } from "../exercises/logic";
 import { workoutEdits } from "./edits";
 import { readActiveWorkout } from "./read-workout";
 import { createSetActions } from "./set-actions";
@@ -204,7 +203,7 @@ describe("adding an exercise again", () => {
 });
 
 describe("a custom exercise's sides", () => {
-  it("moves entries that follow the default, keeps overrides and recomputes PRs", async () => {
+  it("moves with an older app's change to the default, keeps overrides and recomputes PRs", async () => {
     const t = await setup();
     const id = nextId();
     await t.store.transaction((tx) =>
@@ -224,17 +223,11 @@ describe("a custom exercise's sides", () => {
     expect(await t.prs(second.setId)).toContain("volume");
 
     await t.store.transaction(async (tx) => {
-      const row = await tx.getCustomExercise(id);
-      if (!row) throw new Error("missing");
-      const baseline = draftFrom(row);
-      await updateCustomExercise(
-        t.app,
-        tx,
-        id,
-        baseline,
-        { ...baseline, sides: 2 },
-        row.name,
-      );
+      await updateCustomExercise(tx, t.writer, t.app.db, {
+        ownerId: ME,
+        exerciseId: id,
+        patch: { sides: 2 },
+      });
     });
     expect(await t.volumeKg(first.workoutId)).toBe(400);
     expect(await t.volumeKg(second.workoutId)).toBe(300);

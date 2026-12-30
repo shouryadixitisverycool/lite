@@ -364,9 +364,7 @@ describe("exercise picker and custom exercises", () => {
       initialUrl: "/exercises/edit?id=0193c8a1-0000-7000-8000-0000000000ff",
     });
     expect(await screen.findByText("Exercise not found")).toBeTruthy();
-    expect(
-      screen.getByText("You can only edit exercises you made."),
-    ).toBeTruthy();
+    expect(screen.getByText("It isn't on this phone.")).toBeTruthy();
     await fireEvent.press(button("Back"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
   });
@@ -423,7 +421,7 @@ describe("exercise picker and custom exercises", () => {
     ).toBeTruthy();
     expect(screen.queryByText("How to do it")).toBeNull();
     expect(screen.getByText("Weight & Reps")).toBeTruthy();
-    expect(screen.queryByText("Edit")).toBeNull();
+    expect(button("Edit")).toBeTruthy();
 
     await fireEvent.press(button("Add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
@@ -447,41 +445,80 @@ describe("exercise picker and custom exercises", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
-  it("sets whether a custom exercise counts both sides, when creating and editing", async () => {
+  const radio = (name: string) => screen.getByRole("radio", { name });
+  const TOGETHER = "Both sides together. Like a barbell. Counts once.";
+  const EACH = "The same on each side. Like two dumbbells. Counts twice.";
+  const LEFT_RIGHT = "Left, then right. You log each side.";
+  const settingRow = () =>
+    mockSqliteDb?.prepare("SELECT done_as FROM exercise_settings").get()?.[
+      "done_as"
+    ];
+
+  it("sets how you do a custom exercise, when creating and editing", async () => {
     const router = await startWorkout();
     const search = await openPicker();
     await fireEvent.changeText(search, "Suitcase row");
     await fireEvent.press(await findButton('Create "Suitcase row"'));
 
-    const radio = (name: string) => screen.getByRole("radio", { name });
-    // Only a kind with volume has the choice.
+    // Not for a timed kind, and counting twice needs a weight.
     await fireEvent.press(button("Duration"));
-    expect(screen.queryByRole("radio", { name: "Once, times 1" })).toBeNull();
+    expect(screen.queryByText("How you do it")).toBeNull();
+    await fireEvent.press(button("What you log: Bodyweight"));
+    expect(radio("Both sides together")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: EACH })).toBeNull();
     await fireEvent.press(button("Weight & Reps"));
-    expect(radio("Once, times 1").props.accessibilityState).toMatchObject({
+    expect(radio(TOGETHER).props.accessibilityState).toMatchObject({
       checked: true,
     });
-    await fireEvent.press(radio("Both sides, times 2"));
+    await fireEvent.press(radio(LEFT_RIGHT));
     await fireEvent.press(button("Save and add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(
-      await findButton("Suitcase row, volume counts both sides"),
+      await screen.findByRole("radio", { name: "Left side" }),
     ).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Right side" })).toBeTruthy();
     expect(customRows()[0]).toMatchObject({ sides: 2 });
+    expect(settingRow()).toBe("leftRight");
 
     await fireEvent.press(button("Suitcase row options"));
     await fireEvent.press(await findButton("Exercise details"));
     await fireEvent.press(await findButton("Edit"));
     await screen.findByLabelText("Exercise name");
-    expect(radio("Both sides, times 2").props.accessibilityState).toMatchObject(
-      { checked: true },
-    );
-    await fireEvent.press(radio("Once, times 1"));
+    expect(radio(LEFT_RIGHT).props.accessibilityState).toMatchObject({
+      checked: true,
+    });
+    await fireEvent.press(radio("One side only. Counts once."));
+    await fireEvent.press(radio("Right"));
     await fireEvent.press(button("Save changes"));
-    await waitFor(() => expect(customRows()[0]).toMatchObject({ sides: 1 }));
+    await waitFor(() => expect(settingRow()).toBe("right"));
+    // Finished workouts count by the exercise's default, so that stays.
+    expect(customRows()[0]).toMatchObject({ sides: 2 });
     await act(() => expoRouter.back());
-    // The entry has no override, so it follows.
-    expect(await findButton("Suitcase row, volume counts once")).toBeTruthy();
+    expect(await screen.findByLabelText("Right side only")).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: "Left side" })).toBeNull();
+  });
+
+  it("sets how you do a built-in exercise, and the running workout follows", async () => {
+    await startWorkout();
+    await fireEvent.changeText(await openPicker(), BENCH.name);
+    await fireEvent.press(await findButton(row(BENCH.name)));
+    // Together: nothing about sides in the workout.
+    await findButton(BENCH.name);
+    expect(screen.queryByRole("radio", { name: "Left side" })).toBeNull();
+    expect(screen.queryByText("×1")).toBeNull();
+
+    await fireEvent.press(button(BENCH.name));
+    await fireEvent.press(await findButton("Edit"));
+    await fireEvent.press(
+      await screen.findByRole("radio", { name: LEFT_RIGHT }),
+    );
+    await fireEvent.press(button("Save changes"));
+    await waitFor(() => expect(settingRow()).toBe("leftRight"));
+    await act(() => expoRouter.back());
+    expect(
+      await screen.findByRole("radio", { name: "Left side" }),
+    ).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it("creates a custom exercise from a search, adds it, edits it, archives and unarchives it", async () => {

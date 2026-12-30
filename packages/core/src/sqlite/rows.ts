@@ -3,7 +3,7 @@ import {
   normalizeRightSides,
   normalizeSetSide,
 } from "../protocol/split-sets.ts";
-import type { SyncEntity, Uuid } from "../protocol/types.ts";
+import type { DoneAs, SyncEntity, Uuid } from "../protocol/types.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type {
   OutboxEntry,
@@ -12,6 +12,7 @@ import type {
   StoredCustomExercise,
   StoredExerciseEntry,
   StoredExerciseNote,
+  StoredExerciseSetting,
   StoredProfile,
   StoredReaction,
   StoredRoutine,
@@ -438,6 +439,35 @@ export const exerciseNoteCodec: TableCodec<StoredExerciseNote> = {
   ownerOf: (r) => r.ownerId,
 };
 
+export const exerciseSettingCodec: TableCodec<StoredExerciseSetting> = {
+  table: "exercise_settings",
+  columns: [
+    "id",
+    "owner_id",
+    "updated_at",
+    "exercise_id",
+    "done_as",
+    "sync_error",
+  ],
+  encode: (r) => [
+    r.id,
+    r.ownerId,
+    r.updatedAt,
+    r.exerciseId,
+    r.doneAs,
+    flag(r.syncError),
+  ],
+  decode: (r) => ({
+    id: text(r, "id"),
+    ownerId: text(r, "owner_id"),
+    updatedAt: textOrNull(r, "updated_at"),
+    exerciseId: text(r, "exercise_id"),
+    doneAs: text(r, "done_as") as DoneAs,
+    syncError: bool(r, "sync_error"),
+  }),
+  ownerOf: (r) => r.ownerId,
+};
+
 export const reactionCodec: TableCodec<StoredReaction> = {
   table: "reactions",
   columns: [
@@ -525,6 +555,7 @@ export const OWNED_TABLES = [
   routineCodec.table,
   bodyWeightCodec.table,
   exerciseNoteCodec.table,
+  exerciseSettingCodec.table,
 ] as const;
 
 export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
@@ -539,6 +570,7 @@ export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
   reaction: reactionCodec.table,
   comment: commentCodec.table,
   exerciseNote: exerciseNoteCodec.table,
+  exerciseSetting: exerciseSettingCodec.table,
 };
 
 interface OutboxAncestry {

@@ -109,15 +109,37 @@ The title in a screen's header grows with the system text size, on Android too (
 
 Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's open deck and the accent in Zen. Under the closed deck, which floats, it's the background. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
+## How you do it
+
+How you do an exercise is a setting of the exercise, built-in or custom. You change it with Edit at the top of the exercise's page (`src/app/exercises/edit.tsx`). A running workout follows it and has no controls for it, because there you only log. It follows you to your other devices, and friends never get it.
+
+- The question is "How you do it", with a card and a picture for each answer (`src/workout/done-as.tsx`):
+
+  | Card | Under it | New sets | An even set's volume |
+  |---|---|---|---|
+  | Both sides together | Like a barbell. Counts once. | Even | ×1 |
+  | The same on each side | Like two dumbbells. Counts twice. | Even | ×2 |
+  | Left, then right | You log each side. | Split | ×2 |
+  | One side only, then Left or Right | Counts once. | One side | ×1 |
+
+- An exercise without weight times reps, like reps-only, has no volume. It leaves out "The same on each side" and what counts how often. Timed and distance exercises don't have the question, so a built-in one has no Edit.
+- A built-in exercise's Edit has only this question. A custom one has it in its form, and a new one can start with any answer.
+- Until you pick, the answer comes from what you did last: split sets if you ended on one, and the count you last used. So nothing changes for exercises you already do. One-sided sets don't say, because Finish also makes them out of half-done ones.
+- Saving without tapping a card saves no answer. Tapping the lit one does.
+- A new answer goes for exercises you add from then on, and for the sets in a running workout with nothing logged. It never changes a logged set or a finished workout. The count is one number for the whole exercise in a workout, so once a set is logged that workout keeps the old one. A message says so if that changes what the sets still to do count for.
+- A routine's planned split wins. Its even sets don't count as a choice, because a plan from before split sets has only those.
+- History has the controls to correct one finished workout: a pill beside each exercise's name, "×1" in outline with a whole person or "×2" filled in ink with a person split down the middle.
+  - A tap opens a sheet, "Volume counts", with two cards: Once and Both sides. Each does the sum with a logged set, like "20 × 8 × 2" and "320 kg". Holding the pill switches without the sheet, with a tick, and a screen reader says the new choice. With large text the cards stack and scroll.
+  - It never says "per side" or "one side", which on a barbell reads as the plates on one end.
+  - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones.
+
 ## Split sets
 
-A split set has a left and a right side, each with its own weight, reps, check, time and rest. You do one side at a time, and either can go first. The words are "Split left and right" and "Join left and right" everywhere.
+A split set has a left and a right side, each with its own weight, reps, check, time and rest. You do one side at a time, and either can go first.
 
-- In the deck, an "L | R" button splits the set and the later ones that have nothing logged. Then it's two buttons, L and R, with the one in the deck filled (`src/workout/side-switch.tsx`). The link beside them joins the sets again, until you log a side.
-- A barbell or an EZ bar has no split button in the deck, because both hands hold it. Its split is in the sheet behind the set's number, like every other set's. That sheet also has "Left only" and "Right only", and "Left and right" to bring the other side back. It never offers to remove a logged side.
+- In a workout, sets are split because [the exercise is](#how-you-do-it). The deck has two buttons, L and R, with the side it logs filled (`src/workout/side-switch.tsx`). A one-sided set shows its one letter there, and an even one shows nothing.
 - Timed and distance sets and drops stay even.
-- Splitting the first set of a ×1 exercise makes it ×2 (`sidesAfterFirstSplit` in `core`). Joining the last one again brings ×1 back, unless you picked a count yourself in between.
-- A new set is split if the set before it is. An exercise starts split if you ended on a split set last time.
+- A new set is like the one before it while that one is still to do, so a routine's plan carries on. After that it follows the exercise (`nextLayout` in `src/workout/parts.ts`).
 - The row has both sides, left first, under one number: "L 20 × 8 ✓ R 18 × 7". The small check, in ink, is on a side you logged while the other is open. The row's check logs the side in the deck, or else the side that's next. It turns to the accent once both sides are done, and then unticks the one you logged last.
 - Tapping a side opens it in the deck. A screen reader has "Log the left side" or "Untick the left side" as an action on each.
 - A side's hint is the same side of the set above it or of last time (`hintOn`). After an even set, both sides take its numbers.
@@ -135,7 +157,7 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - An exercise of kind `duration` has one field per set, Time. Digits fill from the right as in the workout, so 1, 1, 0 is 1:10, and the longest time is 24 hours. An empty one is fine. The kinds with a distance, or with weight and time, have no field for those.
 - A set can be split into a left and a right side, each with its own weight and reps. The right side of the first set copies the left as you type, until you type in it. Later sets follow the first one side by side.
-- Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
+- An exercise you do [left, then right](#how-you-do-it) starts with its sets split when you add it. If any set of an exercise is split here, the workout starts all its sets as planned. If none is, [the sets start the way you do the exercise](#how-you-do-it). Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
 - The rule is `typeInSet`, `addSet`, `removeSet`, `changeSetType` and `splitSets` in `apps/mobile/src/routines/logic.ts`.
 
 ## Editing a routine
@@ -173,10 +195,6 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - Fractional plates also show their number below the plate, inside the same tap target. Dumbbells have hex heads and black bands have a lighter edge.
 - The set saves only its total, so the phone remembers which bar you picked for each exercise. Plates you load on a lighter bar without picking it, like in a warm-up, come back on that bar for that weight only, until you swap the bar. Without a picked bar, or when that one is too heavy, you get the heaviest bar that makes the weight exactly with your plates. If none does, it's the heaviest that fits.
 - Plates go on heaviest first. When your sizes make that fall short of the weight, or take two or more plates too many on a side, you get the fewest plates that make it.
-- In a running workout, a pill beside the open exercise's name says how often a set counts toward volume: "×1" in outline with a whole person, or "×2" filled in ink with a person split down the middle. ×2 is for a pair of dumbbells or a set done once per arm.
-  - A tap opens a sheet, "Volume counts", with two cards: Once and Both sides. Each does the sum with your newest logged set, or last time's if there is none yet, like "20 × 8 × 2" and "320 kg". Holding the pill switches without the sheet, with a tick, and a screen reader says the new choice. With large text the cards stack and scroll.
-  - It never says "per side" or "one side", which on a barbell reads as the plates on one end. The weight, the reps and the 3D equipment stay as they are.
-  - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones. A finished workout of yours has it on every such lift, and a custom exercise's form has the same two cards for its default.
 - A split set loads each side on its own, and the 3D shows the side in the deck.
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
@@ -241,7 +259,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
 - Neither takes any space until it has text. The exercise's menu in a workout has "Add note for this workout" under "This workout" and "Add exercise note" under "Exercise", or "Edit" once there is one. Clearing the text removes it.
-- The exercise's page always has the field for the lasting note, under the name.
+- The exercise's page always has the field for the lasting note, under the name. You don't need Edit for it.
 - Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
@@ -270,7 +288,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Button that does something, icon button, opening a menu or sheet | Tap |
 | Number pad key | Tap |
 | One stepper step | Tick |
-| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, splitting or joining sides, swapping two rests, opening or closing an exercise or the deck | Tick |
+| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests, opening or closing an exercise or the deck | Tick |
 | A routine's day on or off | Tick |
 | Unticking a set | Tick |
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
@@ -405,7 +423,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys), and under it which number to draw, such as Estimated max, Weight or Volume. Both are the kit's `Segmented`. Nothing more.
-- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Edit and Archive.
+- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Archive. Edit is at the top.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements

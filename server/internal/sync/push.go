@@ -118,6 +118,8 @@ type pushState struct {
 	comments         map[uuid.UUID]*commentState
 	// The caller's own notes, by ID: the exercise each is on.
 	exerciseNotes map[uuid.UUID]uuid.UUID
+	// The same for their exercise settings.
+	exerciseSettings map[uuid.UUID]uuid.UUID
 
 	// counters holds the sync_state rows this push has locked: the caller's,
 	// and those of friends whose workouts it reacts to or comments on.
@@ -134,21 +136,22 @@ type pushState struct {
 
 func newPushState() *pushState {
 	return &pushState{
-		applied:         make(map[uuid.UUID]appliedRecord),
-		friends:         make(map[uuid.UUID]struct{}),
-		workouts:        make(map[uuid.UUID]*workoutState),
-		entries:         make(map[uuid.UUID]*entryState),
-		sets:            make(map[uuid.UUID]*setState),
-		customExercises: make(map[uuid.UUID]*customExerciseState),
-		routines:        make(map[uuid.UUID]*simpleRowState),
-		routineFolders:  make(map[uuid.UUID]*simpleRowState),
-		bodyWeights:     make(map[uuid.UUID]*simpleRowState),
-		reactions:       make(map[uuid.UUID]*reactionState),
-		comments:        make(map[uuid.UUID]*commentState),
-		exerciseNotes:   make(map[uuid.UUID]uuid.UUID),
-		counters:        make(map[uuid.UUID]counters),
-		commentCounts:   make(map[uuid.UUID]int),
-		socialWorkouts:  make(map[uuid.UUID]struct{}),
+		applied:          make(map[uuid.UUID]appliedRecord),
+		friends:          make(map[uuid.UUID]struct{}),
+		workouts:         make(map[uuid.UUID]*workoutState),
+		entries:          make(map[uuid.UUID]*entryState),
+		sets:             make(map[uuid.UUID]*setState),
+		customExercises:  make(map[uuid.UUID]*customExerciseState),
+		routines:         make(map[uuid.UUID]*simpleRowState),
+		routineFolders:   make(map[uuid.UUID]*simpleRowState),
+		bodyWeights:      make(map[uuid.UUID]*simpleRowState),
+		reactions:        make(map[uuid.UUID]*reactionState),
+		comments:         make(map[uuid.UUID]*commentState),
+		exerciseNotes:    make(map[uuid.UUID]uuid.UUID),
+		exerciseSettings: make(map[uuid.UUID]uuid.UUID),
+		counters:         make(map[uuid.UUID]counters),
+		commentCounts:    make(map[uuid.UUID]int),
+		socialWorkouts:   make(map[uuid.UUID]struct{}),
 	}
 }
 
@@ -493,6 +496,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 	reactionIDSet := make(map[uuid.UUID]struct{})
 	commentIDSet := make(map[uuid.UUID]struct{})
 	noteIDSet := make(map[uuid.UUID]struct{})
+	settingIDSet := make(map[uuid.UUID]struct{})
 	commentedWorkouts := make(map[uuid.UUID]struct{})
 	needProfile := false
 	needFriends := false
@@ -532,6 +536,8 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 			bwIDSet[op.id] = struct{}{}
 		case EntityExerciseNote:
 			noteIDSet[op.id] = struct{}{}
+		case EntityExerciseSetting:
+			settingIDSet[op.id] = struct{}{}
 		case EntityReaction:
 			needFriends = true
 			reactionIDSet[op.id] = struct{}{}
@@ -571,6 +577,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		stepComments
 		stepCommentCounts
 		stepExerciseNotes
+		stepExerciseSettings
 	)
 	var steps []step
 
@@ -638,6 +645,11 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		// notes makes the answer for one the same as for a missing one.
 		b.Queue(`SELECT id, exercise_id FROM exercise_notes WHERE id = ANY($1) AND owner_id = $2`, setToSlice(noteIDSet), userID)
 		steps = append(steps, stepExerciseNotes)
+	}
+	if len(settingIDSet) > 0 {
+		// Leaves out other people's, like the notes above.
+		b.Queue(`SELECT id, exercise_id FROM exercise_settings WHERE id = ANY($1) AND owner_id = $2`, setToSlice(settingIDSet), userID)
+		steps = append(steps, stepExerciseSettings)
 	}
 
 	br := tx.SendBatch(ctx, b)
@@ -854,6 +866,26 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 				_ = br.Close()
 				return nil, err
 			}
+		case stepExerciseSettings:
+			rows, err := br.Query()
+			if err != nil {
+				_ = br.Close()
+				return nil, err
+			}
+			for rows.Next() {
+				var id uuid.UUID
+				var exerciseID uuid.UUID
+				if err := rows.Scan(&id, &exerciseID); err != nil {
+					rows.Close()
+					_ = br.Close()
+					return nil, err
+				}
+				state.exerciseSettings[id] = exerciseID
+			}
+			if err := rows.Err(); err != nil {
+				_ = br.Close()
+				return nil, err
+			}
 		}
 	}
 	if err := br.Close(); err != nil {
@@ -1059,6 +1091,8 @@ func applyOp(
 		return applyCommentUpsert(userID, op, state, takeRev, now, batch)
 	case EntityExerciseNote:
 		return applyExerciseNoteUpsert(userID, op, state, takeRev, now, batch), nil
+	case EntityExerciseSetting:
+		return applyExerciseSettingUpsert(userID, op, state, takeRev, now, batch), nil
 	default:
 		return reject(op.raw.OpID, "invalid", "unknown entity"), nil
 	}
@@ -2359,6 +2393,56 @@ func applyExerciseNoteUpsert(userID uuid.UUID, op *parsedOp, state *pushState, t
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
 
+func applyExerciseSettingUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) OpResult {
+	exerciseID, exists := state.exerciseSettings[op.id]
+	if !exists {
+		for _, k := range []string{"exerciseId", "doneAs"} {
+			if _, ok := op.fields[k]; !ok {
+				return reject(op.raw.OpID, "not_found", "exerciseSetting not found, and "+k+" is required to create it")
+			}
+		}
+	}
+
+	doneAs := ""
+	for k, v := range op.fields {
+		switch k {
+		case "exerciseId":
+			id, ok := parseJSONUUID(v)
+			if !ok {
+				return reject(op.raw.OpID, "invalid", "exerciseId must be a UUID")
+			}
+			if exists && id != exerciseID {
+				return reject(op.raw.OpID, "invalid", "exerciseId can't change")
+			}
+			exerciseID = id
+		case "doneAs":
+			if err := json.Unmarshal(v, &doneAs); err != nil || !isValidDoneAs(doneAs) {
+				return reject(op.raw.OpID, "invalid", "doneAs must be once, each, leftRight, left or right")
+			}
+		default:
+			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
+		}
+	}
+	// As with a note, nobody may take the ID before its owner does.
+	if op.id != ExerciseSettingID(userID, exerciseID) {
+		return reject(op.raw.OpID, "invalid", "exerciseSetting.id must be made from the owner and exerciseId")
+	}
+
+	rev := takeRev()
+	switch {
+	case !exists:
+		state.exerciseSettings[op.id] = exerciseID
+		batch.Queue(
+			`INSERT INTO exercise_settings (id, owner_id, rev, updated_at, exercise_id, done_as) VALUES ($1, $2, $3, $4, $5, $6)`,
+			op.id, userID, rev, now, exerciseID, doneAs)
+	case doneAs != "":
+		batch.Queue(`UPDATE exercise_settings SET done_as = $1, rev = $2, updated_at = $3 WHERE id = $4`, doneAs, rev, now, op.id)
+	default:
+		batch.Queue(`UPDATE exercise_settings SET rev = $1, updated_at = $2 WHERE id = $3`, rev, now, op.id)
+	}
+	return OpResult{OpID: op.raw.OpID, Status: "applied"}
+}
+
 func applyReactionUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) (OpResult, error) {
 	existing, exists := state.reactions[op.id]
 	refuse := func(code, msg string) (OpResult, error) { return reject(op.raw.OpID, code, msg), nil }
@@ -2819,6 +2903,27 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 		err := tx.QueryRow(ctx,
 			`SELECT id, owner_id, updated_at, exercise_id, text FROM exercise_notes WHERE id = $1 AND owner_id = $2`,
 			id, userID).Scan(&n.ID, &n.OwnerID, &updatedAt, &n.ExerciseID, &n.Text)
+		if errors.Is(err, pgx.ErrNoRows) {
+			cache.rows[key] = nil
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		n.UpdatedAt = Timestamp(updatedAt)
+		cache.rows[key] = n
+		return n, nil
+
+	case EntityExerciseSetting:
+		key := currentCacheKey{entity: EntityExerciseSetting, id: id}
+		if v, ok := cache.rows[key]; ok {
+			return v, nil
+		}
+		var n ExerciseSetting
+		var updatedAt time.Time
+		err := tx.QueryRow(ctx,
+			`SELECT id, owner_id, updated_at, exercise_id, done_as FROM exercise_settings WHERE id = $1 AND owner_id = $2`,
+			id, userID).Scan(&n.ID, &n.OwnerID, &updatedAt, &n.ExerciseID, &n.DoneAs)
 		if errors.Is(err, pgx.ErrNoRows) {
 			cache.rows[key] = nil
 			return nil, nil

@@ -5,23 +5,18 @@ import {
   epley1RM,
   formatWeight,
   gramsToUnit,
-  hasTwoSides,
   lastLoggedSide,
   logSide,
   openSides,
   type PrKind,
   RepsMissingError,
-  resolveEffectiveSides,
   resolveExercise,
   restForEntry,
-  SetStaysEvenError,
   type SetType,
-  type SideChoice,
   SideLoggedError,
   SideMissingError,
   type SideName,
   SideNotFoundError,
-  type Sides,
   type SyncStoreTx,
   setReps as setRepsOf,
   startRest,
@@ -116,7 +111,6 @@ import {
   HEAD_TOP,
   useEntryDrawers,
 } from "./entry-drawers";
-import { saveFirstSplit, wasFirstSplit } from "./first-splits";
 import { ABOVE, BELOW } from "./floating-bar";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
@@ -168,8 +162,6 @@ import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
-import { SidesPill, SidesSheet } from "./sides";
-import { countsSides, exampleSet } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
 import { StillGoing } from "./still-going-sheet";
 import {
@@ -216,15 +208,6 @@ const lighterFor =
       exercise?.kind ?? null,
       kit,
     );
-
-/** Its sets can be split into a left and a right side. */
-const canSplit = (exercise: ExerciseItem | null) => countsSides(exercise?.kind);
-
-/** Both hands hold one of these, so its split is in the set's sheet and not in the deck. */
-const TWO_HANDED: readonly (string | null | undefined)[] = [
-  "barbell",
-  "ez_bar",
-];
 
 const SIDE_NAMES: Record<SideName, string> = { left: "Left", right: "Right" };
 
@@ -282,7 +265,6 @@ type SheetState =
   | { kind: "workout" }
   | { kind: "entry"; entryId: Uuid }
   | { kind: "rest"; entryId: Uuid }
-  | { kind: "sides"; entryId: Uuid }
   | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
@@ -463,12 +445,11 @@ export function WorkoutScreen({
             );
             return false;
           }
-          // Another phone split, joined or logged the set since the screen drew.
+          // Another phone changed or logged the set since the screen drew.
           if (
             e instanceof SideLoggedError ||
             e instanceof SideMissingError ||
-            e instanceof SideNotFoundError ||
-            e instanceof SetStaysEvenError
+            e instanceof SideNotFoundError
           ) {
             Haptic.reject();
             void refresh().catch(() => {});
@@ -645,6 +626,14 @@ export function WorkoutScreen({
     if ((await savePad()) && navigation.isFocused()) onLeave();
   };
 
+  const openExercise = async (id: Uuid) => {
+    // Changing how you do it there can change the set in the deck, so what you typed saves first.
+    if (!(await savePad()) || !navigation.isFocused()) return;
+    // Its page shows the note too.
+    lastingDrafts.flush();
+    router.push({ pathname: "/exercises/[id]", params: { id } });
+  };
+
   const openZen = async () => {
     // What you typed or loaded on this screen saves first. A running stopwatch runs on.
     if (!(await savePad())) return;
@@ -718,36 +707,9 @@ export function WorkoutScreen({
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
   };
 
-  const sidesOf = (entry: EntryView) =>
-    resolveEffectiveSides(entry, catalog.customById);
-  const setSides = (entry: EntryView, sides: Sides) => {
-    // The banner names records that this may take away.
-    if (pr?.exerciseId === entry.exerciseId && sides !== sidesOf(entry))
-      setPr(null);
-    // You picked it now, so joining its sets leaves it.
-    saveFirstSplit(workoutId, entry.id, false).catch(() => {});
-    return write((tx) => edits.setSides(tx, entry.id, sides));
-  };
-  /** Splits a set, joins it, or leaves it one side. */
-  const chooseSides = async (
-    entry: EntryView,
-    set: SetRow,
-    choice: SideChoice,
-  ) => {
-    if (!(await settleDeck())) return;
-    const out = { turned: false };
-    const backToOne =
-      choice === "even" && (await wasFirstSplit(workoutId, entry.id));
-    const saved = await write(async (tx) => {
-      out.turned = await edits.chooseSides(tx, set.id, choice, backToOne);
-    });
-    if (!saved) return;
-    Haptic.tick();
-    // Failing only means that joining leaves it at ×2.
-    if (out.turned) saveFirstSplit(workoutId, entry.id, true).catch(() => {});
-  };
-
-  const addExercise = () => {
+  const addExercise = async () => {
+    // The picker leads to the exercises' pages too, so this saves first like openExercise.
+    if (!(await savePad()) || !navigation.isFocused()) return;
     router.push({ pathname: "/exercises", params: { workoutId } });
   };
 
@@ -1168,7 +1130,7 @@ export function WorkoutScreen({
                 {
                   label: "Add exercise",
                   haptic: "none" as const,
-                  onPress: addExercise,
+                  onPress: () => void addExercise(),
                 },
               ]
             : []),
@@ -1202,14 +1164,7 @@ export function WorkoutScreen({
           count: view.entries.length,
           name,
           rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
-          onDetails: () => {
-            // Its page shows the note too.
-            lastingDrafts.flush();
-            router.push({
-              pathname: "/exercises/[id]",
-              params: { id: sheetEntry.exerciseId },
-            });
-          },
+          onDetails: () => void openExercise(sheetEntry.exerciseId),
           onMove: (d) => move(sheetEntry.id, d),
           onNote: (kind) =>
             setNoteFor((f) => ({
@@ -1238,8 +1193,6 @@ export function WorkoutScreen({
         setId: sheet.setId,
         name,
         timed: isTimed(exerciseOf(sheetEntry.exerciseId)),
-        splits: canSplit(exerciseOf(sheetEntry.exerciseId)),
-        onSides: (set, choice) => void chooseSides(sheetEntry, set, choice),
         onType: (setId, type) => void changeType(sheetEntry, setId, type),
         onAddDrop: (set) => void addDrop(sheetEntry, set),
         onDelete: deleteSet,
@@ -1540,16 +1493,9 @@ export function WorkoutScreen({
             set={deckSet}
             side={target.side}
             small={small}
-            splits={
-              !isLogged(deckSet) &&
-              deckSet.type !== "drop" &&
-              canSplit(liftExercise) &&
-              !TWO_HANDED.includes(liftExercise?.equipment)
-            }
             onPick={(side) =>
               void pick({ entryId: deckEntry.id, setId: deckSet.id, side })
             }
-            onChoose={(choice) => void chooseSides(deckEntry, deckSet, choice)}
           />
         }
         hint={deckHint}
@@ -1648,11 +1594,6 @@ export function WorkoutScreen({
                 onHead={onHead}
                 exercise={exercise}
                 rest={restOf(entry)}
-                sides={sidesOf(entry)}
-                onSides={() => setSheet({ kind: "sides", entryId: entry.id })}
-                onSwitchSides={() =>
-                  setSides(entry, sidesOf(entry) === 2 ? 1 : 2)
-                }
                 deck={deckKey}
                 stopwatch={timing}
                 justTicked={justTicked}
@@ -1735,7 +1676,7 @@ export function WorkoutScreen({
                 label="Add exercise"
                 haptic="none"
                 kind="plain"
-                onPress={addExercise}
+                onPress={() => void addExercise()}
               />
             </View>
           )}
@@ -1867,25 +1808,6 @@ export function WorkoutScreen({
         title={content?.title ?? ""}
         subtitle={content?.subtitle ?? null}
         actions={content?.actions ?? []}
-        onClose={() => setSheet(null)}
-      />
-      <SidesSheet
-        open={
-          sheet?.kind === "sides" && sheetEntry
-            ? {
-                name: nameOf(sheetEntry.exerciseId),
-                sides: sidesOf(sheetEntry),
-                example: exampleSet([
-                  ...sheetEntry.lastTime,
-                  ...sheetEntry.sets.filter(isLogged),
-                ]),
-              }
-            : null
-        }
-        unit={app.weightUnit}
-        onChange={(sides) => {
-          if (sheetEntry) void setSides(sheetEntry, sides);
-        }}
         onClose={() => setSheet(null)}
       />
       {sheet?.kind === "restTime" && sheetEntry && (
@@ -2101,8 +2023,6 @@ function setSheetContent({
   setId,
   name,
   timed,
-  splits,
-  onSides,
   onType,
   onAddDrop,
   onDelete,
@@ -2111,9 +2031,6 @@ function setSheetContent({
   setId: Uuid;
   name: string;
   timed: boolean;
-  /** The exercise can have a left and a right side. */
-  splits: boolean;
-  onSides: (set: SetRow, choice: SideChoice) => void;
   onType: (setId: Uuid, type: SetType) => void;
   onAddDrop: (set: SetRow) => void;
   onDelete: (set: SetRow) => void;
@@ -2147,14 +2064,6 @@ function setSheetContent({
           warmups: !hasDrops(entry, set),
         },
       ),
-      ...(splits && set.type !== "drop" ? sideChoices(set) : []).map(
-        ([label, choice]) => ({
-          label,
-          // The save plays its own.
-          haptic: "none" as const,
-          onPress: () => onSides(set, choice),
-        }),
-      ),
       ...(timed || isWarmup(head)
         ? []
         : [
@@ -2176,25 +2085,6 @@ function setSheetContent({
       },
     ],
   };
-}
-
-/** What else a set's sides can be. Nothing here takes away a side that's logged. */
-function sideChoices(set: SetRow): [string, SideChoice][] {
-  if (set.side === null) return [["Split left and right", "both"]];
-  const open = openSides(set);
-  const join: [string, SideChoice][] = isLogged(set)
-    ? []
-    : [["Join left and right", "even"]];
-  if (!hasTwoSides(set)) return [["Left and right", "both"], ...join];
-  return [
-    ...join,
-    ...(open.includes("right")
-      ? [["Left only", "leftOnly"] as [string, SideChoice]]
-      : []),
-    ...(open.includes("left")
-      ? [["Right only", "rightOnly"] as [string, SideChoice]]
-      : []),
-  ];
 }
 
 /** Whether a drop comes right after a set. */
@@ -2360,10 +2250,6 @@ function OpenEntry(props: {
   exercise: ExerciseItem | null;
   /** Its own rest, or null for the default. */
   rest: number | null;
-  /** How many times its sets count toward volume. */
-  sides: Sides;
-  onSides(): void;
-  onSwitchSides(): Promise<boolean>;
   onRowLayout(id: Uuid, e: LayoutChangeEvent): void;
   onValueLayout(id: Uuid, rowId: Uuid, e: LayoutChangeEvent): void;
   /** Null while it slides shut. */
@@ -2446,14 +2332,6 @@ function OpenEntry(props: {
           <Text role="heading">{name}</Text>
           {subtitle.length > 0 && <Text role="small">{subtitle}</Text>}
         </Pressable>
-        {countsSides(props.exercise?.kind) && (
-          <SidesPill
-            name={name}
-            sides={props.sides}
-            onPress={props.onSides}
-            onSwitch={props.onSwitchSides}
-          />
-        )}
         <Pressable
           haptic="tap"
           onPress={props.onMenu}
@@ -3125,7 +3003,7 @@ function Deck(props: {
   /** Whether its weight is help. Null for an exercise nothing can help with. */
   help: Help | null;
   part: Part;
-  /** Switches sides, or splits the set. */
+  /** Switches sides. */
   sides: ReactNode;
   hint: WeightReps | null;
   in3D: boolean;

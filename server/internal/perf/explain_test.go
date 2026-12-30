@@ -22,7 +22,7 @@ import (
 // them in a pull or push plan means a query stopped using its index.
 var noSeqScanTables = []string{
 	"workouts", "exercise_entries", "sets", "reactions", "workout_reactions", "comments", "applied_ops",
-	"custom_exercises", "routines", "routine_folders", "body_weights", "exercise_notes",
+	"custom_exercises", "routines", "routine_folders", "body_weights", "exercise_notes", "exercise_settings",
 }
 
 type tracedQuery struct {
@@ -252,6 +252,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 	newBodyWeight := mustV7()
 	noteExercise := mustV7()
 	newNote := syncsvc.ExerciseNoteID(me.ID, noteExercise)
+	newSetting := syncsvc.ExerciseSettingID(me.ID, noteExercise)
 
 	wid, eid, sid := mustV7(), mustV7(), mustV7()
 	now := formatWireTime(fx.ds.Config.ReferenceTime)
@@ -269,6 +270,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		}},
 		{Entity: "bodyWeight", ID: newBodyWeight, Kind: "upsert", Fields: map[string]any{"measuredAt": now, "weightG": 80000}},
 		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"exerciseId": noteExercise, "text": "Seat 4"}},
+		{Entity: "exerciseSetting", ID: newSetting, Kind: "upsert", Fields: map[string]any{"exerciseId": noteExercise, "doneAs": "left"}},
 		newFolder, newRoutine,
 	}
 	push(append(created, updates...), "applied")
@@ -279,6 +281,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "exerciseEntry", ID: eid, Kind: "upsert", Fields: map[string]any{"restSeconds": 90}},
 		{Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{"title": "Plan check 2"}},
 		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"text": nil}},
+		{Entity: "exerciseSetting", ID: newSetting, Kind: "upsert", Fields: map[string]any{"doneAs": "right"}},
 	}, "applied")
 	push([]PushOp{
 		{Entity: "set", ID: sid, Kind: "delete"},
@@ -410,7 +413,7 @@ func seqScans(node map[string]any) []string {
 
 // minRowsForPlannerCheck is where the default-planner pass starts to apply.
 // Every history table in the seeded dataset is above it except
-// custom_exercises, routines, routine_folders and exercise_notes.
+// custom_exercises, routines, routine_folders, exercise_notes and exercise_settings.
 const minRowsForPlannerCheck = 1000
 
 // tableRows reads planner row estimates (accurate right after ANALYZE).
