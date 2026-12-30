@@ -435,8 +435,7 @@ describe("navigation render smoke test", () => {
       name: "Choose a workout",
     });
     expect(router.getPathname()).toBe("/");
-    expect(screen.getByText("This week")).toBeTruthy();
-    expect(screen.getByText("Your workouts show up here")).toBeTruthy();
+    expect(screen.getByText("Load your first bar")).toBeTruthy();
     // The tab bar shows on home.
     expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
 

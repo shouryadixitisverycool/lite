@@ -411,19 +411,15 @@ describe("home, history and progress", () => {
     return { push, pull, legs, old, benchSet };
   }
 
-  it("shows this week, totals, reactions and the last three workouts on Home", async () => {
+  it("shows this week, reactions and the last three workouts on Home", async () => {
     const { push } = seedHistory();
     const router = await open("/");
 
-    expect(await screen.findByText("This week")).toBeTruthy();
-    expect(await screen.findByLabelText("Workouts: 4")).toBeTruthy();
-    expect(screen.getByLabelText("Last 30 days: 3")).toBeTruthy();
-    expect(screen.getByLabelText(/^Total volume: /)).toBeTruthy();
+    // Last week and this one.
+    expect(await screen.findByText("2 weeks in a row")).toBeTruthy();
+    expect(screen.getByLabelText("Wednesday 17, today")).toBeTruthy();
     expect(
-      screen.getByLabelText(/^Weekly streak: [1-9]\d* weeks?\. Best: /),
-    ).toBeTruthy();
-    expect(
-      screen.getByLabelText(/^Trained [1-9] days? this week/),
+      screen.getByRole("button", { name: "Tuesday 16, trained" }),
     ).toBeTruthy();
 
     expect(
@@ -434,7 +430,7 @@ describe("home, history and progress", () => {
       expect(screen.getByRole("tab", { name })).toBeTruthy();
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
-    for (const name of ["Exercises", "June so far", "Achievements"])
+    for (const name of ["June", /^Achievements/, "Exercises"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
 
     // Three recent workouts, newest first; the oldest one waits in History.
@@ -625,7 +621,7 @@ describe("home, history and progress", () => {
     expect(await screen.findByText("This link doesn't work")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(await screen.findByText("Load your first bar")).toBeTruthy();
   });
 
   it("leaves a workout finished with no sets out of History", async () => {
@@ -672,15 +668,14 @@ describe("home, history and progress", () => {
 
   it("shows an empty Home for a new account", async () => {
     await open("/");
-    expect(await screen.findByText("Your workouts show up here")).toBeTruthy();
-    expect(screen.getByText("Nothing logged yet")).toBeTruthy();
-    // Three zeros say nothing, so the totals wait for a workout too.
-    for (const label of [/^Workouts: /, /^Last 30 days: /, /^Total volume: /])
-      expect(screen.queryByLabelText(label)).toBeNull();
-    expect(screen.queryByRole("button", { name: "All workouts" })).toBeNull();
-    // Exercises leads somewhere before the first workout. The month and achievements don't yet.
-    expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
-    for (const name of ["June so far", "Achievements"])
+    expect(await screen.findByText("Load your first bar")).toBeTruthy();
+    for (const name of ["Make a routine", "Import from Hevy", "Exercises"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    // Mira and Jun are friends already.
+    expect(screen.queryByRole("button", { name: "Invite a friend" })).toBeNull();
+    // An empty week, month and collection lead nowhere yet.
+    expect(screen.queryByText("This week")).toBeNull();
+    for (const name of ["All workouts", "June", /^Achievements/])
       expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
@@ -792,7 +787,7 @@ describe("home, history and progress", () => {
     expect(alertSpy).not.toHaveBeenCalled();
     db().exec("ALTER TABLE routine_folders_away RENAME TO routine_folders");
     await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(await screen.findByText("Load your first bar")).toBeTruthy();
     expect(screen.queryByText("Couldn't load home")).toBeNull();
   });
 

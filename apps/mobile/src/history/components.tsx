@@ -29,90 +29,7 @@ import {
   otherMonthLabel,
   shortDateLabel,
   signed,
-  type WeekDay,
 } from "./logic";
-
-/**
- * "3 weeks in a row, best 5" in Small, from 2 weeks up (spec call 27: "1 week
- * in a row" says nothing). Weeks count, not days.
- */
-export function StreakLine({
-  current,
-  longest,
-}: {
-  current: number;
-  longest: number;
-}) {
-  const label = `Weekly streak: ${countLabel(current, "week")}. Best: ${countLabel(longest, "week")}.`;
-  if (current < 2 && longest < 2) return null;
-  const text =
-    current >= 2
-      ? `${current} weeks in a row${longest > current ? `, best ${longest}` : ""}`
-      : `Best streak ${longest} weeks`;
-  return (
-    <Text role="small" accessibilityLabel={label}>
-      {text}
-    </Text>
-  );
-}
-
-/**
- * Monday to Sunday: the day letters, then a 40 px cell per day with its date.
- * A trained day is an accent cell; today, before you train, is outlined.
- * Today's letter is `ink` SemiBold (spec call 26).
- */
-export function WeekStrip({ days }: { days: readonly WeekDay[] }) {
-  const styles = useStyles();
-  const trained = days.filter((d) => d.trained).length;
-  return (
-    <View
-      accessible
-      accessibilityLabel={`Trained ${countLabel(trained, "day")} this week: ${
-        days
-          .filter((d) => d.trained)
-          .map((d) => d.name)
-          .join(", ") || "none yet"
-      }`}
-      style={styles.week}
-    >
-      <View style={styles.weekRow}>
-        {days.map((d) => (
-          <Text
-            key={d.date}
-            role="minimum"
-            style={[styles.weekLetter, d.isToday && styles.weekToday]}
-          >
-            {d.letter}
-          </Text>
-        ))}
-      </View>
-      <View style={styles.weekRow}>
-        {days.map((d) => (
-          <View
-            key={d.date}
-            // So a day that fills in later keeps its radius on Android (see AppTabBar).
-            collapsable={false}
-            style={[
-              styles.weekDay,
-              d.trained && styles.weekDayOn,
-              d.isToday && !d.trained && styles.weekDayToday,
-            ]}
-          >
-            <Text
-              style={[
-                styles.weekNumber,
-                d.trained && styles.weekNumberOn,
-                d.isFuture && styles.weekNumberFuture,
-              ]}
-            >
-              {d.dayOfMonth}
-            </Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
 
 /**
  * One finished workout in a list (spec, "History", with dixit's exercise
@@ -457,22 +374,6 @@ export function ProgressChart({
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
-  week: { gap: 6 },
-  weekRow: { flexDirection: "row", gap: 6 },
-  weekLetter: { flex: 1, textAlign: "center" },
-  weekToday: { color: c.text, fontWeight: "600" },
-  weekDay: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  weekDayOn: { backgroundColor: c.accent },
-  weekDayToday: { borderWidth: 2, borderColor: c.text },
-  weekNumber: { fontSize: 14, color: c.muted },
-  weekNumberOn: { color: c.onAccent, fontWeight: "600" },
-  weekNumberFuture: { color: c.faint },
   row: {
     flexDirection: "row",
     alignItems: "flex-start",

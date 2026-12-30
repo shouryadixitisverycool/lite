@@ -1,0 +1,123 @@
+// Everything Home needs for its first frame, in one read. Free of React Native
+// so vitest runs it in Node.
+import {
+  type IncomingActivity,
+  type RoutineSummary,
+  readCustomExercises,
+  readIncomingActivity,
+  readRoutine,
+  readSelfHome,
+  readSelfWorkoutDetail,
+  type SelfHome,
+  type SelfWorkoutSummary,
+  type SqlDatabase,
+  type Uuid,
+  type Weekday,
+} from "@lite/core";
+import { readActiveWorkout } from "../workout/read-workout";
+import { readRoutinesToStart } from "../workout/start-plan";
+import { doneLifts, type LiftView, plannedLifts, runningLifts } from "./lifts";
+import { homePlan } from "./plan";
+
+/** Something to train, training now, or trained today. */
+export type Session = {
+  /** The workout's id, or the routine's for one that hasn't started. */
+  id: Uuid;
+  name: string;
+  lifts: LiftView[];
+} & (
+  | { kind: "running" | "today" | "done" }
+  | { kind: "next"; day: Weekday | null; upNext: boolean }
+);
+
+export interface HomeData {
+  home: SelfHome;
+  /** The latest workouts with something logged, newest first. */
+  recent: SelfWorkoutSummary[];
+  sessions: Session[];
+  routines: RoutineSummary[];
+  incoming: IncomingActivity;
+  friends: number;
+}
+
+/** A few more than Recent shows, since it skips workouts finished with no sets. */
+const RECENT_READ = 10;
+
+/** Run it inside `store.read()`. */
+export async function readHome(
+  db: SqlDatabase,
+  ownerId: Uuid,
+  nowMs: number,
+): Promise<HomeData> {
+  const home = await readSelfHome(db, {
+    ownerId,
+    nowMs,
+    // Monday is at most six days back, so a week of days covers the strip.
+    calendarDays: 7,
+    recentWorkoutsLimit: RECENT_READ,
+  });
+  const recent = home.recentWorkouts.filter((w) => w.totalSets > 0);
+  const routines = await readRoutinesToStart(db, ownerId);
+  const customs = new Map(
+    (await readCustomExercises(db, ownerId, { includeArchived: true })).map(
+      (e) => [e.id, e],
+    ),
+  );
+  const sessions: Session[] = [];
+  const running = await readActiveWorkout(db, ownerId);
+  if (running)
+    sessions.push({
+      kind: "running",
+      id: running.id,
+      name: running.title.trim() || "Workout",
+      lifts: runningLifts(running, customs),
+    });
+  else {
+    const plan = homePlan(routines, nowMs);
+    const planned = async ({ id, name }: RoutineSummary) => {
+      const r = await readRoutine(db, { ownerId, routineId: id });
+      return { id, name, lifts: r ? plannedLifts(r, customs) : [] };
+    };
+    for (const r of plan.today)
+      sessions.push({ kind: "today", ...(await planned(r)) });
+    // Done by the phone's day it finished on, as for the start button.
+    const day = new Date(nowMs).toDateString();
+    for (const w of recent) {
+      if (new Date(w.finishedAt).toDateString() !== day) continue;
+      const detail = await readSelfWorkoutDetail(db, {
+        ownerId,
+        workoutId: w.id,
+      });
+      if (detail)
+        sessions.push({
+          kind: "done",
+          id: w.id,
+          name: w.title.trim() || "Workout",
+          lifts: doneLifts(detail, customs),
+        });
+    }
+    if (sessions.length === 0 && plan.next) {
+      const { routine, day: on, upNext } = plan.next;
+      sessions.push({
+        kind: "next",
+        day: on,
+        upNext,
+        ...(await planned(routine)),
+      });
+    }
+  }
+  return {
+    home,
+    recent,
+    sessions,
+    routines: routines.list.routines,
+    incoming: await readIncomingActivity(db, { ownerId }),
+    // First run offers an invite only to someone with no friends yet.
+    friends:
+      (
+        await db.get<{ n: number }>(
+          "SELECT COUNT(*) AS n FROM owners WHERE self = 0",
+        )
+      )?.n ?? 0,
+  };
+}
