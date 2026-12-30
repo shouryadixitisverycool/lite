@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { View } from "react-native";
+import { type StyleProp, View, type ViewStyle } from "react-native";
+import { groupDigits } from "@/friends/stats";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -97,7 +98,78 @@ export function Note({ text }: { text: string }) {
   );
 }
 
-/** An on/off switch in the theme's colours, the same on every platform. */
+/**
+ * A row that is one switch: a tap anywhere on it flips the setting. A screen reader hears the title,
+ * the state, and the subtitle as a hint. `children` replaces the drawn title and subtitle.
+ * While `value` is null it isn't known yet: the row keeps its size, shows neither on nor off, and
+ * does nothing. It isn't a switch to a screen reader either, because Android reads one as off.
+ */
+export function SwitchRow({
+  title,
+  subtitle,
+  value,
+  onValueChange,
+  accessibilityLabel = title,
+  style,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  value: boolean | null;
+  onValueChange: (value: boolean) => void;
+  accessibilityLabel?: string;
+  /** Replaces the settings row's own layout. */
+  style?: StyleProp<ViewStyle>;
+  children?: ReactNode;
+}) {
+  const styles = useStyles();
+  const known = value !== null;
+  return (
+    <Pressable
+      feedback="dim"
+      disabled={!known}
+      onPress={
+        known
+          ? () => {
+              Haptic.toggle(!value);
+              onValueChange(!value);
+            }
+          : undefined
+      }
+      accessibilityRole={known ? "switch" : undefined}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={subtitle}
+      accessibilityState={known ? { checked: value } : { busy: true }}
+      style={style ?? styles.row}
+    >
+      {children ?? (
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle}>{title}</Text>
+          {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
+        </View>
+      )}
+      <SwitchPicture value={value} />
+    </Pressable>
+  );
+}
+
+/** What a switch looks like, without a thumb while `value` is unknown. The pressable around it does the work and speaks for it. */
+function SwitchPicture({ value }: { value: boolean | null }) {
+  const styles = useStyles();
+  return (
+    <View
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={[styles.toggle, value && styles.toggleOn]}
+    >
+      {value !== null && (
+        <View style={[styles.thumb, value && styles.thumbOn]} />
+      )}
+    </View>
+  );
+}
+
+/** A switch on its own, in the theme's colours. For a full row, use `SwitchRow`. */
 export function Toggle({
   value,
   onValueChange,
@@ -107,7 +179,6 @@ export function Toggle({
   onValueChange: (value: boolean) => void;
   accessibilityLabel: string;
 }) {
-  const styles = useStyles();
   return (
     <Pressable
       onPress={() => {
@@ -118,9 +189,8 @@ export function Toggle({
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ checked: value }}
-      style={[styles.toggle, value && styles.toggleOn]}
     >
-      <View style={[styles.thumb, value && styles.thumbOn]} />
+      <SwitchPicture value={value} />
     </Pressable>
   );
 }
@@ -189,13 +259,11 @@ export function CountRow({
       accessibilityHint={hint}
     >
       <View style={styles.rowBody}>
-        <Text style={[styles.countLabel, strong && styles.countStrong]}>
-          {label}
-        </Text>
+        <Text style={strong && styles.countStrong}>{label}</Text>
         {hint ? <Text style={styles.rowSubtitle}>{hint}</Text> : null}
       </View>
       <Text style={[styles.countValue, strong && styles.countStrong]}>
-        {value.toLocaleString("en-US")}
+        {groupDigits(value)}
       </Text>
     </View>
   );
@@ -206,10 +274,9 @@ const useStyles = themedStyles((c) => ({
   sectionTitle: {
     fontSize: 18,
     fontWeight: "600",
-    paddingHorizontal: 4,
   },
   card: { borderRadius: 8, backgroundColor: c.surface, overflow: "hidden" },
-  footer: { fontSize: 13, color: c.muted, paddingHorizontal: 4 },
+  footer: { fontSize: 13, color: c.muted },
   block: { padding: 16, gap: 12 },
   divider: {
     height: 1,
@@ -273,9 +340,8 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  countLabel: { fontSize: 15 },
   countValue: {
-    fontSize: 17,
+    fontSize: 16,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },

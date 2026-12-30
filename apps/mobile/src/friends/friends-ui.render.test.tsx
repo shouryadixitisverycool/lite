@@ -34,10 +34,10 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   Animated,
   AppState,
   Clipboard,
+  Dimensions,
   Keyboard,
   ScrollView,
   Share,
@@ -46,7 +46,12 @@ import {
 } from "react-native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { LIVE_GRACE_MS } from "@/sync/live-data";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
+import { glyphs, type IconName } from "@/ui/icon-glyphs";
+import { PALETTES } from "@/ui/palettes";
 import { whenLabel } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
@@ -57,6 +62,10 @@ let mockSqliteDb: DatabaseSync | null = null;
 let mockOverviewGate: Promise<void> | null = null;
 // The same for the line on Home. A rejected one makes that read fail.
 let mockBoostsGate: Promise<void> | null = null;
+// The same for both leaderboards.
+let mockBoardGate: Promise<void> | null = null;
+// The same for both recaps.
+let mockRecapGate: Promise<void> | null = null;
 // Holds the last saved setting the store reads as it opens, so a test can leave before that.
 let mockZenGate: Promise<void> | null = null;
 
@@ -73,6 +82,28 @@ jest.mock("@lite/core", () => {
     readBoosts: async (...args: Parameters<typeof actual.readBoosts>) => {
       if (mockBoostsGate) await mockBoostsGate;
       return actual.readBoosts(...args);
+    },
+    readGroupActivityLeaderboard: async (
+      ...args: Parameters<typeof actual.readGroupActivityLeaderboard>
+    ) => {
+      if (mockBoardGate) await mockBoardGate;
+      return actual.readGroupActivityLeaderboard(...args);
+    },
+    readGroupExerciseLeaderboard: async (
+      ...args: Parameters<typeof actual.readGroupExerciseLeaderboard>
+    ) => {
+      if (mockBoardGate) await mockBoardGate;
+      return actual.readGroupExerciseLeaderboard(...args);
+    },
+    readRecap: async (...args: Parameters<typeof actual.readRecap>) => {
+      if (mockRecapGate) await mockRecapGate;
+      return actual.readRecap(...args);
+    },
+    readGroupRecap: async (
+      ...args: Parameters<typeof actual.readGroupRecap>
+    ) => {
+      if (mockRecapGate) await mockRecapGate;
+      return actual.readGroupRecap(...args);
     },
   };
 });
@@ -311,6 +342,8 @@ interface FakeSocket extends LiveSocket {
 // One class for the whole file: app-store.tsx reads globalThis.WebSocket once,
 // when the first test imports it.
 const sockets: FakeSocket[] = [];
+// False while the phone has no connection: sockets close instead of opening.
+let reachable = true;
 class FakeWebSocket implements FakeSocket {
   closed = false;
   onopen: (() => void) | null = null;
@@ -321,7 +354,12 @@ class FakeWebSocket implements FakeSocket {
     sockets.push(this);
     // Opens like a reachable server, so the connect timeout doesn't close it.
     queueMicrotask(() => {
-      if (!this.closed) this.onopen?.();
+      if (this.closed) return;
+      if (!reachable) return this.close(1006);
+      this.onopen?.();
+      this.onmessage?.({
+        data: JSON.stringify({ t: "hello", v: PROTOCOL_VERSION }),
+      });
     });
   }
   close(code = 1000, reason = "") {
@@ -380,6 +418,7 @@ function installFakeServer() {
   let rev = 0;
   const server = initialServer();
   sockets.length = 0;
+  reachable = true;
   const unhandled: string[] = [];
   const calls: string[] = [];
   const pushedEntities: string[] = [];
@@ -526,6 +565,20 @@ function installFakeServer() {
       });
       await act(() => jest.advanceTimersByTimeAsync(1_500));
     },
+    /** The phone loses its connection, and later gets it back. */
+    async disconnect() {
+      reachable = false;
+      server.failPulls = true;
+      await act(async () => {
+        for (const s of sockets) s.close(1006);
+      });
+    },
+    async reconnect() {
+      reachable = true;
+      server.failPulls = false;
+      // The longest wait between tries.
+      await act(() => jest.advanceTimersByTimeAsync(60_000));
+    },
     restore() {
       globalThis.fetch = originalFetch;
       globalThis.WebSocket = originalWebSocket;
@@ -569,6 +622,8 @@ describe("friends and live follow-along", () => {
   beforeEach(() => {
     mockOverviewGate = null;
     mockBoostsGate = null;
+    mockBoardGate = null;
+    mockRecapGate = null;
     mockZenGate = null;
     mockSecureStore.clear();
     mockKvStore.clear();
@@ -659,8 +714,8 @@ describe("friends and live follow-along", () => {
     await open("/friends");
 
     // Live friend.
-    expect(await screen.findByText(/Barbell Squat, 2 sets done$/)).toBeTruthy();
-    expect(screen.getByText("Training now")).toBeTruthy();
+    expect(await screen.findByText("Training now")).toBeTruthy();
+    expect(screen.getByText(/Barbell Squat, 2 sets done$/)).toBeTruthy();
     expect(screen.getByText("20 min")).toBeTruthy();
     expect(screen.getByText("Follow along")).toBeTruthy();
 
@@ -811,13 +866,8 @@ describe("friends and live follow-along", () => {
     await openProfile("Noa");
     expect(await screen.findByText("No finished workouts yet.")).toBeTruthy();
     await pressRemoveFriend();
-    expect(alertSpy).toHaveBeenCalledTimes(1);
-    const [title, , buttons] = alertSpy.mock.calls[0] ?? [];
-    expect(title).toBe("Remove Noa?");
-    const remove = (buttons as AlertButton[]).find(
-      (b) => b.style === "destructive",
-    );
-    await act(async () => remove?.onPress?.());
+    expect(askedOnSheet()?.title).toBe("Remove Noa?");
+    await answerSheet("Remove");
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() =>
@@ -842,13 +892,8 @@ describe("friends and live follow-along", () => {
     expect(await screen.findByText("No workouts yet")).toBeTruthy();
     await openProfile("Noa");
     await pressRemoveFriend();
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
     net.server.failPulls = true;
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     expect(net.calls).toContain(`DELETE /v1/friends/${NOA}`);
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() => expect(screen.queryAllByText("Noa")).toHaveLength(0));
@@ -906,7 +951,6 @@ describe("friends and live follow-along", () => {
     expect(await screen.findByText("No workouts yet")).toBeTruthy();
     await openProfile("Noa");
     await pressRemoveFriend();
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
     // Hold every friends read from here: the pull that drops Noa succeeds and
     // ends the hide, but the screen still shows its earlier read, which lists Noa.
     let release = () => {};
@@ -914,11 +958,7 @@ describe("friends and live follow-along", () => {
       release = r;
     });
     const pullsBefore = net.pulls();
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     await waitFor(() => expect(net.pulls()).toBeGreaterThan(pullsBefore));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await act(async () => {});
@@ -954,20 +994,15 @@ describe("friends and live follow-along", () => {
     await pressRemoveFriend();
     // Jun unfriended us from their phone before we confirmed.
     net.server.owners = net.server.owners.filter((o) => o.userId !== JUN);
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     expect(net.calls).toContain(`DELETE /v1/friends/${JUN}`);
     // It went through: back on friends, with Jun gone.
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await waitFor(() =>
       expect(screen.queryByText("3 sets Incline Dumbbell Press")).toBeNull(),
     );
-    // Only the confirmation: no "Couldn't remove friend".
-    expect(alertSpy).toHaveBeenCalledTimes(1);
+    // No "Couldn't remove friend".
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
   it("leaves the profile as soon as the unfriend succeeds, before the pull", async () => {
@@ -980,14 +1015,9 @@ describe("friends and live follow-along", () => {
     net.server.holdPull = new Promise((r) => {
       release = r;
     });
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-    expect(screen.queryByText("You're no longer friends.")).toBeNull();
+    expect(screen.queryByText("You're no longer friends")).toBeNull();
     net.server.holdPull = null;
     await act(async () => release());
     await waitFor(() =>
@@ -1003,12 +1033,7 @@ describe("friends and live follow-along", () => {
     const router = await open("/friends");
     await openProfile("Jun");
     await pressRemoveFriend();
-    const [, , buttons] = alertSpy.mock.calls[0] ?? [];
-    await act(async () =>
-      (buttons as AlertButton[])
-        .find((b) => b.style === "destructive")
-        ?.onPress?.(),
-    );
+    await answerSheet("Remove");
     await act(async () => appRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     // The remove starts a pull right after its navigation decision, so wait
@@ -1093,6 +1118,121 @@ describe("friends and live follow-along", () => {
     expect(screen.getByLabelText("Legs, training now")).toBeTruthy();
   });
 
+  describe("without a connection", () => {
+    /** The dots and the rings, which have to agree. */
+    const dots = () =>
+      screen.container.queryAll((n) => {
+        const style = StyleSheet.flatten(n.props.style) ?? {};
+        return (
+          style.backgroundColor === PALETTES.lite.light.accent &&
+          style.width === 10 &&
+          style.height === 10
+        );
+      }).length;
+    let setScene: jest.SpiedFunction<typeof people.setScene>;
+    beforeEach(() => {
+      setScene = jest.spyOn(people, "setScene");
+    });
+    const rings = () =>
+      setScene.mock.calls.at(-1)?.[0].figures.filter((f) => f.ring).length;
+    const wait = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+
+    it("stops saying a friend is training once the connection has been gone a while", async () => {
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(dots()).toBe(1);
+      expect(rings()).toBe(1);
+
+      await net.disconnect();
+      await wait(LIVE_GRACE_MS - 1_000);
+      expect(screen.getByText("Training now")).toBeTruthy();
+      expect(dots()).toBe(1);
+
+      await wait(1_000);
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(screen.queryByText("Training now")).toBeNull();
+      expect(dots()).toBe(0);
+      expect(rings()).toBe(0);
+      // No running clock, and nothing says "now" out loud either.
+      expect(screen.queryByText("20 min")).toBeNull();
+      expect(screen.queryByLabelText(/training now/)).toBeNull();
+      expect(
+        screen.getByRole("button", {
+          name: "Mira, last seen training, Legs. Barbell Squat, 2 sets done",
+        }),
+      ).toBeTruthy();
+
+      await net.reconnect();
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(dots()).toBe(1);
+      expect(rings()).toBe(1);
+    });
+
+    it("doesn't change anything during a short reconnect", async () => {
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      const seen: number[] = [];
+      await net.disconnect();
+      seen.push(dots());
+      for (let s = 0; s < 5; s++) {
+        await wait(1_000);
+        seen.push(dots());
+      }
+      await net.reconnect();
+      seen.push(dots());
+      await wait(LIVE_GRACE_MS * 2);
+      seen.push(dots());
+      expect(new Set(seen)).toEqual(new Set([1]));
+      expect(screen.getByText("Training now")).toBeTruthy();
+    });
+
+    it("doesn't bring the dot back for someone who finished meanwhile", async () => {
+      await open("/friends");
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      await net.disconnect();
+      await wait(LIVE_GRACE_MS);
+      const live = net.server.workouts[0];
+      if (!live) throw new Error("fixture");
+      live.finishedAt = ago(0);
+      live.updatedAt = ago(0);
+      // Holds the re-read, so the old rows are still up after the sync.
+      let release = () => {};
+      mockOverviewGate = new Promise((r) => {
+        release = r;
+      });
+      await net.reconnect();
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(dots()).toBe(0);
+      await act(async () => release());
+      mockOverviewGate = null;
+      await waitFor(() =>
+        expect(screen.queryByText("Last seen training")).toBeNull(),
+      );
+      expect(screen.queryByText("Training now")).toBeNull();
+    });
+
+    it("drops the dot on a friend's page and in their workout too", async () => {
+      await open(`/friend/${MIRA}`);
+      expect(await screen.findByText("Training now")).toBeTruthy();
+      expect(rings()).toBe(1);
+      await net.disconnect();
+      await wait(LIVE_GRACE_MS);
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(dots()).toBe(0);
+      expect(rings()).toBe(0);
+
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^Last seen training, Legs/ }),
+      );
+      expect(await screen.findByText("Latest set")).toBeTruthy();
+      expect(screen.queryByLabelText("Legs, training now")).toBeNull();
+      expect(screen.getByLabelText("Legs")).toBeTruthy();
+      expect(screen.getByText("Last seen training")).toBeTruthy();
+      expect(dots()).toBe(0);
+      expect(rings()).toBe(0);
+    });
+  });
+
   it("opens a finished workout from the friends screen and reacts there", async () => {
     const router = await open("/friends");
     await fireEvent.press(
@@ -1118,6 +1258,39 @@ describe("friends and live follow-along", () => {
     expect(
       screen.getAllByRole("button", { name: /reaction to|^React to / }),
     ).toHaveLength(2);
+  });
+
+  it("puts 24 between a workout's summary and its exercises", async () => {
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    expect(await screen.findByText("Push")).toBeTruthy();
+    const [page] = screen.container.queryAll(
+      (n) => StyleSheet.flatten(n.props.contentContainerStyle)?.gap === 24,
+    );
+    if (!page) throw new Error("nothing is 24 apart");
+    expect(within(page).getByText("Push")).toBeTruthy();
+    expect(within(page).getByText("Zercher carry")).toBeTruthy();
+  });
+
+  it("marks a new best and its reaction on a set, and puts no check on any", async () => {
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    expect(await screen.findByText("65 kg × 5")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("60 kg × 8")).toBeTruthy();
+    // The icon font's glyphs are hidden from screen readers.
+    const hidden = { includeHiddenElements: true };
+    const glyph = (name: IconName) => String.fromCharCode(glyphs[name]);
+    expect(
+      within(screen.getByLabelText("New best")).getByText(
+        glyph("arrow_upward"),
+        hidden,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "React to Incline Dumbbell Press 65 kg × 5 PR",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryAllByText(glyph("check"), hidden)).toHaveLength(0);
   });
 
   it("reacts to a whole workout beside people who aren't your friends", async () => {
@@ -1267,7 +1440,7 @@ describe("friends and live follow-along", () => {
     await fireEvent.press(postButton());
     await net.changed(JUN);
     expect(
-      await screen.findByText("This workout is no longer available."),
+      await screen.findByText("This workout is no longer available"),
     ).toBeTruthy();
     expect(screen.getByText("Not posted")).toBeTruthy();
     expect(screen.getByText(text)).toBeTruthy();
@@ -1286,12 +1459,92 @@ describe("friends and live follow-along", () => {
     );
   });
 
+  describe("a page whose first read fails", () => {
+    const fail = () =>
+      mockSqliteDb?.exec("ALTER TABLE workouts RENAME TO workouts_away");
+    const recover = () =>
+      mockSqliteDb?.exec("ALTER TABLE workouts_away RENAME TO workouts");
+
+    it.each([
+      [`/friend/${JUN}`, "Couldn't load profile"],
+      [`/compare/${JUN}`, "Couldn't compare"],
+      [`/friend-workout/${JUN_WORKOUT}`, "Couldn't load workout"],
+      ["/leaderboards", "Couldn't load leaderboard"],
+      ["/achievements", "Couldn't load achievements"],
+      ["/achievements/workouts", "Couldn't load achievements"],
+      ["/recap", "Couldn't load your recap"],
+      ["/recap/group", "Couldn't load this month"],
+    ] as const)("%s says so and tries again", async (url, title) => {
+      await open("/");
+      await screen.findByRole("button", { name: "Start empty workout" });
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      fail();
+      await act(async () => appRouter.push(url));
+      expect(await screen.findByText(title)).toBeTruthy();
+      expect(warn).toHaveBeenCalledWith(title, expect.anything());
+      // Home, underneath, has alerts of its own.
+      expect(alertSpy).not.toHaveBeenCalledWith(title, expect.anything());
+      recover();
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+      await act(async () => {});
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+      expect(alertSpy).not.toHaveBeenCalledWith(title, expect.anything());
+    });
+
+    it("isn't there while the read is slow, and stays put while later ones fail", async () => {
+      let reject = (_: Error) => {};
+      mockBoardGate = new Promise<void>((_, r) => {
+        reject = r;
+      });
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      const announce = jest.spyOn(
+        AccessibilityInfo,
+        "announceForAccessibility",
+      );
+      // The preset's own mock keeps calls from earlier tests.
+      announce.mockClear();
+      await open("/leaderboards");
+      await screen.findByRole("tab", { name: "7 days" });
+      expect(screen.queryByText("Couldn't load leaderboard")).toBeNull();
+      await act(async () => reject(new Error("disk")));
+      expect(await screen.findByText("Couldn't load leaderboard")).toBeTruthy();
+      // A sync reads again on its own, and that fails too.
+      await net.changed(MIRA);
+      expect(screen.getByText("Couldn't load leaderboard")).toBeTruthy();
+      expect(announce).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+      mockBoardGate = null;
+      await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+    });
+
+    it("keeps a friend's workout on screen when a later read fails", async () => {
+      await open(`/friend-workout/${JUN_WORKOUT}`);
+      await screen.findByRole("button", { name: "Save as routine" });
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      await act(async () => appRouter.push("/no/such/screen"));
+      fail();
+      await act(async () => appRouter.back());
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't load workout",
+          "Leave this screen and come back to try again.",
+        ),
+      );
+      expect(
+        screen.getByRole("button", { name: "Save as routine" }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    });
+  });
+
   it("shows a missing workout without crashing", async () => {
     const router = await open(
       "/friend-workout/0193c8a1-0000-7000-8000-0000000000ff",
     );
     expect(
-      await screen.findByText("This workout is no longer available."),
+      await screen.findByText("This workout is no longer available"),
     ).toBeTruthy();
     // Home sits under a screen opened from a link, so Back lands there.
     await fireEvent.press(screen.getByRole("button", { name: "Back" }));
@@ -1313,7 +1566,7 @@ describe("friends and live follow-along", () => {
       expect(screen.queryByText("Loading workout…")).toBeNull(),
     );
     expect(
-      screen.queryByText("This workout is no longer available."),
+      screen.queryByText("This workout is no longer available"),
     ).toBeNull();
     expect(
       screen.getByRole("button", { name: "Save as routine" }),
@@ -1496,6 +1749,34 @@ describe("friends and live follow-along", () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  it("makes Accept invite the accent button only once something is typed", async () => {
+    await open("/add-friend");
+    const colors = PALETTES.lite.light;
+    const button = () => screen.getByRole("button", { name: "Accept invite" });
+    const look = () => StyleSheet.flatten(button().props.style);
+    const label = () =>
+      StyleSheet.flatten(screen.getByText("Accept invite").props.style);
+    const input = await screen.findByLabelText("Invite link or code");
+
+    // Muted text at full strength, so it can be read. A screen reader hears it's disabled.
+    for (const nothing of ["", "  "]) {
+      await fireEvent.changeText(input, nothing);
+      expect(look().backgroundColor).toBeUndefined();
+      expect(look().opacity).toBe(1);
+      expect(label().color).toBe(colors.muted);
+      expect(button().props.accessibilityState).toMatchObject({
+        disabled: true,
+      });
+    }
+
+    await fireEvent.changeText(input, "k");
+    expect(look().backgroundColor).toBe(colors.accent);
+    expect(label().color).toBe(colors.onAccent);
+    expect(button().props.accessibilityState).toMatchObject({
+      disabled: false,
+    });
+  });
+
   it("accepts an invite from a lite://invite deep link", async () => {
     const router = await open(
       `/invite?server=${encodeURIComponent(SERVER_URL)}&token=${INVITE_TOKEN}`,
@@ -1595,6 +1876,16 @@ describe("friends and live follow-along", () => {
     expect(net.calls.some((c) => c.includes("/accept"))).toBe(false);
   });
 
+  it("gives the Add friend sheet no padding of the frame's, so the two of you stand across all of it", async () => {
+    await open("/add-friend");
+    const sheet = await screen.findByTestId("add-friend-sheet");
+    expect(StyleSheet.flatten(sheet.props.style)).toMatchObject({
+      paddingHorizontal: 0,
+      paddingTop: 0,
+      paddingBottom: 0,
+    });
+  });
+
   it("drops the old error when the same invite works the second time", async () => {
     const error =
       "Couldn't reach the server. Check your connection and try again.";
@@ -1674,6 +1965,14 @@ describe("friends and live follow-along", () => {
       | { routes: { name: string }[] }
       | undefined;
     expect(stack?.routes.map((r) => r.name)).toEqual(["index", "friends"]);
+  });
+
+  it("ends Add friend at the page's gutter, which the header already keeps", async () => {
+    await open("/friends");
+    const add = await screen.findByRole("button", { name: "Add friend" });
+    expect(StyleSheet.flatten(add.props.style).paddingRight).toBe(
+      headerHasGutter ? 0 : undefined,
+    );
   });
 
   it("shows an empty state with a way to add a friend", async () => {
@@ -1763,7 +2062,7 @@ describe("friends and live follow-along", () => {
       expect(screen.getByText("On your workouts")).toBeTruthy();
       expect(
         screen.getByRole("button", {
-          name: "Jun reacted 👏. Incline Dumbbell Press 50 kg × 6, Upper, 29 min",
+          name: "Jun reacted 👏. 29 min. Incline Dumbbell Press 50 kg × 6, Upper",
         }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
@@ -1804,10 +2103,10 @@ describe("friends and live follow-along", () => {
         { ownerId: JUN, text: "When?" },
       ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i), ...c }));
       await net.changed(USER_ID);
-      const oldest = /^New\. Mira reacted 💪\. Upper, 2 days ago, 4 min$/;
+      const oldest = /^New\. Mira reacted 💪\. 4 min\. Upper, 2 days ago$/;
       expect(
         await screen.findByRole("button", {
-          name: /^New\. Dee commented: Nice\. ?\. Upper, 2 days ago, 2 min$/,
+          name: /^New\. Dee commented: Nice\. ?\. 2 min\. Upper, 2 days ago$/,
         }),
       ).toBeTruthy();
       expect(screen.queryByRole("button", { name: oldest })).toBeNull();
@@ -1889,7 +2188,7 @@ describe("friends and live follow-along", () => {
       await open("/friends");
       expect(
         await screen.findByRole("button", {
-          name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
+          name: "Mira reacted 👏. 30 min. Plank 1:35, Core",
         }),
       ).toBeTruthy();
       await fireEvent.press(
@@ -1917,6 +2216,25 @@ describe("friends and live follow-along", () => {
       expect(await screen.findByText("Felt strong today")).toBeTruthy();
       expect(screen.getByText("Slow negatives")).toBeTruthy();
       expect(screen.getByText("Superset")).toBeTruthy();
+      // One card holds the label and both exercises, with a line only under it.
+      const linesOver = (text: string) => {
+        const lines: unknown[] = [];
+        for (let at = screen.getByText(text).parent; at; at = at.parent) {
+          const style = StyleSheet.flatten(at.props.style) ?? {};
+          expect(style.borderLeftWidth).toBeUndefined();
+          if (style.borderBottomWidth) lines.push(at);
+        }
+        return lines;
+      };
+      const card = linesOver("Superset");
+      expect(card).toHaveLength(1);
+      const inCard = within(card[0] as Parameters<typeof within>[0]);
+      expect(inCard.getByText("2 exercises, back to back")).toBeTruthy();
+      expect(inCard.getByText("Slow negatives")).toBeTruthy();
+      expect(inCard.getByText("Zercher carry")).toBeTruthy();
+      linesOver("Felt strong today");
+      expect(linesOver("Slow negatives")).toHaveLength(1);
+      expect(linesOver("Zercher carry")).toHaveLength(1);
       expect(screen.getByText("RPE 8.5")).toBeTruthy();
       expect(screen.getByLabelText("Volume: 2,400 kg")).toBeTruthy();
       expect(screen.getByLabelText("Sets: 4")).toBeTruthy();
@@ -1970,10 +2288,12 @@ describe("friends and live follow-along", () => {
           name: "Copy Jun's workout and start it",
         }),
       );
-      await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
-      const [title, message, buttons] = alertSpy.mock.calls[0] ?? [];
-      expect(title).toBe("You're already in a workout");
-      expect(message).toMatch(/Finish your current workout/);
+      await waitFor(() =>
+        expect(askedOnSheet()).toEqual({
+          title: "Go to your current workout?",
+          message: "Finish or discard it before copying this one.",
+        }),
+      );
       const count = mockSqliteDb
         ?.prepare(
           "SELECT COUNT(*) AS n FROM workouts WHERE owner_id = ? AND finished_at IS NULL",
@@ -1981,12 +2301,31 @@ describe("friends and live follow-along", () => {
         .get(USER_ID) as { n: number };
       expect(count.n).toBe(1);
       // "Go to workout" takes you to the one you're in.
-      await act(async () =>
-        (buttons as AlertButton[])
-          .find((b) => b.text === "Go to workout")
-          ?.onPress?.(),
-      );
+      await answerSheet("Go to workout");
       await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    });
+
+    it("shows no raw error when a copy fails for an unknown reason", async () => {
+      await open(`/friend-workout/${JUN_WORKOUT}`);
+      const copy = await screen.findByRole("button", {
+        name: "Copy Jun's workout and start it",
+      });
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      mockSqliteDb?.exec(
+        "CREATE TRIGGER full BEFORE INSERT ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await fireEvent.press(copy);
+      await waitFor(() =>
+        expect(alertSpy.mock.calls).toEqual([
+          ["Couldn't copy workout", undefined],
+        ]),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        "Couldn't copy workout",
+        expect.objectContaining({
+          message: expect.stringContaining("disk full"),
+        }),
+      );
     });
 
     it("saves a friend's workout as a routine and says what it added", async () => {
@@ -2404,8 +2743,23 @@ describe("friends and live follow-along", () => {
       // Best set is by estimated max: Jun's 60 kg × 8 beats their 65 kg × 5,
       // and your 55 kg × 5, in the last 30 days.
       expect(
-        screen.getByLabelText("Jun: best 60 kg × 8, e1RM 76 kg, 3 sets, ahead"),
+        screen.getByLabelText(
+          "Jun: best 60 kg × 8, Estimated max 76 kg, 3 sets, ahead",
+        ),
       ).toBeTruthy();
+      // In words, not a colour, and only on the side that leads.
+      expect(
+        within(screen.getByLabelText(/^Jun: best/)).getByText(", ahead"),
+      ).toBeTruthy();
+      expect(screen.getAllByText(", ahead")).toHaveLength(1);
+      // The name gives way, so "ahead" still shows beside a long one.
+      const name = within(screen.getByLabelText(/^Jun: best/)).getByText("Jun");
+      expect(name.props.numberOfLines).toBe(1);
+      expect(StyleSheet.flatten(name.props.style).flexShrink).toBe(1);
+      for (const side of [/^You: best/, /^Jun: best/])
+        expect(
+          StyleSheet.flatten(screen.getByLabelText(side).props.style),
+        ).not.toHaveProperty("borderLeftWidth");
 
       await fireEvent.press(screen.getByRole("tab", { name: "All time" }));
       expect(
@@ -2414,7 +2768,7 @@ describe("friends and live follow-along", () => {
       // Your older 70 kg set now counts and leads.
       expect(
         screen.getByLabelText(
-          /^You: best 70 kg × 5, e1RM [\d.]+ kg, 2 sets, ahead$/,
+          /^You: best 70 kg × 5, Estimated max [\d.]+ kg, 2 sets, ahead$/,
         ),
       ).toBeTruthy();
     });
@@ -2438,9 +2792,28 @@ describe("friends and live follow-along", () => {
       expect(screen.getByLabelText(/^Rank 3, Mira, 0 workouts,/)).toBeTruthy();
 
       await fireEvent.press(screen.getByRole("tab", { name: "Exercise" }));
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "Change exercise" }),
+      // The name is part of the button, and "Cancel" closes the search again.
+      const pick = await screen.findByRole("button", {
+        name: /^Change exercise, ./,
+      });
+      const name = String(pick.props.accessibilityLabel).replace(
+        "Change exercise, ",
+        "",
       );
+      // One target: no second button for the word at its end.
+      expect(screen.getAllByRole("button", { name: /^Change/ })).toHaveLength(
+        1,
+      );
+      const buzz = jest.spyOn(Haptic, "tap");
+      await fireEvent.press(within(pick).getByText(name));
+      expect(buzz).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText("Search exercises")).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: /^Cancel/ })).toHaveLength(
+        1,
+      );
+      await fireEvent.press(screen.getByText("Cancel"));
+      expect(screen.queryByLabelText("Search exercises")).toBeNull();
+      await fireEvent.press(screen.getByText("Change"));
       await fireEvent.changeText(
         screen.getByLabelText("Search exercises"),
         "Barbell Squat",
@@ -2453,11 +2826,51 @@ describe("friends and live follow-along", () => {
       // live sets don't count until she finishes.
       expect(
         await screen.findByLabelText(
-          /^Rank 1, You, 100 kg × 5 e1RM [\d.]+ kg, 2 sets$/,
+          /^Rank 1, You, 100 kg × 5 Estimated max [\d.]+ kg, 2 sets$/,
         ),
       ).toBeTruthy();
       expect(screen.queryByLabelText(/^Rank 2,/)).toBeNull();
     });
+
+    it.each([
+      [1, "beside", undefined],
+      [Math.fround(1.3), "under", "100%"],
+      [2, "under", "100%"],
+    ])(
+      "at %sx text, shows a whole estimated max %s the name",
+      async (fontScale, _place, width) => {
+        const real = Dimensions.get;
+        const get = jest.spyOn(Dimensions, "get").mockImplementation((of) => ({
+          ...real.call(Dimensions, of),
+          fontScale,
+        }));
+        const check = async () => {
+          const [label] = await screen.findAllByText(
+            /^Estimated max [\d.]+ kg$/,
+          );
+          expect(label?.props.numberOfLines).toBeUndefined();
+          const box = StyleSheet.flatten(label?.parent?.props.style);
+          expect(box.width).toBe(width);
+          expect(box.maxWidth).toBe(width ? undefined : "45%");
+        };
+        // The board opens on the bench press.
+        const bench = exerciseId("Barbell Bench Press - Medium Grip");
+        net.server.workouts.push(
+          finished(USER_ID, "Push", 2, [[bench, 100, 5]]),
+        );
+        try {
+          await open(`/friend/${JUN}`);
+          await check();
+          await act(async () => appRouter.replace("/leaderboards"));
+          await fireEvent.press(
+            await screen.findByRole("tab", { name: "Exercise" }),
+          );
+          await check();
+        } finally {
+          get.mockRestore();
+        }
+      },
+    );
 
     it("uses server time for the profile calendar when server clock crosses into a new month", async () => {
       // Device clock is Mon Jun 15; server clock is 21 days ahead (Mon Jul 6).
@@ -2503,10 +2916,7 @@ describe("friends and live follow-along", () => {
       // Removing succeeds on the server, then pulls fail so Jun stays in local owners.
       net.server.failPulls = true;
       await pressRemoveFriend();
-      const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
-      await act(async () =>
-        buttons.find((b) => b.text === "Remove")?.onPress?.(),
-      );
+      await answerSheet("Remove");
       await waitFor(() => expect(router.getPathname()).toBe("/friends"));
 
       // Leaderboards subtitle on Friends drops Jun from the denominator (You + Mira = 2),
@@ -2532,13 +2942,154 @@ describe("friends and live follow-along", () => {
 
       // Navigating directly to Jun's compare, profile or workout treats them as no longer friends.
       await act(async () => appRouter.push(`/compare/${JUN}`));
-      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      expect(await screen.findByText("You're no longer friends")).toBeTruthy();
       await act(async () => appRouter.push(`/friend/${JUN}`));
-      expect(await screen.findByText("You're no longer friends.")).toBeTruthy();
+      expect(await screen.findByText("You're no longer friends")).toBeTruthy();
       await act(async () => appRouter.push(`/friend-workout/${JUN_WORKOUT}`));
       expect(
-        await screen.findByText("This workout is no longer available."),
+        await screen.findByText("This workout is no longer available"),
       ).toBeTruthy();
+    });
+
+    describe("a leaderboard while another one is read", () => {
+      /** Holds the leaderboard reads until one of the returned functions runs. */
+      function holdBoard() {
+        let release = () => {};
+        let fail = (_: Error) => {};
+        mockBoardGate = new Promise<void>((resolve, reject) => {
+          release = resolve;
+          fail = reject;
+        });
+        return {
+          release: () => act(async () => release()),
+          fail: () => act(async () => fail(new Error("disk"))),
+        };
+      }
+      const tap = (name: string) =>
+        fireEvent.press(screen.getByRole("tab", { name }));
+
+      it("keeps the last window's rows, then swaps them", async () => {
+        const bench = exerciseId("Incline Dumbbell Press");
+        net.server.workouts.push(
+          // Ten days ago, so it counts in 30 days and not in 7.
+          finished(USER_ID, "Upper", 10, [[bench, 50, 5]]),
+        );
+        await open("/leaderboards");
+        const month = /, You, 1 workout,/;
+        expect(await screen.findByLabelText(month)).toBeTruthy();
+
+        const read = holdBoard();
+        await tap("7 days");
+        expect(screen.getByLabelText(month)).toBeTruthy();
+        await read.release();
+        expect(await screen.findByLabelText(/, You, 0 workouts,/)).toBeTruthy();
+        expect(screen.queryByLabelText(month)).toBeNull();
+      });
+
+      it("drops the rows when the new window can't be read", async () => {
+        await open("/leaderboards");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        const read = holdBoard();
+        await tap("7 days");
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+        await read.fail();
+        await waitFor(() =>
+          expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
+        );
+        // The page says so, with no alert over an empty board.
+        const failed = () => screen.queryByText("Couldn't load leaderboard");
+        expect(failed()).toBeTruthy();
+        expect(alertSpy).not.toHaveBeenCalled();
+        mockBoardGate = null;
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Try again" }),
+        );
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        expect(failed()).toBeNull();
+
+        // So does the next window that can be read.
+        const next = holdBoard();
+        await tap("90 days");
+        await next.fail();
+        await waitFor(() => expect(failed()).toBeTruthy());
+        mockBoardGate = null;
+        await tap("30 days");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        expect(failed()).toBeNull();
+      });
+
+      it("keeps the rows after a failed re-read, until the next window is read", async () => {
+        await open("/leaderboards");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        const again = holdBoard();
+        await net.changed(MIRA);
+        await again.fail();
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+
+        const read = holdBoard();
+        await tap("7 days");
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+        // A second failure in a row alerts nobody, and swaps the rows for "Try again".
+        await read.fail();
+        await waitFor(() =>
+          expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
+        );
+        expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it("titles an exercise's board after the exercise it's about", async () => {
+        const title = (name: string) => screen.queryByRole("header", { name });
+        await open("/leaderboards");
+        await tap("Exercise");
+        const bench = "Barbell Bench Press - Medium Grip";
+        expect(await screen.findByRole("header", { name: bench })).toBeTruthy();
+
+        const read = holdBoard();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Barbell Squat" }),
+        );
+        expect(
+          screen.getByRole("button", {
+            name: "Change exercise, Barbell Squat",
+          }),
+        ).toBeTruthy();
+        expect(title(bench)).toBeTruthy();
+        expect(title("Barbell Squat")).toBeNull();
+        await read.release();
+        expect(
+          await screen.findByRole("header", { name: "Barbell Squat" }),
+        ).toBeTruthy();
+        expect(title(bench)).toBeNull();
+
+        const range = holdBoard();
+        await tap("30 days");
+        expect(title("Barbell Squat")).toBeTruthy();
+        await range.fail();
+        await waitFor(() => expect(title("Barbell Squat")).toBeNull());
+        expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+      });
+
+      it("alerts when a window it still has can't be read again", async () => {
+        const retry = () => screen.queryByRole("button", { name: "Try again" });
+        await open("/leaderboards");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        const read = holdBoard();
+        await tap("7 days");
+        await read.fail();
+        await waitFor(() => expect(retry()).toBeTruthy());
+        expect(alertSpy).not.toHaveBeenCalled();
+
+        // The 30 days' rows come back, and stay when their own re-read fails.
+        const again = holdBoard();
+        await tap("30 days");
+        expect(await screen.findByLabelText(/^Rank 1, /)).toBeTruthy();
+        await again.fail();
+        await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(1));
+        expect(screen.getByLabelText(/^Rank 1, /)).toBeTruthy();
+        expect(retry()).toBeNull();
+      });
     });
 
     it("shows the compare empty state when neither lifter trained in the selected range", async () => {
@@ -2687,6 +3238,16 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(screen.getByLabelText("You: 1 workout")).toBeTruthy();
       expect(screen.getByLabelText(`${long}: 1 workout`)).toBeTruthy();
+      // Only your bar is accent. Friends' are the grey Compare uses.
+      const barColor = (label: string) =>
+        StyleSheet.flatten(
+          within(screen.getByLabelText(label)).getByTestId("person-bar").props
+            .style,
+        ).backgroundColor;
+      const { accent, muted } = PALETTES.lite.light;
+      expect(barColor("You: 1 workout")).toBe(accent);
+      expect(barColor("Jun: 1 workout")).toBe(muted);
+      expect(barColor(`${long}: 1 workout`)).toBe(muted);
       // With the private one you would have 2,600 kg.
       expect(
         screen.getByLabelText("Weight lifted: Jun, 2,400 kg"),
@@ -2715,6 +3276,31 @@ describe("friends and live follow-along", () => {
         screen.queryByRole("button", { name: "June, all of you" }),
       ).toBeNull();
     });
+
+    it.each([
+      ["/recap", "June so far"],
+      ["/recap/group", "June, all of you"],
+    ])(
+      "names no month in the header of %s until it's read",
+      async (path, title) => {
+        let release = () => {};
+        mockRecapGate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const titles = () =>
+          screen.container
+            .queryAll((n) => n.type === "RNSScreenStackHeaderConfig")
+            .map((n) => n.props.title);
+        await open(path);
+        await act(() => jest.advanceTimersByTimeAsync(1_000));
+        const [before] = titles().slice(-1);
+        expect(before.trim()).toBe("");
+        // An empty one would leave Android's later titles 12 dp too far left.
+        expect(before).not.toBe("");
+        await act(async () => release());
+        await waitFor(() => expect(titles()).toContain(title));
+      },
+    );
 
     it("shows no recap until the first sync is done", async () => {
       net.server.failPulls = true;
@@ -2828,10 +3414,7 @@ describe("friends and live follow-along", () => {
         await act(async () => appRouter.push(`/friend/${JUN}`));
         net.server.failPulls = true;
         await pressRemoveFriend();
-        const buttons = alertSpy.mock.calls.at(-1)?.[2] as AlertButton[];
-        await act(async () =>
-          buttons.find((b) => b.text === "Remove")?.onPress?.(),
-        );
+        await answerSheet("Remove");
         await waitFor(() => expect(router.getPathname()).toBe("/friends"));
         await act(async () => appRouter.dismissTo("/"));
         await wait();
@@ -2970,7 +3553,7 @@ describe("friends and live follow-along", () => {
         net.server.customExercises = [];
         await syncNow();
         expect(
-          await screen.findByText("You're no longer friends."),
+          await screen.findByText("You're no longer friends"),
         ).toBeTruthy();
         expect(screen.queryByText("Reached")).toBeNull();
       });
@@ -2997,7 +3580,7 @@ describe("friends and live follow-along", () => {
       it("shows nothing for someone who isn't a friend", async () => {
         await open("/achievements?userId=0193c8a1-0000-7000-8000-0000000000ff");
         expect(
-          await screen.findByText("You're no longer friends."),
+          await screen.findByText("You're no longer friends"),
         ).toBeTruthy();
       });
 

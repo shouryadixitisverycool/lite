@@ -147,8 +147,8 @@ export function RoutineExercisePicker({
             onPress={() => togglePanel("equipment")}
           />
           <Chip
-            label="Custom"
-            accessibilityLabel="Only my custom exercises"
+            label="Mine"
+            accessibilityLabel="Mine, only my custom exercises"
             selected={filter.mine}
             onPress={() => update({ mine: !filter.mine })}
           />
@@ -295,7 +295,6 @@ const useStyles = themedStyles((c) => ({
   checkOn: { backgroundColor: c.primary, borderColor: c.primary },
   checkText: { fontSize: 13, fontWeight: "800", color: c.onPrimary },
   emptyText: {
-    fontSize: 15,
     color: c.muted,
     textAlign: "center",
     paddingTop: 24,

@@ -9,9 +9,6 @@ import { type ReactNode, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
   ScrollView,
   type ScrollViewInstance,
   Share,
@@ -30,6 +27,7 @@ import {
 import { expiresLabel } from "@/friends/logic";
 import { PairStage } from "@/friends/pair-stage";
 import { Toggle } from "@/settings/components";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -82,72 +80,62 @@ export default function AddFriendSheet() {
   const plainCode = useServerInvite(false);
   const close = () => router.back();
   return (
-    <Modal
+    <BottomSheet
       visible={focused}
-      transparent
-      animationType="slide"
-      onRequestClose={close}
-      statusBarTranslucent
+      testID="add-friend-sheet"
+      style={styles.sheet}
+      avoidsKeyboard
+      onClose={close}
     >
-      <KeyboardAvoidingView style={styles.root} behavior="padding">
-        <Pressable
-          style={styles.scrim}
-          onPress={close}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
+      <View style={styles.sheetHead}>
+        <Text role="title" style={styles.grow} accessibilityRole="header">
+          Add friend
+        </Text>
+        <Button label="Done" kind="plain" onPress={close} />
+      </View>
+      <ScrollView
+        ref={scroll}
+        onLayout={(e) => {
+          const { height } = e.nativeEvent.layout;
+          // The keyboard came up. Its field is at the end, and it would cover the button.
+          if (height < shown.current) toEnd();
+          shown.current = height;
+        }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <PairStage
+          them={friend?.userId ?? null}
+          met={friend !== null}
+          ground={c.surface}
+          height={190}
         />
-        <View testID="add-friend-sheet" style={styles.sheet}>
-          <View style={styles.sheetHead}>
-            <Text role="title" style={styles.grow} accessibilityRole="header">
-              Add friend
-            </Text>
-            <Button label="Done" kind="plain" onPress={close} />
-          </View>
-          <ScrollView
-            ref={scroll}
-            onLayout={(e) => {
-              const { height } = e.nativeEvent.layout;
-              // The keyboard came up. Its field is at the end, and it would cover the button.
-              if (height < shown.current) toEnd();
-              shown.current = height;
-            }}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}
-            keyboardShouldPersistTaps="handled"
-          >
-            <PairStage
-              them={friend?.userId ?? null}
-              met={friend !== null}
-              ground={c.surface}
-              height={190}
-            />
-            {friend && <Text style={styles.success}>{nowFriends(friend)}</Text>}
-            <View style={styles.who}>
-              <Segmented
-                label="Who to invite"
-                value={who}
-                onChange={setWho}
-                options={[
-                  { value: "here", label: "Already on lite" },
-                  { value: "new", label: "New to lite" },
-                ]}
-              />
-            </View>
-            {/* Both stay, so switching keeps a link you already made. */}
-            <View style={who === "here" ? null : styles.gone}>
-              <FriendInviteCard invite={link} />
-            </View>
-            <View style={who === "new" ? null : styles.gone}>
-              <ServerInviteCard
-                invite={addFriend ? friendCode : plainCode}
-                addFriend={addFriend}
-                onAddFriend={setAddFriend}
-              />
-            </View>
-            <AcceptCard form={form} onGrow={toEnd} />
-          </ScrollView>
+        {friend && <Text style={styles.success}>{nowFriends(friend)}</Text>}
+        <View style={styles.who}>
+          <Segmented
+            label="Who to invite"
+            value={who}
+            onChange={setWho}
+            options={[
+              { value: "here", label: "Already on lite" },
+              { value: "new", label: "New to lite" },
+            ]}
+          />
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+        {/* Both stay, so switching keeps a link you already made. */}
+        <View style={who === "here" ? null : styles.gone}>
+          <FriendInviteCard invite={link} />
+        </View>
+        <View style={who === "new" ? null : styles.gone}>
+          <ServerInviteCard
+            invite={addFriend ? friendCode : plainCode}
+            addFriend={addFriend}
+            onAddFriend={setAddFriend}
+          />
+        </View>
+        <AcceptCard form={form} onGrow={toEnd} />
+      </ScrollView>
+    </BottomSheet>
   );
 }
 
@@ -391,6 +379,7 @@ function AcceptCard({
 }) {
   const styles = useStyles();
   const height = useRef(0);
+  const empty = input.trim() === "";
   return (
     <Section
       onLayout={(e) => {
@@ -416,13 +405,17 @@ function AcceptCard({
         <Text role="small">{inviter.displayName} wants to be friends</Text>
       )}
       <View style={styles.actions}>
-        <Button
-          label="Accept invite"
-          kind="primary"
-          busy={busy}
-          disabled={input.trim() === ""}
-          onPress={accept}
-        />
+        <View style={styles.accept}>
+          <Button
+            label="Accept invite"
+            kind={empty ? "secondary" : "primary"}
+            readableOff
+            fill
+            busy={busy}
+            disabled={empty}
+            onPress={accept}
+          />
+        </View>
       </View>
       {error && <ErrorText>{error}</ErrorText>}
     </Section>
@@ -439,21 +432,13 @@ function ErrorText({ children }: { children: string }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  root: { flex: 1, justifyContent: "flex-end" },
   grow: { flex: 1, minWidth: 0 },
-  scrim: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
+  // Its parts pad themselves, so the stage is full width and the end scrolls under the system bar.
   sheet: {
     maxHeight: "90%",
-    backgroundColor: c.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
+    paddingHorizontal: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
   },
   sheetHead: {
     flexDirection: "row",
@@ -479,6 +464,8 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     marginTop: 4,
   },
+  // As tall as a primary button, so nothing moves as you start typing.
+  accept: { minHeight: 56 },
   code: {
     fontSize: 15,
     borderRadius: 8,

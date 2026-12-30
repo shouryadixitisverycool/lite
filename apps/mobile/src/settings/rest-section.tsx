@@ -9,7 +9,7 @@ import { useActiveWorkout } from "@/workout/active-workout";
 import type { RestSettings } from "@/workout/rest-settings";
 import { RestSheet } from "@/workout/rest-sheet";
 import { spokenTime, timeLabel } from "@/workout/stopwatch";
-import { Block, Divider, Row, Section, Toggle } from "./components";
+import { Block, Divider, Row, Section, SwitchRow } from "./components";
 
 /** How the rest timer counts and alerts. Kept on this phone, and a running rest follows at once. */
 export function RestSection() {
@@ -25,15 +25,10 @@ export function RestSection() {
     title: string,
     key: Exclude<keyof RestSettings, "defaultSeconds" | "exercises">,
   ): ReactNode => (
-    <Row
+    <SwitchRow
       title={title}
-      right={
-        <Toggle
-          value={restSettings[key]}
-          onValueChange={(value) => setRestSettings({ [key]: value })}
-          accessibilityLabel={title}
-        />
-      }
+      value={restSettings[key]}
+      onValueChange={(value) => setRestSettings({ [key]: value })}
     />
   );
 

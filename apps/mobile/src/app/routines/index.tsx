@@ -12,7 +12,6 @@ import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
 import {
-  ConfirmForm,
   EmptyRoutines,
   FolderHeader,
   NameForm,
@@ -31,8 +30,11 @@ import {
 } from "@/routines/drag-list";
 import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
 import { useToday } from "@/routines/use-today";
+import { routinesOn } from "@/routines/weekdays";
+import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -40,10 +42,8 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 type SheetState =
   | { kind: "routine"; routine: RoutineSummary }
   | { kind: "move"; routine: RoutineSummary }
-  | { kind: "deleteRoutine"; routine: RoutineSummary }
   | { kind: "folder"; folder: RoutineFolderView }
   | { kind: "renameFolder"; folder: RoutineFolderView }
-  | { kind: "deleteFolder"; folder: RoutineFolderView }
   | { kind: "newFolder" };
 
 /**
@@ -58,7 +58,7 @@ export default function RoutinesScreen() {
   const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
-  const { data, error, refresh } = useRoutineList();
+  const { data, failed, refresh } = useRoutineList();
   const catalog = useExerciseCatalog();
   const today = useToday();
   const actions = useRoutineActions(refresh);
@@ -92,6 +92,10 @@ export default function RoutinesScreen() {
     [names],
   );
   const groups = useMemo(() => (data ? groupRoutines(data) : null), [data]);
+  const planned = useMemo(
+    () => new Set(data ? routinesOn(data, today).map((r) => r.id) : []),
+    [data, today],
+  );
   const listContentStyle = useMemo(
     () => [styles.screen, room > 0 && { paddingBottom: room }],
     [styles.screen, room],
@@ -125,18 +129,18 @@ export default function RoutinesScreen() {
     return (
       <View style={styles.screen}>
         {header}
-        {error === null ? (
+        {!failed ? (
           <ActivityIndicator
             color={c.primary}
             style={styles.loading}
             accessibilityLabel="Loading routines"
           />
         ) : (
-          <View style={styles.errorBox} accessibilityRole="alert">
-            <Text style={styles.errorTitle}>Couldn't load routines</Text>
-            <Text style={styles.muted}>{error}</Text>
-            <Button label="Try again" onPress={() => void refresh()} />
-          </View>
+          <FailedRead
+            embedded
+            title="Couldn't load routines"
+            retry={() => void refresh()}
+          />
         )}
       </View>
     );
@@ -158,6 +162,7 @@ export default function RoutinesScreen() {
       <RoutineCard
         routine={r}
         today={today}
+        planned={planned.has(r.id)}
         preview={exercisePreview(r.exerciseIds, nameOf)}
         starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
         startDisabled={actions.busy !== null}
@@ -237,7 +242,7 @@ export default function RoutinesScreen() {
               <DropSection drag={drag} section={UNFILED}>
                 {groups.folders.length > 0 && (
                   <SectionLabel
-                    title={`My routines · ${groups.unfiled.length}`}
+                    title={`My routines ${groups.unfiled.length}`}
                   />
                 )}
                 {groups.unfiled.length > 0 ? (
@@ -276,8 +281,15 @@ export default function RoutinesScreen() {
               close();
               void actions.move(id, folderId);
             }}
-            onDeleteRoutine={async (id) => {
-              if (await actions.remove(id)) close();
+            onDeleteRoutine={async (r) => {
+              close();
+              const yes = await confirmAction({
+                title: `Delete ${r.name}?`,
+                message: "Workouts you did from it stay in your history.",
+                confirm: "Delete",
+                destructive: true,
+              });
+              if (yes) await actions.remove(r.id);
             }}
             onCreateFolder={async (name) => {
               setNameError(null);
@@ -291,8 +303,17 @@ export default function RoutinesScreen() {
               if (r.ok) close();
               else if (r.message !== null) setNameError(r.message);
             }}
-            onDeleteFolder={async (id) => {
-              if (await actions.deleteFolder(id)) close();
+            onDeleteFolder={async (f) => {
+              close();
+              const yes = await confirmAction({
+                title: `Delete ${f.name}?`,
+                ...(f.routineCount > 0 && {
+                  message: `Its ${plural(f.routineCount, "routine")} ${f.routineCount === 1 ? "moves" : "move"} to My routines.`,
+                }),
+                confirm: "Delete folder",
+                destructive: true,
+              });
+              if (yes) await actions.deleteFolder(f.id);
             }}
           />
         )}
@@ -325,10 +346,10 @@ function SheetContent({
   onEdit: (id: Uuid) => void;
   onDuplicate: (id: Uuid) => void;
   onMove: (id: Uuid, folderId: Uuid | null) => void;
-  onDeleteRoutine: (id: Uuid) => void;
+  onDeleteRoutine: (routine: RoutineSummary) => void;
   onCreateFolder: (name: string) => void;
   onRenameFolder: (id: Uuid, name: string) => void;
-  onDeleteFolder: (id: Uuid) => void;
+  onDeleteFolder: (folder: RoutineFolderView) => void;
 }) {
   switch (sheet.kind) {
     case "routine": {
@@ -356,7 +377,7 @@ function SheetContent({
             {
               label: "Delete routine",
               destructive: true,
-              onPress: () => onOpen({ kind: "deleteRoutine", routine: r }),
+              onPress: () => onDeleteRoutine(r),
             },
           ]}
         />
@@ -387,17 +408,6 @@ function SheetContent({
         />
       );
     }
-    case "deleteRoutine":
-      return (
-        <ConfirmForm
-          title={`Delete ${sheet.routine.name}?`}
-          message="The routine goes from all your devices. Workouts you've already done from it stay in your history."
-          confirmLabel="Delete"
-          busy={busy}
-          onConfirm={() => onDeleteRoutine(sheet.routine.id)}
-          onClose={onClose}
-        />
-      );
     case "folder": {
       const f = sheet.folder;
       return (
@@ -414,7 +424,7 @@ function SheetContent({
             {
               label: "Delete folder",
               destructive: true,
-              onPress: () => onOpen({ kind: "deleteFolder", folder: f }),
+              onPress: () => onDeleteFolder(f),
             },
           ]}
         />
@@ -432,23 +442,6 @@ function SheetContent({
           onClose={onClose}
         />
       );
-    case "deleteFolder": {
-      const f = sheet.folder;
-      return (
-        <ConfirmForm
-          title={`Delete ${f.name}?`}
-          message={
-            f.routineCount === 0
-              ? "The folder is empty."
-              : `Its ${plural(f.routineCount, "routine")} won't be deleted. ${f.routineCount === 1 ? "It moves" : "They move"} to My routines.`
-          }
-          confirmLabel="Delete folder"
-          busy={busy}
-          onConfirm={() => onDeleteFolder(f.id)}
-          onClose={onClose}
-        />
-      );
-    }
     case "newFolder":
       return (
         <NameForm
@@ -480,13 +473,5 @@ const useStyles = themedStyles((c) => ({
   },
   emptyFolderText: { fontSize: 14, fontWeight: "600", color: c.muted },
   loading: { marginTop: 48 },
-  errorBox: {
-    borderRadius: 8,
-    padding: 20,
-    gap: 8,
-    backgroundColor: c.surface,
-    alignItems: "flex-start",
-  },
-  errorTitle: { fontSize: 18, fontWeight: "700" },
   muted: { fontSize: 14, color: c.muted },
 }));

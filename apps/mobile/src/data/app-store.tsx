@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, View } from "react-native";
+import { Alert, AppState, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type Session, setPushToken } from "@/account/client";
 import {
@@ -48,6 +48,7 @@ import {
   updateBanner,
 } from "@/sync/sync-loop";
 import { useAppearance } from "@/ui/appearance";
+import { ConfirmHost } from "@/ui/confirm-sheet";
 import { NavigationBar } from "@/ui/navigation-bar";
 import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
@@ -188,7 +189,7 @@ export function AppStoreProvider({
   // The server rejected the token (401, or live closed with 4401).
   const [signedOut, setSignedOut] = useState(false);
   const [app, setApp] = useState<AppStore | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   // A pull can bring a unit set on another phone, e.g. on the first sign-in here.
   const [pulledUnit, setPulledUnit] = useState<{
     app: AppStore;
@@ -231,7 +232,9 @@ export function AppStoreProvider({
           setResumeProfile(s !== null && pendingFor === s.user.id);
         },
         (e: unknown) => {
-          if (active) setError(String(e));
+          if (!active) return;
+          console.warn("Couldn't open the database", e);
+          setFailed(true);
         },
       );
     return () => {
@@ -290,7 +293,9 @@ export function AppStoreProvider({
         else opened.sync.stop();
       },
       (e: unknown) => {
-        if (active) setError(String(e));
+        if (!active) return;
+        console.warn("Couldn't set up the local data", e);
+        setFailed(true);
       },
     );
     return () => {
@@ -361,21 +366,24 @@ export function AppStoreProvider({
         : app,
     [app, pulledUnit],
   );
-  if (error) return <Text>Couldn't open the database: {error}</Text>;
+  if (failed) return <OpenFailed />;
   if (!local || session === undefined) return null;
   if (DEMO && !session) return null; // It has no sign-in.
   if (!session || resumeProfile)
     return (
-      <Onboarding
-        local={local}
-        resumeProfileFor={resumeProfile && session ? session : undefined}
-        signInAgain={signedOut}
-        onDone={(s) => {
-          setSignedOut(false);
-          setResumeProfile(false);
-          setSession(s);
-        }}
-      />
+      <>
+        <Onboarding
+          local={local}
+          resumeProfileFor={resumeProfile && session ? session : undefined}
+          signInAgain={signedOut}
+          onDone={(s) => {
+            setSignedOut(false);
+            setResumeProfile(false);
+            setSession(s);
+          }}
+        />
+        <ConfirmHost />
+      </>
     );
   if (!value) return null;
   return (
@@ -383,9 +391,13 @@ export function AppStoreProvider({
       <BannerShown value={banner?.app === app}>{children}</BannerShown>
       {banner?.app === app && <SyncBanner text={banner.text} />}
       {footer}
+      <AppQuestions />
     </AppStoreContext>
   );
 }
+
+/** Its own component, so a new path re-renders only this. */
+const AppQuestions = () => <ConfirmHost screen={usePathname()} />;
 
 /** A sign-up link opened while signed in. It changes nothing here. */
 async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
@@ -398,6 +410,32 @@ async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
   Alert.alert(
     "You already have an account",
     `You're signed in to ${serverLabel(session.serverUrl)} as @${session.user.username}. This link makes a new account on ${serverLabel(invite.serverOrigin)}. To use it, sign out first.`,
+  );
+}
+
+/** The local database couldn't be opened, so there is nothing else to show. */
+function OpenFailed() {
+  const styles = useStyles();
+  const { top, bottom } = useSafeAreaInsets();
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.failed,
+        { paddingTop: 24 + top, paddingBottom: 24 + bottom },
+      ]}
+    >
+      <Text role="title" accessibilityRole="header">
+        lite couldn't open your workouts
+      </Text>
+      <Text>
+        Close lite and open it again. If that doesn't help, update lite and make
+        sure your phone has free space.
+      </Text>
+      <Text>
+        Don't clear lite's data or uninstall it. That deletes any workouts that
+        haven't synced.
+      </Text>
+    </ScrollView>
   );
 }
 
@@ -415,7 +453,7 @@ function SyncBanner({ text }: { text: string }) {
       accessibilityRole="alert"
     >
       <NavigationBar color={c.secondary} layer="sync banner" />
-      <Text style={styles.bannerText}>{text}</Text>
+      <Text>{text}</Text>
     </View>
   );
 }
@@ -426,7 +464,12 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
     paddingTop: 12,
   },
-  bannerText: { fontSize: 15 },
+  failed: {
+    flexGrow: 1,
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: 24,
+  },
 }));
 
 export function useAppStore(): AppStore {

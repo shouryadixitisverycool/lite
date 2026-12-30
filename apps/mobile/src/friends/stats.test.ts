@@ -151,7 +151,7 @@ describe("compare helpers", () => {
   });
 
   it("rounds an estimated max to a plate step", () => {
-    expect(oneRmLabel(116_667, "kg")).toBe("e1RM 116.5 kg");
+    expect(oneRmLabel(116_667, "kg")).toBe("Estimated max 116.5\u00a0kg");
     expect(oneRmLabel(null, "kg")).toBe("");
   });
 

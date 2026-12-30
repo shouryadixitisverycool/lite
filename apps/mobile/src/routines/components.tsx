@@ -5,15 +5,8 @@ import {
   type Weekday,
 } from "@lite/core";
 import { type ComponentProps, type ReactNode, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Pressable as NativePressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ScrollView, TextInput, View } from "react-native";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
@@ -30,6 +23,7 @@ import { spokenWeekdays, WEEKDAYS } from "./weekdays";
 export function RoutineCard({
   routine,
   today,
+  planned,
   preview,
   starting,
   startDisabled = false,
@@ -39,6 +33,8 @@ export function RoutineCard({
 }: {
   routine: RoutineSummary;
   today: Weekday;
+  /** Planned for today, so Start is the accent button. The days above the counts say it in words. */
+  planned: boolean;
   /** The exercise names line, like "Bench Press, Squat +2 more". */
   preview: string;
   starting: boolean;
@@ -98,7 +94,8 @@ export function RoutineCard({
           <Button
             haptic="none"
             label="Start"
-            kind="primary"
+            kind={planned ? "primary" : "secondary"}
+            tall
             busy={starting}
             disabled={startDisabled && !starting}
             accessibilityLabel={`Start ${routine.name}`}
@@ -267,44 +264,27 @@ export function Sheet({
   children: ReactNode;
 }) {
   const styles = useStyles();
-  const { bottom } = useSafeAreaInsets();
   return (
-    <Modal
+    // Screen readers close the sheet with Cancel or back, so the dim stays out of their way.
+    <BottomSheet
       visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-      navigationBarTranslucent
+      style={styles.sheet}
+      closeLabel={null}
+      avoidsKeyboard
+      onClose={onClose}
     >
-      {/* A modal doesn't resize for the keyboard, so the name form would sit under it. */}
-      <KeyboardAvoidingView style={styles.dim} behavior="padding">
-        {/* Screen readers close the sheet with Cancel or back, so the backdrop stays out of their way. */}
-        <NativePressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessible={false}
-          importantForAccessibility="no"
-        />
-        <View
-          style={[styles.sheet, { paddingBottom: 16 + bottom }]}
-          accessibilityViewIsModal
+      {scrolls ? (
+        <ScrollView
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.sheetContent}
         >
-          <View style={styles.grabber} />
-          {scrolls ? (
-            <ScrollView
-              bounces={false}
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={styles.sheetContent}
-            >
-              {children}
-            </ScrollView>
-          ) : (
-            <View style={styles.sheetFixed}>{children}</View>
-          )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={styles.sheetFixed}>{children}</View>
+      )}
+    </BottomSheet>
   );
 }
 
@@ -328,6 +308,7 @@ export function SheetActions({
     <>
       {title !== undefined && (
         <Text
+          role="heading"
           style={styles.sheetTitle}
           numberOfLines={2}
           accessibilityRole="header"
@@ -409,7 +390,7 @@ export function NameForm({
   };
   return (
     <View style={styles.form}>
-      <Text style={styles.sheetTitle} accessibilityRole="header">
+      <Text role="heading" accessibilityRole="header">
         {title}
       </Text>
       <TextField
@@ -432,42 +413,6 @@ export function NameForm({
           busy={busy}
           disabled={!ready}
           onPress={submit}
-        />
-      </View>
-    </View>
-  );
-}
-
-/** A destructive confirm inside the sheet, in place of an alert. */
-export function ConfirmForm({
-  title,
-  message,
-  confirmLabel,
-  busy,
-  onConfirm,
-  onClose,
-}: {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  busy: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const styles = useStyles();
-  return (
-    <View style={styles.form}>
-      <Text style={styles.sheetTitle} accessibilityRole="header">
-        {title}
-      </Text>
-      <Text style={styles.sheetSubtitle}>{message}</Text>
-      <View style={styles.sheetButtons}>
-        <Button label="Cancel" kind="plain" onPress={onClose} />
-        <Button
-          label={confirmLabel}
-          kind="danger"
-          busy={busy}
-          onPress={onConfirm}
         />
       </View>
     </View>
@@ -599,58 +544,27 @@ const useStyles = themedStyles((c) => ({
     marginBottom: 6,
   },
   emptyLine: { height: 8, borderRadius: 4, backgroundColor: c.secondary },
-  emptyTitle: { fontSize: 22, fontWeight: "700" },
-  emptyBody: { fontSize: 15, lineHeight: 22, color: c.muted },
+  emptyTitle: { fontSize: 18, fontWeight: "700" },
+  emptyBody: { fontSize: 16, lineHeight: 22, color: c.muted },
   emptyActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     marginTop: 8,
   },
-  // On the container, so the corners outside the sheet's rounding are dimmed too.
-  dim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
-  backdrop: { flex: 1 },
-  sheet: {
-    maxHeight: "85%",
-    backgroundColor: c.surface,
-    // The edge separates the sheet from a dimmed screen of the same colour in dark mode.
-    borderTopWidth: 1,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
-    borderColor: c.secondary,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-  },
-  form: { paddingHorizontal: 8, gap: 12 },
-  grabber: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.secondary,
-    marginBottom: 8,
-  },
-  sheetTitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
+  sheet: { maxHeight: "90%" },
+  form: { gap: 12 },
+  sheetTitle: { paddingBottom: 8 },
   sheetSubtitle: {
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 16,
+    lineHeight: 22,
     color: c.muted,
-    paddingHorizontal: 12,
     paddingBottom: 8,
   },
   sheetRow: {
     flexDirection: "row",
     alignItems: "center",
     minHeight: 52,
-    paddingHorizontal: 12,
-    borderRadius: 8,
   },
   sheetContent: { flexGrow: 0 },
   sheetFixed: { flexShrink: 1 },
@@ -672,7 +586,7 @@ const useStyles = themedStyles((c) => ({
     paddingTop: 12,
     paddingBottom: 12,
     fontFamily: fonts.regular,
-    fontSize: 15,
+    fontSize: 16,
     color: c.text,
     backgroundColor: c.surface,
   },

@@ -34,7 +34,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   AppState,
   ScrollView,
   StyleSheet,
@@ -43,17 +42,35 @@ import {
 import * as safeArea from "react-native-safe-area-context";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { changeAppearance } from "@/ui/appearance";
+import { contrast } from "@/ui/color-math";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
+import { PALETTES } from "@/ui/palettes";
+import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import { todayTitle } from "./logic";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
 let mockSqliteDb: DatabaseSync | null = null;
+/** Reads wait for this when a test sets it. */
+let mockReadGate: Promise<void> | null = null;
 
 jest.mock("expo-sqlite", () => ({
   openDatabaseAsync: jest.fn(async () => {
     if (!mockSqliteDb) throw new Error("test database not initialized");
     const { fakeExpoDatabase } = require("@/data/fake-expo-database");
-    return fakeExpoDatabase(mockSqliteDb);
+    const fake = fakeExpoDatabase(mockSqliteDb);
+    return {
+      ...fake,
+      getFirstAsync: async (sql: string, params: never[]) => {
+        await mockReadGate;
+        return fake.getFirstAsync(sql, params);
+      },
+      getAllAsync: async (sql: string, params: never[]) => {
+        await mockReadGate;
+        return fake.getAllAsync(sql, params);
+      },
+    };
   }),
 }));
 
@@ -62,6 +79,9 @@ jest.mock("expo-sqlite/kv-store", () => ({
   default: {
     getItem: jest.fn(async (key: string) => mockKvStore.get(key) ?? null),
     setItem: jest.fn(async (key: string, value: string) => {
+      mockKvStore.set(key, value);
+    }),
+    setItemSync: jest.fn((key: string, value: string) => {
       mockKvStore.set(key, value);
     }),
     removeItem: jest.fn(async (key: string) => {
@@ -284,19 +304,10 @@ const db = () => {
   return mockSqliteDb;
 };
 
-/** Presses the button styled `style` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
-  });
-}
+const topHeaderHidden = () =>
+  screen.container
+    .queryAll((n) => n.type === "RNSScreenStackHeaderConfig")
+    .at(-1)?.props.hidden;
 
 /** Opens a finished workout's menu. */
 const openMenu = async () =>
@@ -341,10 +352,12 @@ describe("home, history and progress", () => {
   });
 
   afterEach(async () => {
+    mockReadGate = null;
     let errors: string[] = [];
     let unhandled: string[] = [];
     try {
       await cleanup();
+      changeAppearance(DEFAULT_APPEARANCE);
       await Promise.resolve();
       await Promise.resolve();
     } finally {
@@ -416,8 +429,13 @@ describe("home, history and progress", () => {
     expect(
       screen.getByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
+    // The tab bar has Routines and Friends, so Home has no button for either.
+    for (const name of ["Routines", "Friends"]) {
+      expect(screen.getByRole("tab", { name })).toBeTruthy();
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    for (const name of ["Exercises", "June so far", "Achievements"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
 
     // Three recent workouts, newest first; the oldest one waits in History.
     expect(screen.getByRole("button", { name: /^Push, / })).toBeTruthy();
@@ -429,11 +447,11 @@ describe("home, history and progress", () => {
     expect(screen.getByText("On your workouts")).toBeTruthy();
     expect(
       screen.getByRole("button", {
-        name: "Mira reacted 💪. Push, Yesterday, 50 min",
+        name: "Mira reacted 💪. 50 min. Push, Yesterday",
       }),
     ).toBeTruthy();
     const reaction = screen.getByRole("button", {
-      name: `Jun reacted 🔥. ${BENCH_NAME} 100 kg × 5, Push, 59 min`,
+      name: `Jun reacted 🔥. 59 min. ${BENCH_NAME} 100 kg × 5, Push`,
     });
     await fireEvent.press(reaction);
     await waitFor(() =>
@@ -464,7 +482,7 @@ describe("home, history and progress", () => {
     await open("/");
     expect(
       await screen.findByRole("button", {
-        name: "Mira reacted 👏. Plank 1:35, Core, 30 min",
+        name: "Mira reacted 👏. 30 min. Plank 1:35, Core",
       }),
     ).toBeTruthy();
   });
@@ -530,6 +548,78 @@ describe("home, history and progress", () => {
     expect(screen.queryByText("sets")).toBeNull();
   });
 
+  it("marks where a superset starts and ends with a label and lines", async () => {
+    const push = finished("Push", 1, [
+      [BENCH, 100, 5],
+      [CURL, 30, 10],
+      [ROW, 70, 8],
+    ]);
+    for (const entry of push.entries.slice(0, 2)) entry.supersetGroup = 1;
+    net.server.workouts.push(push);
+    await open(`/history/${push.id}`);
+    const label = await screen.findByText("Superset, 2 exercises");
+    const group = label.parent;
+    if (!group) throw new Error("no group");
+    const inGroup = within(group);
+    expect(inGroup.getByRole("button", { name: BENCH_NAME })).toBeTruthy();
+    expect(inGroup.getByRole("button", { name: "Barbell Curl" })).toBeTruthy();
+    expect(inGroup.queryByText("Bent Over Barbell Row")).toBeNull();
+
+    /** The line above the block an exercise is in. */
+    const lineOver = (name: string) => {
+      let at = screen.getByRole("button", { name }).parent;
+      while (at) {
+        const { borderTopWidth } = StyleSheet.flatten(at.props.style) ?? {};
+        if (borderTopWidth !== undefined) return borderTopWidth;
+        at = at.parent;
+      }
+      throw new Error(`no block for ${name}`);
+    };
+    const groupStyle = StyleSheet.flatten(group.props.style);
+    expect(groupStyle).toMatchObject({
+      borderTopWidth: 1,
+      borderBottomWidth: 1,
+      // The next block's top line covers the lower one, so they don't double.
+      marginBottom: -1,
+    });
+    expect(groupStyle).not.toHaveProperty("borderLeftWidth");
+    expect(groupStyle).not.toHaveProperty("marginLeft");
+    expect(lineOver(BENCH_NAME)).toBe(0);
+    expect(lineOver("Barbell Curl")).toBe(0);
+    expect(lineOver("Bent Over Barbell Row")).toBe(1);
+  });
+
+  it("draws an empty notes field as a box you can tap, in light and dark", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    await screen.findByLabelText("Workout notes");
+    for (const mode of ["light", "dark"] as const) {
+      await act(async () => changeAppearance({ ...DEFAULT_APPEARANCE, mode }));
+      const field = screen.getByLabelText("Workout notes");
+      const style = StyleSheet.flatten(field.props.style);
+      const { background, surface, secondary, text } = PALETTES.lite[mode];
+      expect(style.borderLeftWidth).toBeUndefined();
+      expect(style.borderRadius).toBe(8);
+      expect(style.minHeight).toBeGreaterThanOrEqual(48);
+      expect(style.paddingHorizontal).toBeGreaterThanOrEqual(12);
+      expect(style.paddingVertical).toBeGreaterThanOrEqual(12);
+      expect(style.backgroundColor).toBe(mode === "dark" ? secondary : surface);
+      // Its edge shows on both grounds it sits on.
+      expect(style.borderWidth).toBeGreaterThan(0);
+      expect([background, surface]).not.toContain(style.borderColor);
+      expect(
+        contrast(field.props.placeholderTextColor, style.backgroundColor),
+      ).toBeGreaterThanOrEqual(4.5);
+      const edge = () =>
+        StyleSheet.flatten(screen.getByLabelText("Workout notes").props.style)
+          .borderColor;
+      await fireEvent(field, "focus");
+      expect(edge()).toBe(text);
+      await fireEvent(field, "blur");
+      expect(edge()).toBe(style.borderColor);
+    }
+  });
+
   it("says a link to no screen doesn't work, and goes home from it", async () => {
     const router = await open("/no/such/screen");
     expect(await screen.findByText("This link doesn't work")).toBeTruthy();
@@ -544,7 +634,7 @@ describe("home, history and progress", () => {
     await open("/history");
     expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
-    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+    expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
   it("keeps the way to older workouts when the ten newest have no sets", async () => {
@@ -577,15 +667,21 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: /^Old bench, / }),
     ).toBeTruthy();
-    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+    expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
   it("shows an empty Home for a new account", async () => {
     await open("/");
     expect(await screen.findByText("Your workouts show up here")).toBeTruthy();
     expect(screen.getByText("Nothing logged yet")).toBeTruthy();
-    expect(screen.getByLabelText("Workouts: 0")).toBeTruthy();
+    // Three zeros say nothing, so the totals wait for a workout too.
+    for (const label of [/^Workouts: /, /^Last 30 days: /, /^Total volume: /])
+      expect(screen.queryByLabelText(label)).toBeNull();
     expect(screen.queryByRole("button", { name: "All workouts" })).toBeNull();
+    // Exercises leads somewhere before the first workout. The month and achievements don't yet.
+    expect(screen.getByRole("button", { name: "Exercises" })).toBeTruthy();
+    for (const name of ["June so far", "Achievements"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("pages through history 20 at a time", async () => {
@@ -598,12 +694,221 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: /^Session 1, / }),
     ).toBeTruthy();
-    expect(screen.queryByText(/That's all of them/)).toBeNull();
+    // The end line, whatever it counts.
+    const end = /^\d+ workouts?$/;
+    expect(screen.queryByText(end)).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Load more" }));
-    expect(
-      await screen.findByText("26 workouts. That's all of them."),
-    ).toBeTruthy();
+    expect(await screen.findByText(end)).toHaveTextContent("26 workouts");
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("says to come back only when that would re-read the history", async () => {
+    for (let d = 1; d <= 26; d++)
+      net.server.workouts.push(
+        finished(`Session ${d}`, d, [[BENCH, 60 + d, 5]]),
+      );
+    await open("/");
+    await screen.findByRole("button", { name: /^Session 1, / });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push("/history"));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't load history",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await act(() => expoRouter.back());
+    await act(() => expoRouter.push("/history"));
+
+    const more = await screen.findByRole("button", { name: "Load more" });
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await fireEvent.press(more);
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't load history",
+        undefined,
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load history",
+      expect.objectContaining({ message: expect.stringMatching(/workouts/) }),
+    );
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await act(async () => {});
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Load more" }),
+    );
+    expect(await screen.findByText("26 workouts")).toBeTruthy();
+  });
+
+  it("says on the page that a workout didn't load, and tries again from there", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+    // The preset's own mock keeps calls from earlier tests.
+    announce.mockClear();
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push(`/history/${push.id}`));
+    expect(await screen.findByText("Couldn't load workout")).toBeTruthy();
+    // Home, underneath, has alerts of its own.
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.anything(),
+    );
+    expect(announce.mock.calls).toEqual([["Couldn't load workout"]]);
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.objectContaining({ message: expect.stringMatching(/workouts/) }),
+    );
+
+    // Still broken: it says so again.
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Couldn't load workout")).toBeTruthy();
+
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Workout options" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load workout")).toBeNull();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load workout",
+      expect.anything(),
+    );
+  });
+
+  it("says on Home that it didn't load, and tries again from there", async () => {
+    await open("/no/such/screen");
+    await screen.findByText("This link doesn't work");
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE routine_folders RENAME TO routine_folders_away");
+    await fireEvent.press(screen.getByRole("button", { name: "Go to Home" }));
+    expect(await screen.findByText("Couldn't load home")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
+    db().exec("ALTER TABLE routine_folders_away RENAME TO routine_folders");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(screen.queryByText("Couldn't load home")).toBeNull();
+  });
+
+  it("keeps the back arrow when the page after Finish doesn't load, also while it tries again", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.push(`/history/${push.id}?done=1`));
+    expect(await screen.findByText("Couldn't load workout")).toBeTruthy();
+    expect(topHeaderHidden()).toBe(false);
+
+    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
+    let release = () => {};
+    mockReadGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.queryByText("Couldn't load workout")).toBeNull();
+    expect(topHeaderHidden()).toBe(false);
+    mockReadGate = null;
+    await act(async () => release());
+    expect(await screen.findByRole("button", { name: "Done" })).toBeTruthy();
+    expect(topHeaderHidden()).toBe(true);
+  });
+
+  it("says that old help didn't load, and tries again from there", async () => {
+    seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE sets RENAME TO sets_away");
+    await act(() => expoRouter.push(`/exercises/old-help?id=${BENCH}`));
+    expect(await screen.findByText("Couldn't load your sets")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalledWith(
+      "Couldn't load your sets",
+      expect.anything(),
+    );
+    db().exec("ALTER TABLE sets_away RENAME TO sets");
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(BENCH_NAME)).toBeTruthy();
+    expect(screen.queryByText("Couldn't load your sets")).toBeNull();
+  });
+
+  it("offers a way back from an achievement that doesn't exist", async () => {
+    const router = await open("/achievements/nope");
+    expect(await screen.findByText("Nothing to show here")).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Back to achievements" }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/achievements"));
+  });
+
+  it("keeps a workout on screen when a later read fails, and alerts", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    await screen.findByRole("button", { name: "Workout options" });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await act(() => expoRouter.push("/no/such/screen"));
+    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
+    await act(() => expoRouter.back());
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't load workout",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Workout options" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("keeps the alert for a section that can't load", async () => {
+    seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE sets RENAME TO sets_away");
+    await act(() => expoRouter.push(`/exercises/${BENCH}`));
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't load progress",
+        "Leave this screen and come back to try again.",
+      ),
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says nothing changed when a delete fails, and keeps the workout", async () => {
+    const { push } = seedHistory();
+    const router = await open(`/history/${push.id}`);
+    await openMenu();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Delete workout" }),
+    );
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec(
+      "CREATE TRIGGER full BEFORE DELETE ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await answerSheet("Delete");
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't delete workout",
+        "Nothing changed. Try again.",
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't delete workout",
+      expect.objectContaining({ message: expect.stringMatching(/disk full/) }),
+    );
+    expect(router.getPathname()).toBe(`/history/${push.id}`);
+    expect(
+      db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
+    ).toBeTruthy();
   });
 
   it("takes a volume record from a later workout when an earlier one counts both sides", async () => {
@@ -701,8 +1006,8 @@ describe("home, history and progress", () => {
     expect(screen.getByLabelText("Mira reacted 💪")).toBeTruthy();
     expect(await screen.findByText("vs last time")).toBeTruthy();
     expect(screen.getByText(/^Same title, Push day, /)).toBeTruthy();
-    expect(screen.getByLabelText(/^Sets [+−±]\d+$/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Volume [+−±]/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Sets( [+−]\d+|, no change)$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Volume( [+−]|, no change$)/)).toBeTruthy();
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
     expect(
       screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
@@ -713,6 +1018,9 @@ describe("home, history and progress", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("New bests")).toBeTruthy();
     expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
+    // Large text leaves no room for both, so the numbers can go under the label.
+    const max = screen.getByLabelText("Estimated max, 105 to 116.5 kg");
+    expect(StyleSheet.flatten(max.props.style).flexWrap).toBe("wrap");
   });
 
   it("saves your own workout as a routine", async () => {
@@ -849,13 +1157,11 @@ describe("home, history and progress", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Delete workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete workout?",
-      expect.stringContaining('"Push" and its 2 sets will be deleted'),
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Delete");
+    expect(askedOnSheet()).toEqual({
+      title: "Delete workout?",
+      message: "This deletes its 2 sets for good and updates your PRs.",
+    });
+    await answerSheet("Delete");
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
       db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
@@ -863,7 +1169,7 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
     );
-    expect(screen.getByText("3 workouts. That's all of them.")).toBeTruthy();
+    expect(screen.getByText("3 workouts")).toBeTruthy();
   });
 
   it("shows the gone card after a delete that landed while another screen was open", async () => {
@@ -874,13 +1180,17 @@ describe("home, history and progress", () => {
       screen.getByRole("button", { name: "Delete workout" }),
     );
     // The user opens an exercise before the delete lands.
+    const yes = within(screen.getByTestId("confirm-sheet")).getByRole(
+      "button",
+      { name: "Delete" },
+    );
     await act(async () => {
+      yes.props.onClick({ nativeEvent: {} });
       expoRouter.push(`/exercises/${BENCH}`);
     });
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
     );
-    await pressAlert(alertSpy, "Delete");
     await waitFor(() =>
       expect(
         db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
@@ -898,7 +1208,7 @@ describe("home, history and progress", () => {
     await open(`/exercises/${BENCH}`);
 
     expect(await screen.findByText("Progress")).toBeTruthy();
-    expect(screen.getByLabelText("Best e1RM: 116.5 kg")).toBeTruthy();
+    expect(screen.getByLabelText("Best estimated max: 116.5 kg")).toBeTruthy();
     expect(screen.getByLabelText("Best weight: 100 kg")).toBeTruthy();
     expect(screen.getByLabelText("Best set volume: 500 kg")).toBeTruthy();
     expect(screen.getByLabelText("Sessions: 2")).toBeTruthy();
@@ -906,7 +1216,9 @@ describe("home, history and progress", () => {
     // Six months holds both bench sessions.
     expect(screen.getByRole("tab", { name: "6M" })).toBeTruthy();
     expect(
-      screen.getByLabelText("e1RM chart, 2 sessions, from 105 kg to 116.5 kg"),
+      screen.getByLabelText(
+        "Estimated max chart, 2 sessions, from 105 kg to 116.5 kg",
+      ),
     ).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("button", { name: "Weight" }));
@@ -1025,6 +1337,8 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByLabelText(/^Time chart, 2 sessions/),
     ).toBeTruthy();
+    // Under the chart, a day in another year says which.
+    expect(screen.getByText(/^\d+ [A-Z][a-z]{2} \d{4}$/)).toBeTruthy();
     expect(screen.getByLabelText("Best time: 1:35")).toBeTruthy();
   });
 

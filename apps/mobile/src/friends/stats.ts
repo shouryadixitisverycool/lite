@@ -9,9 +9,10 @@ import {
   type SharedExerciseLifterStats,
   type WeightUnit,
 } from "@lite/core";
+import { MONTHS_SHORT, roundOneRm } from "../history/logic";
 import { durationLabel } from "./logic";
 
-/** "1,234" for whole numbers, so big totals read at a glance. */
+/** "1,234" for whole numbers, so big totals read at a glance. Hermes' Intl support varies by build, so no toLocaleString. */
 export function groupDigits(n: number): string {
   const sign = n < 0 ? "-" : "";
   const digits = String(Math.round(Math.abs(n)));
@@ -151,22 +152,7 @@ export function calendarWeeks(
 /** Short month name for the calendar's first day of each month. */
 export function monthLabel(dateKey: string): string {
   const month = Number(dateKey.slice(5, 7));
-  return (
-    [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ][month - 1] ?? ""
-  );
+  return MONTHS_SHORT[month - 1] ?? "";
 }
 
 export const COMPARE_RANGES: readonly { value: CompareRange; label: string }[] =
@@ -194,7 +180,7 @@ export function leader(a: number | null, b: number | null): -1 | 0 | 1 {
 
 /**
  * Comparable score tuple matching `@lite/core`'s exercise ranking order:
- * weighted e1RM -> weighted max -> unassisted reps -> assisted weight/reps ->
+ * weighted estimated max -> weighted max -> unassisted reps -> assisted weight/reps ->
  * duration -> distance -> no working set.
  */
 function lifterScore(stats: SharedExerciseLifterStats): readonly number[] {
@@ -306,11 +292,12 @@ export function totalTimeLabel(ms: number): string {
   return durationLabel(Math.max(0, ms)) ?? "0 min";
 }
 
-/** "e1RM 117.5 kg", rounded to the nearest 0.5 kg or 1 lb. */
+/** "Estimated max 117.5 kg", rounded to the nearest 0.5 kg or 1 lb. When it wraps, the number keeps its unit. */
 export function oneRmLabel(grams: number | null, unit: WeightUnit): string {
-  if (grams === null || !Number.isFinite(grams) || grams <= 0) return "";
-  const step = unit === "kg" ? 500 : 453.59237;
-  return `e1RM ${formatWeight(Math.round(grams / step) * step, unit)}`;
+  const rounded = roundOneRm(grams, unit);
+  return rounded === null
+    ? ""
+    : `Estimated max ${formatWeight(rounded, unit).replace(" ", "\u00a0")}`;
 }
 
 /** "1st", "2nd", "3rd", "11th". */

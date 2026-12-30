@@ -1,3 +1,4 @@
+import { epley1RM } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   availableMetrics,
@@ -9,7 +10,9 @@ import {
   rangeChange,
 } from "./chart";
 import {
+  clockTime,
   compactVolume,
+  dayMonthLabel,
   groupByMonth,
   longDateLabel,
   moveEntry,
@@ -93,6 +96,18 @@ describe("date labels", () => {
     );
   });
 
+  it("puts the day before the month, with the year when it isn't this one", () => {
+    const now = local(2027, 1, 3);
+    expect(dayMonthLabel(local(2027, 1, 2), now)).toBe("2 Jan");
+    expect(dayMonthLabel(local(2026, 12, 18), now)).toBe("18 Dec 2026");
+  });
+
+  it("gives a clock time two digits for the hour", () => {
+    expect(clockTime(local(2026, 12, 16, 9, 5))).toBe("09:05");
+    expect(clockTime(local(2026, 12, 16, 0, 0))).toBe("00:00");
+    expect(clockTime(local(2026, 12, 16, 19, 41))).toBe("19:41");
+  });
+
   it("names the month only when it isn't this one", () => {
     const now = local(2026, 12, 1);
     expect(otherMonthLabel(local(2026, 12, 1, 0), now)).toBeNull();
@@ -123,7 +138,7 @@ describe("vs last time", () => {
   it("signs every delta and adds the percent change", () => {
     expect(signed(3)).toBe("+3");
     expect(signed(-2)).toBe("−2");
-    expect(signed(0)).toBe("±0");
+    expect(signed(0)).toBe("0");
     const items = vsLastTimeItems(
       {
         setsDelta: 2,
@@ -151,15 +166,17 @@ describe("vs last time", () => {
       },
       "kg",
     );
-    expect(items.map((i) => i.value)).toEqual(["±0", "±0", "±0 kg"]);
+    expect(items.map((i) => i.value)).toEqual(["0", "0", "0 kg"]);
   });
 });
 
 describe("PR labels", () => {
   it("names one, two or many records", () => {
-    expect(prBannerTitle(["oneRm"])).toBe("New e1RM PR");
+    expect(prBannerTitle(["oneRm"])).toBe("New estimated max PR");
     expect(prBannerTitle(["duration"])).toBe("New time PR");
-    expect(prBannerTitle(["weight", "oneRm"])).toBe("New weight and e1RM PRs");
+    expect(prBannerTitle(["weight", "oneRm"])).toBe(
+      "New weight and estimated max PRs",
+    );
     expect(prBannerTitle(["weight", "oneRm", "volume"])).toBe("3 new PRs");
     expect(prBannerTitle(["fromTheFuture"])).toBe("New personal PR");
     expect(prBannerTitle([])).toBe("New PR");
@@ -207,9 +224,16 @@ describe("numbers", () => {
     expect(spaceUnit("38 h 20 min")).toBe("38 h 20 min");
   });
 
-  it("rounds an e1RM to half kilos", () => {
+  it("rounds an estimated max to half kilos", () => {
     expect(roundOneRm(93_333, "kg")).toBe(93_500);
     expect(roundOneRm(null, "kg")).toBeNull();
+  });
+
+  it("rounds an estimated max the same before and after core rounds it to a gram", () => {
+    // 225 lb × 5, right at the edge between 262 and 263 lb.
+    const raw = epley1RM(102_058, 5);
+    expect(roundOneRm(raw, "lb")).toBe(roundOneRm(Math.round(raw), "lb"));
+    expect(formatMetric(raw, "oneRm", "lb")).toBe("263 lb");
   });
 });
 

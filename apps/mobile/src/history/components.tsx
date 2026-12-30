@@ -22,8 +22,8 @@ import {
   rangeChange,
 } from "./chart";
 import {
-  axisDateLabel,
   type DeltaItem,
+  dayMonthLabel,
   longDateLabel,
   otherMonthLabel,
   shortDateLabel,
@@ -218,7 +218,12 @@ export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
           key={d.label}
           style={styles.delta}
           accessible
-          accessibilityLabel={`${d.label} ${d.value}`}
+          accessibilityLabel={
+            // "Sets 0" sounds like a count. "Change 0%" doesn't.
+            d.trend === 0 && d.label !== "Change"
+              ? `${d.label}, no change`
+              : `${d.label} ${d.value}`
+          }
         >
           <Text
             style={[
@@ -412,11 +417,17 @@ export function ProgressChart({
       {first && last && points[first.index] && points[last.index] && (
         <View style={styles.xAxis}>
           <Text style={styles.axisText}>
-            {axisDateLabel(Date.parse(points[first.index]?.startedAt ?? ""))}
+            {dayMonthLabel(
+              Date.parse(points[first.index]?.startedAt ?? ""),
+              nowMs,
+            )}
           </Text>
           {valid.length > 1 && (
             <Text style={styles.axisText}>
-              {axisDateLabel(Date.parse(points[last.index]?.startedAt ?? ""))}
+              {dayMonthLabel(
+                Date.parse(points[last.index]?.startedAt ?? ""),
+                nowMs,
+              )}
             </Text>
           )}
         </View>
@@ -505,6 +516,11 @@ const useStyles = themedStyles((c) => ({
   },
   dotBest: { backgroundColor: c.secondary, borderColor: c.accent },
   dotOn: { borderColor: c.text, borderWidth: 3 },
-  xAxis: { flexDirection: "row", justifyContent: "space-between" },
+  xAxis: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    columnGap: 12,
+  },
   axisText: { fontSize: 13, color: c.muted },
 }));

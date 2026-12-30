@@ -70,7 +70,7 @@ A send that would block (slow client, buffer full) drops the message. Losing a n
 
 1. Ria starts a workout. Ria's phone pushes the new workout, and the first set once it's done.
 2. The server commits and sends `changed {owner: Ria}` to Sam at once.
-3. Sam's app pulls at once. Ria's in-progress workout arrives with one completed set. The friends screen shows Ria as training now, with the current exercise taken from the most recently completed set.
+3. Sam's app pulls at once. Ria's in-progress workout arrives with one completed set. The friends screen shows Ria as training now while the socket is open ([UI.md](../UI.md)), with the current exercise taken from the most recently completed set.
 4. Each set Ria completes repeats steps 1 to 3. Sets are minutes apart, so each one is a leading-edge `changed` and Sam's app pulls the moment it arrives. Sam sees the set one push and one pull after Ria taps done: about 16 ms on loopback (CI fails over 50 ms at p50 or 120 ms at p95), a few hundred ms on a phone network. Two edits from Ria inside one second, like a set and a quick weight fix, reach Sam at most a second apart.
 5. Ria finishes. The push sets `finishedAt`, Sam pulls, and the row changes to "last workout".
 6. If Ria's phone dies mid-workout, the workout stops counting as training now 3 hours after its last `updatedAt`. No message is needed.

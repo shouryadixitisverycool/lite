@@ -33,7 +33,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   Animated,
   AppState,
   DeviceEventEmitter,
@@ -51,8 +50,10 @@ import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import * as stageBox from "@/stage/stage-box";
 import { changeAppearance } from "@/ui/appearance";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
+import { confirmAction } from "@/ui/question";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import * as readWorkout from "@/workout/read-workout";
@@ -480,20 +481,6 @@ function recordHaptics(): string[] {
   return played;
 }
 
-/** Presses the button named `text` in the last Alert.alert call. */
-async function pressAlert(
-  spy: jest.SpiedFunction<typeof Alert.alert>,
-  text: string,
-): Promise<void> {
-  const buttons = (spy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-  const button = buttons.find((b) => b.text === text);
-  const onPress = button?.onPress;
-  if (!onPress) throw new Error(`no "${text}" button in the alert`);
-  await act(async () => {
-    onPress();
-  });
-}
-
 // expo-router copies expo-linking on its first render, so this replaces its test kit's empty one before any test.
 const linkListeners = new Set<(event: { url: string }) => void>();
 Object.assign(require("expo-linking"), {
@@ -600,6 +587,7 @@ describe("active workout", () => {
     );
     await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
     const notes = await screen.findByLabelText("Workout notes");
+    expect(notes.props.placeholder).toBe("Notes for this workout");
     await fireEvent.changeText(notes, "Shoulder felt fine");
     await fireEvent(notes, "blur");
     await waitFor(() =>
@@ -756,13 +744,13 @@ describe("active workout", () => {
           await fireEvent.press(sheet.getByRole("button", { name: way }));
         } else if (way === "Remove exercise") {
           await menu(`Remove ${BENCH_NAME}`);
-          await pressAlert(alertSpy, "Remove");
+          await answerSheet("Remove");
         } else {
           await fireEvent.press(
             screen.getByRole("button", { name: "Workout options" }),
           );
           await fireEvent.press(screen.getByRole("button", { name: way }));
-          await pressAlert(alertSpy, "Discard");
+          await answerSheet("Discard");
         }
         await waitFor(() => expect(lasting()).toEqual({ text: "Seat 4" }));
       },
@@ -883,8 +871,8 @@ describe("active workout", () => {
       "longPress",
     );
     await press("button", "Delete drop 1");
-    expect(alertSpy.mock.lastCall?.[0]).toBe("Delete this drop?");
-    await pressAlert(alertSpy, "Delete");
+    expect(askedOnSheet()?.title).toBe("Delete this drop?");
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE type = 'drop'")).toBeUndefined(),
     );
@@ -1056,7 +1044,7 @@ describe("active workout", () => {
       "longPress",
     );
     await press("button", "Delete drop 1");
-    await pressAlert(alertSpy, "Delete");
+    await answerSheet("Delete");
     // The rest goes on until the set itself is unticked.
     await waitFor(() =>
       expect(
@@ -1199,13 +1187,11 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Set 1, Normal" }),
     );
     await fireEvent.press(screen.getByRole("button", { name: "Delete set" }));
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Delete this set?",
-      "It's logged, and you can't undo this.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Delete");
+    expect(askedOnSheet()).toEqual({
+      title: "Delete this set?",
+      message: "It's logged. You can't undo this.",
+    });
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
     );
@@ -2089,7 +2075,7 @@ describe("active workout", () => {
         await press(/^Set 1, 20 × 10/);
         await press("Set 1, Normal");
         await press("Delete set");
-        await pressAlert(alertSpy, "Delete");
+        await answerSheet("Delete");
         await screen.findByText(new RegExp(` ${1 + left} of ${6 + left} sets`));
         await act(() => jest.advanceTimersByTimeAsync(100));
         expect(screen.getByRole("button", { name: PRESS_NAME })).toBeTruthy();
@@ -3275,7 +3261,7 @@ describe("active workout", () => {
         includeHiddenElements: true,
       }),
     );
-    await pressAlert(alertSpy, "Sign out");
+    await answerSheet("Sign out");
     await screen.findByRole("header", { name: "Sign in" });
     await act(() => jest.advanceTimersByTimeAsync(1000));
     expect(mockKvStore.get("exerciseBars")).toBeUndefined();
@@ -3349,6 +3335,28 @@ describe("active workout", () => {
     expect(screen.getByLabelText("Ready")).toBeTruthy();
     await tick(90_000);
     expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
+  });
+
+  it("says Skip until the rest is over, then Done", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    const skip = () => screen.queryByRole("button", { name: "Skip rest" });
+    const done = () => screen.queryByRole("button", { name: "Done resting" });
+    await screen.findByRole("button", { name: /^Resting / });
+    expect(skip()).toHaveTextContent("Skip");
+    expect(done()).toBeNull();
+    await tick(95_000);
+    expect(screen.getByLabelText("Ready")).toBeTruthy();
+    expect(skip()).toHaveTextContent("Skip");
+    expect(done()).toBeNull();
+    await tick(90_000);
+    expect(skip()).toBeNull();
+    const button = screen.getByRole("button", { name: "Done resting" });
+    expect(button).toHaveTextContent("Done");
+    await fireEvent.press(button);
+    expect(done()).toBeNull();
+    expect(screen.queryByText("Rest over")).toBeNull();
+    expect(mockKvStore.has("rest")).toBe(false);
   });
 
   it("counts rest up from the set through every phase, and −15 and +15 only move the end", async () => {
@@ -4254,7 +4262,7 @@ describe("active workout", () => {
         await fireEvent.press(
           screen.getByRole("button", { name: "Discard workout" }),
         );
-        await pressAlert(alertSpy, "Discard");
+        await answerSheet("Discard");
       }
       await waitFor(() => expect(mockRestNotification.hide).toHaveBeenCalled());
       const shows = mockRestNotification.show.mock.calls.length;
@@ -4327,7 +4335,9 @@ describe("active workout", () => {
       write();
       await open();
       await tick(4 * MIN);
-      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /^(Skip rest|Done resting)$/ }),
+      ).toBeNull();
       expect(mockRestNotification.show).not.toHaveBeenCalled();
       // Anything the old rest left on the lock screen goes, with its alarm.
       expect(mockRestNotification.hide).toHaveBeenCalled();
@@ -4511,6 +4521,14 @@ describe("active workout", () => {
       expect(screen.getByLabelText(/^Left, (Ready|Rest over)/)).toBeTruthy();
       expect(rowOf(/^Right, /)).toBeTruthy();
       expect(await themeFaults()).toEqual([]);
+
+      // Once it's over its button says Done, and ends only that side's rest.
+      await wait(90_000);
+      expect(screen.getByLabelText(/^Left, Rest over/)).toBeTruthy();
+      expect(rowOf("Skip rest")).toBeNull();
+      await press("Done resting");
+      expect(screen.queryByLabelText(/^Left, Rest over/)).toBeNull();
+      expect(rowOf(/^Right, /)).toBeTruthy();
     });
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
@@ -5196,6 +5214,18 @@ describe("active workout", () => {
         return Date.now();
       };
 
+      it("waits, without a sound, while another question is open", async () => {
+        await open();
+        const t0 = await start();
+        await act(async () => {
+          void confirmAction({ title: "Delete this set?", confirm: "Delete" });
+        });
+        await jumpTo(t0, 600);
+        expect(vibrate).not.toHaveBeenCalled();
+        await answerSheet("Cancel");
+        expect(asks()).toBe(true);
+      });
+
       it("asks at 10:00 with one vibration, and again at twice the time you kept going", async () => {
         const announce = jest.spyOn(
           AccessibilityInfo,
@@ -5240,7 +5270,12 @@ describe("active workout", () => {
         await open();
         const t0 = await start();
         await jumpTo(t0, 700);
-        await fireEvent(screen.getByTestId("still-going-scrim"), event);
+        await fireEvent(
+          screen.getByTestId("still-going-sheet-scrim", {
+            includeHiddenElements: true,
+          }),
+          event,
+        );
         expect(asks()).toBe(false);
         await jumpTo(t0, 1399);
         expect(asks()).toBe(false);
@@ -5517,7 +5552,7 @@ describe("active workout", () => {
       await run(10);
       await press("Workout options");
       await press("Discard workout");
-      await pressAlert(alertSpy, "Discard");
+      await answerSheet("Discard");
       await screen.findByRole("button", { name: "Start empty workout" });
       expect(mockKvStore.has("stopwatch")).toBe(false);
     });
@@ -5666,7 +5701,7 @@ describe("active workout", () => {
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
         "Couldn't save the rest timer setting",
-        "Error: disk full",
+        "It may switch back when you restart lite.",
       ),
     );
     expect(
@@ -5850,12 +5885,12 @@ describe("active workout", () => {
     );
   });
 
-  it("says when the server rejected a change and opens the refused list", async () => {
+  it("says when the server refuses to sync and opens Settings", async () => {
     await open();
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
     const link = await screen.findByRole("link", {
-      name: "Sync stopped: the server rejected a change",
+      name: "Your server refused to sync. Check Sync in Settings",
     });
     expect(screen.queryByText(/not synced yet/)).toBeNull();
     await fireEvent.press(link);
@@ -5886,13 +5921,11 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: `Remove ${BENCH_NAME}` }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      `Remove ${BENCH_NAME}?`,
-      "Its 1 logged set will be deleted.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Remove");
+    expect(askedOnSheet()).toEqual({
+      title: `Remove ${BENCH_NAME}?`,
+      message: "Its 1 logged set will be deleted.",
+    });
+    await answerSheet("Remove");
     await waitFor(() =>
       expect(
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
@@ -5913,7 +5946,6 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
 
     // Rows has nothing logged, so it goes without asking.
-    const alerts = alertSpy.mock.calls.length;
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
@@ -5921,7 +5953,7 @@ describe("active workout", () => {
       screen.getByRole("button", { name: `Remove ${ROW_NAME}` }),
     );
     expect(await screen.findByText("Empty workout")).toBeTruthy();
-    expect(alertSpy.mock.calls.length).toBe(alerts);
+    expect(askedOnSheet()).toBeNull();
 
     // Nothing left to log, so the list offers Add exercise again and the menu doesn't repeat it.
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
@@ -6137,9 +6169,7 @@ describe("active workout", () => {
     // 90 kg × 5 beats last week's 80 kg × 5.
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     expect(await screen.findByText("3 new PRs")).toBeTruthy();
-    expect(
-      screen.getByText(`${BENCH_NAME} · 90 kg × 5 · e1RM 105 kg`),
-    ).toBeTruthy();
+    expect(screen.getByText("90 kg × 5, Estimated max 105 kg")).toBeTruthy();
     // The logged set carries the PR mark.
     expect(
       screen.getByRole("button", { name: "Set 2, 90 × 5, new best" }),
@@ -6150,7 +6180,8 @@ describe("active workout", () => {
     while (card.props.accessibilityRole !== "alert" && card.parent)
       card = card.parent;
     const around = within(card.parent as typeof card);
-    expect(around.getByText(BENCH_NAME)).toBeTruthy();
+    // Once on the card, once in the list.
+    expect(around.getAllByText(BENCH_NAME)).toHaveLength(2);
     expect(around.queryByRole("button", { name: "Finish" })).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));
@@ -6208,7 +6239,7 @@ describe("active workout", () => {
     );
 
     // On Friends too.
-    await fireEvent.press(screen.getByRole("button", { name: "Friends" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(await screen.findByTestId("workout-bar"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
@@ -6297,7 +6328,10 @@ describe("active workout", () => {
       }),
     );
     await waitFor(() =>
-      expect(alertSpy).toHaveBeenCalledWith("Couldn't save", expect.anything()),
+      expect(alertSpy).toHaveBeenCalledWith(
+        "Couldn't save",
+        "Nothing changed. Try again.",
+      ),
     );
     expect(router.getPathname()).toBe("/workout");
     db().exec("DROP TRIGGER full");
@@ -6312,8 +6346,11 @@ describe("active workout", () => {
       .mockRejectedValueOnce(new Error("disk I/O error"));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-    expect(alertSpy.mock.calls.map((c) => c[0])).toEqual([
-      "Couldn't load your workout",
+    expect(alertSpy.mock.calls).toEqual([
+      [
+        "Couldn't load your workout",
+        "Leave this screen and come back to try again.",
+      ],
     ]);
   });
 
@@ -6378,7 +6415,7 @@ describe("active workout", () => {
         screen.getByRole("button", { name: "Leave workout" }),
       );
       await waitFor(() => expect(router.getPathname()).toBe("/"));
-      await fireEvent.press(screen.getByRole("button", { name: "Friends" }));
+      await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
       await waitFor(() => expect(router.getPathname()).toBe("/friends"));
       await fireEvent.press(await screen.findByTestId("workout-bar"));
       await fireEvent.press(
@@ -6645,6 +6682,20 @@ describe("active workout", () => {
       expect(screen.queryByRole("button", { name: "Start Zen" })).toBeNull();
     });
 
+    it("flips a switch in its sheet once from a tap on its text", async () => {
+      await open();
+      await press("Zen mode");
+      const every = () => screen.getByRole("switch", { name: "Every workout" });
+      expect(every().props.accessibilityHint).toBe("Open workouts like this.");
+      const haptic = jest.spyOn(Haptic, "toggle");
+      await fireEvent.press(screen.getByText("Open workouts like this."));
+      expect(every()).toBeChecked();
+      expect(haptic.mock.calls).toEqual([[true]]);
+      await fireEvent.press(screen.getByText("Every workout"));
+      expect(every()).not.toBeChecked();
+      expect(haptic.mock.calls).toEqual([[true], [false]]);
+    });
+
     it("asks Android for Do Not Disturb once, after the first Start Zen", async () => {
       const { quietAllowed, openQuietSettings, setQuiet } =
         mockRestNotification;
@@ -6669,9 +6720,22 @@ describe("active workout", () => {
         expect(openQuietSettings).toHaveBeenCalledTimes(1);
 
         await act(async () => expoRouter.push("/settings"));
-        await fireEvent.press(
-          await screen.findByRole("button", { name: "Allow Do Not Disturb" }),
-        );
+        const allow = await screen.findByRole("button", {
+          name: "Allow Do Not Disturb",
+        });
+        expect(
+          screen.getByText("Android has to allow Do Not Disturb"),
+        ).toBeTruthy();
+        // The text has the card's width, so Allow is under it and not beside it.
+        const app = "Pick Lite in the list. Zen works without it.";
+        let around = allow.parent;
+        while (around && !within(around).queryByText(app))
+          around = around.parent;
+        expect(around).toBeTruthy();
+        expect(StyleSheet.flatten(around?.props.style)).not.toMatchObject({
+          flexDirection: "row",
+        });
+        await fireEvent.press(allow);
         expect(openQuietSettings).toHaveBeenCalledTimes(2);
         setQuiet.mockClear();
         await fireEvent.press(
@@ -7032,7 +7096,7 @@ describe("active workout", () => {
       await press("Done");
       expect(await screen.findByText("sets done")).toBeTruthy();
       expect(screen.getByText("2")).toBeTruthy();
-      expect(screen.getByText("1 record is waiting for you.")).toBeTruthy();
+      expect(screen.getByText("1 new record")).toBeTruthy();
       expect(level()).toBe(1);
       await press("Finish");
       const sheet = within(screen.getByTestId("finish-sheet"));
@@ -7549,13 +7613,11 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Discard workout" }),
     );
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Discard workout?",
-      "This deletes the workout and its 1 logged set. You can't undo this.",
-      expect.anything(),
-      expect.anything(),
-    );
-    await pressAlert(alertSpy, "Discard");
+    expect(askedOnSheet()).toEqual({
+      title: "Discard workout?",
+      message: "This deletes its 1 logged set for good.",
+    });
+    await answerSheet("Discard");
     expect(
       await screen.findByRole("button", { name: "Start empty workout" }),
     ).toBeTruthy();

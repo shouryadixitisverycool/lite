@@ -32,6 +32,7 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // Shared exercises past this many sit behind "Show all".
@@ -57,14 +58,23 @@ export default function CompareScreen() {
       }),
     [app.ownerId, userId, range],
   );
-  const { data, refreshing, onRefresh } = useFocusedRead(read, {
+  const { data, failure, refreshing, onRefresh } = useFocusedRead(read, {
     errorTitle: "Couldn't compare",
+    failsOnPage: true,
   });
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 
   const header = <Stack.Screen options={{ title: "Compare" }} />;
-  if (!hidden && data === undefined) return header;
+  if (!hidden && data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   if (
     hidden ||
     data === undefined ||
@@ -72,16 +82,14 @@ export default function CompareScreen() {
     data.friend.owner.self
   )
     return (
-      <View style={styles.screen}>
+      <>
         {header}
-        <Text role="heading">You're no longer friends.</Text>
-        <Button
-          haptic="none"
-          label="Back to friends"
-          kind="primary"
+        <MessagePage
+          title="You're no longer friends"
+          button="Back to friends"
           onPress={() => router.dismissTo("/friends")}
         />
-      </View>
+      </>
     );
 
   const friendName = data.friend.owner.displayName;
@@ -217,14 +225,12 @@ export default function CompareScreen() {
                     <View style={styles.sharedRow}>
                       <LifterBest
                         who="You"
-                        side="self"
                         stats={ex.self}
                         unit={unit}
                         leads={lead === -1}
                       />
                       <LifterBest
                         who={friendName}
-                        side="friend"
                         stats={ex.friend}
                         unit={unit}
                         leads={lead === 1}
@@ -356,13 +362,11 @@ function ShareBar({ share, who }: { share: number; who: "self" | "friend" }) {
 
 function LifterBest({
   who,
-  side,
   stats,
   unit,
   leads,
 }: {
   who: string;
-  side: "self" | "friend";
   stats: SharedExerciseLifterStats;
   unit: WeightUnit;
   leads: boolean;
@@ -372,18 +376,26 @@ function LifterBest({
   const oneRm = oneRmLabel(stats.bestOneRmG, unit);
   return (
     <View
-      style={[
-        styles.lifter,
-        leads &&
-          (side === "self" ? styles.leadBorderSelf : styles.leadBorderFriend),
-      ]}
+      style={styles.lifter}
       accessible
       accessibilityLabel={`${who}: best ${best || "none"}${oneRm ? `, ${oneRm}` : ""}, ${countLabel(stats.completedSetCount, "set")}${leads ? ", ahead" : ""}`}
     >
-      <Text role="small" numberOfLines={1}>
-        {who}
-        {leads ? ", ahead" : ""}
-      </Text>
+      {/* Apart from the name, so a long name is cut short and "ahead" isn't. */}
+      <View style={styles.lifterHead}>
+        <Text
+          role="small"
+          style={styles.lifterName}
+          numberOfLines={1}
+          maxFontSizeMultiplier={2}
+        >
+          {who}
+        </Text>
+        {leads && (
+          <Text role="small" style={styles.ahead} maxFontSizeMultiplier={2}>
+            , ahead
+          </Text>
+        )}
+      </View>
       <Text style={styles.lifterBest} numberOfLines={1}>
         {best || "No working sets"}
       </Text>
@@ -442,14 +454,9 @@ const useStyles = themedStyles((c) => ({
   footnote: { marginTop: 4 },
   exercise: { fontWeight: "600" },
   sharedRow: { flexDirection: "row", gap: 16 },
-  lifter: {
-    flex: 1,
-    gap: 2,
-    paddingLeft: 10,
-    borderLeftWidth: 2,
-    borderColor: c.line,
-  },
-  leadBorderSelf: { borderColor: c.accent },
-  leadBorderFriend: { borderColor: c.muted },
+  lifter: { flex: 1, gap: 2 },
+  lifterHead: { flexDirection: "row" },
+  lifterName: { flexShrink: 1, minWidth: 0 },
+  ahead: { flexShrink: 0, color: c.text, fontWeight: "600" },
   lifterBest: { fontSize: 20, fontWeight: "600" },
 }));

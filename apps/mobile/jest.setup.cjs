@@ -8,6 +8,9 @@ jest.mock("react-native-safe-area-context", () => {
   return mock.default ?? mock;
 });
 
+// The preset's TextInput mock leaves out this method of the real one.
+require("react-native").TextInput.prototype.setSelection = jest.fn();
+
 // Seed the 3D body mesh asset from disk so render tests don't need Android's AssetManager.
 const fs = require("node:fs");
 const path = require("node:path");

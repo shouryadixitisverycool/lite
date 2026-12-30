@@ -92,13 +92,15 @@ export function FactRow({
   );
 }
 
-/** One person's workouts, with a bar against whoever did the most. */
+/** One person's workouts, with a bar against whoever did the most. Yours is accent and a friend's is grey, as in Compare. */
 export function PersonBar({
   name,
+  self,
   count,
   max,
 }: {
   name: string;
+  self: boolean;
   count: number;
   max: number;
 }) {
@@ -118,8 +120,10 @@ export function PersonBar({
       </View>
       <View style={styles.track}>
         <View
+          testID="person-bar"
           style={[
             styles.fill,
+            self ? styles.selfFill : styles.friendFill,
             { width: `${max > 0 ? (count / max) * 100 : 0}%` },
           ]}
         />
@@ -263,7 +267,9 @@ const useStyles = themedStyles((c) => ({
     overflow: "hidden",
     backgroundColor: c.secondary,
   },
-  fill: { height: 6, borderRadius: 3, backgroundColor: c.accent },
+  fill: { height: 6, borderRadius: 3 },
+  selfFill: { backgroundColor: c.accent },
+  friendFill: { backgroundColor: c.muted },
   grid: { gap: 6 },
   gridRow: { flexDirection: "row", gap: 6 },
   letter: { flex: 1, textAlign: "center" },

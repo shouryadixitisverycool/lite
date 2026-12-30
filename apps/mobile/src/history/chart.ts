@@ -12,7 +12,7 @@ export type ProgressMetric =
   "oneRm" | "weight" | "volume" | "reps" | "duration" | "distance";
 
 export const METRIC_LABELS: Record<ProgressMetric, string> = {
-  oneRm: "e1RM",
+  oneRm: "Estimated max",
   weight: "Weight",
   volume: "Volume",
   reps: "Reps",
@@ -57,7 +57,7 @@ export function metricValue(
 
 /**
  * The metrics worth a chip for these sessions, in a fixed order. A weighted
- * lift gets e1RM, weight and volume; reps only show when nothing heavier
+ * lift gets estimated max, weight and volume; reps only show when nothing heavier
  * does, so a bench press doesn't offer a reps chart. With help the reps still
  * tell something, and weight only does once some session had help.
  */

@@ -12,7 +12,6 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   ScrollView,
   type ScrollViewInstance,
@@ -37,9 +36,11 @@ import {
 } from "@/exercises/logic";
 import { isOwn, OwnWeightPicker } from "@/exercises/own-weight";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { MessagePage } from "@/ui/message-page";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { SidesPicker } from "@/workout/sides";
@@ -57,12 +58,25 @@ export default function EditExerciseScreen() {
     workoutId?: string;
     name?: string;
   }>();
+  const router = useRouter();
   const catalog = useExerciseCatalog();
   const title = id ? "Edit exercise" : "New exercise";
   if (!catalog.ready) return <Stack.Screen options={{ title }} />;
   const existing = id ? catalog.customById.get(id) : undefined;
   if (id && !existing)
-    return <Stack.Screen options={{ title: "Exercise not found" }} />;
+    return (
+      <>
+        <Stack.Screen options={{ title }} />
+        <MessagePage
+          title="Exercise not found"
+          text="You can only edit exercises you made."
+          button="Back"
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/exercises")
+          }
+        />
+      </>
+    );
   return (
     <>
       <Stack.Screen options={{ title }} />
@@ -136,7 +150,7 @@ function Form({
       (e: unknown) => {
         inFlight.current = false;
         setBusy(null);
-        Alert.alert("Couldn't save", String(e));
+        notifyFailure("Couldn't save", e);
       },
     );
   };
@@ -154,7 +168,7 @@ function Form({
       (e: unknown) => {
         inFlight.current = false;
         setBusy(null);
-        Alert.alert("Couldn't save", String(e));
+        notifyFailure("Couldn't save", e);
       },
     );
   };

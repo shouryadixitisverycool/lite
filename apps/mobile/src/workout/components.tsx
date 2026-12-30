@@ -8,20 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import {
-  Animated,
-  Modal,
-  Pressable as NativePressable,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
+import { Animated, Platform, ScrollView, TextInput, View } from "react-native";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Icon, type IconName } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { PrMark } from "./pr-mark";
-import { useWindowBottomInset } from "./workout-bar";
 
 export interface SheetAction {
   label: string;
@@ -54,9 +47,9 @@ export function privacyAction(
 }
 
 /**
- * A bottom sheet of choices. A plain RN Modal, so it looks the same on
- * Android, iOS and web, where `Alert` has no buttons. Picking an action
- * closes the sheet first, so the action can open an alert or another sheet.
+ * A bottom sheet of choices, also on web, where `Alert` has no buttons.
+ * Picking an action closes the sheet first, so the action can open an alert or
+ * another sheet.
  */
 export function ActionSheet({
   visible,
@@ -75,93 +68,72 @@ export function ActionSheet({
   children?: ReactNode;
 }) {
   const styles = useStyles();
-  const bottom = useWindowBottomInset();
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-      statusBarTranslucent
-    >
-      <View style={styles.sheetRoot}>
-        <NativePressable
-          style={styles.backdrop}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        />
-        <View style={[styles.sheet, { paddingBottom: 16 + bottom }]}>
-          <View style={styles.grabber} />
-          <Text role="heading" accessibilityRole="header">
-            {title}
-          </Text>
-          {subtitle ? <Text role="small">{subtitle}</Text> : null}
-          {children}
-          <ScrollView
-            style={styles.actions}
-            bounces={false}
-            // Long lists, like the rest picker, scroll instead of running off a small screen.
-          >
-            {actions.map((a) => (
-              <Pressable
-                haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
-                feedback="dim"
-                key={a.label}
-                disabled={a.disabled}
-                onPress={() => {
-                  onClose();
-                  a.onPress();
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={a.accessibilityLabel ?? a.label}
-                accessibilityHint={a.hint}
-                accessibilityState={{
-                  disabled: a.disabled === true,
-                  selected: a.selected === true,
-                }}
-                style={[styles.action, a.disabled && styles.disabled]}
-              >
-                {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
-                <View style={styles.flex}>
-                  <Text
-                    style={[
-                      styles.actionText,
-                      a.danger && styles.danger,
-                      a.selected && styles.selectedText,
-                    ]}
-                  >
-                    {a.label}
-                  </Text>
-                  {a.hint ? (
-                    <Text
-                      style={[
-                        styles.actionHint,
-                        a.selected && styles.selectedText,
-                      ]}
-                    >
-                      {a.hint}
-                    </Text>
-                  ) : null}
-                </View>
-                {a.icon && <Icon name={a.icon} size="small" />}
-                {a.selected && <Icon name="check" />}
-              </Pressable>
-            ))}
-          </ScrollView>
+    <BottomSheet visible={visible} style={styles.sheet} onClose={onClose}>
+      <Text role="heading" accessibilityRole="header">
+        {title}
+      </Text>
+      {subtitle ? <Text role="small">{subtitle}</Text> : null}
+      {children}
+      <ScrollView
+        style={styles.actions}
+        bounces={false}
+        // Long lists, like the rest picker, scroll instead of running off a small screen.
+      >
+        {actions.map((a) => (
           <Pressable
-            haptic="tap"
+            haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
             feedback="dim"
-            onPress={onClose}
+            key={a.label}
+            disabled={a.disabled}
+            onPress={() => {
+              onClose();
+              a.onPress();
+            }}
             accessibilityRole="button"
-            accessibilityLabel="Cancel"
-            style={styles.cancel}
+            accessibilityLabel={a.accessibilityLabel ?? a.label}
+            accessibilityHint={a.hint}
+            accessibilityState={{
+              disabled: a.disabled === true,
+              selected: a.selected === true,
+            }}
+            style={[styles.action, a.disabled && styles.disabled]}
           >
-            <Text style={styles.cancelText}>Cancel</Text>
+            {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
+            <View style={styles.flex}>
+              <Text
+                style={[
+                  styles.actionText,
+                  a.danger && styles.danger,
+                  a.selected && styles.selectedText,
+                ]}
+              >
+                {a.label}
+              </Text>
+              {a.hint ? (
+                <Text
+                  style={[styles.actionHint, a.selected && styles.selectedText]}
+                >
+                  {a.hint}
+                </Text>
+              ) : null}
+            </View>
+            {a.icon && <Icon name={a.icon} size="small" />}
+            {a.selected && <Icon name="check" />}
           </Pressable>
-        </View>
-      </View>
-    </Modal>
+        ))}
+      </ScrollView>
+      <Pressable
+        haptic="tap"
+        feedback="dim"
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        style={styles.cancel}
+      >
+        <Text style={styles.cancelText}>Cancel</Text>
+      </Pressable>
+    </BottomSheet>
   );
 }
 
@@ -172,11 +144,14 @@ export function ActionSheet({
  */
 export function PrBanner({
   title,
-  subtitle,
+  name,
+  detail,
   onDismiss,
 }: {
   title: string;
-  subtitle: string;
+  /** The exercise. A long one is cut short, so the numbers under it always show. */
+  name: string;
+  detail: string;
   onDismiss: () => void;
 }) {
   const styles = useStyles();
@@ -225,9 +200,10 @@ export function PrBanner({
       <PrMark />
       <View style={styles.flex}>
         <Text style={styles.bannerTitle}>{title}</Text>
-        <Text role="small" numberOfLines={2}>
-          {subtitle}
+        <Text role="small" numberOfLines={1}>
+          {name}
         </Text>
+        {detail ? <Text role="small">{detail}</Text> : null}
       </View>
       <Pressable
         haptic="tap"
@@ -402,12 +378,35 @@ export function TitleInput({
   useEffect(() => {
     report.current?.(field.draft);
   }, [field.draft]);
+  // Android puts the cursor after text set from JS and scrolls to it, so a
+  // title wider than its field loses its first letters. Don't use the
+  // `selection` prop for this: a tap can report its cursor before `onFocus`
+  // runs, and the prop would then pull the cursor back to the start.
+  const ref = useRef<ComponentRef<typeof TextInput>>(null);
+  const [editing, setEditing] = useState(false);
+  const showStart = useCallback(() => {
+    if (Platform.OS !== "android" || editing) return;
+    // `editing` waits for a render. The field knows about its focus sooner.
+    if (!ref.current?.isFocused()) ref.current?.setSelection(0, 0);
+  }, [editing]);
+  // After a blur, and after a rename or a reset while nobody is typing.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new title moves the cursor
+  useEffect(showStart, [showStart, field.draft]);
   return (
     <TextInput
+      ref={ref}
       value={field.draft}
       onChangeText={field.setDraft}
-      onFocus={field.onFocus}
-      onBlur={field.onBlur}
+      onFocus={() => {
+        setEditing(true);
+        field.onFocus();
+      }}
+      onBlur={() => {
+        setEditing(false);
+        field.onBlur();
+      }}
+      // On mount the effect can run before Android has the text. Its layout comes after.
+      onContentSizeChange={showStart}
       onSubmitEditing={field.onBlur}
       returnKeyType="done"
       maxLength={MAX_TITLE_LENGTH}
@@ -445,6 +444,7 @@ export function NotesInput({
   const c = useColors();
   const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
+  const [focused, setFocused] = useState(false);
   useEffect(() => {
     if (focusRequest === 0) return;
     // After the sheet that asked has finished closing, or focus goes nowhere.
@@ -456,8 +456,12 @@ export function NotesInput({
       ref={ref}
       value={field.draft}
       onChangeText={field.setDraft}
-      onFocus={field.onFocus}
+      onFocus={() => {
+        setFocused(true);
+        field.onFocus();
+      }}
       onBlur={() => {
+        setFocused(false);
         field.onBlur();
         onBlur?.(field.draft);
       }}
@@ -468,7 +472,7 @@ export function NotesInput({
       placeholderTextColor={c.muted}
       selectionColor={c.selection}
       cursorColor={c.primary}
-      style={styles.notesInput}
+      style={[styles.notesInput, focused && styles.notesFocused]}
     />
   );
 }
@@ -476,32 +480,7 @@ export function NotesInput({
 const useStyles = themedStyles((c, dark) => ({
   flex: { flex: 1 },
   disabled: { opacity: 0.4 },
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "rgba(0,0,0,0.45)",
-  },
-  sheet: {
-    maxHeight: "88%",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    gap: 4,
-    backgroundColor: c.surface,
-  },
-  grabber: {
-    alignSelf: "center",
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: c.line,
-    marginBottom: 8,
-  },
+  sheet: { maxHeight: "90%", gap: 4 },
   actions: { flexGrow: 0, flexShrink: 1, marginTop: 8 },
   action: {
     flexDirection: "row",
@@ -554,15 +533,25 @@ const useStyles = themedStyles((c, dark) => ({
     paddingVertical: 2,
     paddingHorizontal: 0,
   },
+  // `TextField`'s look, so an empty one still reads as a field on `background` and `surface`.
   notesInput: {
-    minHeight: 40,
+    minHeight: 48,
     fontFamily: fonts.regular,
     fontSize: 16,
     color: c.text,
-    borderLeftWidth: 2,
-    borderLeftColor: c.line,
-    paddingLeft: 10,
-    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: dark ? c.secondary : c.line,
+    backgroundColor: dark ? c.secondary : c.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     textAlignVertical: "top",
+  },
+  // The padding gives up what the border gains, so the text stays put.
+  notesFocused: {
+    borderWidth: 2,
+    borderColor: c.text,
+    paddingHorizontal: 13.5,
+    paddingVertical: 11.5,
   },
 }));

@@ -10,7 +10,7 @@ import { useAppStore } from "@/data/app-store";
 import { countLabel } from "@/friends/stats";
 import { WorkoutSummaryRow } from "@/history/components";
 import { groupByMonth } from "@/history/logic";
-import { notify } from "@/settings/confirm";
+import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -64,10 +64,10 @@ export default function HistoryScreen() {
     };
   }, []);
 
-  const fail = useCallback((e: unknown) => {
+  const fail = useCallback((e: unknown, message?: string) => {
     if (!mounted.current || failing.current) return;
     failing.current = true;
-    notify("Couldn't load history", String(e));
+    notifyFailure("Couldn't load history", e, message);
   }, []);
 
   // Re-reads from the top, keeping as many rows as are already loaded.
@@ -77,16 +77,19 @@ export default function HistoryScreen() {
     const limit = Math.max(PAGE_SIZE, loadedCount.current);
     const run = app.store
       .read((db) => readSelfWorkouts(db, { ownerId: app.ownerId, limit }))
-      .then((page) => {
-        if (!mounted.current || mine !== refreshTicket.current) return;
-        failing.current = false;
-        loadedCount.current = page.workouts.length;
-        cursorRef.current = page.nextCursor;
-        setData({
-          workouts: page.workouts,
-          nextCursor: page.nextCursor,
-        });
-      }, fail);
+      .then(
+        (page) => {
+          if (!mounted.current || mine !== refreshTicket.current) return;
+          failing.current = false;
+          loadedCount.current = page.workouts.length;
+          cursorRef.current = page.nextCursor;
+          setData({
+            workouts: page.workouts,
+            nextCursor: page.nextCursor,
+          });
+        },
+        (e: unknown) => fail(e, COME_BACK),
+      );
     refreshing.current = run;
     return run.finally(() => {
       if (refreshing.current !== run) return;
@@ -135,25 +138,29 @@ export default function HistoryScreen() {
           cursor,
         }),
       )
-      .then((page) => {
-        if (!mounted.current) return;
-        if (mine !== moreTicket.current || base !== refreshTicket.current) {
-          // A refresh replaced the list meanwhile; ask again once it lands.
-          wantMore.current = true;
-          return;
-        }
-        cursorRef.current = page.nextCursor;
-        setData((prev) => {
-          if (!prev) return prev;
-          const seen = new Set(prev.workouts.map((w) => w.id));
-          const workouts = [
-            ...prev.workouts,
-            ...page.workouts.filter((w) => !seen.has(w.id)),
-          ];
-          loadedCount.current = workouts.length;
-          return { ...prev, workouts, nextCursor: page.nextCursor };
-        });
-      }, fail)
+      .then(
+        (page) => {
+          if (!mounted.current) return;
+          if (mine !== moreTicket.current || base !== refreshTicket.current) {
+            // A refresh replaced the list meanwhile; ask again once it lands.
+            wantMore.current = true;
+            return;
+          }
+          cursorRef.current = page.nextCursor;
+          setData((prev) => {
+            if (!prev) return prev;
+            const seen = new Set(prev.workouts.map((w) => w.id));
+            const workouts = [
+              ...prev.workouts,
+              ...page.workouts.filter((w) => !seen.has(w.id)),
+            ];
+            loadedCount.current = workouts.length;
+            return { ...prev, workouts, nextCursor: page.nextCursor };
+          });
+        },
+        // Coming back re-reads only the rows already loaded, so don't suggest it.
+        (e: unknown) => fail(e),
+      )
       .finally(() => {
         loadingMoreRef.current = false;
         if (mounted.current) setLoadingMore(false);
@@ -221,7 +228,7 @@ export default function HistoryScreen() {
             </View>
           ) : (
             <Text role="small" style={styles.end}>
-              {countLabel(shown.length, "workout")}. That's all of them.
+              {countLabel(shown.length, "workout")}
             </Text>
           )
         }

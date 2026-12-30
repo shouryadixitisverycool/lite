@@ -5,14 +5,16 @@ import {
   type SyncErrorItem,
 } from "@lite/core";
 import { useRef, useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { Block, Divider, Section, StatusDot } from "./components";
-import { confirmAction, notify } from "./confirm";
+import { confirmAction } from "./confirm";
+import { notifyFailure } from "./failure";
 import { useEngineState, useMounted } from "./hooks";
 import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
 
@@ -80,6 +82,9 @@ export function SyncSection({
   );
 }
 
+/** The server's message, or its code if the message is blank. */
+const reason = (e: SyncErrorItem) => e.message.trim() || e.code;
+
 function SyncErrors({
   diag,
   refresh,
@@ -91,6 +96,8 @@ function SyncErrors({
 }) {
   const styles = useStyles();
   const app = useAppStore();
+  // Large text leaves the words no room beside Dismiss.
+  const stacked = useWindowDimensions().fontScale > 1.3;
   const [open, setOpen] = useState(initiallyOpen);
   const [busy, setBusy] = useState<string | null>(null);
   const mounted = useMounted();
@@ -104,7 +111,7 @@ function SyncErrors({
     try {
       await app.store.transaction(write);
     } catch (e) {
-      if (mounted.current) notify("Couldn't update the list", String(e));
+      if (mounted.current) notifyFailure("Couldn't update the list", e);
     }
     if (!mounted.current) return;
     await refresh();
@@ -118,9 +125,8 @@ function SyncErrors({
     if (busy || confirming.current) return;
     confirming.current = true;
     const ok = await confirmAction({
-      title: "Clear all sync errors?",
-      message:
-        "This hides the messages. The changes stay on this phone as they are, and won't be sent again.",
+      title: "Clear all these messages?",
+      message: "The changes stay on this phone, and won't be sent again.",
       confirm: "Clear all",
       destructive: true,
     });
@@ -157,31 +163,34 @@ function SyncErrors({
       {open && (
         <View style={styles.errorList}>
           {diag.errors.map((e) => (
-            <View key={e.id} style={styles.errorItem}>
-              <View style={styles.statusText}>
+            <View
+              key={e.id}
+              style={[styles.errorItem, stacked && styles.stacked]}
+            >
+              <View style={stacked ? styles.stackedText : styles.statusText}>
                 <Text style={styles.errorEntity}>
                   {entityLabel(e.entity)}
                   <Text style={styles.muted}>
-                    {"  ·  "}
+                    {", "}
                     {agoLabel(e.createdAt, Date.now())}
                   </Text>
                 </Text>
-                <Text style={styles.errorMessage}>{e.message}</Text>
-                <Text style={styles.code}>{e.code}</Text>
+                <Text style={styles.errorMessage}>{reason(e)}</Text>
               </View>
               <Button
                 label="Dismiss"
                 kind="plain"
                 busy={busy === e.id}
                 disabled={busy !== null && busy !== e.id}
-                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${e.message}`}
+                accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${reason(e)}`}
                 onPress={() => dismiss(e)}
               />
             </View>
           ))}
           {diag.totalErrorCount > diag.errors.length && (
             <Text style={styles.muted}>
-              Showing the newest {diag.errors.length} of {diag.totalErrorCount}.
+              Showing the newest {diag.errors.length} of{" "}
+              {groupDigits(diag.totalErrorCount)}.
             </Text>
           )}
           <View style={styles.clearRow}>
@@ -202,7 +211,7 @@ function SyncErrors({
 const useStyles = themedStyles((c) => ({
   statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   statusText: { flex: 1, gap: 2 },
-  statusTitle: { fontSize: 17, fontWeight: "600" },
+  statusTitle: { fontSize: 16, fontWeight: "600" },
   muted: { fontSize: 13, color: c.muted },
   errorHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
   errorBadge: {
@@ -223,8 +232,9 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     backgroundColor: c.background,
   },
-  errorEntity: { fontSize: 15, fontWeight: "600" },
+  stacked: { flexDirection: "column", alignItems: "flex-end" },
+  stackedText: { alignSelf: "stretch", gap: 2 },
+  errorEntity: { fontSize: 16, fontWeight: "600" },
   errorMessage: { fontSize: 14 },
-  code: { fontSize: 13, color: c.muted },
   clearRow: { flexDirection: "row", justifyContent: "flex-end" },
 }));

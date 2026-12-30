@@ -120,7 +120,7 @@ function Row({
       feedback="dim"
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${item.unread ? "New. " : ""}${name} ${did}. ${detail}, ${when}`}
+      accessibilityLabel={`${item.unread ? "New. " : ""}${name} ${did}. ${when ? `${when}. ` : ""}${detail}`}
       accessibilityHint="Opens the workout"
       style={[styles.row, divider && styles.divider]}
     >

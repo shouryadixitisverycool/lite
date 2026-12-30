@@ -14,6 +14,7 @@ import {
 import { useAchievements } from "@/achievements/use-achievements";
 import { useAppStore } from "@/data/app-store";
 import { shortDateLabel } from "@/history/logic";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
@@ -26,21 +27,52 @@ export default function AchievementScreen() {
     id: string;
     userId?: string;
   }>();
-  const { data, nowMs } = useAchievements(userId);
+  const { data, failure, nowMs } = useAchievements(userId);
   const a = data?.list.find((x) => x.id === id);
   const header = (
     <Stack.Screen options={{ title: a ? nameOf(a) : "Achievement" }} />
   );
-  if (data === undefined) return header;
-  if (!data?.synced || !a)
+  if (data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
+  if (data === null)
+    return (
+      <>
+        {header}
+        <MessagePage
+          title="You're no longer friends"
+          button="Back to friends"
+          onPress={() => router.dismissTo("/friends")}
+        />
+      </>
+    );
+  if (data.synced && !a)
+    return (
+      <>
+        {header}
+        <MessagePage
+          title="Nothing to show here"
+          button="Back to achievements"
+          onPress={() =>
+            router.dismissTo({
+              pathname: "/achievements",
+              params: userId ? { userId } : {},
+            })
+          }
+        />
+      </>
+    );
+  if (!a || !data.synced)
     return (
       <View style={styles.message}>
         {header}
-        <Text role="heading">
-          {data?.synced === false
-            ? "Your history is still syncing"
-            : "Nothing to show here"}
-        </Text>
+        <Text role="heading">Your history is still syncing</Text>
       </View>
     );
   const { next } = a;

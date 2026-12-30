@@ -10,7 +10,7 @@ import {
   sidesOf,
   type WeightUnit,
 } from "@lite/core";
-import { axisDateLabel, DAYS_SHORT } from "../history/logic";
+import { DAYS_SHORT, dayMonthLabel } from "../history/logic";
 
 type NameOf = (exerciseId: string) => string | undefined;
 
@@ -20,14 +20,14 @@ const midnight = (ms: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
-/** "Today", "Yesterday" or "N days ago", by local calendar day. Null when the start time didn't parse. */
+/** "Today", "Yesterday", "N days ago" up to 6, then "9 Dec", by local calendar day. Null when the start time didn't parse. */
 export function whenLabel(startedMs: number, nowMs: number): string | null {
   if (Number.isNaN(startedMs)) return null;
   // Round, because a day across a DST change is 23 or 25 hours long.
   const days = Math.round((midnight(nowMs) - midnight(startedMs)) / DAY_MS);
   if (days <= 0) return "Today";
   if (days === 1) return "Yesterday";
-  return `${days} days ago`;
+  return days < 7 ? `${days} days ago` : dayMonthLabel(startedMs, nowMs);
 }
 
 /** When someone reacted or commented, short: "now", "5 min", "2 h", "Sun", "14 Dec". */
@@ -39,10 +39,7 @@ export function agoShort(ms: number, nowMs: number): string {
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
   const days = Math.round((midnight(nowMs) - midnight(ms)) / DAY_MS);
   if (days < 7) return DAYS_SHORT[new Date(ms).getDay()] ?? "";
-  const year = new Date(ms).getFullYear();
-  return year === new Date(nowMs).getFullYear()
-    ? axisDateLabel(ms)
-    : `${axisDateLabel(ms)} ${year}`;
+  return dayMonthLabel(ms, nowMs);
 }
 
 export function durationLabel(ms: number | null): string | null {
@@ -67,9 +64,11 @@ export function setsLabel(
 export function trainingNowLabel(
   activity: { completedSetCount: number; currentExerciseId: string | null },
   nameOf: NameOf,
+  /** False when this may be out of date (`useIsLive`). */
+  isLive: boolean,
 ): string {
   if (activity.completedSetCount === 0 || activity.currentExerciseId === null)
-    return "Just started";
+    return isLive ? "Just started" : "No sets yet";
   const name = nameOf(activity.currentExerciseId) ?? "Unknown exercise";
   const n = activity.completedSetCount;
   return `${name}, ${n} ${n === 1 ? "set" : "sets"} done`;
@@ -216,11 +215,11 @@ export function sideValues(
   }));
 }
 
-/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg · 1:00", "L 20 kg × 8 · R 18 kg × 7". A time or distance of 0 is none. */
+/** A set's numbers in the viewer's unit: "65 kg × 5", "12 reps", "2:05", "20 kg, 1:00", "L 20 kg × 8, R 18 kg × 7". A time or distance of 0 is none. */
 export function setValueLabel(set: LoggedSet, unit: WeightUnit): string {
   const sides = sideValues(set, unit);
   return sides.length > 0
-    ? sides.map((s) => `${s.letter} ${s.value}`).join(" · ")
+    ? sides.map((s) => `${s.letter} ${s.value}`).join(", ")
     : evenLabel(set, unit);
 }
 
@@ -247,7 +246,7 @@ function evenLabel(set: LoggedSet, unit: WeightUnit): string {
     set.distanceM ? distanceLabel(set.distanceM) : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /** What a reaction or comment is on: "Upper, Yesterday", or "Barbell Squat 99 kg × 5, Lower" for a set. */

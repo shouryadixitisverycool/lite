@@ -12,6 +12,13 @@ import { durationLabel, namesLabel } from "../friends/logic";
 import { groupDigits, localDateKey } from "../friends/stats";
 import { compactVolume, MONTHS_LONG, MONTHS_SHORT } from "../history/logic";
 
+/**
+ * The header's title until the read says which month it is. Not "": once
+ * Android's header has had an empty title, it puts every later one 12 dp too
+ * far left (`isTitleEmpty` in react-native-screens never goes back to false).
+ */
+export const BLANK_TITLE = "\u00a0";
+
 /** The server's clock, which core uses for recaps, so a label names the same month and year. */
 export async function serverNow(
   db: SqlDatabase,

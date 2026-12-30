@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Keyboard, SectionList, View } from "react-native";
+import { Keyboard, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -35,9 +35,11 @@ import {
   pickerSections,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { revealSet } from "@/workout/use-reveal-added";
@@ -105,7 +107,7 @@ export default function ExercisePickerScreen() {
         },
         (e: unknown) => {
           adding.current = false;
-          Alert.alert("Couldn't add the exercise", String(e));
+          notifyFailure("Couldn't add the exercise", e);
         },
       );
     },
@@ -137,9 +139,10 @@ export default function ExercisePickerScreen() {
           headerRight: () => (
             <Button
               haptic="none"
-              label="Custom"
+              label="New"
               kind="plain"
-              accessibilityLabel="New custom exercise"
+              flush={headerHasGutter}
+              accessibilityLabel="New exercise"
               onPress={createNew}
             />
           ),
@@ -183,7 +186,7 @@ export default function ExercisePickerScreen() {
           />
           <Chip
             label="Mine"
-            accessibilityLabel="Only my custom exercises"
+            accessibilityLabel="Mine, only my custom exercises"
             selected={filter.mine}
             onPress={() => update({ mine: !filter.mine })}
           />

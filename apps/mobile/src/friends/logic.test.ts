@@ -70,7 +70,7 @@ describe("activityDetail", () => {
             id: "s",
             exerciseId: "e",
             exerciseName: "Plank",
-            weightG: null,
+            weightG: 20_000,
             reps: null,
             durationS: 95,
             distanceM: null,
@@ -79,7 +79,7 @@ describe("activityDetail", () => {
         "kg",
         now,
       ),
-    ).toBe("Plank 1:35, Core");
+    ).toBe("Plank 20 kg, 1:35, Core");
   });
 });
 
@@ -90,6 +90,14 @@ describe("whenLabel", () => {
     expect(whenLabel(at(16, 7), now)).toBe("Today");
     expect(whenLabel(at(15, 23), now)).toBe("Yesterday");
     expect(whenLabel(at(13, 10), now)).toBe("3 days ago");
+  });
+
+  it("gives the date from a week back, with the year when it isn't this one", () => {
+    expect(whenLabel(at(10, 1), now)).toBe("6 days ago");
+    expect(whenLabel(at(9, 23), now)).toBe("9 Dec");
+    const newYear = new Date(2027, 0, 3, 9).getTime();
+    expect(whenLabel(at(28, 9), newYear)).toBe("6 days ago");
+    expect(whenLabel(at(27, 9), newYear)).toBe("27 Dec 2026");
   });
 
   it("gives null for a start time that didn't parse", () => {
@@ -128,8 +136,22 @@ describe("setsLabel", () => {
 describe("trainingNowLabel", () => {
   it("says Just started before the first completed set", () => {
     expect(
-      trainingNowLabel({ completedSetCount: 0, currentExerciseId: null }, name),
+      trainingNowLabel(
+        { completedSetCount: 0, currentExerciseId: null },
+        name,
+        true,
+      ),
     ).toBe("Just started");
+  });
+
+  it("doesn't say Just started when that may be out of date", () => {
+    expect(
+      trainingNowLabel(
+        { completedSetCount: 0, currentExerciseId: null },
+        name,
+        false,
+      ),
+    ).toBe("No sets yet");
   });
 
   it("shows the current exercise and the completed set count", () => {
@@ -137,6 +159,7 @@ describe("trainingNowLabel", () => {
       trainingNowLabel(
         { completedSetCount: 4, currentExerciseId: "bench" },
         name,
+        true,
       ),
     ).toBe("Bench press, 4 sets done");
   });
@@ -292,7 +315,7 @@ describe("setValueLabel", () => {
     expect(setValueLabel({ ...blank, durationS: 125 }, "kg")).toBe("2:05");
     expect(
       setValueLabel({ ...blank, weightG: 20000, durationS: 60 }, "kg"),
-    ).toBe("20 kg · 1:00");
+    ).toBe("20 kg, 1:00");
     expect(setValueLabel({ ...blank, distanceM: 800 }, "kg")).toBe("800 m");
     // An import can store 0 for "none".
     expect(
@@ -313,7 +336,7 @@ describe("setValueLabel", () => {
       otherReps: 8,
       otherCompletedAt: "2026-12-20T10:01:00.000Z",
     };
-    expect(setValueLabel(set, "kg")).toBe("L 20 kg × 8 · R 17.5 kg × 7");
+    expect(setValueLabel(set, "kg")).toBe("L 20 kg × 8, R 17.5 kg × 7");
     expect(spokenSetValue(set, "kg")).toBe("left 20 kg × 8, right 17.5 kg × 7");
     // The left is still planned.
     expect(setValueLabel({ ...set, otherCompletedAt: null }, "kg")).toBe(

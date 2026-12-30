@@ -12,7 +12,7 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -22,6 +22,7 @@ import { closeOldHelp, isOldHelpClosed } from "@/exercises/old-help-offer";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
 import { useSelfRead } from "@/history/use-self-read";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { me } from "@/stage/people";
 import { showing } from "@/stage/person-figure";
@@ -83,7 +84,7 @@ export default function ExerciseDetailsScreen() {
       .then(
         () => true,
         (e: unknown) => {
-          Alert.alert("Couldn't save", String(e));
+          notifyFailure("Couldn't save", e, NOTHING_CHANGED);
           return false;
         },
       );
@@ -146,7 +147,8 @@ export default function ExerciseDetailsScreen() {
       (e: unknown) => {
         inFlight.current = false;
         setBusy(false);
-        Alert.alert("Couldn't save", String(e));
+        // No "nothing changed": the re-read after an archive can fail once it's saved.
+        notifyFailure("Couldn't save", e);
       },
     );
   };
@@ -223,18 +225,22 @@ export default function ExerciseDetailsScreen() {
         {oldHelp.data?.any && !oldHelp.data.closed && (
           <View style={styles.offer}>
             <Text style={styles.offerText}>
-              Some sets say added weight. Was it help?
+              Some sets say added weight. Is that help from a band or machine?
             </Text>
-            <Button haptic="none" label="Check" onPress={openOldHelp} />
+            <Button
+              haptic="none"
+              label="Check"
+              compact
+              accessibilityLabel="Check sets"
+              onPress={openOldHelp}
+            />
             <IconButton
               icon="close"
               label="Don't ask again"
               onPress={() =>
                 void closeOldHelp(app.ownerId, id)
                   .then(oldHelp.refresh)
-                  .catch((e: unknown) =>
-                    Alert.alert("Couldn't save", String(e)),
-                  )
+                  .catch((e: unknown) => notifyFailure("Couldn't save", e))
               }
             />
           </View>

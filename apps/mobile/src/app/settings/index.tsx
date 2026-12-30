@@ -10,7 +10,7 @@ import {
 } from "@/settings/account-sections";
 import { Divider, Note, Row, Section } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";
-import { plural, serverHost } from "@/settings/logic";
+import { plural } from "@/settings/logic";
 import { NotificationsSection } from "@/settings/notifications-section";
 import { seedSettingsPreview } from "@/settings/preview";
 import { PrivacySection } from "@/settings/privacy-section";
@@ -28,7 +28,7 @@ export default function SettingsScreen() {
   const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
-  // The workout header's "the server rejected a change" opens the refused list.
+  // The workout header's "Your server refused to sync" opens the refused list.
   const { errors } = useLocalSearchParams<{ errors?: string }>();
   const { data: diag, refresh } = useSyncDiagnostics();
 
@@ -64,11 +64,9 @@ export default function SettingsScreen() {
           </Text>
         </View>
         <View style={styles.heroText}>
-          <Text style={styles.heroName} numberOfLines={1}>
-            {name}
-          </Text>
+          <Text style={styles.heroName}>{name}</Text>
           <Text style={styles.heroSub} numberOfLines={1}>
-            @{app.session.user.username} · {serverHost(app.session.serverUrl)}
+            @{app.session.user.username}
           </Text>
         </View>
       </View>
@@ -114,7 +112,7 @@ export default function SettingsScreen() {
               title="Import from Hevy (CSV)"
               subtitle={
                 diag.firstSyncDone
-                  ? "Bring over your workout history"
+                  ? "Workouts, sets and PRs"
                   : "Needs the first sync to finish"
               }
               chevron
@@ -159,7 +157,7 @@ const useStyles = themedStyles((c) => ({
   },
   avatarText: { fontSize: 24, fontWeight: "700", color: c.onAccent },
   heroText: { flex: 1, gap: 2 },
-  heroName: { fontSize: 22, fontWeight: "700" },
+  heroName: { fontSize: 24, fontWeight: "700" },
   heroSub: { fontSize: 14, color: c.muted },
   note: { padding: 12 },
 }));

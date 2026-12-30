@@ -21,17 +21,16 @@ import {
   useRef,
   useState,
 } from "react";
-import { RefreshControl, ScrollView, View } from "react-native";
+import {
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
+import { Avatar, Card, SectionTitle, Segmented } from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -44,6 +43,7 @@ import {
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
+import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -145,17 +145,23 @@ function ActivityBoard({
       readGroupActivityLeaderboard(db, { nowMs, days: windowDays }),
     [windowDays],
   );
-  const { data, refresh } = useFocusedRead<GroupActivityLeaderboard>(read, {
-    errorTitle: "Couldn't load leaderboard",
-  });
+  const answers = (d: GroupActivityLeaderboard) => d.days === windowDays;
+  const { data, outdated, failure, refresh } =
+    useFocusedRead<GroupActivityLeaderboard>(read, {
+      errorTitle: "Couldn't load leaderboard",
+      failsOnPage: true,
+      answers,
+    });
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {
       if (refreshRef.current === refresh) refreshRef.current = null;
     };
   }, [refresh, refreshRef]);
+  // The last window's board stays until this one's is read, so nothing jumps.
+  // If that read fails it goes, or its numbers would pass for this window's.
   const entries =
-    data && data.days === windowDays
+    data && (answers(data) || !outdated)
       ? filterRankedEntries(data.entries, removedIds)
       : null;
   return (
@@ -169,6 +175,7 @@ function ActivityBoard({
       <Text role="small" style={styles.caption}>
         Ranked by workouts finished, then volume.
       </Text>
+      {!entries && failure && <FailedRead {...failure} embedded />}
       {entries && (
         <Card>
           {entries.map((e, i) => {
@@ -252,12 +259,14 @@ function ExerciseBoard({
         : readGroupExerciseLeaderboard(db, { exerciseId, nowMs, range }),
     [exerciseId, range],
   );
-  const { data, refresh } = useFocusedRead<GroupExerciseLeaderboard | null>(
-    read,
-    {
+  const answers = (d: GroupExerciseLeaderboard | null) =>
+    d !== null && d.exerciseId === exerciseId && d.range === range;
+  const { data, outdated, failure, refresh } =
+    useFocusedRead<GroupExerciseLeaderboard | null>(read, {
       errorTitle: "Couldn't load leaderboard",
-    },
-  );
+      failsOnPage: true,
+      answers,
+    });
   useEffect(() => {
     refreshRef.current = refresh;
     return () => {
@@ -269,32 +278,34 @@ function ExerciseBoard({
     setSearching(false);
     setQuery("");
   };
-  const matching =
-    data && data.exerciseId === exerciseId && data.range === range
-      ? data
-      : null;
-  const entries = matching
-    ? filterRankedEntries(matching.entries, removedIds)
-    : null;
+  const pickedName = exerciseId ? nameOf(exerciseId) : "Pick an exercise";
+  // Like the activity board: the last one stays until the next is read. Its
+  // title comes from the same read, so it names the exercise it's about.
+  const shown = data && (answers(data) || !outdated) ? data : null;
+  const entries = shown ? filterRankedEntries(shown.entries, removedIds) : null;
 
   return (
     <>
       <Card>
         <Text role="small">Exercise</Text>
-        <View style={styles.pickRow}>
+        <Pressable
+          haptic="tap"
+          feedback="dim"
+          onPress={() => {
+            setSearching((s) => !s);
+            setQuery("");
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`${searching ? "Cancel search" : "Change exercise"}, ${pickedName}`}
+          style={styles.pickRow}
+        >
           <Text style={styles.pickName} numberOfLines={2}>
-            {exerciseId ? nameOf(exerciseId) : "Pick an exercise"}
+            {pickedName}
           </Text>
-          <Button
-            kind="plain"
-            label={searching ? "Cancel" : "Change"}
-            accessibilityLabel={searching ? "Cancel search" : "Change exercise"}
-            onPress={() => {
-              setSearching((s) => !s);
-              setQuery("");
-            }}
-          />
-        </View>
+          <Text style={styles.pickAction}>
+            {searching ? "Cancel" : "Change"}
+          </Text>
+        </Pressable>
         {searching ? (
           <>
             <TextField
@@ -346,11 +357,13 @@ function ExerciseBoard({
         options={COMPARE_RANGES}
       />
       <Text role="small" style={styles.caption}>
-        Ranked by best working set (e1RM for weighted lifts), warm-ups left out.
+        Ranked by best working set (estimated max for weighted lifts), warm-ups
+        left out.
       </Text>
-      {matching && entries && (
+      {!shown && failure && <FailedRead {...failure} embedded />}
+      {shown && entries && (
         <>
-          <SectionTitle title={nameOf(matching.exerciseId)} />
+          <SectionTitle title={nameOf(shown.exerciseId)} />
           {entries.length === 0 ? (
             <Text role="small">
               Nobody has logged this exercise in this range. Be the first.
@@ -402,9 +415,17 @@ function RankRow({
   detail: string;
 }) {
   const styles = useStyles();
+  // Large text leaves no room beside the name, so the numbers go under it.
+  // Android's 1.3x setting arrives as 1.2999999.
+  const stacked = useWindowDimensions().fontScale > 1.29;
   return (
     <View
-      style={[styles.rankRow, !first && styles.divider, self && styles.selfRow]}
+      style={[
+        styles.rankRow,
+        stacked && styles.wrap,
+        !first && styles.divider,
+        self && styles.selfRow,
+      ]}
       accessible
       accessibilityLabel={`Rank ${rank}, ${name}, ${value}${valueLabel ? ` ${valueLabel}` : ""}, ${detail}`}
     >
@@ -420,12 +441,12 @@ function RankRow({
           {detail}
         </Text>
       </View>
-      <View style={styles.rankValueBox}>
-        <Text style={styles.rankValue} numberOfLines={1}>
+      <View style={stacked ? styles.under : styles.rankValueBox}>
+        <Text style={styles.rankValue} numberOfLines={stacked ? undefined : 1}>
           {value}
         </Text>
         {valueLabel ? (
-          <Text role="small" numberOfLines={1}>
+          <Text role="small" style={!stacked && styles.right}>
             {valueLabel}
           </Text>
         ) : null}
@@ -437,8 +458,19 @@ function RankRow({
 const useStyles = themedStyles((c) => ({
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
   caption: { marginTop: -4 },
-  pickRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  pickRow: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   pickName: { flex: 1, fontSize: 18, fontWeight: "600" },
+  pickAction: {
+    paddingLeft: 12,
+    fontSize: 16,
+    fontWeight: "600",
+    color: c.primary,
+  },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   result: {
     minHeight: 48,
@@ -466,5 +498,8 @@ const useStyles = themedStyles((c) => ({
   rankBody: { flex: 1, gap: 2 },
   rankName: { fontWeight: "600" },
   rankValueBox: { alignItems: "flex-end", maxWidth: "45%" },
+  wrap: { flexWrap: "wrap" },
+  under: { width: "100%" },
+  right: { textAlign: "right" },
   rankValue: { fontSize: 20, fontWeight: "600" },
 }));

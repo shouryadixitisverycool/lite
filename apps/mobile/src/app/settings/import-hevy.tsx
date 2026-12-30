@@ -11,6 +11,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, TextInput, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { OwnWeightPicker } from "@/exercises/own-weight";
+import { groupDigits } from "@/friends/stats";
+import { dayMonthLabel } from "@/history/logic";
 import {
   Block,
   CountRow,
@@ -18,7 +20,7 @@ import {
   Note,
   ProgressBar,
   Section,
-  Toggle,
+  SwitchRow,
 } from "@/settings/components";
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
@@ -158,7 +160,7 @@ function Intro() {
   return (
     <View style={styles.intro}>
       <Text style={styles.h1} accessibilityRole="header">
-        Bring your Hevy history
+        Import your Hevy history
       </Text>
       <Text style={styles.body}>
         Your past workouts, sets and PRs come over as they were. Importing the
@@ -198,7 +200,7 @@ function PickStep({
       <Section title="Export from Hevy">
         <Block>
           {[
-            "In Hevy, open Profile › Settings › Export & import data.",
+            "In Hevy, open Profile, then Settings, then Export & import data.",
             "Tap Export workouts and save the CSV file.",
             "Come back here and choose that file.",
           ].map((line, i) => (
@@ -400,15 +402,12 @@ function PreviewStep({
   const n = importCount(counts, include);
   const ask = helpToAsk(maybeHelp, include);
   const unanswered = ask.length > 0 && wasHelp === null;
+  const alsoImport = `Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`;
   // The PR pass runs at the end of every import, even an empty one, so a run
   // that died before it finishes here (docs/sync/import.md).
   const recheck = n === 0 && counts.alreadyImported > 0;
   const since = counts.firstLiteWorkoutStartedAt
-    ? new Date(counts.firstLiteWorkoutStartedAt).toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })
+    ? dayMonthLabel(Date.parse(counts.firstLiteWorkoutStartedAt), Date.now())
     : null;
 
   return (
@@ -463,22 +462,18 @@ function PreviewStep({
         )}
       </Section>
       {counts.afterFirstLiteWorkout > 0 && (
-        <View style={styles.toggleRow}>
-          <Text style={styles.toggleText}>
-            Also import {plural(counts.afterFirstLiteWorkout, "workout")} from
-            after you started using lite
-          </Text>
-          <Toggle
-            value={include}
-            onValueChange={(on) => {
-              setInclude(on);
-              // The answer was only for the exercises you saw.
-              if (helpToAsk(maybeHelp, on).length > ask.length)
-                setWasHelp(null);
-            }}
-            accessibilityLabel={`Also import ${plural(counts.afterFirstLiteWorkout, "workout")} from after you started using lite`}
-          />
-        </View>
+        <SwitchRow
+          title={alsoImport}
+          value={include}
+          onValueChange={(on) => {
+            setInclude(on);
+            // The answer was only for the exercises you saw.
+            if (helpToAsk(maybeHelp, on).length > ask.length) setWasHelp(null);
+          }}
+          style={styles.toggleRow}
+        >
+          <Text style={styles.toggleText}>{alsoImport}</Text>
+        </SwitchRow>
       )}
       {ask.length > 0 && (
         <WasItHelp exercises={ask} value={wasHelp} onChange={setWasHelp} />
@@ -489,7 +484,7 @@ function PreviewStep({
       <Button
         label={
           n > 0
-            ? `Will import ${plural(n, "workout")}`
+            ? `Import ${plural(n, "workout")}`
             : recheck
               ? "Recheck PRs"
               : "Nothing new to import"
@@ -568,8 +563,8 @@ function Running({ progress }: { progress: HevyImportProgress }) {
         </Text>
         <ProgressBar fraction={progressFraction(progress)} label={label} />
         <Text style={styles.body}>
-          {progress.workoutsDone.toLocaleString("en-US")} of{" "}
-          {plural(progress.workoutsTotal, "workout")} ·{" "}
+          {groupDigits(progress.workoutsDone)} of{" "}
+          {plural(progress.workoutsTotal, "workout")},{" "}
           {plural(progress.setsImported, "set")}
         </Text>
         <Note text="Stay on this screen until it finishes. Workouts written so far are saved, so if lite closes, run the import again to pick up the rest." />
@@ -676,7 +671,7 @@ const useStyles = themedStyles((c) => ({
   intro: { gap: 6 },
   h1: { fontSize: 24, fontWeight: "700" },
   h2: { fontSize: 18, fontWeight: "600" },
-  body: { fontSize: 15, lineHeight: 21, color: c.muted },
+  body: { fontSize: 16, lineHeight: 22, color: c.muted },
   error: { fontSize: 14, color: c.error },
   errorTitle: { color: c.error },
   actions: {
@@ -695,7 +690,7 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   stepNumText: { fontSize: 13, fontWeight: "700" },
-  stepText: { flex: 1, fontSize: 15, lineHeight: 21 },
+  stepText: { flex: 1, fontSize: 16, lineHeight: 22 },
   paste: {
     minHeight: 140,
     maxHeight: 260,
@@ -717,8 +712,8 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.surface,
   },
   helpRow: { flexDirection: "row", flexWrap: "wrap", columnGap: 12 },
-  helpName: { flexGrow: 1, flexShrink: 1, fontSize: 15, lineHeight: 21 },
-  toggleText: { flex: 1, fontSize: 15, lineHeight: 21 },
+  helpName: { flexGrow: 1, flexShrink: 1, fontSize: 16, lineHeight: 22 },
+  toggleText: { flex: 1, fontSize: 16, lineHeight: 22 },
   doneHero: { alignItems: "center", gap: 8, paddingTop: 8 },
   doneCheck: {
     width: 64,

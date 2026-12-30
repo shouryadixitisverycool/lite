@@ -7,6 +7,7 @@ import { useHiddenFriends } from "@/friends/actions";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { Block, FactRow, PeriodArrows, PersonBar } from "@/recap/components";
 import {
+  BLANK_TITLE,
   currentMonth,
   groupSummary,
   groupTitle,
@@ -17,6 +18,7 @@ import {
   serverNow,
 } from "@/recap/logic";
 import { Button } from "@/ui/button";
+import { FailedRead } from "@/ui/message-page";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** What you and your friends did in one month, with names (docs/UI.md, "Recaps"). In the friends' order, not ranked. */
@@ -38,10 +40,17 @@ export default function GroupRecapScreen() {
     }),
     [period],
   );
-  const { data } = useFocusedRead(read, {
+  const { data, failure } = useFocusedRead(read, {
     errorTitle: "Couldn't load this month",
+    failsOnPage: true,
   });
-  if (!data) return <Stack.Screen options={{ title: "" }} />;
+  if (!data)
+    return (
+      <>
+        <Stack.Screen options={{ title: BLANK_TITLE }} />
+        {failure && <FailedRead {...failure} />}
+      </>
+    );
 
   const { recap, nowMs } = data;
   const { members } = recap;
@@ -130,6 +139,7 @@ export default function GroupRecapScreen() {
               <PersonBar
                 key={owner.userId}
                 name={owner.userId === app.ownerId ? "You" : owner.displayName}
+                self={owner.userId === app.ownerId}
                 count={r.totals.workouts}
                 max={max}
               />

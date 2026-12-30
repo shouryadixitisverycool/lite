@@ -13,6 +13,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import type { Session } from "@/account/client";
+import { type LiveData, trackLiveData } from "./live-data";
 
 /**
  * Whether a cycle changed local rows: a pull brought some, the server
@@ -38,6 +39,8 @@ export function updateBanner(block: SyncBlockState): string | null {
 
 export interface SyncLoop {
   engine: SyncEngine;
+  /** Whether friends' rows are current, for "Training now". */
+  liveData: LiveData;
   /** Marks the loop dirty (docs/sync/push-pull.md, "The sync loop"). */
   trigger(reason: SyncTriggerReason): void;
   /**
@@ -82,6 +85,7 @@ export function startSync(options: {
       await recomputeAllPrs(tx, writer, session.user.id);
     },
   });
+  const tracker = trackLiveData();
   const live = new LiveClient({
     baseUrl: session.serverUrl,
     getToken,
@@ -93,11 +97,14 @@ export function startSync(options: {
     onNudge: (e) => engine.requestCycle(e.reason),
     // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
     onAlive: () => engine.noteServerReachable(),
+    onStatusChange: tracker.onSocketStatus,
     onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
   });
   let stopped = false;
   let foreground = true;
+  // First to subscribe, so a screen that reads after a cycle already sees the new state.
   const unsubscribe = engine.subscribe((e) => {
+    tracker.onSyncEvent(e);
     // A successful cycle proves the server is up, so a socket waiting out its reconnect backoff retries now.
     if (e.type === "cycle_succeeded") live.noteServerReachable();
     // Nothing can act on a nudge while sync is blocked.
@@ -109,11 +116,13 @@ export function startSync(options: {
   live.connect();
   return {
     engine,
+    liveData: tracker.data,
     trigger: (reason) => engine.trigger(reason),
     setForeground(active) {
       if (stopped) return;
       foreground = active;
       if (!active) return live.disconnect();
+      tracker.recheck();
       if (engine.getState().block === null) live.connect();
       engine.trigger("foreground");
     },
@@ -121,6 +130,7 @@ export function startSync(options: {
       stopped = true;
       unsubscribe();
       live.disconnect();
+      tracker.stop();
       engine.stop();
     },
   };

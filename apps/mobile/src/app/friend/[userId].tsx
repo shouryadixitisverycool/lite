@@ -12,7 +12,12 @@ import {
 } from "@lite/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, RefreshControl, ScrollView, View } from "react-native";
+import {
+  RefreshControl,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import {
   type ReactionTarget,
@@ -48,6 +53,7 @@ import {
   type CalendarCell,
   calendarWeeks,
   countLabel,
+  groupDigits,
   monthLabel,
   muscleTags,
   oneRmLabel,
@@ -55,9 +61,12 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { useIsLive } from "@/friends/use-is-live";
 import { compactVolume } from "@/history/logic";
+import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Icon } from "@/ui/icon";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
@@ -109,10 +118,13 @@ export default function FriendProfileScreen() {
     },
     [userId],
   );
-  const { data, nowMs, refresh, refreshing, onRefresh } = useFocusedRead(read, {
-    errorTitle: "Couldn't load profile",
-    clockMs: CLOCK_MS,
-  });
+  const { data, failure, nowMs, era, refresh, refreshing, onRefresh } =
+    useFocusedRead(read, {
+      errorTitle: "Couldn't load profile",
+      clockMs: CLOCK_MS,
+      failsOnPage: true,
+    });
+  const isLive = useIsLive(era);
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
   const works = useGlWorks();
@@ -182,7 +194,7 @@ export default function FriendProfileScreen() {
             cursorKeyRef.current !== startKey
           )
             return;
-          Alert.alert("Couldn't load workouts", String(e));
+          notifyFailure("Couldn't load workouts", e);
         },
       )
       .finally(() => {
@@ -202,23 +214,27 @@ export default function FriendProfileScreen() {
     [name],
   );
   const header = <Stack.Screen options={{ title: name }} />;
-  if (!hidden && data === undefined) return header;
+  if (!hidden && data === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   const menuHeader = <Stack.Screen options={{ title: name, headerRight }} />;
   if (hidden || data === null || data === undefined)
     return (
-      <View style={styles.screen}>
+      <>
         {header}
-        <Text role="heading">You're no longer friends.</Text>
-        <Text role="small">
-          To see their workouts again, one of you sends a new invite.
-        </Text>
-        <Button
-          haptic="none"
-          label="Back to friends"
-          kind="primary"
+        <MessagePage
+          title="You're no longer friends"
+          text="To see their workouts again, one of you sends a new invite."
+          button="Back to friends"
           onPress={goToFriends}
         />
-      </View>
+      </>
     );
 
   const serverNowMs = nowMs + data.serverClockOffsetMs;
@@ -277,7 +293,7 @@ export default function FriendProfileScreen() {
           bodies={data.bodies}
           selfId={app.ownerId}
           figure={figure}
-          training={data.activity.kind === "training_now"}
+          training={isLive && data.activity.kind === "training_now"}
         >
           {about}
           {worked !== "" && (
@@ -296,6 +312,7 @@ export default function FriendProfileScreen() {
 
       <LiveCard
         profile={data}
+        isLive={isLive}
         nowMs={serverNowMs}
         unit={app.weightUnit}
         nameOf={nameOf}
@@ -352,13 +369,16 @@ export default function FriendProfileScreen() {
       <Card>
         <StatRow
           stats={[
-            { label: "Workouts", value: String(data.stats.totalWorkouts) },
+            { label: "Workouts", value: groupDigits(data.stats.totalWorkouts) },
             {
               label: "Volume",
               // Compact, so six figures fit a third of the width.
               value: compactVolume(data.stats.totalVolumeG, app.weightUnit),
             },
-            { label: "Sets", value: String(data.stats.totalCompletedSets) },
+            {
+              label: "Sets",
+              value: groupDigits(data.stats.totalCompletedSets),
+            },
           ]}
         />
       </Card>
@@ -435,7 +455,7 @@ interface BestRow {
   exerciseName: string | null;
   achievedAt: string;
   value: string;
-  /** A second number under the value, like the estimated 1RM. */
+  /** A second number under the value, like the estimated max. */
   note?: string;
 }
 
@@ -451,6 +471,9 @@ function BestList({
 }) {
   const styles = useStyles();
   const [all, setAll] = useState(false);
+  // Large text leaves no room beside the name, so the numbers go under it.
+  // Android's 1.3x setting arrives as 1.2999999.
+  const stacked = useWindowDimensions().fontScale > 1.29;
   if (rows.length === 0) return null;
   return (
     <>
@@ -461,7 +484,11 @@ function BestList({
           return (
             <View
               key={row.exerciseId}
-              style={[styles.prRow, i > 0 && styles.divider]}
+              style={[
+                styles.prRow,
+                stacked && styles.wrap,
+                i > 0 && styles.divider,
+              ]}
               accessible
               accessibilityLabel={[name, row.value, row.note]
                 .filter(Boolean)
@@ -478,9 +505,15 @@ function BestList({
                   {whenLabel(Date.parse(row.achievedAt), nowMs)}
                 </Text>
               </View>
-              <View style={styles.prNumbers}>
-                <Text style={styles.prValue}>{row.value}</Text>
-                {row.note && <Text role="small">{row.note}</Text>}
+              <View style={stacked ? styles.under : styles.prNumbers}>
+                <Text style={[styles.prValue, !stacked && styles.right]}>
+                  {row.value}
+                </Text>
+                {row.note && (
+                  <Text role="small" style={!stacked && styles.right}>
+                    {row.note}
+                  </Text>
+                )}
               </View>
             </View>
           );
@@ -531,6 +564,7 @@ function monthYear(ts: string): string {
 
 function LiveCard({
   profile,
+  isLive,
   nowMs,
   unit,
   nameOf,
@@ -539,6 +573,8 @@ function LiveCard({
   onReact,
 }: {
   profile: FriendProfile;
+  /** False when this may be out of date, so it doesn't say they're training now. */
+  isLive: boolean;
   nowMs: number;
   unit: WeightUnit;
   nameOf: (id: string) => string | undefined;
@@ -550,8 +586,10 @@ function LiveCard({
   const [open, setOpen] = useState<string | null>(null);
   const { activity } = profile;
   if (activity.kind !== "training_now") return null;
-  const status = trainingNowLabel(activity, nameOf);
-  const elapsed = elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
+  const status = trainingNowLabel(activity, nameOf, isLive);
+  const elapsed =
+    isLive && elapsedLabel(Date.parse(activity.workout.startedAt), nowMs);
+  const heading = isLive ? "Training now" : "Last seen training";
   const title = profile.liveWorkoutTitle?.trim() || null;
   return (
     <View style={styles.live}>
@@ -559,13 +597,13 @@ function LiveCard({
         feedback="dim"
         onPress={() => onOpen(activity.workout.id)}
         accessibilityRole="button"
-        accessibilityLabel={`Training now${title ? `, ${title}` : ""}. ${status}`}
-        accessibilityHint="Follow along live"
+        accessibilityLabel={`${heading}${title ? `, ${title}` : ""}. ${status}`}
+        accessibilityHint={isLive ? "Follow along live" : "Shows every set"}
         style={styles.liveBody}
       >
         <View style={styles.liveHead}>
-          <LiveDot />
-          <Text style={styles.liveTitle}>Training now</Text>
+          {isLive && <LiveDot />}
+          <Text style={styles.liveTitle}>{heading}</Text>
           {elapsed && elapsed !== status && <Text role="small">{elapsed}</Text>}
         </View>
         <Text role="small">{[title, status].filter(Boolean).join(", ")}</Text>
@@ -810,7 +848,10 @@ const useStyles = themedStyles((c) => ({
   prRank: { width: 24, color: c.muted, textAlign: "center" },
   prBody: { flex: 1, gap: 2 },
   prName: { fontWeight: "600" },
-  prNumbers: { alignItems: "flex-end", gap: 2 },
+  prNumbers: { alignItems: "flex-end", gap: 2, maxWidth: "45%" },
+  wrap: { flexWrap: "wrap" },
+  under: { width: "100%", gap: 2 },
+  right: { textAlign: "right" },
   prValue: { fontWeight: "600" },
   prCount: { fontSize: 14, fontWeight: "600" },
   rowHead: { flexDirection: "row", alignItems: "baseline", gap: 8 },

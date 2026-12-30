@@ -38,6 +38,7 @@ import {
 import { durationLabel, groupByEmoji, reactedLabel } from "@/friends/logic";
 import {
   countLabel,
+  groupDigits,
   groupSupersets,
   muscleTags,
   noteText,
@@ -53,7 +54,8 @@ import {
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
-import { confirmAction, notify } from "@/settings/confirm";
+import { confirmAction } from "@/settings/confirm";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { heatForExercise } from "@/stage/heat";
 import { me } from "@/stage/people";
@@ -63,6 +65,7 @@ import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
@@ -85,7 +88,6 @@ import {
   earnedReps,
   minutesBetween,
   recordRows,
-  thousands,
   timeRange,
 } from "@/workout/summary-logic";
 
@@ -159,7 +161,11 @@ export default function SelfWorkoutScreen() {
     },
     [app.ownerId, id],
   );
-  const { data, nowMs, refresh } = useSelfRead(read, "Couldn't load workout");
+  const { data, failure, nowMs, refresh } = useSelfRead(
+    read,
+    "Couldn't load workout",
+    { failsOnPage: true },
+  );
   const moment = useMoment(id, !!data);
   const before = useReachedBefore(id, moment.fresh ? null : data);
   const reached = moment.fresh ? moment.reached : before;
@@ -209,15 +215,25 @@ export default function SelfWorkoutScreen() {
     ),
     [],
   );
+  // A failed read has no Done button, so it needs the back arrow, also while "Try again" reads.
+  const hasFailed = useRef(false);
+  if (failure) hasFailed.current = true;
   const header = (
     <Stack.Screen
       options={{
         title: "",
-        headerShown: !afterFinish,
+        headerShown: !afterFinish || (data === undefined && hasFailed.current),
         headerRight: data && !afterFinish ? menuButton : noMenu,
       }}
     />
   );
+  if (failure)
+    return (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    );
   if (data === undefined || left.current || training) return header;
   if (data && moment.phase === "waiting") return header;
   if (data && inMoment)
@@ -238,15 +254,17 @@ export default function SelfWorkoutScreen() {
 
   if (data === null) {
     return (
-      <View style={styles.message}>
+      <>
         {header}
-        <Text role="heading">This workout is gone</Text>
-        <Text role="small">It was deleted, maybe on another device.</Text>
-        <UnpostedComments items={unposted} />
-        <View style={styles.messageAction}>
-          <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
-        </View>
-      </View>
+        <MessagePage
+          title="This workout is gone"
+          text="It was deleted, maybe on another device."
+          button="Back"
+          onPress={goBack}
+        >
+          <UnpostedComments items={unposted} />
+        </MessagePage>
+      </>
     );
   }
 
@@ -260,7 +278,7 @@ export default function SelfWorkoutScreen() {
       .then(
         () => true,
         (e: unknown) => {
-          notify("Couldn't save", String(e));
+          notifyFailure("Couldn't save", e, NOTHING_CHANGED);
           return false;
         },
       );
@@ -294,16 +312,16 @@ export default function SelfWorkoutScreen() {
         // Still here, so later edits save as usual.
         drafts.keep();
         setDeleting(false);
-        notify("Couldn't delete workout", String(e));
+        notifyFailure("Couldn't delete workout", e, NOTHING_CHANGED);
       },
     );
   };
-  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
   const remove = () =>
     void confirmAction({
       title: "Delete workout?",
-      message: `"${title}" and its ${countLabel(data.completedSetCount, "set")} will be deleted, and PRs recomputed. You can't undo this.`,
+      message: `This deletes its ${countLabel(data.completedSetCount, "set")} for good and updates your PRs.`,
       confirm: "Delete",
+      haptic: "none",
       destructive: true,
     }).then((ok) => ok && deleteNow());
 
@@ -389,11 +407,11 @@ export default function SelfWorkoutScreen() {
             </View>
             <View style={styles.stats}>
               <Stat
-                value={thousands(data.completedSetCount)}
+                value={groupDigits(data.completedSetCount)}
                 label={data.completedSetCount === 1 ? "set" : "sets"}
               />
               <Stat
-                value={thousands(gramsToUnit(data.totalVolumeG, unit))}
+                value={groupDigits(gramsToUnit(data.totalVolumeG, unit))}
                 label={`${unit} lifted`}
               />
             </View>
@@ -467,23 +485,25 @@ export default function SelfWorkoutScreen() {
                       accessible
                       accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`.trim()}
                     >
-                      <Text role="small" style={styles.grow}>
+                      <Text role="small" style={styles.recordLabel}>
                         {r.label}
                       </Text>
-                      {r.before !== null && (
-                        <>
-                          <Text role="date" style={styles.was}>
-                            {r.before}
-                          </Text>
-                          <Icon
-                            name="arrow_forward"
-                            size="small"
-                            color="muted"
-                          />
-                        </>
-                      )}
-                      <Text role="date">{r.after}</Text>
-                      {r.unit !== "" && <Text role="small">{r.unit}</Text>}
+                      <View style={styles.recordNumbers}>
+                        {r.before !== null && (
+                          <>
+                            <Text role="date" style={styles.was}>
+                              {r.before}
+                            </Text>
+                            <Icon
+                              name="arrow_forward"
+                              size="small"
+                              color="muted"
+                            />
+                          </>
+                        )}
+                        <Text role="date">{r.after}</Text>
+                        {r.unit !== "" && <Text role="small">{r.unit}</Text>}
+                      </View>
                     </View>
                   ))}
                 </View>
@@ -530,6 +550,7 @@ export default function SelfWorkoutScreen() {
                 entry={entry}
                 name={nameOf(entry)}
                 unit={unit}
+                grouped={group.supersetGroup !== null}
                 sides={
                   data.countsSidesIds.has(entry.id)
                     ? entry.effectiveSides
@@ -549,9 +570,14 @@ export default function SelfWorkoutScreen() {
             ));
             if (group.supersetGroup === null) return blocks;
             return (
-              <View key={`superset-${group.items[0]?.id}`} style={styles.block}>
-                <Text role="small">Superset</Text>
-                <View style={styles.superset}>{blocks}</View>
+              <View
+                key={`superset-${group.items[0]?.id}`}
+                style={styles.superset}
+              >
+                <Text role="small" style={styles.supersetLabel}>
+                  Superset, {countLabel(group.items.length, "exercise")}
+                </Text>
+                {blocks}
               </View>
             );
           })}
@@ -709,6 +735,7 @@ function ExerciseBlock({
   entry,
   name,
   unit,
+  grouped,
   sides,
   onSides,
   onSwitchSides,
@@ -717,6 +744,8 @@ function ExerciseBlock({
   entry: SelfWorkoutDetailEntry;
   name: string;
   unit: WeightUnit;
+  /** In a superset, which draws the lines above and below all its exercises. */
+  grouped: boolean;
   /** How many times its sets count toward volume. Null for an exercise without volume. */
   sides: Sides | null;
   onSides: () => void;
@@ -727,7 +756,7 @@ function ExerciseBlock({
   const labels = setLabels(entry.sets.map((s) => s.type));
   const notes = noteText(entry.notes);
   return (
-    <View style={styles.block}>
+    <View style={[styles.block, grouped && styles.grouped]}>
       <View style={styles.blockHead}>
         <Pressable
           feedback="dim"
@@ -805,7 +834,6 @@ const useStyles = themedStyles((c) => ({
   private: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { fontWeight: "600" },
   message: { padding: 16, gap: 6 },
-  messageAction: { marginTop: 12, alignItems: "flex-start" },
   hero: {
     flexDirection: "row",
     alignItems: "center",
@@ -850,14 +878,32 @@ const useStyles = themedStyles((c) => ({
   },
   blockHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   recordGroup: { marginTop: 6 },
+  // The numbers go under the label when large text leaves no room for both.
   record: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "baseline",
-    gap: 8,
+    columnGap: 8,
     paddingVertical: 2,
   },
+  recordLabel: { flexGrow: 1, flexShrink: 1 },
+  recordNumbers: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: 8,
+    flexShrink: 1,
+  },
   was: { color: c.muted },
-  superset: { borderLeftWidth: 2, borderColor: c.line, marginLeft: -16 },
+  // A line above and below, none between its exercises. The margin puts the next block's top line over the lower one.
+  superset: {
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    marginBottom: -1,
+    borderColor: c.line,
+  },
+  supersetLabel: { paddingHorizontal: 16, paddingTop: 12 },
+  grouped: { borderTopWidth: 0 },
   setBlock: { gap: 2 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   cell: {

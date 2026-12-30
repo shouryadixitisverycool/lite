@@ -16,13 +16,13 @@ import {
   themesFor,
 } from "@/ui/themes";
 import { Divider, Section } from "./components";
-import { notify } from "./confirm";
+import { notifyFailure, UNSAVED_SETTING } from "./failure";
 
 function choose(change: Partial<AppearanceChoice>) {
   try {
     changeAppearance(change);
   } catch (e) {
-    notify("Couldn't save the appearance", String(e));
+    notifyFailure("Couldn't save the appearance", e, UNSAVED_SETTING);
   }
 }
 
@@ -43,11 +43,7 @@ function Group({
         {title}
       </Text>
       {children}
-      {footer && (
-        <Text role="small" style={styles.footer}>
-          {footer}
-        </Text>
-      )}
+      {footer && <Text role="small">{footer}</Text>}
     </View>
   );
 }
@@ -198,16 +194,24 @@ function OrbButton({
   );
 }
 
-const NAVS: readonly { nav: NavStyle; label: string; about: string }[] = [
+const NAVS: readonly {
+  nav: NavStyle;
+  label: string;
+  about: string;
+  /** What a screen reader says in place of `about`, for someone who can't see the bar. */
+  spoken: string;
+}[] = [
   {
     nav: "material",
     label: "Material",
-    about: "A bar along the bottom, with a name under each icon.",
+    about: "Names under the icons",
+    spoken: "A bar along the bottom, with a name under each icon.",
   },
   {
     nav: "one-ui",
     label: "One UI",
-    about:
+    about: "Floating icons and a Start workout button",
+    spoken:
       "A floating bar of icons, with a separate button that starts a workout.",
   },
 ];
@@ -229,7 +233,7 @@ export function NavSection() {
                 feedback="dim"
                 onPress={() => choose({ nav: n.nav })}
                 accessibilityRole="radio"
-                accessibilityLabel={`${n.label}. ${n.about}`}
+                accessibilityLabel={`${n.label}. ${n.spoken}`}
                 accessibilityState={{ checked: selected }}
                 style={styles.nav}
               >
@@ -253,8 +257,7 @@ const ORB = 52;
 
 const useStyles = themedStyles((c) => ({
   group: { gap: 8 },
-  groupTitle: { fontSize: 18, fontWeight: "600", paddingHorizontal: 4 },
-  footer: { paddingHorizontal: 4 },
+  groupTitle: { fontSize: 18, fontWeight: "600" },
   card: {
     borderRadius: 8,
     borderWidth: 2,

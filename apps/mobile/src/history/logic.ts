@@ -93,11 +93,7 @@ export function weekStrip(
 /** "Mon, 14 Dec", with the year only when it isn't the current one. */
 export function shortDateLabel(ms: number, nowMs: number): string | null {
   if (!Number.isFinite(ms)) return null;
-  const d = new Date(ms);
-  const base = `${DAYS_SHORT[d.getDay()]}, ${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
-  return d.getFullYear() === new Date(nowMs).getFullYear()
-    ? base
-    : `${base} ${d.getFullYear()}`;
+  return `${DAYS_SHORT[new Date(ms).getDay()]}, ${dayMonthLabel(ms, nowMs)}`;
 }
 
 /** "Wednesday 16 December", home's title. */
@@ -106,12 +102,18 @@ export function todayTitle(ms: number): string {
   return `${DAYS_LONG[d.getDay()]} ${d.getDate()} ${MONTHS_LONG[d.getMonth()]}`;
 }
 
+/** "09:05". Local time, 24-hour like the rest of the app. */
+export function clockTime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 /** "Monday, 14 December 2026 at 09:30". */
 export function longDateLabel(ms: number): string | null {
   if (!Number.isFinite(ms)) return null;
   const d = new Date(ms);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${DAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()} at ${time}`;
+  return `${DAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS_LONG[d.getMonth()]} ${d.getFullYear()} at ${clockTime(ms)}`;
 }
 
 /** "December 2026": the History list's section headers. */
@@ -130,10 +132,13 @@ export function otherMonthLabel(ms: number, nowMs: number): string | null {
     : `${month} ${d.getFullYear()}`;
 }
 
-/** "14 Dec" for a chart's x-axis. */
-export function axisDateLabel(ms: number): string {
+/** "14 Dec", with the year only when it isn't the current one. */
+export function dayMonthLabel(ms: number, nowMs: number): string {
   const d = new Date(ms);
-  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  const base = `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+  return d.getFullYear() === new Date(nowMs).getFullYear()
+    ? base
+    : `${base} ${d.getFullYear()}`;
 }
 
 export interface MonthSection<T> {
@@ -157,9 +162,9 @@ export function groupByMonth<T>(
   return sections;
 }
 
-/** "+3", "−2" (a real minus sign) or "±0". */
+/** "+3", "−2" (a real minus sign) or "0". */
 export function signed(n: number, format: (abs: number) => string = String) {
-  if (n === 0) return `±${format(0)}`;
+  if (n === 0) return format(0);
   return `${n > 0 ? "+" : "−"}${format(Math.abs(n))}`;
 }
 
@@ -206,14 +211,14 @@ export function vsLastTimeItems(
 
 const PR_NAMES: Record<string, string> = {
   weight: "weight",
-  oneRm: "e1RM",
+  oneRm: "estimated max",
   volume: "volume",
   reps: "reps",
   duration: "time",
   distance: "distance",
 };
 
-/** The PR moment's headline: "New e1RM PR", "New weight and e1RM PRs", "3 new PRs". */
+/** The PR moment's headline: "New estimated max PR", "New weight and estimated max PRs", "3 new PRs". */
 export function prBannerTitle(kinds: readonly string[]): string {
   const names = kinds.map((k) => PR_NAMES[k] ?? "personal");
   if (names.length === 0) return "New PR";
@@ -304,14 +309,17 @@ export function compactVolume(grams: number, unit: WeightUnit): string {
 export const spaceUnit = (value: string): string =>
   value.replace(/([kM]) /, "$1\u00a0 ");
 
-/** An estimated 1RM rounded to 0.5 kg or 1 lb, since Epley's decimals aren't real precision. */
+/**
+ * An estimated 1RM rounded to 0.5 kg or 1 lb, since Epley's decimals aren't real precision.
+ * It rounds to a gram first, as core's reads do, or 225 lb × 5 is 262 lb from the set and 263 lb from core.
+ */
 export function roundOneRm(
   grams: number | null,
   unit: WeightUnit,
 ): number | null {
   if (grams === null || !Number.isFinite(grams) || grams <= 0) return null;
   const step = unit === "kg" ? 500 : 453.59237;
-  return Math.round(grams / step) * step;
+  return Math.round(Math.round(grams) / step) * step;
 }
 
 /** A weight for a stat card, or a dash when there's none. */

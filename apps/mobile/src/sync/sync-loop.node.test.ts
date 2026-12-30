@@ -10,6 +10,7 @@ import {
 import { expect, it, vi } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { LIVE_GRACE_MS } from "./live-data";
 import { cycleChangedRows, startSync, updateBanner } from "./sync-loop";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -410,5 +411,29 @@ it("recomputes prKinds over the user's sets when first sync finishes", async () 
       fields: { prKinds: [] },
     }),
   );
+  sync.stop();
+});
+
+it("friends' rows count as live from the first sync with the socket open until the socket has been closed a while", async () => {
+  const { sync, sockets } = await setup(async (url) =>
+    json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull()),
+  );
+  await sync.engine.requestCycle("online");
+  expect(sync.liveData.era()).toBeNull();
+  sockets[0]?.onopen?.();
+  // A screen that reads after the cycle has to see the new state already.
+  const seen: (number | null)[] = [];
+  sync.engine.subscribe((e) => {
+    if (e.type === "cycle_succeeded") seen.push(sync.liveData.era());
+  });
+  await sync.engine.requestCycle("online");
+  expect(seen).toEqual([1]);
+
+  sync.setForeground(false);
+  expect(sync.liveData.era()).toBe(1);
+  const later = Date.now() + LIVE_GRACE_MS;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+  expect(sync.liveData.era()).toBeNull();
+  clock.mockRestore();
   sync.stop();
 });

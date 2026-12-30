@@ -18,6 +18,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { validationMessage } from "@/routines/logic";
+import { confirmAction, notify } from "@/settings/confirm";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { useOpenWorkout } from "@/workout/active-workout";
 import { startOnce } from "@/workout/start-once";
@@ -122,7 +125,12 @@ export function useRoutineActions(
         void onChanged();
         return;
       }
-      Alert.alert(title, String(e));
+      // Core refused it, so trying again would fail the same way.
+      if (e instanceof RoutineValidationError) {
+        notify(title, validationMessage(e.reason).message);
+        return;
+      }
+      notifyFailure(title, e, NOTHING_CHANGED);
     },
     [mounted, onChanged],
   );
@@ -159,14 +167,12 @@ export function useRoutineActions(
         }
         if (r.error instanceof ActiveWorkoutExistsError) {
           Haptic.reject();
-          Alert.alert(
-            "You're already in a workout",
-            `Finish or discard it before starting ${routine.name}.`,
-            [
-              { text: "Not now", style: "cancel" },
-              { text: "Go to workout", onPress: openWorkout },
-            ],
-          );
+          void confirmAction({
+            title: "Go to your current workout?",
+            message: `Finish or discard it before starting ${routine.name}.`,
+            confirm: "Go to workout",
+            haptic: "none",
+          }).then((ok) => ok && openWorkout());
           return;
         }
         failed("Couldn't start the workout", r.error);

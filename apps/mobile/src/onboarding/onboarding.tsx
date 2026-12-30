@@ -5,20 +5,13 @@ import {
 } from "@lite/core";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   type TextInputInstance,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import {
-  type DeviceInfo,
-  type Session,
-  signIn,
-  signUp,
-} from "@/account/client";
+import { type Session, signIn, signUp } from "@/account/client";
 import {
   clearProfilePending,
   localDataOwner,
@@ -30,6 +23,7 @@ import {
   splashSeen,
   usedInvite,
 } from "@/account/session-store";
+import { thisDevice } from "@/account/this-device";
 import {
   countPendingChanges,
   type LocalDataOwner,
@@ -49,6 +43,7 @@ import { forgetBars } from "@/iron/gym";
 import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
+import { dropQuestion } from "@/ui/question";
 import { askNotificationPermission } from "@/ui/rest-notification";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
@@ -56,16 +51,6 @@ import { forgetExerciseRests } from "@/workout/rest-settings";
 import { createAccountSubmit } from "./account-submit";
 import { useOpenedInvite } from "./opened-invite";
 import { Splash } from "./splash";
-
-const device: DeviceInfo = {
-  name:
-    (Platform.constants as { Model?: string } | undefined)?.Model?.slice(
-      0,
-      64,
-    ) || "Phone",
-  platform:
-    Platform.OS === "android" || Platform.OS === "ios" ? Platform.OS : "other",
-};
 
 type Step = "splash" | "account" | { profileFor: Session };
 
@@ -233,7 +218,7 @@ function Account({
     if (link < newestInvite.current) return;
     newestInvite.current = link;
     const use = () => {
-      // Two links can leave two questions open. The newest link wins.
+      // Another link can arrive before this answer does. The newest link wins.
       if (link !== newestInvite.current) return;
       setInviteText(`${opened.serverOrigin}/join/${opened.code}`);
       setCreating(true);
@@ -261,7 +246,7 @@ function Account({
       serverUrl: server,
       username: username.trim(),
       password,
-      device,
+      device: thisDevice,
     };
     const details = `${serverKey(server)} ${params.username}`;
     const result = await submitter(creating, details, () =>
@@ -369,19 +354,15 @@ function askToUseInvite(
   signInAgain: boolean,
 ): Promise<boolean> {
   const host = serverLabel(invite.serverOrigin);
-  return new Promise((resolve) =>
-    Alert.alert(
-      `Create an account on ${host}?`,
-      signInAgain
-        ? "To get back to your workouts, sign in to the account you had."
-        : "The link you opened replaces the server and invite you entered.",
-      [
-        { text: "Not now", style: "cancel", onPress: () => resolve(false) },
-        { text: "Use link", onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
+  // The newest link takes the place of an open question about an older one.
+  dropQuestion();
+  return confirmAction({
+    title: `Create an account on ${host}?`,
+    message: signInAgain
+      ? "To get back to your workouts, sign in to the account you had."
+      : "The link you opened replaces the server and invite you entered.",
+    confirm: "Use link",
+  });
 }
 
 const confirmDataLoss = (pending: number): Promise<boolean> =>

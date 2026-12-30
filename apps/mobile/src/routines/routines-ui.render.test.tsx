@@ -33,7 +33,6 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   AppState,
   type AppStateStatus,
   Dimensions,
@@ -44,8 +43,11 @@ import {
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { changeAppearance } from "@/ui/appearance";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
+import { DEFAULT_APPEARANCE } from "@/ui/themes";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -459,14 +461,6 @@ describe("routines, folders and the tab bar", () => {
   let appStateBefore: unknown;
   const appStateListeners = new Set<(s: AppStateStatus) => void>();
 
-  /** Presses a button on the last alert. */
-  const pressAlert = async (text: string) => {
-    const buttons = (alertSpy.mock.calls.at(-1)?.[2] ?? []) as AlertButton[];
-    const b = buttons.find((x) => x.text === text);
-    if (!b) throw new Error(`no alert button ${text}`);
-    await act(async () => b.onPress?.());
-  };
-
   beforeEach(() => {
     mockFailRoutineReads = false;
     mockSecureStore.clear();
@@ -623,10 +617,10 @@ describe("routines, folders and the tab bar", () => {
     jest.useFakeTimers({ now: late });
     await renderRouter("./src/app", { initialUrl: "/routines" });
     expect(
-      await findButton("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      await findButton("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
-    expect(button("Pull, Tuesday, 1 exercise · 1 set")).toBeTruthy();
-    expect(button("Travel, Every day, today, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Pull, Tuesday, 1 exercise, 1 set")).toBeTruthy();
+    expect(button("Travel, Every day, today, 1 exercise, 1 set")).toBeTruthy();
     const hidden = { includeHiddenElements: true };
     const color = (text: string) =>
       StyleSheet.flatten(screen.getByText(text, hidden).props.style).color;
@@ -637,8 +631,8 @@ describe("routines, folders and the tab bar", () => {
     expect(color("Every day")).toBe(color("Mon"));
 
     await act(() => jest.advanceTimersByTimeAsync(61_000));
-    expect(button("Push, Monday, Thursday, 2 exercises · 5 sets")).toBeTruthy();
-    expect(button("Pull, Tuesday, today, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Push, Monday, Thursday, 2 exercises, 5 sets")).toBeTruthy();
+    expect(button("Pull, Tuesday, today, 1 exercise, 1 set")).toBeTruthy();
     expect(color("Mon")).toBe(plain);
     expect(color("Tue")).not.toBe(plain);
 
@@ -648,8 +642,95 @@ describe("routines, folders and the tab bar", () => {
       for (const listener of [...appStateListeners]) listener("active");
     });
     expect(
-      button("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
+  });
+
+  describe("the accent Start", () => {
+    /** Opens Routines at a time on Monday, with these days planned. */
+    const openPlanned = async (
+      days: Partial<Record<Uuid, Weekday[]>>,
+      now = NOW,
+    ) => {
+      const rows = seededRows();
+      Object.assign(net.state, {
+        ...rows,
+        routines: rows.routines.map((r) => ({
+          ...r,
+          weekdays: days[r.id] ?? [],
+        })),
+      });
+      jest.useFakeTimers({ now });
+      const router = await renderRouter("./src/app", {
+        initialUrl: "/routines",
+      });
+      await findButton("Start Push");
+      return router;
+    };
+    const look = (name: string) =>
+      StyleSheet.flatten(button(`Start ${name}`).props.style);
+    /**
+     * The routines with an accent Start. The others have to be the outlined
+     * button in light mode and the filled one in dark, all the same size.
+     */
+    const accented = (mode: "light" | "dark" = "light") => {
+      const c = PALETTES.lite[mode];
+      return ["Push", "Pull", "Travel"].filter((name) => {
+        const s = look(name);
+        const outline = Number(s.borderWidth ?? 0);
+        expect(s.minHeight).toBe(56);
+        expect(Number(s.paddingHorizontal) + outline).toBe(20);
+        if (s.backgroundColor === c.accent) return true;
+        if (mode === "dark") expect(s.backgroundColor).toBe(c.secondary);
+        else expect([outline, s.borderColor]).toEqual([1.5, c.text]);
+        return false;
+      });
+    };
+
+    it("is on the one routine planned for today, at the size of the others", async () => {
+      const router = await openPlanned({ [PUSH]: [1, 4], [PULL]: [2] });
+      expect(accented()).toEqual(["Push"]);
+      await act(async () =>
+        changeAppearance({ ...DEFAULT_APPEARANCE, mode: "dark" }),
+      );
+      try {
+        expect(accented("dark")).toEqual(["Push"]);
+      } finally {
+        await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+      }
+      expect(await themeFaults()).toEqual([]);
+
+      // The quieter one still starts its routine.
+      await fireEvent.press(button("Start Pull"));
+      await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+      await settle();
+      expect(openWorkouts()).toMatchObject([{ routine_id: PULL }]);
+    });
+
+    it("is on both of two planned for today, in a folder or out of one", async () => {
+      await openPlanned({ [PUSH]: [1], [PULL]: [2], [TRAVEL]: [1] });
+      expect(accented()).toEqual(["Push", "Travel"]);
+    });
+
+    it("is on none when nothing is planned for today", async () => {
+      await openPlanned({ [PULL]: [2] });
+      expect(accented()).toEqual([]);
+      expect(await themeFaults()).toEqual([]);
+    });
+
+    it("moves on at midnight and when the app comes back", async () => {
+      const late = new Date(NOW).setHours(23, 59, 0, 0);
+      await openPlanned({ [PUSH]: [1], [PULL]: [2], [TRAVEL]: [4] }, late);
+      expect(accented()).toEqual(["Push"]);
+      await act(() => jest.advanceTimersByTimeAsync(61_000));
+      expect(accented()).toEqual(["Pull"]);
+
+      jest.setSystemTime(late + 3 * 24 * 60 * 60_000);
+      await act(async () => {
+        for (const listener of [...appStateListeners]) listener("active");
+      });
+      expect(accented()).toEqual(["Travel"]);
+    });
   });
 
   it("plans days in the editor, and sends them on their own", async () => {
@@ -700,7 +781,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(
-      await findButton("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      await findButton("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     ).toBeTruthy();
     await settle();
     expect(net.pushed).toMatchObject([
@@ -718,14 +799,14 @@ describe("routines, folders and the tab bar", () => {
 
     // Clearing them all makes it unscheduled again.
     await fireEvent.press(
-      button("Push, Monday, Thursday, today, 2 exercises · 5 sets"),
+      button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
     );
     await screen.findByLabelText("Routine name");
     expect(on()).toEqual(["Monday", "Thursday"]);
     await fireEvent.press(day("Monday"));
     await fireEvent.press(day("Thursday"));
     await fireEvent.press(button("Save"));
-    expect(await findButton("Push, 2 exercises · 5 sets")).toBeTruthy();
+    expect(await findButton("Push, 2 exercises, 5 sets")).toBeTruthy();
   });
 
   it("creates a routine with its days", async () => {
@@ -738,7 +819,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Sunday" }));
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Legs, Sunday, 0 exercises · 0 sets")).toBeTruthy();
+    expect(await findButton("Legs, Sunday, 0 exercises, 0 sets")).toBeTruthy();
   });
 
   it("starts today's routine from Home, and hides it while a workout runs", async () => {
@@ -785,13 +866,13 @@ describe("routines, folders and the tab bar", () => {
     // Folder headers with their counts, then unfiled routines.
     expect(button("PPL folder, 2 routines")).toBeTruthy();
     expect(button("Accessories folder, 0 routines")).toBeTruthy();
-    expect(screen.getByText("My routines · 1")).toBeTruthy();
-    expect(button("Push, 2 exercises · 5 sets")).toBeTruthy();
+    expect(screen.getByText("My routines 1")).toBeTruthy();
+    expect(button("Push, 2 exercises, 5 sets")).toBeTruthy();
     expect(screen.getByText(`${BENCH}, ${DB_BENCH}`)).toBeTruthy();
     // Only the first line of notes previews.
     expect(screen.getByText("Heavy first.")).toBeTruthy();
-    expect(button("Pull, 1 exercise · 1 set")).toBeTruthy();
-    expect(button("Travel, 1 exercise · 1 set")).toBeTruthy();
+    expect(button("Pull, 1 exercise, 1 set")).toBeTruthy();
+    expect(button("Travel, 1 exercise, 1 set")).toBeTruthy();
     expect(button("New routine in Accessories")).toBeTruthy();
 
     await fireEvent.press(button("PPL folder, 2 routines"));
@@ -839,16 +920,15 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("More for PPL folder"));
     await fireEvent.press(button("Delete folder"));
-    expect(
-      screen.getByText(
-        "Its 2 routines won't be deleted. They move to My routines.",
-      ),
-    ).toBeTruthy();
-    await fireEvent.press(button("Delete folder"));
+    expect(askedOnSheet()).toEqual({
+      title: "Delete PPL?",
+      message: "Its 2 routines move to My routines.",
+    });
+    await answerSheet("Delete folder");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^PPL folder/ })).toBeNull(),
     );
-    expect(screen.getByText("My routines · 3")).toBeTruthy();
+    expect(screen.getByText("My routines 3")).toBeTruthy();
     expect(button(/^Push, /)).toBeTruthy();
     expect(routineRows().map((r) => [r.name, r.folder_id])).toEqual(
       expect.arrayContaining([
@@ -942,6 +1022,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 2, Warm-up`)).toBeTruthy());
     await fireEvent.press(button(`${BENCH} set 2, Warm-up`));
+    expect(await screen.findByText(`${BENCH}, Warm-up`)).toBeTruthy();
     await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button(`Remove the last set from ${BENCH}`));
     await fireEvent.press(button(`Add a note for ${BENCH}`));
@@ -968,7 +1049,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Push, 2 exercises · 6 sets")).toBeTruthy();
+    expect(await findButton("Push, 2 exercises, 6 sets")).toBeTruthy();
     expect(button("PPL folder, 1 routine")).toBeTruthy();
 
     const row = routineRow("Push");
@@ -1028,12 +1109,9 @@ describe("routines, folders and the tab bar", () => {
       "Push A",
     );
     await act(() => expoRouter.back());
-    expect(alertSpy).toHaveBeenLastCalledWith(
-      "Discard your changes?",
-      expect.any(String),
-      expect.any(Array),
-    );
-    await pressAlert("Keep editing");
+    expect(askedOnSheet()).toEqual({ title: "Discard your changes?" });
+    await answerSheet("Cancel");
+    expect(askedOnSheet()).toBeNull();
     expect(router.getPathname()).toBe("/routines/edit");
 
     await fireEvent.press(button(`Options for ${BENCH}`));
@@ -1046,8 +1124,8 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("No folder"));
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Push A, 2 exercises · 4 sets")).toBeTruthy();
-    expect(screen.getByText("My routines · 2")).toBeTruthy();
+    expect(await findButton("Push A, 2 exercises, 4 sets")).toBeTruthy();
+    expect(screen.getByText("My routines 2")).toBeTruthy();
     const row = routineRow("Push A");
     expect(row.folder_id).toBeNull();
     expect(row.exercises.map((e) => [e.exerciseId, e.sets.length])).toEqual([
@@ -1062,7 +1140,7 @@ describe("routines, folders and the tab bar", () => {
       "Nope",
     );
     await act(() => expoRouter.back());
-    await pressAlert("Discard");
+    await answerSheet("Discard");
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRow("Push A")).toBeTruthy();
   });
@@ -1322,13 +1400,51 @@ describe("routines, folders and the tab bar", () => {
     }
   });
 
+  it("says why core refused a copy, and that nothing changed when the write fails", async () => {
+    await openRoutines();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const duplicatePush = async () => {
+      await fireEvent.press(button("More for Push"));
+      await fireEvent.press(await findButton("Duplicate"));
+    };
+    const before = routineRows().length;
+
+    mockSqliteDb?.exec(
+      "CREATE TRIGGER full BEFORE INSERT ON routines BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await duplicatePush();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't duplicate the routine",
+        "Nothing changed. Try again.",
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't duplicate the routine",
+      expect.objectContaining({ message: expect.stringMatching(/disk full/) }),
+    );
+    mockSqliteDb?.exec("DROP TRIGGER full");
+
+    mockSqliteDb
+      ?.prepare("UPDATE routines SET notes = ? WHERE id = ?")
+      .run("a".repeat(20_000), PUSH);
+    await duplicatePush();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't duplicate the routine",
+        expect.stringMatching(/^Notes can be up to /),
+      ),
+    );
+    expect(routineRows()).toHaveLength(before);
+  });
+
   it("duplicates, moves and deletes routines from the card menu", async () => {
     await openRoutines();
 
     await fireEvent.press(button("More for Push"));
     await fireEvent.press(button("Duplicate"));
     expect(
-      await findButton(/^Push \(Copy\), 2 exercises · 5 sets/),
+      await findButton(/^Push \(Copy\), 2 exercises, 5 sets/),
     ).toBeTruthy();
     expect(button("PPL folder, 3 routines")).toBeTruthy();
     expect(routineRow("Push (Copy)").exercises).toEqual(
@@ -1344,8 +1460,12 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("More for Travel"));
     await fireEvent.press(button("Delete routine"));
-    expect(screen.getByText("Delete Travel?")).toBeTruthy();
-    await fireEvent.press(button("Delete"));
+    expect(askedOnSheet()?.title).toBe("Delete Travel?");
+    await answerSheet("Cancel");
+    expect(routineRows().map((r) => r.name)).toContain("Travel");
+    await fireEvent.press(button("More for Travel"));
+    await fireEvent.press(button("Delete routine"));
+    await answerSheet("Delete");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull(),
     );
@@ -1441,7 +1561,7 @@ describe("routines, folders and the tab bar", () => {
     await finger.to(260);
     await finger.drop();
     expect(routineRow("Push").folder_id).toBeNull();
-    expect(await screen.findByText("My routines · 2")).toBeTruthy();
+    expect(await screen.findByText("My routines 2")).toBeTruthy();
     await settle();
     expect(moves()).toHaveLength(2);
     expect(alertSpy).not.toHaveBeenCalled();
@@ -1609,7 +1729,7 @@ describe("routines, folders and the tab bar", () => {
     );
     net.deleted.push({ entity: "routineFolder", id: PPL, ownerId: USER_ID });
     await net.changed(USER_ID);
-    expect(await screen.findByText("My routines · 3")).toBeTruthy();
+    expect(await screen.findByText("My routines 3")).toBeTruthy();
     expect(routineRow("Push").folder_id).toBe(PPL);
     const box = (id: string, y: number, height: number) =>
       fireEvent(screen.getByTestId(id), "layout", {
@@ -1647,17 +1767,17 @@ describe("routines, folders and the tab bar", () => {
     await openRoutines();
     await fireEvent.press(button("More for Travel"));
     await fireEvent.press(button("Delete routine"));
-    await fireEvent.press(button("Delete"));
+    await answerSheet("Delete");
     await waitFor(() => expect(screen.queryByText(/^My routines/)).toBeNull());
 
     await layOut();
     const finger = await pickUpPush();
-    expect(screen.getByText("My routines · 0")).toBeTruthy();
+    expect(screen.getByText("My routines 0")).toBeTruthy();
     await layOut();
     await finger.to(550);
     await finger.drop();
     expect(routineRow("Push").folder_id).toBeNull();
-    expect(await screen.findByText("My routines · 1")).toBeTruthy();
+    expect(await screen.findByText("My routines 1")).toBeTruthy();
   });
 
   it("puts the card back and writes nothing on its own folder, off the list, or when cancelled", async () => {
@@ -1756,17 +1876,16 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("Start Pull"));
     await waitFor(() =>
-      expect(alertSpy).toHaveBeenLastCalledWith(
-        "You're already in a workout",
-        "Finish or discard it before starting Pull.",
-        expect.any(Array),
-      ),
+      expect(askedOnSheet()).toEqual({
+        title: "Go to your current workout?",
+        message: "Finish or discard it before starting Pull.",
+      }),
     );
     expect(openWorkouts()).toHaveLength(1);
     expect(reject).toHaveBeenCalledTimes(1);
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(tap).not.toHaveBeenCalled();
-    await pressAlert("Go to workout");
+    await answerSheet("Go to workout");
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
   });
@@ -1797,10 +1916,15 @@ describe("routines, folders and the tab bar", () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
     await findButton("Start empty workout");
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockFailRoutineReads = true;
     await fireEvent.press(tab("Routines"));
     expect(await screen.findByText("Couldn't load routines")).toBeTruthy();
-    expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
+    expect(screen.queryByText(/disk I\/O error/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load routines",
+      expect.objectContaining({ message: "disk I/O error" }),
+    );
     // The inline error says it; no alert on top.
     expect(alertSpy).not.toHaveBeenCalled();
     mockFailRoutineReads = false;
@@ -1812,6 +1936,12 @@ describe("routines, folders and the tab bar", () => {
       expoRouter.push({ pathname: "/routines/edit", params: { id: PUSH } }),
     );
     expect(await screen.findByText("Couldn't load the routine")).toBeTruthy();
+    expect(screen.getByText("Go back and open it again.")).toBeTruthy();
+    expect(screen.queryByText(/disk I\/O error/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load the routine",
+      expect.objectContaining({ message: "disk I/O error" }),
+    );
     mockFailRoutineReads = false;
     await fireEvent.press(button("Back to routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
@@ -1989,6 +2119,8 @@ describe("routines, folders and the tab bar", () => {
       await screen.findByLabelText("Search exercises"),
       "barbell squat",
     );
+    // The same name as the filter on the Exercises screen.
+    expect(button("Mine, only my custom exercises")).toHaveTextContent("Mine");
     await fireEvent.press(await findButton(pickerRow(SQUAT)));
     await doubleTap(button("Add 1 exercise"));
     expect(await screen.findAllByText(SQUAT)).toHaveLength(1);

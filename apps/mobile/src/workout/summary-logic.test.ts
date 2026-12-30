@@ -1,14 +1,13 @@
-import { EVEN_SET, emptyExercisePrBests } from "@lite/core";
+import { EVEN_SET, emptyExercisePrBests, epley1RM } from "@lite/core";
 import { describe, expect, it } from "vitest";
+import { oneRmLabel } from "../friends/stats";
 import {
   bestsOf,
-  clockTime,
   dialCentre,
   dialLaps,
   earnedReps,
   minutesBetween,
   recordRows,
-  thousands,
   timeRange,
 } from "./summary-logic";
 
@@ -17,11 +16,7 @@ const at = (y: number, m: number, d: number, h = 0, min = 0) =>
   new Date(y, m - 1, d, h, min).getTime();
 
 describe("labels", () => {
-  it("formats clock time, thousands and minutes", () => {
-    expect(clockTime(at(2026, 12, 16, 9, 5))).toBe("9:05");
-    expect(thousands(4720)).toBe("4,720");
-    expect(thousands(1_234_567)).toBe("1,234,567");
-    expect(thousands(980)).toBe("980");
+  it("counts whole minutes, never below 0", () => {
     expect(minutesBetween(at(2026, 12, 16, 19), at(2026, 12, 16, 19, 41))).toBe(
       41,
     );
@@ -32,9 +27,12 @@ describe("labels", () => {
     expect(timeRange(at(2026, 12, 16, 19), at(2026, 12, 16, 19, 41))).toBe(
       "19:00 to 19:41",
     );
+    expect(timeRange(at(2026, 12, 16, 9, 5), at(2026, 12, 16, 9, 50))).toBe(
+      "09:05 to 09:50",
+    );
     // The phone test's workout: opened one evening, finished the next.
     expect(timeRange(at(2026, 12, 21, 1, 13), at(2026, 12, 22, 1, 30))).toBe(
-      "21 Dec 1:13 to 22 Dec 1:30",
+      "21 Dec 01:13 to 22 Dec 01:30",
     );
   });
 
@@ -124,7 +122,7 @@ describe("records", () => {
         kind: "oneRm",
         label: "Estimated max",
         before: "98",
-        after: "101",
+        after: "101.5",
         unit: "kg",
       },
     ]);
@@ -134,6 +132,18 @@ describe("records", () => {
     expect(recordRows(["reps"], before, { ...after, reps: 1 }, "kg")).toEqual([
       { kind: "reps", label: "Reps", before: null, after: "1", unit: "rep" },
     ]);
+  });
+
+  it("rounds an estimated max like every other screen", () => {
+    const after = bestsOf([lift(100_000, 5)], 1, false);
+    const row = (unit: "kg" | "lb") =>
+      recordRows(["oneRm"], emptyExercisePrBests(), after, unit)[0]?.after;
+    for (const unit of ["kg", "lb"] as const)
+      expect(`Estimated max ${row(unit)}\u00a0${unit}`).toBe(
+        oneRmLabel(epley1RM(100_000, 5), unit),
+      );
+    expect(row("kg")).toBe("116.5");
+    expect(row("lb")).toBe("257");
   });
 
   it("compares both sides in a volume row once a split set is involved", () => {

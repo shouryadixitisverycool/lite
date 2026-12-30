@@ -1,8 +1,8 @@
 import type { Uuid } from "@lite/core";
 import { useState } from "react";
-import { Modal, Pressable, StyleSheet, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Toggle } from "@/settings/components";
+import { View } from "react-native";
+import { SwitchRow } from "@/settings/components";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import {
   openQuietSettings,
@@ -18,7 +18,6 @@ import { setZen, useZen } from "./zen-store";
  */
 export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
   const styles = useStyles();
-  const insets = useSafeAreaInsets();
   const zen = useZen();
   const [keepScreenOn, setKeepScreenOn] = useState(zen.keepScreenOn);
   const [quiet, setQuiet] = useState(zen.quiet);
@@ -38,82 +37,62 @@ export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
     if (asksAndroid) openQuietSettings();
   };
   return (
-    <Modal
-      visible
-      transparent
-      animationType="slide"
-      onRequestClose={props.onClose}
-      statusBarTranslucent
-    >
-      <View style={styles.root}>
-        <Pressable
-          style={styles.scrim}
-          onPress={props.onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
+    <BottomSheet onClose={props.onClose}>
+      <Text role="title" accessibilityRole="header">
+        Zen mode
+      </Text>
+      <Text style={styles.about}>
+        One set at a time. Friends, records and menus wait until you finish.
+      </Text>
+      {quietSupported() && (
+        <SheetSwitch
+          title="Quiet other apps"
+          subtitle={`Do Not Disturb until you finish. Calls and alarms still ring.${
+            asksAndroid
+              ? " Android has to allow it: pick Lite in the list that opens."
+              : ""
+          }`}
+          value={quiet}
+          onValueChange={setQuiet}
         />
-        <View style={[styles.sheet, { paddingBottom: insets.bottom + 24 }]}>
-          <Text role="title" accessibilityRole="header">
-            Zen mode
-          </Text>
-          <Text style={styles.about}>
-            One set at a time. Friends, records and menus wait until you finish.
-          </Text>
-          {quietSupported() && (
-            <View style={styles.row}>
-              <View style={styles.grow}>
-                <Text style={styles.strong}>Quiet other apps</Text>
-                <Text role="small">
-                  Do Not Disturb until you finish. Calls and alarms still ring.
-                  {asksAndroid &&
-                    " Android has to allow it: pick Lite in the list that opens."}
-                </Text>
-              </View>
-              <Toggle
-                value={quiet}
-                onValueChange={setQuiet}
-                accessibilityLabel="Quiet other apps"
-              />
-            </View>
-          )}
-          <View style={styles.row}>
-            <Text style={[styles.grow, styles.strong]}>Keep screen on</Text>
-            <Toggle
-              value={keepScreenOn}
-              onValueChange={setKeepScreenOn}
-              accessibilityLabel="Keep screen on"
-            />
-          </View>
-          <View style={styles.row}>
-            <View style={styles.grow}>
-              <Text style={styles.strong}>Every workout</Text>
-              <Text role="small">Open workouts like this.</Text>
-            </View>
-            <Toggle
-              value={every}
-              onValueChange={setEvery}
-              accessibilityLabel="Every workout"
-            />
-          </View>
-          <View style={styles.start}>
-            <Button label="Start Zen" kind="primary" onPress={start} />
-          </View>
-        </View>
+      )}
+      <SheetSwitch
+        title="Keep screen on"
+        value={keepScreenOn}
+        onValueChange={setKeepScreenOn}
+      />
+      <SheetSwitch
+        title="Every workout"
+        subtitle="Open workouts like this."
+        value={every}
+        onValueChange={setEvery}
+      />
+      <View style={styles.start}>
+        <Button label="Start Zen" kind="primary" onPress={start} />
       </View>
-    </Modal>
+    </BottomSheet>
+  );
+}
+
+/** A switch row in the sheet's own type and spacing. */
+function SheetSwitch(props: {
+  title: string;
+  subtitle?: string;
+  value: boolean;
+  onValueChange(value: boolean): void;
+}) {
+  const styles = useStyles();
+  return (
+    <SwitchRow {...props} style={styles.row}>
+      <View style={styles.grow}>
+        <Text style={styles.strong}>{props.title}</Text>
+        {props.subtitle ? <Text role="small">{props.subtitle}</Text> : null}
+      </View>
+    </SwitchRow>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  root: { flex: 1, justifyContent: "flex-end" },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
-  sheet: {
-    backgroundColor: c.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    paddingHorizontal: 16,
-    paddingTop: 24,
-  },
   about: { color: c.muted, marginTop: 8, marginBottom: 16 },
   row: {
     minHeight: 60,

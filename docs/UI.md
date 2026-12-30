@@ -8,6 +8,14 @@ The decisions come from a research pass over 15 workout apps: Flexify, Hevy and 
 
 The goal is an app that's minimal and still powerful. Two things decide most cases. Logging a planned set takes one tap. The network is never on the path of logging (see ARCHITECTURE.md, "Local-first logging").
 
+## Dates, times and numbers
+
+- Clock times are 24-hour with two digits for the hour: "09:05". Lengths of time aren't: "1:30".
+- Dates have the day before the month: "18 Dec", with the year when it isn't this one. In a set row a comma keeps the year off the weight: "18 Dec 2025, 77.5 × 7".
+- A friend's workout says "Today", "Yesterday" or "3 days ago" for up to 6 days, then its date.
+- Counts and volumes from 1,000 have commas (`groupDigits`). Weights don't. Don't use `toLocaleString`, since Hermes' Intl support varies by build.
+- An estimated one-rep max is always called "Estimated max", never "e1RM" or "1RM". It shows to the nearest 0.5 kg or 1 lb on every screen (`roundOneRm`). Only the text is rounded, never what lite stores or compares.
+
 ## The set row
 
 Every app in the research shows the same row: last time's values greyed out, and a check to accept them. lite does the same.
@@ -44,8 +52,20 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - Errors stay red.
-- Two accent buttons never sit side by side. On Routines the cards' Start buttons are accent, so New routine is a secondary button.
+- Two accent buttons never sit side by side. On Routines only the routines planned for today have an accent Start. Every other Start is a secondary button, and so are New routine and New folder above the cards.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
+
+## When something fails
+
+- An alert's title says what failed. The line under it says what is still safe or what to do next, and only if that's true there. With nothing useful to add, the title stands alone.
+- Never show a raw error. `notifyFailure` in `apps/mobile/src/settings/failure.ts` shows the alert and sends the error to the phone's log. When core or the server gives a known reason, show that reason.
+- A page with nothing to show, because something is missing or a read failed, uses `MessagePage` in `apps/mobile/src/ui/message-page.tsx`: a heading with no full stop, at most one line, and one button.
+- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
+- If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
+
+## Text sizes
+
+Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers and headings, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
 
 ## Navigation bar
 
@@ -188,6 +208,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
 - Neither takes any space until it has text. The exercise's menu in a workout has "Add exercise note" and "Add note for this workout", or "Edit" once there is one. Clearing the text removes it.
 - The exercise's page always has the field for the lasting note, under the name.
+- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
 ## Timed sets
@@ -204,7 +225,7 @@ An exercise of kind `duration` logs one time per set. The kinds with a distance,
 - Tapping the time opens the number pad in place of the button. Digits fill from the right, so 1, 1, 0 is 1:10. Done, Android's back, moving on and leaving work as they do for a weight. The longest time is 24 hours.
 - There is one stopwatch. Start ends a running rest, and logging the set starts the rest as usual. Moving to another set or exercise, adding a set, logging another set, or Finish stops it and keeps the time on its set, unlogged.
 - Store when the time started, never a counter. The stopwatch stays on the phone and doesn't sync. Leaving the workout, locking the phone or closing the app doesn't stop it, and the set being timed is in the deck when you come back. Discarding or finishing the workout, signing out, deleting the set, or logging it on another device ends it.
-- The exercise's screen shows the all-time best time, like best weight and e1RM. The picked range changes only the chart. An exercise logged with a weight or a distance has no best time.
+- The exercise's screen shows the all-time best time, like best weight and best estimated max. The picked range changes only the chart. An exercise logged with a weight or a distance has no best time.
 
 ## Haptics: `Haptic`
 
@@ -249,6 +270,12 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 - Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
 - Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
+- A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
+- Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back or a tap outside closes it. It has no grabber.
+- Every yes or no question uses `confirmAction`, which asks in that same sheet. Never use `Alert.alert` for one. It looks like another app, and in a browser it does nothing. `Alert.alert` is only for a message with one OK button.
+- The title says what will happen, as a question. Add one short line only for a consequence the title doesn't say. Then come Cancel and a button that names the action, in red if it deletes or removes something.
+- Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no. A question too tall for the screen scrolls, so it can't be dragged.
+- An open sheet steps aside while a question is up, then comes back. State it must keep lives outside it.
 - The check pops when you tick a set. A set another device logged fills in without it.
 - With the system's reduced motion setting on, nothing shrinks or pops. It only dims.
 
@@ -273,7 +300,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - The time counts down by default: the time left, then "+0:12" once over. Settings can make it count up instead: the time since the set was logged, from 0:00, through all three phases with no "+". The setting changes only the time shown, on the strip, the in-progress bar, the lock screen and in their spoken labels. The phases, haptics, buttons and presets work the same. While counting up, -15 s, +15 s and a preset picked mid-rest move the end of the rest, not the time shown. The setting stays on the phone and doesn't sync. A running rest follows a change at once.
 - Store `endsAt`, and `startedAt` for counting up, never a running counter. The phone computes the watch's `restEndsAt` from when the last set was logged and the exercise's effective rest (routine, remembered pick, or default, respecting "Start after each set"), and the watch schedules its own buzz. The watch doesn't hear about -15 s, +15 s, Skip or the notification's buttons; changing a rest setting mid-workout recalculates the watch's `restEndsAt` from the last logged set.
 - Adding a drop ends the rest its set started, and the rest starts once the set and all its drops are done. Unticking the set or any drop ends that rest, and so does turning the set below into a drop while anything in the two is open. A split set with one side still to do keeps that rest, because the other side comes before the drop.
-- Each side of a split set has its own rest, from when you logged that side (`splitRests` in `src/workout/saved-rest.ts`). The strip shows the side you do next large, with −15, +15 and Skip for it. The other one is small. Tapping the small one swaps them, and the deck turns to that side. Turning the deck to a side swaps them too.
+- Each side of a split set has its own rest, from when you logged that side (`splitRests` in `src/workout/saved-rest.ts`). The strip shows the side you do next large, with −15, +15 and Skip for it, or Done once its rest is over. The other one is small. Tapping the small one swaps them, and the deck turns to that side. Turning the deck to a side swaps them too.
   - After your first side only that one rests, small and alone, because the other side is free to go.
   - Each side has its own notification. Only the side you do next says "Rest over". The other one alerts once, when it's ready.
   - Logging a side replaces only that side's rest. An even set or another exercise ends both.
@@ -285,7 +312,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - The remembered rests and the default stay on this phone, so other phones don't sync them. The watch gets them in the workout state the phone builds, and updates when you change a pick or the default during a workout.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest, and the watch gets no rest while it is off.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
-- -15 s, +15 s and Skip sit on the rest strip (Ischys). People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total. Beside the time the buttons are narrow, so it fits at full size on a phone 360 wide, up to "59:59". Two cases still shrink a little there: 10 minutes or more with an "L" or "R" in front in light mode, by up to 4%, and long times with a large system font.
+- -15 s, +15 s and Skip sit on the rest strip (Ischys). Ready leaves only Skip, and once the rest is over that button says Done. People change rest often mid-workout, up and down, so the buttons stay. They change only the rest that is running, never the exercise's rest: the next set rests for the usual time again. The strip shows one time and no total. Beside the time the buttons are narrow, so it fits at full size on a phone 360 wide, up to "59:59". Two cases still shrink a little there: 10 minutes or more with an "L" or "R" in front in light mode, by up to 4%, and long times with a large system font.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
 - The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and alerts each time: two short vibrations, and a banner over other apps. That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead.
 - Settings has "Sound" (off, the phone's notification sound), "Vibration" (on), "Long vibration" (off, three one-second pulses in place of the two short ones) and "Keep ringing" (off). Keep ringing repeats the alert until you open the notification shade, come back to the app, press a button, or log a set. With Sound or Keep ringing on, the notification also alerts with the app in front, and there Keep ringing goes on until you do one of the others.
@@ -303,7 +330,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 
 Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is the best moment of the session.
 
-- A PR card names the record ("New e1RM 102.5 kg") with one chart line for that exercise, and plays the success haptic.
+- A PR card names the record ("New estimated max PR", then the exercise and "100 kg × 5, Estimated max 116.5 kg") with one chart line for that exercise, and plays the success haptic.
 - The card opens right under the header, over the top of the list, so it never covers Finish.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
@@ -321,6 +348,8 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 ## A finished workout
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
+- A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
+- You edit the title in place, here and while the workout runs. A title too long for its line shows its start until you tap it, and again when you leave it.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
@@ -328,7 +357,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
-- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
+- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
 
@@ -351,7 +380,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - "December so far" on Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. The row shows once you have a finished workout.
 - The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
 - Under your month are the year, and the group's month once you have a friend. Friends has a row for the group's month too, under Leaderboards. The year has a tile per month that opens it.
-- The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Private workouts don't count there, your own included. They do count in your own recap.
+- The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Your bar is accent and your friends' are the grey Compare uses (`muted`). Private workouts don't count there, your own included. They do count in your own recap.
 - Until the first sync is done there are no numbers, only a line that says your history is still syncing.
 
 ## Onboarding
@@ -374,10 +403,12 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
 - One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words. One about an achievement has a small arrow and opens it.
 - That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
+- Then your totals, and a list of links: Exercises, the month so far and Achievements. Before your first finished workout only Exercises shows. Routines and Friends are tabs, so Home has no button for them.
 
 ## A routine's days
 
 - A card on the Routines tab lists its days above the counts ("Mon Thu") with today's filled in. All seven read "Every day". A routine with none shows nothing.
+- Start is accent on the cards planned for today and secondary on the rest, at the same size. With two planned, both are accent. With none, no card is. The day on the card says the same without colour, and a screen reader hears "today".
 - "Today" is the phone's own date and time zone, here and on Home. It moves on at midnight and when the app comes back to the front.
 
 ## Friends screen
@@ -385,14 +416,19 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
-- Someone training has an accent ring around their feet and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
+- Someone training has an accent ring around their feet while the app is connected (see "Training now" below) and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
-- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
+- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- A friend's profile lists their best lifts by estimated 1RM. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
+- lite says a friend is training now only while it knows: the live socket is open and a sync has worked since it opened (`src/sync/live-data.ts`). A lost connection has 15 seconds to come back, so a short reconnect changes nothing. After that the dot, the ring at their feet and the elapsed time go, and "Training now" becomes "Last seen training". The row stays and still opens the sets that got here. Their profile says the same, and their workout says it in place of the elapsed time. With no sets logged, "Just started" becomes "No sets yet". They come back with the first sync. A connection that dies silently takes up to 50 seconds longer to notice, unless a sync fails first.
+- On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go and "Try again" takes their place, with no alert.
+- In a friend's workout the summary, the notes, the reactions, the buttons and each exercise or superset are 24 apart. What's inside one is 8 to 16 apart.
+- A superset in a friend's workout is one block: a "Superset" tag with the number of exercises, no lines between them, and a line after the last.
+- In Compare, "ahead" is written next to the name of whoever leads an exercise. A long name is cut short before it.
+- A friend's profile lists their best lifts by estimated max. Exercises of kind `duration` get their own "Best times" list under it, longest first, since a weight and a time can't be ranked together. Warm-ups and private workouts never count.
 
 ## Reactions
 
@@ -436,7 +472,7 @@ The workout with everything else off the screen: one set at a time, read from th
 - **Your turn.** The exercise and its lasting note, a mark for each set, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps.
 - **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With Keep ringing on, a "Stop ringing" button shows from Ready until you tap it or log the set.
 - **Timed sets.** Start, the five second countdown, the time "of 1:00", and Done.
-- **All sets done.** How many sets, how many records wait, and Finish, which opens the usual finish sheet. A set and its drops count as one.
+- **All sets done.** How many sets, how many new records, and Finish, which opens the usual finish sheet. A set and its drops count as one.
 - **What waits.** The PR banner shows when you leave Zen, and achievements after Finish.
 - **Split sets.** "Left side" or "Right side" shows under the marks, and Done logs that side. The time is the rest of the side you do next. The other side's rest shows once it's that side's turn. "Undo last set" takes back the last side.
 - **What Zen can't log.** A distance, or a weight with a time. It names the exercise and has a button to the normal screen, with that set open.
@@ -446,20 +482,20 @@ The workout with everything else off the screen: one set at a time, read from th
 
 ## Settings
 
-One scrolling screen of grouped cards, in this order:
+One scrolling screen. Your name and @username are at the top, and the server is only in its own section. Under them are grouped cards, in this order:
 
 - **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
 - **Privacy.** "Who can see your workouts": Friends or Only me, for new workouts (see "Private workouts"). It syncs to your other devices, and friends can't see it.
 - **Appearance.** "Themes and navigation" opens a screen with System, Light or Dark, the themes, and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. A new wallpaper shows the next time the app starts. On this phone only, and signing out keeps it.
 - **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
-- **Zen.** "Quiet other apps" (Android only), with "Allow" while Android doesn't allow it. "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
+- **Zen.** "Quiet other apps" (Android only). While Android doesn't allow it, a note says which app to pick, with "Allow" under it. "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
 - **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
-- **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with Dismiss, plus Clear all. Dismissing removes the message only; the row keeps its `sync_error` flag.
-- **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to or comments on your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. See [push-notifications.md](push-notifications.md).
+- **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with the server's message and Dismiss, plus Clear all. The error code shows only when the message is blank. Dismissing removes the message only; the row keeps its `sync_error` flag.
+- **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to or comments on your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. Until the server answers, the rows are there without a switch position, and you can't switch them yet. See [push-notifications.md](push-notifications.md).
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
 - **Server.** The URL, your username, and "Invite someone new", which opens Add friend on "New to lite".
-- **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm.
-- **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
+- **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm. While the list loads, a loading line takes the height of one device.
+- **Sign out.** After a confirm that says workouts stay on the phone, or how many changes haven't synced. If the server can't be reached, it asks again before signing out on this phone only.
 
 The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), say whether the weight on assisted exercises was help when there is any, watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
 

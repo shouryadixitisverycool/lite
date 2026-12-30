@@ -6,7 +6,8 @@ import {
   startRest,
 } from "@lite/core";
 import { useEffect, useReducer, useState } from "react";
-import { Modal, Pressable as NativePressable, View } from "react-native";
+import { View } from "react-native";
+import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
@@ -22,7 +23,7 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
  * timer it shows the presets, so a rest is always one tap away. While resting
  * it shows the time, −15, +15 and Skip; tapping the time offers the presets.
  * The time is what's left, or with `direction` "up" the time since the set was
- * logged. Ready and over turn the strip solid accent.
+ * logged. Ready and over turn the strip solid accent. Once over, Skip says Done.
  *
  * While both sides of a split set rest, the big time is the side you do next. The
  * other one is small, and tapping it swaps them. It can also rest alone, when
@@ -122,15 +123,16 @@ export function RestBar(props: {
         </Text>
       </>
     );
+    // Once the rest is over there is nothing left to skip.
     const skip = (
       <Pressable
         haptic="tap"
         style={styles.skip}
         onPress={() => onChange(null)}
         accessibilityRole="button"
-        accessibilityLabel="Skip rest"
+        accessibilityLabel={ready ? "Skip rest" : "Done resting"}
       >
-        <Text style={styles.skipText}>Skip</Text>
+        <Text style={styles.skipText}>{ready ? "Skip" : "Done"}</Text>
       </Pressable>
     );
     return other ? (
@@ -219,36 +221,25 @@ export function RestBar(props: {
           {buttons}
         </View>
       )}
-      <Modal
+      <BottomSheet
         visible={presetsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setPresetsOpen(false)}
+        style={styles.sheet}
+        onClose={() => setPresetsOpen(false)}
       >
-        <View style={styles.sheetRoot}>
-          <NativePressable
-            style={styles.backdrop}
-            onPress={() => setPresetsOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          />
-          <View style={styles.sheet}>
-            <Text role="heading">Rest</Text>
-            <View style={styles.sheetRow}>
-              {PRESETS.map((s) => (
-                <View key={s} style={styles.grow}>
-                  <Button
-                    label={`${s / 60}:00`}
-                    accessibilityLabel={presetLabel(s)}
-                    haptic="tick"
-                    onPress={() => pickPreset(s)}
-                  />
-                </View>
-              ))}
+        <Text role="heading">Rest</Text>
+        <View style={styles.sheetRow}>
+          {PRESETS.map((s) => (
+            <View key={s} style={styles.grow}>
+              <Button
+                label={`${s / 60}:00`}
+                accessibilityLabel={presetLabel(s)}
+                haptic="tick"
+                onPress={() => pickPreset(s)}
+              />
             </View>
-          </View>
+          ))}
         </View>
-      </Modal>
+      </BottomSheet>
     </View>
   );
 }
@@ -357,22 +348,6 @@ const useStyles = themedStyles((c) => ({
     fontWeight: "600",
     color: c.onAccent,
   },
-  sheetRoot: { flex: 1, justifyContent: "flex-end" },
-  backdrop: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: "rgba(0,0,0,0.3)",
-  },
-  sheet: {
-    backgroundColor: c.surface,
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    padding: 16,
-    paddingBottom: 32,
-    gap: 16,
-  },
+  sheet: { gap: 16 },
   sheetRow: { flexDirection: "row", gap: 8 },
 }));

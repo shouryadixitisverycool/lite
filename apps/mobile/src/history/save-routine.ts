@@ -9,6 +9,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { routineSavedMessage } from "@/friends/stats";
 import { notify } from "@/settings/confirm";
+import { notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 
 /**
@@ -58,7 +59,7 @@ export function useSaveAsRoutine(workoutId: Uuid) {
               );
             else if (e instanceof SourceWorkoutNotFoundError)
               notify("Workout not found", "It was deleted.");
-            else notify("Couldn't save routine", String(e));
+            else notifyFailure("Couldn't save routine", e);
           },
         )
         .finally(() => {

@@ -1,15 +1,15 @@
 import { type ReadRoutinesResult, readRoutines } from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 
 export interface RoutineList {
   /** Undefined until the first read lands. */
   data: ReadRoutinesResult | undefined;
-  /** The latest read's failure, until the next read starts. */
-  error: string | null;
+  /** The latest read failed. False again once the next one starts. */
+  failed: boolean;
   refresh: () => Promise<void>;
 }
 
@@ -22,7 +22,7 @@ export interface RoutineList {
 export function useRoutineList(): RoutineList {
   const app = useAppStore();
   const [data, setData] = useState<ReadRoutinesResult>();
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const live = useRef(true);
   const latest = useRef(0);
   const failing = useRef(false);
@@ -37,7 +37,7 @@ export function useRoutineList(): RoutineList {
     // A slow read must not overwrite a newer one.
     const ticket = ++latest.current;
     // A retry shows the spinner again, so the tap visibly does something.
-    setError(null);
+    setFailed(false);
     return app.store
       .read((db) => readRoutines(db, { ownerId: app.ownerId }))
       .then(
@@ -49,12 +49,18 @@ export function useRoutineList(): RoutineList {
         },
         (e: unknown) => {
           if (!live.current || ticket !== latest.current) return;
-          setError(String(e));
+          setFailed(true);
           // Before anything has loaded, the screen shows the error with a
           // retry. After, a failed refresh alerts once per failing streak.
-          if (failing.current || !hasData.current) return;
+          if (!hasData.current)
+            return console.warn("Couldn't load routines", e);
+          if (failing.current) return;
           failing.current = true;
-          Alert.alert("Couldn't refresh routines", String(e));
+          notifyFailure(
+            "Couldn't refresh routines",
+            e,
+            "What you see may be out of date.",
+          );
         },
       );
   }, [app]);
@@ -66,5 +72,5 @@ export function useRoutineList(): RoutineList {
       });
     }, [app, refresh]),
   );
-  return { data, error, refresh };
+  return { data, failed, refresh };
 }

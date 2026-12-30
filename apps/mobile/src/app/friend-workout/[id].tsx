@@ -19,7 +19,6 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   AppState,
   KeyboardAvoidingView,
   RefreshControl,
@@ -27,6 +26,7 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { useReadFailure } from "@/data/use-read-failure";
 import { useHiddenFriends, useToggleReaction } from "@/friends/actions";
 import {
   CommentBar,
@@ -61,6 +61,7 @@ import {
 } from "@/friends/logic";
 import {
   countLabel,
+  groupDigits,
   groupSupersets,
   muscleTags,
   noteText,
@@ -68,10 +69,11 @@ import {
   volumeLabel,
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
+import { useIsLive } from "@/friends/use-is-live";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
-import { Icon } from "@/ui/icon";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -87,6 +89,8 @@ interface Loaded {
   /** Reactions and comments, with everyone's name. */
   social: WorkoutSocialView | null;
   nowMs: number;
+  /** `sync.liveData.era()` when this was read. */
+  era: number | null;
   /** Sets that weren't there on the previous read. They fade in. */
   fresh: ReadonlySet<string>;
 }
@@ -110,7 +114,10 @@ export default function FriendWorkoutScreen() {
   const [view, setView] = useState<Loaded | undefined>(undefined);
   const [refreshing, setRefreshing] = useState(false);
 
-  const failing = useRef(false);
+  const { failureFor, onSuccess, onFailure } = useReadFailure(
+    "Couldn't load workout",
+    true,
+  );
   const latest = useRef(0);
   const mounted = useRef(true);
   useEffect(() => {
@@ -121,6 +128,7 @@ export default function FriendWorkoutScreen() {
   }, []);
   const refresh = useCallback(() => {
     const nowMs = Date.now();
+    const era = app.sync.liveData.era();
     const ticket = ++latest.current;
     return app.store
       .read(async (db) => {
@@ -145,24 +153,23 @@ export default function FriendWorkoutScreen() {
       .then(
         ({ detail, bodies, social }) => {
           if (!mounted.current || ticket !== latest.current) return;
-          failing.current = false;
+          onSuccess();
           setView((prev) => {
             const before = prev ? new Set(setIds(prev.detail)) : null;
             const fresh = new Set(
               before ? setIds(detail).filter((s) => !before.has(s)) : [],
             );
-            return { detail, bodies, social, nowMs, fresh };
+            return { detail, bodies, social, nowMs, era, fresh };
           });
         },
         (e: unknown) => {
-          if (failing.current || !mounted.current || ticket !== latest.current)
-            return;
-          failing.current = true;
-          Alert.alert("Couldn't load workout", String(e));
+          if (!mounted.current || ticket !== latest.current) return;
+          onFailure(e);
         },
       );
-  }, [app, id]);
+  }, [app, id, onSuccess, onFailure]);
 
+  const isLive = useIsLive(view?.era ?? null);
   const live = view?.detail?.isTrainingNow === true;
   useFocusEffect(
     useCallback(() => {
@@ -221,7 +228,16 @@ export default function FriendWorkoutScreen() {
   const title =
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
   const header = <Stack.Screen options={{ title }} />;
-  if (view === undefined) return header;
+  const failure = failureFor(refresh);
+  if (view === undefined)
+    return failure ? (
+      <>
+        {header}
+        <FailedRead {...failure} />
+      </>
+    ) : (
+      header
+    );
   const { detail, bodies, social, nowMs, fresh } = view;
   const reactions = social?.reactions ?? [];
   if (awaiting)
@@ -234,15 +250,17 @@ export default function FriendWorkoutScreen() {
 
   if (detail === null || hidden) {
     return (
-      <View style={styles.screen}>
+      <>
         {header}
-        <Text role="heading">This workout is no longer available.</Text>
-        <Text role="small">
-          It was deleted or made private, or you're no longer friends.
-        </Text>
-        <UnpostedComments items={unposted} />
-        <Button haptic="none" label="Back" kind="primary" onPress={goBack} />
-      </View>
+        <MessagePage
+          title="This workout is no longer available"
+          text="It was deleted or made private, or you're no longer friends."
+          button="Back"
+          onPress={goBack}
+        >
+          <UnpostedComments items={unposted} />
+        </MessagePage>
+      </>
     );
   }
 
@@ -290,11 +308,17 @@ export default function FriendWorkoutScreen() {
           <LatestSet
             detail={detail}
             bodies={bodies}
+            isLive={isLive}
             selfId={app.ownerId}
             unit={app.weightUnit}
           />
         )}
-        <StatusCard detail={detail} nowMs={nowMs} unit={app.weightUnit} />
+        <StatusCard
+          detail={detail}
+          isLive={isLive}
+          nowMs={nowMs}
+          unit={app.weightUnit}
+        />
         <WorkoutReactions
           summary={summarize(null)}
           onReact={(emoji) => reactTo(null, emoji)}
@@ -329,7 +353,9 @@ export default function FriendWorkoutScreen() {
         )}
         {detail.isTrainingNow && detail.entries.length === 0 && (
           <Text role="small" style={styles.waiting}>
-            Just started. Sets will appear here as they log them.
+            {isLive
+              ? "Just started. Sets will appear here as they log them."
+              : "No sets yet"}
           </Text>
         )}
         {groupSupersets(detail.entries, (e) => e.entry.supersetGroup).map(
@@ -338,6 +364,7 @@ export default function FriendWorkoutScreen() {
               <EntryCard
                 key={entry.entry.id}
                 entry={entry}
+                grouped={group.supersetGroup !== null}
                 unit={app.weightUnit}
                 isNew={(setId) => fresh.has(setId)}
                 summarize={summarize}
@@ -346,10 +373,8 @@ export default function FriendWorkoutScreen() {
             ));
             if (group.supersetGroup === null) return cards;
             return (
-              <View
-                key={`superset-${group.items[0]?.entry.id}`}
-                style={styles.superset}
-              >
+              // One card, so the only line is the one after the last exercise.
+              <Card key={`superset-${group.items[0]?.entry.id}`}>
                 <View style={styles.supersetHead}>
                   <Tag label="Superset" tone="ink" />
                   <Text role="small">
@@ -357,7 +382,7 @@ export default function FriendWorkoutScreen() {
                   </Text>
                 </View>
                 {cards}
-              </View>
+              </Card>
             );
           },
         )}
@@ -394,11 +419,14 @@ export default function FriendWorkoutScreen() {
 function LatestSet({
   detail,
   bodies,
+  isLive,
   selfId,
   unit,
 }: {
   detail: FriendWorkoutDetail;
   bodies: FriendBodies;
+  /** False when this may be out of date. The ring goes, like the dot. */
+  isLive: boolean;
   selfId: string;
   unit: WeightUnit;
 }) {
@@ -413,7 +441,7 @@ function LatestSet({
       bodies={bodies}
       selfId={selfId}
       figure={friendLifting(body, unit)}
-      training
+      training={isLive}
     >
       <Text role="small">Latest set</Text>
       <Text role="heading">{lift.exercise.name}</Text>
@@ -426,10 +454,13 @@ function LatestSet({
 
 function StatusCard({
   detail,
+  isLive,
   nowMs,
   unit,
 }: {
   detail: FriendWorkoutDetail;
+  /** False when this may be out of date, so it doesn't say they're training now. */
+  isLive: boolean;
   nowMs: number;
   unit: WeightUnit;
 }) {
@@ -444,17 +475,19 @@ function StatusCard({
     <StatRow
       stats={[
         { label: "Volume", value: volumeLabel(detail.totalVolumeG, unit) },
-        { label: "Sets", value: String(detail.completedSetCount) },
+        { label: "Sets", value: groupDigits(detail.completedSetCount) },
         { label: "Exercises", value: String(exercises) },
       ]}
     />
   );
   if (detail.isTrainingNow) {
-    // The workout's times are server time.
-    const elapsed = elapsedLabel(
-      Date.parse(detail.workout.startedAt),
-      nowMs + detail.serverClockOffsetMs,
-    );
+    // A running clock says it's still going, so it needs a connection. The workout's times are server time.
+    const when = isLive
+      ? elapsedLabel(
+          Date.parse(detail.workout.startedAt),
+          nowMs + detail.serverClockOffsetMs,
+        )
+      : "Last seen training";
     const title = detail.workout.title.trim();
     return (
       <View style={styles.status}>
@@ -462,17 +495,17 @@ function StatusCard({
         <View
           style={styles.statusRow}
           accessible
-          accessibilityLabel={`${title || "Workout"}, training now`}
+          accessibilityLabel={`${title || "Workout"}${isLive ? ", training now" : ""}`}
         >
           <Text role="title" style={styles.grow}>
             {title || "Workout"}
           </Text>
-          <LiveDot size={10} />
+          {isLive && <LiveDot size={10} />}
         </View>
         <View style={styles.metaRow}>
-          {elapsed && (
+          {when && (
             <>
-              <Text role="small">{elapsed}</Text>
+              <Text role="small">{when}</Text>
               {/* Visual only, so the two lines read as one sentence. */}
               <Text
                 role="small"
@@ -491,7 +524,11 @@ function StatusCard({
         </View>
         {detail.completedSetCount > 0 && stats}
         <TagRow labels={muscles} />
-        {notes && <Note text={notes} />}
+        {notes && (
+          <View style={styles.notes}>
+            <Note text={notes} />
+          </View>
+        )}
       </View>
     );
   }
@@ -516,19 +553,26 @@ function StatusCard({
       <Text role="small">{meta}</Text>
       {detail.completedSetCount > 0 && stats}
       <TagRow labels={muscles} />
-      {notes && <Note text={notes} />}
+      {notes && (
+        <View style={styles.notes}>
+          <Note text={notes} />
+        </View>
+      )}
     </View>
   );
 }
 
 function EntryCard({
   entry,
+  grouped,
   unit,
   isNew,
   summarize,
   onReact,
 }: {
   entry: FriendWorkoutDetailEntry;
+  /** In a superset, whose card holds all its exercises. */
+  grouped: boolean;
   unit: WeightUnit;
   isNew: (setId: string) => boolean;
   summarize: (setId: string) => ReactionSummary;
@@ -542,8 +586,8 @@ function EntryCard({
     "Unknown exercise";
   const labels = setLabels(entry.sets.map((s) => s.set.type));
   const notes = noteText(entry.entry.notes);
-  return (
-    <Card>
+  const body = (
+    <>
       <Text role="heading" style={styles.exercise}>
         {name}
       </Text>
@@ -576,14 +620,6 @@ function EntryCard({
                   onPress={() => setOpen(open === set.id ? null : set.id)}
                 />
               )}
-              {/* Every set a friend shares is logged, so the check only shows it. */}
-              <View
-                style={styles.check}
-                importantForAccessibility="no"
-                accessibilityElementsHidden
-              >
-                <Icon name="check" color="onAccent" />
-              </View>
             </View>
             {open === set.id && (
               <ReactionPicker
@@ -597,15 +633,23 @@ function EntryCard({
           </FadeIn>
         );
       })}
-    </Card>
+    </>
+  );
+  return grouped ? (
+    <View style={styles.grouped}>{body}</View>
+  ) : (
+    <Card>{body}</Card>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+const useStyles = themedStyles(() => ({
+  // 24 between groups, and 8 to 16 inside one, so what belongs together reads that way.
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 24, paddingBottom: 32 },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   status: { gap: 8 },
+  // With the 8 above, as far from the numbers as from the reactions.
+  notes: { marginTop: 16 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   waiting: { textAlign: "center", padding: 24 },
@@ -624,22 +668,10 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
   },
-  check: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.accent,
-  },
   footer: { alignItems: "center", marginTop: 4 },
   actions: { flexDirection: "row", gap: 10 },
   action: { flex: 1 },
-  superset: {
-    gap: 8,
-    borderLeftWidth: 2,
-    borderLeftColor: c.text,
-    paddingLeft: 10,
-  },
+  // The same gap `Card` has, and room between one exercise and the next.
+  grouped: { gap: 8, paddingTop: 8 },
   supersetHead: { flexDirection: "row", alignItems: "center", gap: 8 },
 }));

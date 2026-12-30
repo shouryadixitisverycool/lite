@@ -7,8 +7,8 @@ import {
   setVolumeG,
   type WeightUnit,
 } from "@lite/core";
+import { groupDigits } from "../friends/stats";
 import type { WeightReps } from "./logic";
-import { thousands } from "./summary-logic";
 
 /**
  * Whether an exercise has a volume that `sides` can double. A time, a distance
@@ -43,6 +43,6 @@ export function exampleSet(
 export function sidesMath(set: WeightReps, sides: Sides, unit: WeightUnit) {
   return {
     sum: `${gramsToUnit(set.weightG ?? 0, unit)} × ${set.reps}${sides === 2 ? " × 2" : ""}`,
-    total: `${thousands(gramsToUnit(volumeG(set, sides), unit))} ${unit}`,
+    total: `${groupDigits(gramsToUnit(volumeG(set, sides), unit))} ${unit}`,
   };
 }
