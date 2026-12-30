@@ -3171,17 +3171,17 @@ describe("active workout", () => {
       const touches = {
         touchActive: true,
         startPageX: 200,
-        startPageY: 150,
+        startPageY: 60,
         startTimeStamp: 0,
         previousPageX: from,
-        previousPageY: 150,
+        previousPageY: 60,
         previousTimeStamp: at - 16,
         currentPageX: x,
-        currentPageY: 150,
+        currentPageY: 60,
         currentTimeStamp: at,
       };
       return {
-        nativeEvent: { pageX: x, pageY: 150, touches: [{}] },
+        nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
         touchHistory: {
           touchBank: [touches],
           numberActiveTouches: 1,

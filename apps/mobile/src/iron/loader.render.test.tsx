@@ -141,14 +141,13 @@ describe("loading a weight", () => {
     expect(stage.turn.tilt).toBeGreaterThan(0.05);
     expect(onLive).not.toHaveBeenCalled();
     const { yaw, tilt } = stage.turn;
-    // Where a plate shows now.
+    // Where a plate shows once it's on the bar. No frame is drawn here, so it's still on its way.
     const plate = set.mock.lastCall?.[0].find(
       (n) => n.model.kind === "plate" && n.turntable,
     );
-    const pose = plate && stage.pose(plate.id);
-    if (!pose) throw new Error("no plate");
+    if (!plate) throw new Error("no plate");
     const p = toScreen(
-      stage.view().turned(pose.pos),
+      stage.view().turned(plate.pos),
       BOX.width,
       BOX.height,
       EYE,
