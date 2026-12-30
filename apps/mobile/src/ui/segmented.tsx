@@ -58,9 +58,12 @@ export function Segmented<T extends string>({
   // The chosen segment draws the pill itself. A second one covers the way there, so it's always in the right place at rest.
   const [shown, setShown] = useState(value);
   const [slide, setSlide] = useState<Slide | null>(null);
+  const setOff = useRef(0);
   if (shown !== value) {
     // A second tap picks the pill up from where it is.
-    const from = slide ? whereIs(slide) : boxes.current.get(shown);
+    const from = slide
+      ? whereIs(slide, setOff.current)
+      : boxes.current.get(shown);
     const to = boxes.current.get(value);
     setShown(value);
     setSlide(from && to && !still ? { from, to, at: Date.now() } : null);
@@ -79,6 +82,9 @@ export function Segmented<T extends string>({
           key={slide.at}
           from={slide.from}
           to={slide.to}
+          onStart={() => {
+            setOff.current = Date.now();
+          }}
           onEnd={() => setSlide((now) => (now === slide ? null : now))}
         />
       )}
@@ -95,7 +101,11 @@ export function Segmented<T extends string>({
               const old = boxes.current.get(o.value);
               boxes.current.set(o.value, box);
               // The row changed under a moving pill, as when the phone turns. Clearing nothing isn't free: React would replay it over the next slide.
-              if (slide && old && (old.x !== box.x || old.y !== box.y))
+              if (
+                slide &&
+                old &&
+                (old.x !== box.x || old.y !== box.y || old.width !== box.width)
+              )
                 setSlide(null);
             }}
             accessibilityRole="tab"
@@ -176,14 +186,14 @@ function Label({
 interface Slide {
   from: LayoutRectangle;
   to: LayoutRectangle;
-  /** When it set off. */
+  /** When it was asked for. It sets off once it has rendered. */
   at: number;
 }
 
 const EASE = Easing.out(Easing.cubic);
 
-function whereIs({ from, to, at }: Slide): LayoutRectangle {
-  const way = EASE(Math.min(1, (Date.now() - at) / SLIDE_MS));
+function whereIs({ from, to }: Slide, setOff: number): LayoutRectangle {
+  const way = EASE(Math.min(1, (Date.now() - setOff) / SLIDE_MS));
   const go = (a: number, b: number) => a + (b - a) * way;
   return {
     x: go(from.x, to.x),
@@ -197,12 +207,15 @@ function whereIs({ from, to, at }: Slide): LayoutRectangle {
 function SlidingPill({
   from,
   to,
+  onStart,
   onEnd,
-}: Omit<Slide, "at"> & { onEnd: () => void }) {
+}: Omit<Slide, "at"> & { onStart: () => void; onEnd: () => void }) {
   const styles = useStyles();
   const [way] = useState(() => new Animated.Value(0));
   const end = useRef(onEnd);
   end.current = onEnd;
+  const start = useRef(onStart);
+  start.current = onStart;
   useEffect(() => {
     const run = Animated.timing(way, {
       toValue: 1,
@@ -210,6 +223,7 @@ function SlidingPill({
       easing: EASE,
       useNativeDriver: true,
     });
+    start.current();
     run.start(({ finished }) => finished && end.current());
     return () => run.stop();
   }, [way]);
