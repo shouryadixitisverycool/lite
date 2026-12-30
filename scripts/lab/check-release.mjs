@@ -12,7 +12,7 @@ const source = readFileSync(
 /** Text that every lab bundle has in it, since each part of the lab needs its state. */
 const mark = source.match(/LAB_MARK = "([^"]+)"/)?.[1];
 /** Text of the app's own, to show that this can read the bundle at all. */
-const CONTROL = "Start empty workout";
+const CONTROL = "Leave workout";
 
 const files = process.argv.slice(2).flatMap((path) =>
   statSync(path).isDirectory()
