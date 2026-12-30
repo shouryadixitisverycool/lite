@@ -3390,7 +3390,7 @@ describe("friends and live follow-along", () => {
       net.server.clockOffsetMs = 200 * 24 * 60 * 60 * 1000;
       await open("/");
       await fireEvent.press(
-        await screen.findByRole("button", { name: "January so far" }),
+        await screen.findByRole("button", { name: "January" }),
       );
       await fireEvent.press(
         await screen.findByRole("button", { name: "2027 so far" }),
