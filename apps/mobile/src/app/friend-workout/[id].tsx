@@ -524,7 +524,11 @@ function StatusCard({
         </View>
         {detail.completedSetCount > 0 && stats}
         <TagRow labels={muscles} />
-        {notes && <Note text={notes} />}
+        {notes && (
+          <View style={styles.notes}>
+            <Note text={notes} />
+          </View>
+        )}
       </View>
     );
   }
@@ -549,7 +553,11 @@ function StatusCard({
       <Text role="small">{meta}</Text>
       {detail.completedSetCount > 0 && stats}
       <TagRow labels={muscles} />
-      {notes && <Note text={notes} />}
+      {notes && (
+        <View style={styles.notes}>
+          <Note text={notes} />
+        </View>
+      )}
     </View>
   );
 }
@@ -635,10 +643,13 @@ function EntryCard({
 }
 
 const useStyles = themedStyles(() => ({
-  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  // 24 between groups, and 8 to 16 inside one, so what belongs together reads that way.
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 24, paddingBottom: 32 },
   flex: { flex: 1 },
   grow: { flex: 1, minWidth: 0 },
   status: { gap: 8 },
+  // With the 8 above, as far from the numbers as from the reactions.
+  notes: { marginTop: 16 },
   metaRow: { flexDirection: "row", flexWrap: "wrap" },
   statusRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   waiting: { textAlign: "center", padding: 24 },

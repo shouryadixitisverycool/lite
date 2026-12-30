@@ -1289,6 +1289,17 @@ describe("friends and live follow-along", () => {
     ).toHaveLength(2);
   });
 
+  it("puts 24 between a workout's summary and its exercises", async () => {
+    await open(`/friend-workout/${JUN_WORKOUT}`);
+    expect(await screen.findByText("Push")).toBeTruthy();
+    const [page] = screen.container.queryAll(
+      (n) => StyleSheet.flatten(n.props.contentContainerStyle)?.gap === 24,
+    );
+    if (!page) throw new Error("nothing is 24 apart");
+    expect(within(page).getByText("Push")).toBeTruthy();
+    expect(within(page).getByText("Zercher carry")).toBeTruthy();
+  });
+
   it("marks a new best and its reaction on a set, and puts no check on any", async () => {
     await open(`/friend-workout/${JUN_WORKOUT}`);
     expect(await screen.findByText("65 kg × 5")).toBeTruthy();
