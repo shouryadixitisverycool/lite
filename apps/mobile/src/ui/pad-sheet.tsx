@@ -9,6 +9,7 @@ export function PadSheet({
   title,
   readout,
   readoutLabel,
+  typed,
   onClose,
   ...pad
 }: ComponentProps<typeof NumberPad> & {
@@ -16,11 +17,13 @@ export function PadSheet({
   /** What's typed so far, and how a screen reader says it. */
   readout: string;
   readoutLabel?: string;
+  /** Something is typed, so a drag no longer closes it. */
+  typed: boolean;
   onClose(): void;
 }) {
   const styles = useStyles();
   return (
-    <BottomSheet style={styles.sheet} onClose={onClose}>
+    <BottomSheet style={styles.sheet} drags={!typed} onClose={onClose}>
       <View style={styles.head}>
         <Text role="heading">{title}</Text>
         <Text

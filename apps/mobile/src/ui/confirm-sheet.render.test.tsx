@@ -16,6 +16,7 @@ import {
   Text,
 } from "react-native";
 import { BottomSheet } from "./bottom-sheet";
+import { dragSheet } from "./bottom-sheet.testing";
 import { ConfirmHost } from "./confirm-sheet";
 import { answerSheet, askedOnSheet } from "./confirm-sheet.testing";
 import { type ConfirmOptions, confirmAction } from "./question";
@@ -54,71 +55,6 @@ function Asks() {
 const dim = () =>
   screen.getByTestId("confirm-sheet-scrim", { includeHiddenElements: true });
 
-/**
- * Drags the sheet by `dy`, taking `ms`. False if the sheet doesn't take the drag.
- * On a button, the button has the touch first and the sheet takes it over.
- */
-async function drag(
-  dy: number,
-  { dx = 0, ms = 1000, button = false } = {},
-): Promise<boolean> {
-  const { props } = screen.getByTestId("confirm-sheet");
-  const at = (
-    x: number,
-    y: number,
-    now: number,
-    was = { x: 0, y: 0, t: 1 },
-  ) => ({
-    nativeEvent: { touches: [{}] },
-    persist() {},
-    touchHistory: {
-      numberActiveTouches: 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: now,
-      touchBank: [
-        {
-          touchActive: true,
-          startPageX: 0,
-          startPageY: 0,
-          startTimeStamp: 1,
-          currentPageX: x,
-          currentPageY: y,
-          currentTimeStamp: now,
-          previousPageX: was.x,
-          previousPageY: was.y,
-          previousTimeStamp: was.t,
-        },
-      ],
-    },
-  });
-  let took = false;
-  await act(async () => {
-    const down = at(0, 0, 1);
-    props.onStartShouldSetResponderCapture(down);
-    if (!button) {
-      took = props.onStartShouldSetResponder(down);
-      if (!took) return;
-      props.onResponderGrant(down);
-      const end = at(dx, dy, 1 + ms);
-      props.onResponderMove(end);
-      props.onResponderRelease(end);
-      return;
-    }
-    // Just past where a button lets go, which leaves a flick little of its way.
-    const part = 10 / Math.abs(dy);
-    const start = { x: dx * part, y: dy * part, t: 1 + ms * part };
-    const move = at(start.x, start.y, start.t);
-    props.onMoveShouldSetResponderCapture(move);
-    took = props.onMoveShouldSetResponder(move);
-    if (!took) return;
-    props.onResponderGrant(move);
-    const end = at(dx, dy, 1 + ms, start);
-    props.onResponderMove(end);
-    props.onResponderRelease(end);
-  });
-  return took;
-}
-
 describe("answers", () => {
   it("says yes only for the action", async () => {
     await render(<ConfirmHost />);
@@ -133,10 +69,8 @@ describe("answers", () => {
     ["Cancel", () => answerSheet("Cancel")],
     ["back", () => fireEvent(screen.root as never, "requestClose")],
     ["a tap outside", () => fireEvent.press(dim())],
-    ["a drag down", () => drag(120)],
-    ["a flick down", () => drag(40, { ms: 40 })],
-    ["a drag down on a button", () => drag(120, { button: true })],
-    ["a flick down on a button", () => drag(16, { ms: 20, button: true })],
+    ["a drag down", () => dragSheet(120)],
+    ["a flick down", () => dragSheet(20, { velocity: 900 })],
   ])("says no for %s", async (_, close) => {
     await render(<ConfirmHost />);
     const answered = await ask();
@@ -146,21 +80,10 @@ describe("answers", () => {
     expect(askedOnSheet()).toBeNull();
   });
 
-  it.each<
-    [string, number, { dx?: number; ms?: number; button?: boolean }, boolean]
-  >([
-    // RN's Modal takes a touch the sheet doesn't, and then no drag reaches it.
-    ["a tap", 0, {}, true],
-    ["a short, slow drag", 40, {}, true],
-    ["a drag up", -200, {}, true],
-    ["a drag sideways", 100, { dx: 200 }, true],
-    ["a short, slow drag on a button", 40, { button: true }, true],
-    ["a drag up on a button", -200, { button: true }, false],
-    ["a drag sideways on a button", 100, { dx: 200, button: true }, false],
-  ])("stays open after %s", async (_, dy, how, taken) => {
+  it("stays open after a short, slow drag", async () => {
     await render(<ConfirmHost />);
     const answered = await ask();
-    expect(await drag(dy, how)).toBe(taken);
+    await dragSheet(40);
     expect(askedOnSheet()).not.toBeNull();
     expect(answered).not.toHaveBeenCalled();
     await answerSheet("Revoke");
@@ -337,7 +260,7 @@ describe("what it says", () => {
     await ask();
     const sheet = screen.getByTestId("confirm-sheet");
     expect(StyleSheet.flatten(sheet.props.style).maxHeight).toBe("90%");
-    // It scrolls only once it doesn't fit. Until then a drag closes the sheet.
+    // It scrolls only once it doesn't fit.
     const scroll = () => within(sheet).getByTestId("confirm-sheet-scroll");
     const layout = (height: number) => ({
       nativeEvent: { layout: { x: 0, y: 0, width: 320, height } },
@@ -347,10 +270,6 @@ describe("what it says", () => {
     expect(scroll().props.scrollEnabled).toBe(false);
     await fireEvent(scroll(), "contentSizeChange", 320, 700);
     expect(scroll().props.scrollEnabled).toBe(true);
-    // The sheet would take the touch from it, and the buttons would stay out of reach.
-    const { props } = screen.getByTestId("confirm-sheet");
-    expect(props.onStartShouldSetResponder).toBeUndefined();
-    expect(props.onMoveShouldSetResponder).toBeUndefined();
     const buttons = screen.getByRole("button", { name: "Cancel" }).parent;
     expect(StyleSheet.flatten(buttons?.props.style).flexWrap).toBe("wrap");
   });

@@ -8,8 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, ScrollView, TextInput, View } from "react-native";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { Animated, Platform, TextInput, View } from "react-native";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Icon, type IconName } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
@@ -75,11 +75,8 @@ export function ActionSheet({
       </Text>
       {subtitle ? <Text role="small">{subtitle}</Text> : null}
       {children}
-      <ScrollView
-        style={styles.actions}
-        bounces={false}
-        // Long lists, like the rest picker, scroll instead of running off a small screen.
-      >
+      {/* Long lists, like the rest picker, scroll instead of running off a small screen. */}
+      <SheetScroll style={styles.actions}>
         {actions.map((a) => (
           <Pressable
             haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
@@ -122,7 +119,7 @@ export function ActionSheet({
             {a.selected && <Icon name="check" />}
           </Pressable>
         ))}
-      </ScrollView>
+      </SheetScroll>
       <Pressable
         haptic="tap"
         feedback="dim"

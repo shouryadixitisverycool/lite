@@ -1,8 +1,12 @@
 import {
+  type ComponentProps,
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -10,15 +14,22 @@ import {
   Animated,
   KeyboardAvoidingView,
   Modal,
-  PanResponder,
-  type PanResponderGestureState,
   Platform,
   Pressable,
+  ScrollView,
+  type StyleProp,
   StyleSheet,
+  View,
   type ViewStyle,
 } from "react-native";
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  usePanGesture,
+} from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuestion } from "./question";
+import { useReduceMotion } from "./reduce-motion";
 import { themedStyles } from "./theme";
 
 /** The window's bottom inset, which the in-progress bar's frame hides from screens. A sheet covers that bar, so it needs the real one. */
@@ -26,7 +37,8 @@ export const WindowBottomInset = createContext<number | null>(null);
 
 /**
  * The frame of every bottom sheet: it slides up over a dimmed screen, and a tap
- * outside or back closes it. A plain RN Modal, so it looks the same on Android,
+ * outside, back or dragging it down closes it. What scrolls in it is a
+ * `SheetScroll`, so the two share the drag. A plain RN Modal, so it looks the same on Android,
  * iOS and web. Only one shows at a time: it steps aside while `confirmAction`
  * asks something, and then comes back. State you want to keep through that
  * lives outside it.
@@ -36,7 +48,7 @@ export function BottomSheet({
   closeLabel = "Close",
   avoidsKeyboard = false,
   question = false,
-  scrolls = false,
+  drags = true,
   testID,
   style,
   onShow,
@@ -48,10 +60,10 @@ export function BottomSheet({
   closeLabel?: string | null;
   /** For a sheet with a text field. A modal doesn't resize for the keyboard, which would cover it. */
   avoidsKeyboard?: boolean;
-  /** The one `confirmAction` asks with. Dragging it down closes it too. */
+  /** The one `confirmAction` asks with. */
   question?: boolean;
-  /** Its content is too tall and scrolls. A drag would take the touch from it, so there is none. */
-  scrolls?: boolean;
+  /** False while a slip would lose something typed, or when it needs an answer. */
+  drags?: boolean;
   /** The dim's is this with "-scrim" after it. */
   testID?: string;
   /** Give a sheet that scrolls a `maxHeight`. */
@@ -67,7 +79,6 @@ export function BottomSheet({
   const hidden = closeLabel === null;
   const asking = useQuestion() !== null;
   const shown = useTurn(visible && (question || !asking));
-  const drag = useDragDown(onClose);
   return (
     <Modal
       visible={shown}
@@ -78,35 +89,82 @@ export function BottomSheet({
       statusBarTranslucent
       navigationBarTranslucent
     >
-      <KeyboardAvoidingView
-        style={styles.root}
-        behavior="padding"
-        enabled={avoidsKeyboard}
-      >
-        <Pressable
-          testID={testID && `${testID}-scrim`}
-          style={styles.scrim}
-          onPress={onClose}
-          {...(hidden
-            ? { accessible: false, importantForAccessibility: "no" }
-            : { accessibilityRole: "button", accessibilityLabel: closeLabel })}
-        />
-        <Animated.View
-          testID={testID}
-          {...(question && !scrolls && drag.handlers)}
-          style={[
-            styles.sheet,
-            { paddingBottom: 16 + bottom },
-            style,
-            question && { transform: [{ translateY: drag.y }] },
-          ]}
-          // It would hide a labelled dim too.
-          accessibilityViewIsModal={hidden}
+      {/* A modal is a window of its own on Android, and gestures need a root in each. */}
+      <GestureHandlerRootView style={styles.window}>
+        <KeyboardAvoidingView
+          style={styles.root}
+          behavior="padding"
+          enabled={avoidsKeyboard}
         >
-          {children}
-        </Animated.View>
-      </KeyboardAvoidingView>
+          <Pressable
+            testID={testID && `${testID}-scrim`}
+            style={styles.scrim}
+            onPress={onClose}
+            {...(hidden
+              ? { accessible: false, importantForAccessibility: "no" }
+              : {
+                  accessibilityRole: "button",
+                  accessibilityLabel: closeLabel,
+                })}
+          />
+          <Panel
+            testID={testID}
+            drags={drags}
+            style={[styles.sheet, { paddingBottom: 16 + bottom }, style]}
+            // It would hide a labelled dim too.
+            accessibilityViewIsModal={hidden}
+            onClose={onClose}
+          >
+            {children}
+          </Panel>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
+  );
+}
+
+/** The sheet itself. It's only there while the modal is up, so each time it starts in its place. */
+function Panel({
+  drags,
+  style,
+  onClose,
+  children,
+  ...props
+}: {
+  testID: string | undefined;
+  drags: boolean;
+  style: StyleProp<ViewStyle>;
+  accessibilityViewIsModal: boolean;
+  onClose(): void;
+  children: ReactNode;
+}) {
+  const styles = useStyles();
+  const [scrolled, setScrolled] = useState(0);
+  const addScrolled = useCallback(() => {
+    setScrolled((n) => n + 1);
+    return () => setScrolled((n) => n - 1);
+  }, []);
+  const drag = useDragDown(drags && scrolled === 0, onClose);
+  return (
+    <GestureDetector gesture={drag.pan}>
+      <Animated.View
+        {...props}
+        collapsable={false}
+        style={[style, { transform: [{ translateY: drag.y }] }]}
+      >
+        <ScrolledContext.Provider value={addScrolled}>
+          {children}
+        </ScrolledContext.Provider>
+        {drags && (
+          <View
+            testID="sheet-grabber"
+            style={styles.grabber}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+        )}
+      </Animated.View>
+    </GestureDetector>
   );
 }
 
@@ -135,53 +193,99 @@ function useTurn(wanted: boolean): boolean {
   return wanted && (ready || !waits);
 }
 
-/** Past this far down, or a flick, letting go closes the sheet. */
+/** Past this far down, or a flick in points a second, letting go closes the sheet. */
 const DRAG_CLOSES = 80;
-const FLICK = 0.5;
+const FLICK = 500;
+/** Just under how far Android lets a finger go before a list scrolls, so at the top of one the sheet gets the drag. */
+const DRAG_STARTS = 7;
+/** Further than that, because a fast flick is already some way sideways the first time it's seen. */
+const DRAG_FAILS_X = 16;
 
 /** The sheet follows a finger down, and springs back if it wasn't far enough. */
-function useDragDown(onClose: () => void) {
+function useDragDown(enabled: boolean, onClose: () => void) {
   const y = useRef(new Animated.Value(0)).current;
-  const close = useRef(onClose);
-  close.current = onClose;
-  const pan = useRef<ReturnType<typeof PanResponder.create>>(null);
-  if (!pan.current) {
-    const back = () =>
-      Animated.spring(y, {
-        toValue: 0,
-        bounciness: 0,
-        useNativeDriver: true,
-      }).start();
-    const isDown = (g: PanResponderGestureState) =>
-      g.dy > 8 && g.dy > Math.abs(g.dx) * 1.5;
-    let dragging = false;
-    pan.current = PanResponder.create({
-      // RN's Modal takes any touch nobody else does, and then the sheet would never hear of the drag.
-      onStartShouldSetPanResponder: () => {
-        dragging = false;
-        return true;
+  const reduce = useReduceMotion() !== false;
+  const latest = useRef({ onClose, reduce });
+  latest.current = { onClose, reduce };
+  const config = useMemo(
+    () => ({
+      testID: "sheet-drag",
+      enabled,
+      maxPointers: 1,
+      activeOffsetY: DRAG_STARTS,
+      // Up is a scroll, and sideways belongs to what's in the sheet.
+      failOffsetY: -DRAG_STARTS,
+      failOffsetX: [-DRAG_FAILS_X, DRAG_FAILS_X] as [number, number],
+      onUpdate: (e: { translationY: number }) =>
+        y.setValue(Math.max(0, e.translationY)),
+      onDeactivate: (e: {
+        canceled: boolean;
+        translationY: number;
+        velocityY: number;
+      }) => {
+        const far = e.translationY > DRAG_CLOSES && e.velocityY > -FLICK;
+        if (!e.canceled && (far || e.velocityY > FLICK))
+          latest.current.onClose();
+        else if (latest.current.reduce) y.setValue(0);
+        else
+          Animated.spring(y, {
+            toValue: 0,
+            bounciness: 0,
+            useNativeDriver: true,
+          }).start();
       },
-      // A button has the touch until it turns into a drag. The distance starts again from there.
-      onMoveShouldSetPanResponder: (_, g) => {
-        dragging = isDown(g);
-        return dragging;
-      },
-      onPanResponderMove: (_, g) => {
-        dragging ||= isDown(g);
-        if (dragging) y.setValue(Math.max(0, g.dy));
-      },
-      onPanResponderRelease: (_, g) => {
-        if (!dragging) return;
-        if (g.dy > DRAG_CLOSES || g.vy > FLICK) close.current();
-        else back();
-      },
-      onPanResponderTerminate: back,
-    });
-  }
-  return { y, handlers: pan.current.panHandlers };
+    }),
+    [enabled, y],
+  );
+  return { y, pan: usePanGesture(config) };
+}
+
+/** Tells the sheet that a list in it isn't at its top. Returns how to take that back. */
+const ScrolledContext = createContext<() => () => void>(() => () => {});
+
+/**
+ * The `ScrollView` for inside a sheet. Dragging down closes the sheet only
+ * while this is at its top. It takes no touch when everything fits.
+ */
+export function SheetScroll({
+  onLayout,
+  onContentSizeChange,
+  ...props
+}: Omit<
+  ComponentProps<typeof ScrollView>,
+  "onScroll" | "scrollEnabled" | "bounces"
+>) {
+  const addScrolled = useContext(ScrolledContext);
+  const [room, setRoom] = useState(0);
+  const [height, setHeight] = useState(0);
+  const [below, setBelow] = useState(false);
+  const scrolls = height > room + 1;
+  const scrolled = scrolls && below;
+  useLayoutEffect(
+    () => (scrolled ? addScrolled() : undefined),
+    [scrolled, addScrolled],
+  );
+  return (
+    <ScrollView
+      {...props}
+      bounces={false}
+      scrollEnabled={scrolls}
+      scrollEventThrottle={16}
+      onScroll={(e) => setBelow(e.nativeEvent.contentOffset.y > 1)}
+      onLayout={(e) => {
+        setRoom(e.nativeEvent.layout.height);
+        onLayout?.(e);
+      }}
+      onContentSizeChange={(w, h) => {
+        setHeight(h);
+        onContentSizeChange?.(w, h);
+      }}
+    />
+  );
 }
 
 const useStyles = themedStyles((c) => ({
+  window: { flex: 1 },
   root: { flex: 1, justifyContent: "flex-end" },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.45)" },
   sheet: {
@@ -190,5 +294,16 @@ const useStyles = themedStyles((c) => ({
     borderTopRightRadius: 16,
     paddingHorizontal: 16,
     paddingTop: 16,
+  },
+  // In the padding every sheet has above its content, so it takes no room.
+  grabber: {
+    position: "absolute",
+    top: 6,
+    alignSelf: "center",
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: c.secondary,
+    pointerEvents: "none",
   },
 }));

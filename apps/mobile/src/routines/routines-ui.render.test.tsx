@@ -43,6 +43,7 @@ import {
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { changeAppearance } from "@/ui/appearance";
+import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
@@ -899,6 +900,10 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("New folder"));
     const name = await screen.findByLabelText("Folder name");
+    // A slip would lose the name.
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(screen.getByLabelText("Folder name")).toBeTruthy();
     expect(button("Create").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(name, "  Arms  ");
     await fireEvent.press(button("Create"));
@@ -910,8 +915,12 @@ describe("routines, folders and the tab bar", () => {
     ]);
 
     await fireEvent.press(button("More for Arms folder"));
+    await dragSheet(200);
+    expect(screen.queryByRole("button", { name: "Rename folder" })).toBeNull();
+    await fireEvent.press(button("More for Arms folder"));
     await fireEvent.press(button("Rename folder"));
     const rename = await screen.findByLabelText("Folder name");
+    expect(sheetDrags()).toBe(false);
     expect(rename.props.value).toBe("Arms");
     await fireEvent.changeText(rename, "Arms & abs");
     await fireEvent.press(button("Save"));

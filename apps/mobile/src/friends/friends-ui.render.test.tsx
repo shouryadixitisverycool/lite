@@ -47,6 +47,7 @@ import {
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { LIVE_GRACE_MS } from "@/sync/live-data";
+import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { headerHasGutter } from "@/ui/header-title";
@@ -1884,6 +1885,21 @@ describe("friends and live follow-along", () => {
       paddingTop: 0,
       paddingBottom: 0,
     });
+  });
+
+  it("closes the Add friend sheet on a drag down, unless an invite is typed in", async () => {
+    await open("/add-friend");
+    const input = await screen.findByLabelText("Invite link or code");
+    await fireEvent.changeText(input, "https://");
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(screen.getByTestId("add-friend-sheet")).toBeTruthy();
+    await fireEvent.changeText(input, "");
+    expect(sheetDrags()).toBe(true);
+    await dragSheet(200);
+    await waitFor(() =>
+      expect(screen.queryByTestId("add-friend-sheet")).toBeNull(),
+    );
   });
 
   it("drops the old error when the same invite works the second time", async () => {
