@@ -1,7 +1,7 @@
-// A: today first. The lifts you're about to do, one at a time on the bar.
-// Swipe through them and the plates change to match.
+// A: today first. The week on one line, then the lifts you're about to do, one
+// at a time on the bar. Swipe through them and the plates change to match.
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -12,7 +12,8 @@ import {
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { OnYourWorkouts } from "@/friends/on-your-workouts";
-import { todayTitle, weekStrip } from "@/history/logic";
+import { localDateKey } from "@/friends/stats";
+import { type WeekDay, weekStrip } from "@/history/logic";
 import { currentMonth, periodName } from "@/recap/logic";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
@@ -32,10 +33,15 @@ import {
   Page,
   Recent,
   useOpenMonth,
-  Week,
   weightText,
 } from "./parts";
-import { type Session, useHome, useLateAchievements } from "./use-home";
+import { WeekStrip } from "./strip";
+import {
+  type HomeData,
+  type Session,
+  useHome,
+  useLateAchievements,
+} from "./use-home";
 
 /** The bar's room, and the part of it that words may cover. */
 const STAGE = 292;
@@ -56,6 +62,21 @@ const lineOf = (s: Session, nowMs: number): string => {
 };
 
 export default function HomeA() {
+  return (
+    <TodayFirst
+      last={(data, _, nowMs) => <Recent data={data} nowMs={nowMs} />}
+    />
+  );
+}
+
+type Part = (
+  data: HomeData,
+  days: readonly WeekDay[],
+  nowMs: number,
+) => ReactNode;
+
+/** A and D. `under` goes below the lifts, and `last` at the end of the page. */
+export function TodayFirst({ under, last }: { under?: Part; last: Part }) {
   const styles = useStyles();
   const router = useRouter();
   const { weightUnit } = useAppStore();
@@ -67,11 +88,34 @@ export default function HomeA() {
   const session = sessions.find((s) => s.id === picked) ?? sessions[0];
   const streak = data?.home.streak.currentStreakWeeks ?? 0;
   const started = (data?.home.stats.totalWorkouts ?? 0) > 0;
+  const days = weekStrip(data?.home.trainedDays ?? [], serverNow);
+  // The strip has the day's number and the link has the month.
+  const weekday = days.find((d) => d.isToday)?.name ?? "";
 
   return (
     <Page data={data} failure={failure}>
+      <View style={styles.week}>
+        <Head
+          title={streak >= 2 ? `${streak} weeks in a row` : weekday}
+          action={
+            started ? periodName(currentMonth(serverNow), serverNow) : undefined
+          }
+          onAction={() => openMonth()}
+          hint="Shows your month"
+        />
+      </View>
+      <WeekStrip
+        days={days}
+        routines={data?.list.routines ?? []}
+        onDay={(d) => {
+          const w = data?.recent.find(
+            (r) => localDateKey(Date.parse(r.startedAt)) === d.date,
+          );
+          if (w)
+            router.push({ pathname: "/history/[id]", params: { id: w.id } });
+        }}
+      />
       <View style={styles.top}>
-        <Text role="small">{todayTitle(serverNow)}</Text>
         {session ? (
           <>
             <View style={styles.names}>
@@ -101,30 +145,9 @@ export default function HomeA() {
       {data && !session && <FirstSteps data={data} />}
       {data && started && (
         <>
+          {under?.(data, days, serverNow)}
           <View style={styles.section}>
-            <Head
-              title={streak >= 2 ? `${streak} weeks in a row` : "This week"}
-              action={periodName(currentMonth(serverNow), serverNow)}
-              onAction={() => openMonth()}
-              hint="Shows your month"
-            />
-            <Week
-              days={weekStrip(data.home.trainedDays, serverNow)}
-              routines={data.list.routines}
-              onDay={(d) => {
-                const w = data.recent.find(
-                  (r) => new Date(r.startedAt).getDate() === d.dayOfMonth,
-                );
-                if (w)
-                  router.push({
-                    pathname: "/history/[id]",
-                    params: { id: w.id },
-                  });
-              }}
-            />
-            <View style={styles.plate}>
-              <NextPlate list={achievements} />
-            </View>
+            <NextPlate list={achievements} />
           </View>
           <View style={styles.cheers}>
             <OnYourWorkouts
@@ -133,7 +156,7 @@ export default function HomeA() {
               nowMs={serverNow}
             />
           </View>
-          <Recent data={data} nowMs={serverNow} />
+          {last(data, days, serverNow)}
         </>
       )}
     </Page>
@@ -335,6 +358,7 @@ function Empty() {
 }
 
 const useStyles = themedStyles((c) => ({
+  week: { paddingHorizontal: 16 },
   top: { paddingHorizontal: 16, paddingTop: 12 },
   names: { flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
   name: { lineHeight: 68, letterSpacing: -0.5 },
@@ -362,6 +386,5 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
   },
   section: { paddingHorizontal: 16, marginTop: 16 },
-  plate: { marginTop: 12 },
   cheers: { paddingHorizontal: 16 },
 }));
