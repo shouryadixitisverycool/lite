@@ -3197,19 +3197,23 @@ function Deck(props: {
   // An empty pad reads 0. A number that can't be saved leaves the picture on the saved weight.
   const typedG =
     typing && (draftValid || pad.draft === "") ? draftGrams(pad.draft) : null;
-  const lastTyped = useRef<number | null>(null);
+  // The last weight typed or dragged here, which mustn't outlive this deck.
+  const lastLive = useRef<number | null>(null);
   useEffect(() => {
     if (!typing) return;
-    lastTyped.current = typedG;
+    lastLive.current = typedG;
     showLiveWeight(key, typedG);
   }, [typing, typedG, key]);
   useEffect(
     () => () => {
-      if (lastTyped.current !== null)
-        endLiveWeight(key, lastTyped.current, true);
+      if (lastLive.current !== null) endLiveWeight(key, lastLive.current, true);
     },
     [key],
   );
+  // A sync can save the same weight mid-drag, and then letting go saves nothing.
+  useEffect(() => {
+    if (storedG !== null) endLiveWeight(key, storedG, true);
+  }, [key, storedG]);
   const helps =
     help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;
   const spokenWeight =
@@ -3375,12 +3379,11 @@ function Deck(props: {
                   ? sizeAs(hint?.weightG ?? null, help.on)
                   : (hint?.weightG ?? null)
               }
-              onChange={(g) =>
-                showLiveWeight(
-                  key,
-                  asStored(g) === (storedG ?? 0) ? null : asStored(g),
-                )
-              }
+              onChange={(g) => {
+                const grams = asStored(g);
+                lastLive.current = grams === (storedG ?? 0) ? null : grams;
+                showLiveWeight(key, lastLive.current);
+              }}
               onOpenPad={() => press("weight")}
               onCommit={(g) => {
                 const grams = asStored(g);

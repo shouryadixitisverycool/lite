@@ -3737,7 +3737,8 @@ describe("active workout", () => {
     await act(async () => forgetGlFailure());
   });
 
-  it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
+  /** Opens the workout with the flat stepper, and slides a finger along it. */
+  const openFlat = async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     await open();
     await act(async () => glFailed(new Error("no GL")));
@@ -3776,18 +3777,26 @@ describe("active workout", () => {
         },
       };
     };
-    const slide = (from: number, to: number) =>
+    return (from: number, to: number, lift = true) =>
       act(async () => {
         track().props.onStartShouldSetResponder(touch(from, from));
         track().props.onResponderGrant(touch(from, from));
         if (to !== from) track().props.onResponderMove(touch(to, from));
-        track().props.onResponderRelease(touch(to, from));
+        if (lift) track().props.onResponderRelease(touch(to, from));
       });
+  };
+
+  it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
+    const slide = await openFlat();
     const weight = (kg: number) =>
       screen.getByRole("button", { name: `Weight ${kg} kg` });
     // Five slots of 70: -5, -2.5, nothing, +2.5, +5.
     await slide(245, 245);
     expect(weight(92.5)).toBeTruthy();
+    // Not saved yet, and the set's row already agrees.
+    expect(
+      screen.getByRole("button", { name: "Set 2, 92.5 × 5" }),
+    ).toBeTruthy();
     await slide(315, 315);
     expect(weight(97.5)).toBeTruthy();
     await slide(105, 105);
@@ -3808,6 +3817,27 @@ describe("active workout", () => {
       ).toEqual({ weight_g: 97_500, done: 1 }),
     );
     expect(await screen.findByText(/97.5 kg × 5/)).toBeTruthy();
+    await act(async () => forgetGlFailure());
+  });
+
+  it("drops a weight still held on the flat stepper when the set is logged", async () => {
+    const slide = await openFlat();
+    await slide(175, 245, false);
+    expect(
+      screen.getByRole("button", { name: "Set 2, 92.5 × 5" }),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        ),
+      ).toEqual({ weight_g: 90_000, done: 1 }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /^Set 2, 90 × 5/ }),
+    ).toBeTruthy();
     await act(async () => forgetGlFailure());
   });
 
