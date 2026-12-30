@@ -1475,7 +1475,9 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(
         await screen.findByRole("button", { name: "Choose CSV file" }),
       );
-      const go = await screen.findByRole("button", { name: /^Import \d+ workouts/ });
+      const go = await screen.findByRole("button", {
+        name: /^Import \d+ workouts/,
+      });
       const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
       mockSqliteDb?.exec(
         "CREATE TRIGGER full BEFORE INSERT ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
