@@ -262,7 +262,11 @@ export default function RoutinesScreen() {
           </>
         )}
       </DragScrollView>
-      <Sheet visible={sheet !== null} onClose={close}>
+      <Sheet
+        visible={sheet !== null}
+        drags={shown?.kind !== "newFolder" && shown?.kind !== "renameFolder"}
+        onClose={close}
+      >
         {shown && (
           <SheetContent
             key={shown.seq}

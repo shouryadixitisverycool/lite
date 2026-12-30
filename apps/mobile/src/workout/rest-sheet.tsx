@@ -51,6 +51,7 @@ export function RestSheet(props: {
       title={props.title}
       readout={digitsLabel(pad.draft)}
       readoutLabel={spokenTime(seconds)}
+      typed={!pad.fresh}
       decimals={false}
       doneDisabled={seconds === 0 || seconds > MAX_REST_S}
       onKey={(key) => setPad((p) => pressTimeKey(p, key))}

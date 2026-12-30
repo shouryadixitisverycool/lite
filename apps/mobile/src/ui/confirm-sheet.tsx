@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Keyboard, ScrollView, type TextInstance, View } from "react-native";
-import { BottomSheet } from "./bottom-sheet";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { Keyboard, type TextInstance, View } from "react-native";
+import { BottomSheet, SheetScroll } from "./bottom-sheet";
 import { Button } from "./button";
 import {
   addQuestionHost,
@@ -32,10 +32,6 @@ export function ConfirmHost({
 function ConfirmSheet({ question }: { question: Question }) {
   const styles = useStyles();
   const title = useRef<TextInstance>(null);
-  const [room, setRoom] = useState(0);
-  const [height, setHeight] = useState(0);
-  // Only for text too large to fit, so it doesn't take the drag that closes the sheet.
-  const scrolls = height > room + 1;
   const no = () => question.answer(false);
   // One that's already up would cover the buttons.
   useEffect(() => Keyboard.dismiss(), []);
@@ -43,20 +39,12 @@ function ConfirmSheet({ question }: { question: Question }) {
     <BottomSheet
       testID="confirm-sheet"
       question
-      scrolls={scrolls}
       style={styles.sheet}
       closeLabel={null}
       onShow={() => focusScreenReader(title.current)}
       onClose={no}
     >
-      <ScrollView
-        testID="confirm-sheet-scroll"
-        style={styles.scroll}
-        bounces={false}
-        scrollEnabled={scrolls}
-        onLayout={(e) => setRoom(e.nativeEvent.layout.height)}
-        onContentSizeChange={(_, h) => setHeight(h)}
-      >
+      <SheetScroll testID="confirm-sheet-scroll" style={styles.scroll}>
         <View style={styles.form}>
           <Text ref={title} role="heading" accessibilityRole="header">
             {question.title}
@@ -74,7 +62,7 @@ function ConfirmSheet({ question }: { question: Question }) {
             />
           </View>
         </View>
-      </ScrollView>
+      </SheetScroll>
     </BottomSheet>
   );
 }

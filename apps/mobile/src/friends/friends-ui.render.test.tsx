@@ -47,6 +47,7 @@ import {
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { LIVE_GRACE_MS } from "@/sync/live-data";
+import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { headerHasGutter } from "@/ui/header-title";
@@ -1884,6 +1885,65 @@ describe("friends and live follow-along", () => {
       paddingTop: 0,
       paddingBottom: 0,
     });
+  });
+
+  it("closes the Add friend sheet on a drag down, unless an invite is typed in", async () => {
+    await open("/add-friend");
+    const input = await screen.findByLabelText("Invite link or code");
+    await fireEvent.changeText(input, "https://");
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(screen.getByTestId("add-friend-sheet")).toBeTruthy();
+    await fireEvent.changeText(input, "");
+    expect(sheetDrags()).toBe(true);
+    await dragSheet(200);
+    await waitFor(() =>
+      expect(screen.queryByTestId("add-friend-sheet")).toBeNull(),
+    );
+  });
+
+  it.each([
+    ["Already on lite", "Create invite link", "Invite link"],
+    ["New to lite", "Create sign-up invite", /^Sign-up code /],
+  ])(
+    "keeps the Add friend sheet on a drag down once you've made an invite for someone %s",
+    async (who, create, made) => {
+      await open("/add-friend");
+      await fireEvent.press(await screen.findByRole("tab", { name: who }));
+      expect(sheetDrags()).toBe(true);
+      await fireEvent.press(screen.getByRole("button", { name: create }));
+      expect(await screen.findByLabelText(made)).toBeTruthy();
+      expect(sheetDrags()).toBe(false);
+      await dragSheet(200);
+      expect(screen.getByLabelText(made)).toBeTruthy();
+      // Tapping outside still closes it.
+      await fireEvent.press(screen.getByTestId("add-friend-sheet-scrim"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("add-friend-sheet")).toBeNull(),
+      );
+    },
+  );
+
+  it("keeps the Add friend sheet on a drag down while a code is made, and behind the other choice", async () => {
+    let release = () => {};
+    net.server.holdServerInvite = new Promise((r) => {
+      release = r;
+    });
+    await open("/add-friend");
+    const pick = async (name: string) =>
+      fireEvent.press(await screen.findByRole("tab", { name }));
+    await pick("New to lite");
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Create sign-up invite" }),
+    );
+    expect(screen.queryByLabelText(/^Sign-up code /)).toBeNull();
+    expect(sheetDrags()).toBe(false);
+    await act(async () => release());
+    expect(await screen.findByLabelText(/^Sign-up code /)).toBeTruthy();
+    await pick("Already on lite");
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(screen.getByTestId("add-friend-sheet")).toBeTruthy();
   });
 
   it("drops the old error when the same invite works the second time", async () => {

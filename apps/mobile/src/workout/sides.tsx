@@ -1,5 +1,6 @@
 import type { Sides, WeightUnit } from "@lite/core";
-import { AccessibilityInfo, ScrollView, View } from "react-native";
+import { AccessibilityInfo, View } from "react-native";
+import { SheetScroll } from "@/ui/bottom-sheet";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
@@ -202,7 +203,7 @@ export function SidesSheet(props: {
     >
       {open && (
         // Large text on a short screen scrolls, so Cancel stays in reach.
-        <ScrollView style={styles.scroll} bounces={false}>
+        <SheetScroll style={styles.scroll}>
           <SidesPicker
             value={open.sides}
             example={open.example}
@@ -212,7 +213,7 @@ export function SidesSheet(props: {
               props.onChange(sides);
             }}
           />
-        </ScrollView>
+        </SheetScroll>
       )}
     </ActionSheet>
   );

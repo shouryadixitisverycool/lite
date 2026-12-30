@@ -71,7 +71,7 @@ import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
 import { useAppearance } from "@/ui/appearance";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -1768,9 +1768,8 @@ function FinishSheet(props: {
       closeLabel="Keep going"
       onClose={props.onCancel}
     >
-      <ScrollView
+      <SheetScroll
         style={styles.sheetScroll}
-        bounces={false}
         keyboardShouldPersistTaps="handled"
       >
         <Text role="title">Finish {props.title}?</Text>
@@ -1818,7 +1817,7 @@ function FinishSheet(props: {
           />
           <Button label="Keep going" kind="plain" onPress={props.onCancel} />
         </View>
-      </ScrollView>
+      </SheetScroll>
     </BottomSheet>
   );
 }

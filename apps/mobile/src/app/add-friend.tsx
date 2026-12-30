@@ -9,7 +9,6 @@ import { type ReactNode, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Keyboard,
-  ScrollView,
   type ScrollViewInstance,
   Share,
   View,
@@ -27,7 +26,7 @@ import {
 import { expiresLabel } from "@/friends/logic";
 import { PairStage } from "@/friends/pair-stage";
 import { Toggle } from "@/settings/components";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
@@ -44,8 +43,8 @@ type Created<T> =
  * The add-friend bottom sheet, opened from Friends, home's first run and
  * Settings, which adds `?who=new` to start on "New to lite". Invite a friend or
  * someone new to the server, or accept an invite. It slides up over the screen
- * it was opened from, like Finish's sheet. Tapping outside, Done or back closes
- * it.
+ * it was opened from, like Finish's sheet. Tapping outside, Done, back or
+ * dragging it down closes it, but a drag doesn't once an invite is typed or made.
  */
 export default function AddFriendSheet() {
   const styles = useStyles();
@@ -79,12 +78,17 @@ export default function AddFriendSheet() {
   const friendCode = useServerInvite(true);
   const plainCode = useServerInvite(false);
   const close = () => router.back();
+  // A slip would lose it, and the server only makes a few codes a week. Behind the other choice it still counts.
+  const made = [link, friendCode, plainCode].some(
+    ({ state }) => state.kind === "busy" || state.kind === "ready",
+  );
   return (
     <BottomSheet
       visible={focused}
       testID="add-friend-sheet"
       style={styles.sheet}
       avoidsKeyboard
+      drags={form.input.trim() === "" && !made}
       onClose={close}
     >
       <View style={styles.sheetHead}>
@@ -93,7 +97,7 @@ export default function AddFriendSheet() {
         </Text>
         <Button label="Done" kind="plain" onPress={close} />
       </View>
-      <ScrollView
+      <SheetScroll
         ref={scroll}
         onLayout={(e) => {
           const { height } = e.nativeEvent.layout;
@@ -134,7 +138,7 @@ export default function AddFriendSheet() {
           />
         </View>
         <AcceptCard form={form} onGrow={toEnd} />
-      </ScrollView>
+      </SheetScroll>
     </BottomSheet>
   );
 }

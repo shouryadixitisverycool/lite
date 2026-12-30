@@ -111,6 +111,7 @@ function AddSheet(props: {
     <PadSheet
       title={props.title}
       readout={`${pad.draft || "0"} ${unit}`}
+      typed={pad.draft !== ""}
       decimals
       doneDisabled={!isSize(size)}
       // Hundredths are as fine as a stored pound gets.

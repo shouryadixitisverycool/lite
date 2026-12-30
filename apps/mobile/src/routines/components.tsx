@@ -5,8 +5,8 @@ import {
   type Weekday,
 } from "@lite/core";
 import { type ComponentProps, type ReactNode, useState } from "react";
-import { ScrollView, TextInput, View } from "react-native";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { TextInput, View } from "react-native";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
@@ -252,17 +252,21 @@ export interface SheetAction {
 /**
  * A bottom sheet. One host per screen: its content swaps in place (actions,
  * then a name form or a confirm), because opening a second modal or an alert
- * while one is closing is unreliable on iOS. Tapping outside or back closes it.
+ * while one is closing is unreliable on iOS. Tapping outside, back
+ * or dragging it down closes it.
  */
 export function Sheet({
   visible,
   scrolls = true,
+  drags = true,
   onClose,
   children,
 }: {
   visible: boolean;
   /** False for content that has its own list and shrinks it to fit, so the buttons under the list stay put. */
   scrolls?: boolean;
+  /** False for a form with a text field, where a slip would lose the text. */
+  drags?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -274,16 +278,16 @@ export function Sheet({
       style={styles.sheet}
       closeLabel={null}
       avoidsKeyboard
+      drags={drags}
       onClose={onClose}
     >
       {scrolls ? (
-        <ScrollView
-          bounces={false}
+        <SheetScroll
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.sheetContent}
         >
           {children}
-        </ScrollView>
+        </SheetScroll>
       ) : (
         <View style={styles.sheetFixed}>{children}</View>
       )}

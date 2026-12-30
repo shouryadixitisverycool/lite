@@ -50,6 +50,7 @@ import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import * as stageBox from "@/stage/stage-box";
 import { changeAppearance } from "@/ui/appearance";
+import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
@@ -1640,6 +1641,8 @@ describe("active workout", () => {
     db().exec("DROP TRIGGER full");
     await type100();
     expect(await screen.findByTestId("finish-sheet")).toBeTruthy();
+    await dragSheet(200);
+    expect(screen.queryByTestId("finish-sheet")).toBeNull();
     expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
       weight_g: 100_000,
     });
@@ -3826,7 +3829,15 @@ describe("active workout", () => {
           await open();
           await menu();
           await press("Other");
+          await dragSheet(200);
+          expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+          await menu();
+          await press("Other");
+          expect(sheetDrags()).toBe(true);
           for (const key of ["2", "1", "5"]) await press(key);
+          // A slip would lose what's typed.
+          expect(sheetDrags()).toBe(false);
+          await dragSheet(200);
           await press("Done");
           await screen.findByText(/rest 2:15/);
           expect(rests()).toEqual({ [BENCH]: 135 });
@@ -5356,6 +5367,10 @@ describe("active workout", () => {
         expect(asks()).toBe(false);
         await jumpTo(t0, 600);
         expect(asks()).toBe(true);
+        // It needs an answer.
+        expect(sheetDrags()).toBe(false);
+        await dragSheet(200);
+        expect(asks()).toBe(true);
         expect(
           screen.getByLabelText("Your Plank timer is at 10 minutes."),
         ).toBeTruthy();
@@ -6577,6 +6592,33 @@ describe("active workout", () => {
 
   const isPrivate = () =>
     row("SELECT private FROM workouts WHERE id = ?", ACTIVE);
+
+  // At large text, both are taller than the screen.
+  it.each([
+    ["Finish", /^Finish .*\?$/],
+    ["Zen mode", /^One set at a time\./],
+  ])("closes the %s sheet by a drag only from its top", async (name, text) => {
+    await open();
+    await fireEvent.press(await screen.findByRole("button", { name }));
+    // These reach the list the text is in.
+    const inside = () => screen.getByText(text);
+    const scrollTo = (y: number) =>
+      fireEvent(inside(), "scroll", {
+        nativeEvent: { contentOffset: { x: 0, y } },
+      });
+    await fireEvent(inside(), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 320, height: 300 } },
+    });
+    await fireEvent(inside(), "contentSizeChange", 320, 900);
+    await scrollTo(50);
+    expect(sheetDrags()).toBe(false);
+    await dragSheet(200);
+    expect(inside()).toBeTruthy();
+    await scrollTo(0);
+    expect(sheetDrags()).toBe(true);
+    await dragSheet(200);
+    expect(screen.queryByText(text)).toBeNull();
+  });
 
   it("asks who can see it when Finish is held, for this workout only", async () => {
     await open();

@@ -36,6 +36,7 @@ import {
 } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
+import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 
@@ -986,7 +987,11 @@ describe("settings and Hevy import", () => {
       expect(
         screen.getByRole("button", { name: "Done", disabled: true }),
       ).toBeTruthy();
-      for (const key of ["1", "2", "Done"]) await tap(key);
+      expect(sheetDrags()).toBe(true);
+      await tap("1");
+      expect(sheetDrags()).toBe(false);
+      await dragSheet(200);
+      for (const key of ["2", "Done"]) await tap(key);
       await waitFor(() => expect(gym().kg.ez).toEqual([12, 10, 7.5]));
 
       // One bar has to stay.

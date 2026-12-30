@@ -1,11 +1,7 @@
 import type { RoutineFolderView, SetType, Uuid } from "@lite/core";
 import { useEffect, useRef, useState } from "react";
-import {
-  AccessibilityInfo,
-  ScrollView,
-  type ScrollViewInstance,
-  View,
-} from "react-native";
+import { AccessibilityInfo, type ScrollViewInstance, View } from "react-native";
+import { SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { useLargeText } from "@/ui/large-text";
@@ -208,7 +204,7 @@ export function ReorderForm({
       <Text role="heading" accessibilityRole="header">
         Reorder
       </Text>
-      <ScrollView ref={list} style={styles.list}>
+      <SheetScroll ref={list} style={styles.list}>
         {exercises.map((e, i) => {
           const selected = e.key === picked;
           return (
@@ -238,7 +234,7 @@ export function ReorderForm({
             </Pressable>
           );
         })}
-      </ScrollView>
+      </SheetScroll>
       <View style={styles.buttons}>
         <View style={styles.grow}>
           <Button

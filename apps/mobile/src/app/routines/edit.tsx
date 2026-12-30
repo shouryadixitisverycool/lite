@@ -697,6 +697,7 @@ export default function RoutineEditorScreen() {
       <Sheet
         visible={sheet !== null}
         scrolls={shownSheet?.kind !== "reorder"}
+        drags={shownSheet?.kind !== "newFolder"}
         onClose={closeSheet}
       >
         {shownSheet?.kind === "folder" && (

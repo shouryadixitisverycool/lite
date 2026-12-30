@@ -8,6 +8,9 @@ jest.mock("react-native-safe-area-context", () => {
   return mock.default ?? mock;
 });
 
+// Every sheet has a drag, which needs the library's own stand-in for its native side.
+require("react-native-gesture-handler/jestSetup");
+
 // The preset's TextInput mock leaves out this method of the real one.
 require("react-native").TextInput.prototype.setSelection = jest.fn();
 

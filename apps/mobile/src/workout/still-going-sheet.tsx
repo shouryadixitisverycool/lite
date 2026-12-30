@@ -1,7 +1,7 @@
 import { useIsFocused } from "expo-router";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, AppState, ScrollView, View } from "react-native";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { AccessibilityInfo, AppState, View } from "react-native";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { useQuestion } from "@/ui/question";
@@ -67,9 +67,11 @@ function StillGoingSheet(props: Props) {
       testID="still-going-sheet"
       style={styles.sheet}
       closeLabel={null}
+      // It needs an answer, and a slip would put the question off.
+      drags={false}
       onClose={keep}
     >
-      <ScrollView style={styles.scroll} bounces={false}>
+      <SheetScroll style={styles.scroll}>
         <Text role="title" accessibilityRole="header">
           Still going?
         </Text>
@@ -95,7 +97,7 @@ function StillGoingSheet(props: Props) {
             />
           )}
         </View>
-      </ScrollView>
+      </SheetScroll>
     </BottomSheet>
   );
 }

@@ -1,8 +1,8 @@
 import type { Uuid } from "@lite/core";
 import { useState } from "react";
-import { ScrollView, View } from "react-native";
+import { View } from "react-native";
 import { SwitchRow } from "@/settings/components";
-import { BottomSheet } from "@/ui/bottom-sheet";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import {
   openQuietSettings,
@@ -38,11 +38,7 @@ export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
   };
   return (
     <BottomSheet style={styles.sheet} onClose={props.onClose}>
-      <ScrollView
-        style={styles.scroll}
-        bounces={false}
-        keyboardShouldPersistTaps="handled"
-      >
+      <SheetScroll style={styles.scroll} keyboardShouldPersistTaps="handled">
         <Text role="title" accessibilityRole="header">
           Zen mode
         </Text>
@@ -75,7 +71,7 @@ export function ZenSheet(props: { workoutId: Uuid; onClose(): void }) {
         <View style={styles.start}>
           <Button label="Start Zen" kind="primary" onPress={start} />
         </View>
-      </ScrollView>
+      </SheetScroll>
     </BottomSheet>
   );
 }
