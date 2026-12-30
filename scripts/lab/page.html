@@ -49,6 +49,7 @@
       .bar { position: absolute; inset: 0 0 auto; height: var(--bar); display: flex; align-items: center; justify-content: space-between; color: #111; }
       .bar.dark { color: #fff; }
       .bar button { all: unset; cursor: pointer; height: 100%; padding: 0 14px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+      .bar button:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; border-radius: 8px; }
       .bar .right { display: flex; height: 100%; }
       .bar .right button + button { padding-left: 4px; }
       .bar button { white-space: nowrap; }

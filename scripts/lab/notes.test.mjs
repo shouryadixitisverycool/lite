@@ -16,6 +16,7 @@ const {
   resolveNote,
   setVerdict,
   startNote,
+  stillOpen,
 } = await import("./notes.mjs");
 const { makeWaker } = await import("./wake.mjs");
 const { changeBoard, loadBoard } = await import("../review-board/store.mjs");
@@ -56,6 +57,7 @@ test("a note goes from open to answered, back to open, and to checked", () => {
   resolveNote(id, "Half the size");
   answerNote({ id, ok: true });
   assert.equal(stored(id).marks[0].checked, true);
+  assert.throws(() => resolveNote(id, "Again"), /already said/);
 });
 
 test("a note needs words", () => {
@@ -132,8 +134,11 @@ test("changing a pick keeps why it wasn't right, and the agent hears about the o
 
   read(id);
   startNote(id);
+  setVerdict({ ...D, status: "new" }, "branch", 0);
+  assert.equal(stillOpen(stored(id)), "Buttons too small");
   setVerdict({ ...D, v: "E", pick: true }, "branch", 0);
   assert.equal(stored(id).pick, false);
+  assert.equal(stored(id).log.at(-1).moved, true);
   assert.throws(() => resolveNote(id, "Built it"), /has changed/);
 });
 

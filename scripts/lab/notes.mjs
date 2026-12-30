@@ -73,6 +73,12 @@ function log(card, state, more = {}) {
 export const hasVerdict = (card) =>
   Boolean(card.pick) || ["approved", "rejected"].includes(card.status);
 
+/** Why the user's last "Not yet" was, until the agent answers again. */
+export const stillOpen = ({ log: steps = [] }) =>
+  steps
+    .slice(steps.findLastIndex((step) => step.state === "ready") + 1)
+    .findLast((step) => step.why)?.why;
+
 /** What an agent still has to deal with. A verdict the user took back counts until an agent has read that. */
 export const isOpen = (card) => {
   const { state } = progressOf(card);
@@ -134,7 +140,7 @@ export function setVerdict(sent, lab, port) {
       for (const c of board.cards)
         if (c.lab?.exp === where.exp && !c.marks.length) {
           // The agent may be building the one you picked before.
-          if (c.pick && c.id !== id) log(c, "sent");
+          if (c.pick && c.id !== id) log(c, "sent", { moved: true });
           c.pick = c.id === id && Boolean(sent.pick);
         }
     log(mine, "sent");
@@ -188,6 +194,8 @@ export const startNote = (id, reply) =>
 export const resolveNote = (id, reply) =>
   changeCard(id, (card, mark) => {
     mustBeRead(card);
+    if (progressOf(card).state === "done")
+      throw new Error(`The user already said ${id} is good`);
     const words = text(reply, 2000);
     if (mark)
       Object.assign(mark, { resolved: true, checked: false, reply: words });

@@ -458,6 +458,8 @@ const STATES = {
 };
 const HELD = {
   none: "No agent was told. This lab isn't linked to one, so tell your agent yourself.",
+  unlinked:
+    "No agent was told. The lab you left this on isn't linked to one, so tell your agent yourself.",
   over: "No agent was told. The lab you left this on has stopped, so tell an agent yourself.",
   gone: "No agent was told. The one that made this has been closed, so tell another agent yourself.",
   asking:
@@ -481,7 +483,7 @@ function timeOf(iso) {
 function heldFor({ lab: { worktree } }) {
   if (worktree === lab.name) return lab.held;
   const other = lab.others.find((o) => o.name === worktree);
-  return !other ? "over" : other.hasAgent ? null : "none";
+  return !other ? "over" : other.hasAgent ? null : "unlinked";
 }
 
 function whatNext(card) {
@@ -590,7 +592,7 @@ function verdictRows(v) {
   const unheard =
     state === "sent" &&
     !told &&
-    ["none", "gone", "over"].includes(heldFor(card));
+    ["none", "unlinked", "gone", "over"].includes(heldFor(card));
   const isOver = unheard || ["ready", "done"].includes(state);
   return [
     el(
