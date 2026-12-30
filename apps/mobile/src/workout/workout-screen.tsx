@@ -1347,7 +1347,7 @@ export function WorkoutScreen({
             <View style={styles.notes}>
               <NotesInput
                 value={view.notes ?? ""}
-                placeholder="How's it going? Notes for this workout"
+                placeholder="Notes for this workout"
                 label="Workout notes"
                 focusRequest={notesFocus}
                 drafts={drafts}

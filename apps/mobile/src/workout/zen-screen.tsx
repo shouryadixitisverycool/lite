@@ -625,8 +625,8 @@ function AllDone({ view, filled, onFinish }: FaceProps) {
         records === 0
           ? null
           : records === 1
-            ? "1 record is waiting for you."
-            : `${records} records are waiting for you.`
+            ? "1 new record"
+            : `${records} new records`
       }
       action={{ label: "Finish", haptic: "none", onPress: onFinish }}
     />

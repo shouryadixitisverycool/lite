@@ -563,7 +563,7 @@ describe("home, history and progress", () => {
     await open("/history");
     expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
-    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+    expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
   it("keeps the way to older workouts when the ten newest have no sets", async () => {
@@ -596,7 +596,7 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: /^Old bench, / }),
     ).toBeTruthy();
-    expect(screen.getByText("4 workouts. That's all of them.")).toBeTruthy();
+    expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
   it("shows an empty Home for a new account", async () => {
@@ -617,11 +617,11 @@ describe("home, history and progress", () => {
     expect(
       await screen.findByRole("button", { name: /^Session 1, / }),
     ).toBeTruthy();
-    expect(screen.queryByText(/That's all of them/)).toBeNull();
+    // The end line, whatever it counts.
+    const end = /^\d+ workouts?$/;
+    expect(screen.queryByText(end)).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Load more" }));
-    expect(
-      await screen.findByText("26 workouts. That's all of them."),
-    ).toBeTruthy();
+    expect(await screen.findByText(end)).toHaveTextContent("26 workouts");
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
   });
 
@@ -1093,7 +1093,7 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
     );
-    expect(screen.getByText("3 workouts. That's all of them.")).toBeTruthy();
+    expect(screen.getByText("3 workouts")).toBeTruthy();
   });
 
   it("shows the gone card after a delete that landed while another screen was open", async () => {

@@ -228,7 +228,7 @@ export default function HistoryScreen() {
             </View>
           ) : (
             <Text role="small" style={styles.end}>
-              {countLabel(shown.length, "workout")}. That's all of them.
+              {countLabel(shown.length, "workout")}
             </Text>
           )
         }

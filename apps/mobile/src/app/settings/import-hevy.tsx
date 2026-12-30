@@ -160,7 +160,7 @@ function Intro() {
   return (
     <View style={styles.intro}>
       <Text style={styles.h1} accessibilityRole="header">
-        Bring your Hevy history
+        Import your Hevy history
       </Text>
       <Text style={styles.body}>
         Your past workouts, sets and PRs come over as they were. Importing the

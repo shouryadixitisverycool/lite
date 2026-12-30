@@ -112,7 +112,7 @@ export default function SettingsScreen() {
               title="Import from Hevy (CSV)"
               subtitle={
                 diag.firstSyncDone
-                  ? "Bring over your workout history"
+                  ? "Workouts, sets and PRs"
                   : "Needs the first sync to finish"
               }
               chevron

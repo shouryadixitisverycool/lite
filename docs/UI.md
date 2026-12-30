@@ -459,7 +459,7 @@ The workout with everything else off the screen: one set at a time, read from th
 - **Your turn.** The exercise and its lasting note, a mark for each set, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps.
 - **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With Keep ringing on, a "Stop ringing" button shows from Ready until you tap it or log the set.
 - **Timed sets.** Start, the five second countdown, the time "of 1:00", and Done.
-- **All sets done.** How many sets, how many records wait, and Finish, which opens the usual finish sheet. A set and its drops count as one.
+- **All sets done.** How many sets, how many new records, and Finish, which opens the usual finish sheet. A set and its drops count as one.
 - **What waits.** The PR banner shows when you leave Zen, and achievements after Finish.
 - **Split sets.** "Left side" or "Right side" shows under the marks, and Done logs that side. The time is the rest of the side you do next. The other side's rest shows once it's that side's turn. "Undo last set" takes back the last side.
 - **What Zen can't log.** A distance, or a weight with a time. It names the exercise and has a button to the normal screen, with that set open.
