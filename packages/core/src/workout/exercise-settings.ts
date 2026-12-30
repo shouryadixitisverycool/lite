@@ -109,7 +109,8 @@ export interface SetExerciseDoneAsResult {
   /**
    * True when even sets still to do in the running workout count the old way,
    * because one is already logged and `sides` is for the whole entry. Split and
-   * one-sided sets count what's logged on each side, so they never set it.
+   * one-sided sets count what's logged on each side, so only an open drop
+   * sets it when the exercise becomes one of those.
    */
   keptCount: boolean;
 }
@@ -151,7 +152,10 @@ export async function setExerciseDoneAs(
     const sets = await tx.listSetsByEntry(id);
     if (sets.some(isAnySideLogged)) {
       const before = resolveEffectiveSides(entry, custom ? [custom] : []);
-      keptCount ||= counts && layout === "even" && before !== count;
+      const evenToDo =
+        layout === "even" ||
+        sets.some((set) => set.type === "drop" && !isAnySideLogged(set));
+      keptCount ||= counts && evenToDo && before !== count;
     } else {
       await updateExerciseEntryMeta(tx, writer, {
         ownerId,

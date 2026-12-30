@@ -1709,12 +1709,16 @@ describe("active workout", () => {
     expect(heavy()).toEqual({ weight_g: 120_000 });
   });
 
-  it("saves a number you typed before opening the exercise", async () => {
+  it.each([
+    ["an exercise", [BENCH_NAME], "Edit"],
+    ["the picker", ["Workout options", "Add exercise"], "New exercise"],
+  ])("saves a number you typed before opening %s", async (_, taps, there) => {
     await open();
     await press("Weight 90 kg");
     for (const key of ["1", "0", "0"]) await press(key);
-    await press(BENCH_NAME);
-    expect(await screen.findByRole("button", { name: "Edit" })).toBeTruthy();
+    for (const name of taps)
+      await fireEvent.press(await screen.findByRole("button", { name }));
+    expect(await screen.findByRole("button", { name: there })).toBeTruthy();
     expect(heavy()).toEqual({ weight_g: 100_000 });
   });
 

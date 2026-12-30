@@ -657,7 +657,9 @@ export function WorkoutScreen({
     if (next) void write((tx) => edits.reorder(tx, workoutId, next));
   };
 
-  const addExercise = () => {
+  const addExercise = async () => {
+    // The picker leads to the exercises' pages too, so this saves first like openExercise.
+    if (!(await savePad()) || !navigation.isFocused()) return;
     router.push({ pathname: "/exercises", params: { workoutId } });
   };
 
@@ -1032,7 +1034,7 @@ export function WorkoutScreen({
                 {
                   label: "Add exercise",
                   haptic: "none" as const,
-                  onPress: addExercise,
+                  onPress: () => void addExercise(),
                 },
               ]
             : []),
@@ -1471,7 +1473,7 @@ export function WorkoutScreen({
                 label="Add exercise"
                 haptic="none"
                 kind="plain"
-                onPress={addExercise}
+                onPress={() => void addExercise()}
               />
             </View>
           )}

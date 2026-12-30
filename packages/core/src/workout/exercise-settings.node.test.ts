@@ -307,6 +307,18 @@ describe("changing it during a workout", () => {
     expect(await set(PUSHUP, "once")).toEqual({ keptCount: false });
   });
 
+  it("says when only an open drop keeps the old count", async () => {
+    const drop: SetSpec = { ...OPEN, type: "drop" };
+    for (const [sets, keptCount] of [
+      [[DONE, OPEN], false],
+      [[DONE, OPEN, drop], true],
+    ] as const) {
+      const { log, set } = await setup();
+      await log(CURL, [...sets], { open: true });
+      expect(await set(CURL, "left")).toEqual({ keptCount });
+    }
+  });
+
   it("never touches finished workouts or a friend's running one", async () => {
     const { log, rows, set } = await setup();
     const done = await log(CURL, [DONE, SPLIT_DONE, OPEN], { sides: 1 });

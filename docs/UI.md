@@ -135,7 +135,7 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - Removing a set or changing its type changes no numbers. If the first set of a type goes, the next one takes over, and fields that typing had filled follow it.
 - An exercise of kind `duration` has one field per set, Time. Digits fill from the right as in the workout, so 1, 1, 0 is 1:10, and the longest time is 24 hours. An empty one is fine. The kinds with a distance, or with weight and time, have no field for those.
 - A set can be split into a left and a right side, each with its own weight and reps. The right side of the first set copies the left as you type, until you type in it. Later sets follow the first one side by side.
-- An exercise you do [left, then right](#how-you-do-it) starts with its sets split when you add it. You can plan them another way here, and in the workout a plan with any split set wins. A plan with none [doesn't count as a choice](#how-you-do-it), so those sets start the way you do the exercise. Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
+- An exercise you do [left, then right](#how-you-do-it) starts with its sets split when you add it. If any set of an exercise is split here, the workout starts all its sets as planned. If none is, [the sets start the way you do the exercise](#how-you-do-it). Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
 - The rule is `typeInSet`, `addSet`, `removeSet`, `changeSetType` and `splitSets` in `apps/mobile/src/routines/logic.ts`.
 
 ## Editing a routine
