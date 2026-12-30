@@ -677,25 +677,31 @@ describe("routines, folders and the tab bar", () => {
     };
     const look = (name: string) =>
       StyleSheet.flatten(button(`Start ${name}`).props.style);
-    /** The routines whose Start is filled with the theme's accent. */
-    const accented = () =>
-      ["Push", "Pull", "Travel"].filter(
-        (name) => look(name).backgroundColor === PALETTES.lite.light.accent,
-      );
+    /**
+     * The routines with an accent Start. The others have to be the outlined
+     * button in light mode and the filled one in dark, all the same size.
+     */
+    const accented = (mode: "light" | "dark" = "light") => {
+      const c = PALETTES.lite[mode];
+      return ["Push", "Pull", "Travel"].filter((name) => {
+        const s = look(name);
+        const outline = Number(s.borderWidth ?? 0);
+        expect(s.minHeight).toBe(56);
+        expect(Number(s.paddingHorizontal) + outline).toBe(20);
+        if (s.backgroundColor === c.accent) return true;
+        if (mode === "dark") expect(s.backgroundColor).toBe(c.secondary);
+        else expect([outline, s.borderColor]).toEqual([1.5, c.text]);
+        return false;
+      });
+    };
 
     it("is on the one routine planned for today, at the size of the others", async () => {
       const router = await openPlanned({ [PUSH]: [1, 4], [PULL]: [2] });
       expect(accented()).toEqual(["Push"]);
-      for (const mode of ["light", "dark"] as const) {
-        await act(async () =>
-          changeAppearance({ ...DEFAULT_APPEARANCE, mode }),
-        );
-        const width = (name: string) =>
-          Number(look(name).paddingHorizontal) +
-          Number(look(name).borderWidth ?? 0);
-        expect(look("Pull").minHeight).toBe(look("Push").minHeight);
-        expect(width("Pull")).toBe(width("Push"));
-      }
+      await act(async () =>
+        changeAppearance({ ...DEFAULT_APPEARANCE, mode: "dark" }),
+      );
+      expect(accented("dark")).toEqual(["Push"]);
       expect(await themeFaults()).toEqual([]);
 
       // The quieter one still starts its routine.
