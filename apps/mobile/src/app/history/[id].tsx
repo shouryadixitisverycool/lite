@@ -68,6 +68,7 @@ import { IconButton } from "@/ui/icon-button";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import {
@@ -105,6 +106,7 @@ const noMenu = () => null;
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
+  const end = useListEnd(24);
   const large = useLargeText();
   const app = useAppStore();
   const router = useRouter();
@@ -373,7 +375,10 @@ export default function SelfWorkoutScreen() {
       >
         <ScrollView
           ref={scroll}
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[
+            styles.scroll,
+            !social && !afterFinish && end,
+          ]}
           keyboardShouldPersistTaps="handled"
         >
           <View style={[styles.pad, styles.head]}>

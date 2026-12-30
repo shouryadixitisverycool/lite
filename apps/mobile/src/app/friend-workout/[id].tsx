@@ -71,6 +71,7 @@ import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
 import { PrMark } from "@/workout/pr-mark";
@@ -102,6 +103,7 @@ const setIds = (detail: FriendWorkoutDetail | null) =>
  */
 export default function FriendWorkoutScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const large = useLargeText();
   const c = useColors();
   const app = useAppStore();
@@ -291,7 +293,7 @@ export default function FriendWorkoutScreen() {
       {header}
       <ScrollView
         ref={scroll}
-        contentContainerStyle={styles.screen}
+        contentContainerStyle={[styles.screen, !social && end]}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl

@@ -79,9 +79,9 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
 
 - **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
-- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, as with Material.
+- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. On a screen with no tabs the same card floats alone at the bottom. It has an up arrow there, but not above the pill, where the button already goes back to the workout. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, behind the keyboard, so the field you type in gets the room.
 
-A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
+A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Any other screen ends its list with `useListEnd(padding)`, which adds what the card covers. What's pinned to the bottom of such a screen only needs its bottom inset, which already has the card in it. Dragging a routine treats the bar's top as the end of the list.
 
 The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`). It has one line, so on Android it stops growing where it would be cut off. Give a screen its title with `ScreenTitle` in `apps/mobile/src/ui/screen-title.tsx`.
 
