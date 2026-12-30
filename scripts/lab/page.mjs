@@ -23,7 +23,12 @@ const switches = () => [
   ]),
 ];
 const chosen = (key, values) =>
-  values.some(([value]) => value === at[key]) ? at[key] : values[0][0];
+  values.some(([value]) => value === at[key]) ||
+  (key === "w" && /^\d{3,4}$/.test(at.w)) // A note keeps the width it was made at.
+    ? at[key]
+    : values[0][0];
+/** The app's page to open. Notes on another page than the experiment's have it in their link. */
+const pathOf = () => (/^\/(?!\/)/.test(at.page) ? at.page : experiment().path);
 
 /** Everything a version is shown with, defaults included, so an old note still opens the same after they change. */
 function stateFor(v) {
@@ -60,7 +65,8 @@ async function post(path, body) {
   });
   const answer = await res.json();
   if (!res.ok) throw new Error(answer.error);
-  lab = await load();
+  // It's saved. If this fails, the next look for news shows it.
+  lab = await load().catch(() => lab);
   render();
   return answer;
 }
@@ -72,7 +78,7 @@ let phones = [];
 const app = (phone) => phone.frame.contentWindow?.lab;
 /** What can't change while the app runs. */
 const pageKey = ({ exp, data, text, now }) =>
-  JSON.stringify([exp, data, text, now]);
+  JSON.stringify([exp, data, text, now, pathOf()]);
 
 function makePhone(v) {
   const frame = el("iframe", { title: "The app" });
@@ -93,7 +99,11 @@ function makePhone(v) {
     head,
     column: el("div", { className: "column" }, head, box),
   };
-  frame.addEventListener("load", () => watchSwipes(phone));
+  frame.addEventListener("load", () => {
+    // The frame's own link is from when it opened, and a switch may have changed since.
+    app(phone)?.set(sentTo(phone.v));
+    watchSwipes(phone);
+  });
   return phone;
 }
 
@@ -110,15 +120,21 @@ function place(phone, state) {
   });
 }
 
+/** The app doesn't need to know the width. It sees it. */
+const sentTo = (v) => {
+  const { w, ...sent } = stateFor(v);
+  return sent;
+};
+
 function show(phone, v) {
   const state = stateFor(v);
   phone.v = v;
   place(phone, state);
-  const { w, ...sent } = state;
+  const sent = sentTo(v);
   if (phone.key === pageKey(state) && app(phone)) app(phone).set(sent);
   else {
     phone.key = pageKey(state);
-    const { path } = experiment();
+    const path = pathOf();
     const query = new URLSearchParams({ ...sent, seed: "lab" });
     // The old page still answers until then.
     phone.loaded = new Promise((done) => {
@@ -196,22 +212,30 @@ const isNote = (card) => card.marks.length > 0;
 const isWaiting = (card) => isNote(card) && !card.marks[0].checked;
 const verdictOf = (v) => cardsOf(v).find((c) => !isNote(c));
 
+/** Everything on the page that can scroll, in the page's order. */
+const scrollers = (phone) =>
+  [...phone.frame.contentDocument.querySelectorAll("*")].filter(
+    (e) => e.scrollHeight > e.clientHeight + 1,
+  );
+
 /** What a note or a verdict says about where it was made. Taken before the keyboard opens. */
 function capture(phone, x = 0, y = 0) {
-  const state = stateFor(phone.v);
-  const page = phone.frame.contentWindow;
-  const scrolls = [...page.document.querySelectorAll("*")].map(
-    (e) => e.scrollTop,
-  );
+  const state = { ...stateFor(phone.v), w: String(phone.frame.clientWidth) };
+  const { pathname, search } = phone.frame.contentWindow.location;
+  const query = new URLSearchParams(search);
+  for (const key of [...Object.keys(state), "seed"]) query.delete(key);
+  const path = pathname + (query.size ? `?${query}` : "");
+  const elsewhere = pathname !== experiment().path.split("?")[0];
   return {
     exp: state.exp,
     v: phone.v,
     state,
-    link: linkFor(state),
-    path: page.location.pathname,
+    link: linkFor(elsewhere ? { ...state, page: path } : state),
+    path,
+    page: elsewhere ? path : "",
     width: phone.frame.clientWidth,
     height: phone.frame.clientHeight,
-    scroll: Math.max(0, ...scrolls),
+    scroll: scrollers(phone).map((e) => Math.round(e.scrollTop)),
     x: x / phone.frame.clientWidth,
     y: y / phone.frame.clientHeight,
     near: app(phone)?.nearestTo(x, y),
@@ -257,7 +281,9 @@ $("cancel").onclick = stopWriting;
 $("writer").onsubmit = async (e) => {
   e.preventDefault();
   const field = $("writer").querySelector("textarea");
-  if (!draft || !field.value.trim()) return;
+  const save = $("writer").querySelector("[type=submit]");
+  if (!draft || !field.value.trim() || save.disabled) return;
+  save.disabled = true;
   try {
     await post("notes", { ...draft, text: field.value });
     field.value = "";
@@ -265,6 +291,8 @@ $("writer").onsubmit = async (e) => {
     toast("Saved");
   } catch (error) {
     toast(`Not saved. ${error.message}`); // What they typed stays.
+  } finally {
+    save.disabled = false;
   }
 };
 // The keyboard covers the bottom of the page, so the writer sits on top of it.
@@ -274,28 +302,28 @@ window.visualViewport?.addEventListener("resize", () => {
     `${Math.max(0, window.innerHeight - height - offsetTop)}px`;
 });
 
-/** Scrolls the page's tallest list. False if nothing got that far. */
-const scrollTo = (phone, top) =>
-  [...phone.frame.contentDocument.querySelectorAll("*")]
-    .filter((e) => e.scrollHeight > e.clientHeight + 1)
-    .sort((a, b) => b.scrollHeight - a.scrollHeight)
-    .some((e) => {
-      e.scrollTop = top;
-      return Math.abs(e.scrollTop - top) < 2;
-    });
+/** Puts every list back where it was. False if one didn't get that far. */
+const scrollBack = (phone, tops) => {
+  const all = scrollers(phone);
+  return tops.every((top, i) => {
+    if (!top) return true;
+    all[i]?.scrollTo({ top, behavior: "instant" });
+    return Math.abs((all[i]?.scrollTop ?? -9) - top) < 2;
+  });
+};
 
 /** Opens a note as it was made: its version, switches and scroll, with the pin on its spot. */
 async function openNote(card) {
   closeMenu();
   for (const key of Object.keys(at)) delete at[key];
-  go({ ...card.lab.state, v: card.lab.v });
+  go({ ...card.lab.state, v: card.lab.v, page: card.lab.page });
   const phone = phones.find((p) => p.v === card.lab.v);
   if (!phone) return;
   await phone.loaded;
   for (let i = 0; i < 100 && !app(phone)?.ready; i++)
     await new Promise((r) => setTimeout(r, 100));
   // The list may still be filling, and a short one can't scroll that far yet.
-  for (let i = 0; i < 30 && !scrollTo(phone, card.lab.scroll); i++)
+  for (let i = 0; i < 30 && !scrollBack(phone, card.lab.scroll); i++)
     await new Promise((r) => setTimeout(r, 100));
   pinOn(phone, card.marks[0].x, card.marks[0].y);
   phone.box.scrollIntoView({ inline: "center" });
@@ -535,12 +563,16 @@ function render() {
 
 /** Changes the link, then what's on screen. */
 function go(change) {
+  if (change.exp && change.exp !== at.exp) delete at.page;
   Object.assign(at, change);
+  if (!at.page) delete at.page;
   stopWriting();
   window.history.replaceState(null, "", linkFor(at));
   render();
 }
 
+if (at.exp && at.exp !== experiment()?.id)
+  toast(`This lab has no experiment called ${at.exp}`);
 go({ exp: experiment()?.id ?? "", v: experiment() ? version() : "" });
 if (wide) openMenu();
 window.addEventListener("resize", () => {

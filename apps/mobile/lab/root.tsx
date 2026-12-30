@@ -1,6 +1,6 @@
 import { ExpoRoot } from "expo-router";
 import { ctx } from "expo-router/_ctx";
-import { type ComponentType, useEffect } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 import { View } from "react-native";
 import {
   SafeAreaInsetsContext,
@@ -42,8 +42,10 @@ function LabScreen() {
   const { store, ownerId } = useAppStore();
   const { workout, refresh } = useActiveWorkout();
   // Home opens a workout that runs at launch. This one starts after that, so you stay here and see the bar.
-  const waiting = data === "running" && !workout;
+  const [started, setStarted] = useState(false);
+  const waiting = data === "running" && !started && !workout;
   useEffect(() => {
+    if (workout) setStarted(true); // Once only, so you can finish it.
     if (workout !== null || !waiting) return;
     void store
       .transaction((tx) => seedRunningWorkout(tx, ownerId, Date.now()))

@@ -6,7 +6,7 @@ Try a new version of a screen next to the one in the app, on your phone, and lea
 pnpm lab up
 ```
 
-This installs what's missing, starts the lab as a service and prints its link. The service starts again after a crash or a reboot. Run it once per checkout. Edits show up on an open phone in about a second.
+This installs what's missing, starts the lab as a service and prints its link. The service starts again after a crash. It does after a reboot too, if systemd keeps your services up while you're logged out. `up` tells you when it doesn't. Run it once per checkout. Edits show up on an open phone in about a second.
 
 You need Node, pnpm, `systemd` and a machine on a tailnet with HTTPS certificates turned on. The lab has no password, so it uses `tailscale serve`, which only your tailnet can reach. Never put it behind Funnel.
 
@@ -47,7 +47,7 @@ Two rules:
 
 ## The switches
 
-They are in the link, so a link shows someone else exactly what you see.
+They are in the link, so a link shows someone else what you see. A note's link also has the width and the app's page you were on.
 
 | Name | Values |
 | --- | --- |

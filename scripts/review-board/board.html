@@ -163,7 +163,10 @@
       render();
     }
 
-    async function persist() {
+    // One at a time, or a quick second change would look like it came from an old tab.
+    let saving = Promise.resolve();
+    const persist = () => (saving = saving.catch(() => {}).then(save));
+    async function save() {
       const res = await fetch("/api/board", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

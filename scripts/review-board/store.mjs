@@ -6,6 +6,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
@@ -34,15 +35,16 @@ export function saveBoard(boardPath, board) {
 export function changeBoard(boardPath, change) {
   mkdirSync(dirname(boardPath), { recursive: true });
   const lock = `${boardPath}.lock`;
-  const giveUp = Date.now() + 5000;
   for (;;) {
     try {
       mkdirSync(lock);
       break;
     } catch (e) {
       if (e.code !== "EEXIST") throw e;
-      // Its owner died: a change takes milliseconds.
-      if (Date.now() > giveUp) rmSync(lock, { recursive: true, force: true });
+      // A change takes milliseconds, so the owner of an old lock died. Only that one goes, not a newer one.
+      const made = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
+      if (made && Date.now() - made > 5000)
+        rmSync(lock, { recursive: true, force: true });
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   }

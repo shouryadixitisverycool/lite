@@ -143,6 +143,7 @@ async function readJson(req) {
   // Another site's page can't send this type without asking first, and nothing here says yes.
   if (!req.headers["content-type"]?.startsWith("application/json"))
     throw new Error("Send JSON");
+  req.setEncoding("utf8"); // Or a character split over two chunks breaks.
   let text = "";
   for await (const chunk of req) {
     text += chunk;
@@ -209,8 +210,21 @@ async function answerLab(req, res, url) {
   return json({ error: "No such page" }, 404);
 }
 
+/** Only this lab's own names, so another site can't point its name at this machine and read the lab. */
+const isOurs = (host = "") => {
+  const name = host.replace(/:\d+$/, "");
+  return (
+    ["localhost", "127.0.0.1"].includes(name) ||
+    readLabs().some((lab) => new URL(lab.url).hostname === name)
+  );
+};
+
 const server = createServer((req, res) => {
-  const url = new URL(req.url, "http://lab");
+  const url = URL.parse(req.url, "http://lab");
+  if (!url || !isOurs(req.headers.host)) {
+    res.writeHead(400).end();
+    return;
+  }
   if (url.pathname.startsWith("/lab/")) {
     answerLab(req, res, url).catch((e) => {
       console.error(e);
@@ -244,8 +258,12 @@ const server = createServer((req, res) => {
 
 // Fast Refresh talks over a web socket.
 server.on("upgrade", (req, socket, head) => {
+  socket.on("error", () => socket.destroy());
   // `toMetro` hides where the page came from, so check here that it's the lab's own.
-  if (!req.headers.origin?.endsWith(`://${req.headers.host}`))
+  if (
+    !isOurs(req.headers.host) ||
+    !req.headers.origin?.endsWith(`://${req.headers.host}`)
+  )
     return socket.destroy();
   const up = request(toMetro(req));
   up.on("upgrade", (from, upSocket, upHead) => {
@@ -257,7 +275,7 @@ server.on("upgrade", (req, socket, head) => {
     if (head.length) upSocket.write(head);
     upSocket.pipe(socket).pipe(upSocket);
     upSocket.on("error", () => socket.destroy());
-    socket.on("error", () => upSocket.destroy());
+    socket.on("close", () => upSocket.destroy());
   });
   up.on("response", () => socket.destroy());
   up.on("error", () => socket.destroy());

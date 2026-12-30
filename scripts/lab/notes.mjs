@@ -29,7 +29,10 @@ const about = (sent, lab) => ({
       .slice(0, 4)
       .map((c) => text(c, 60)),
   },
-  scroll: Number(sent.scroll) || 0,
+  page: text(sent.page, 300),
+  scroll: (Array.isArray(sent.scroll) ? sent.scroll : [])
+    .slice(0, 100)
+    .map((top) => Number(top) || 0),
   worktree: lab,
 });
 

@@ -9,6 +9,7 @@
     <style>
       :root { color-scheme: dark; --bar: 36px; --pin: #e5006d; font: 15px/1.4 system-ui, sans-serif; }
       * { box-sizing: border-box; }
+      button { -webkit-tap-highlight-color: transparent; }
       html, body { height: 100%; margin: 0; overflow: hidden; background: #111; color: #eee; overscroll-behavior: none; }
       button, textarea { font: inherit; color: inherit; }
       button { border: 1px solid #555; background: #222; border-radius: 10px; min-height: 40px; padding: 6px 12px; cursor: pointer; }
@@ -35,7 +36,7 @@
       .home { position: absolute; bottom: 8px; left: 50%; width: 108px; height: 4px; margin-left: -54px; border-radius: 2px; background: #888; pointer-events: none; }
       .pin { position: absolute; width: 26px; height: 26px; margin: -13px; border-radius: 50%; border: 3px solid var(--pin); outline: 2px solid #fff; pointer-events: none; }
       .aim { position: absolute; inset: 0; cursor: crosshair; background: rgb(229 0 109 / 8%); touch-action: none; }
-      .aim span { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); background: #111; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
+      .aim span { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); pointer-events: none; background: #111; color: #fff; padding: 6px 12px; border-radius: 8px; font-size: 13px; white-space: nowrap; }
 
       .panel { position: fixed; inset: auto 0 0; z-index: 5; max-height: 80%; overflow: auto; overscroll-behavior: contain; background: #181818; border-top: 1px solid #333; border-radius: 16px 16px 0 0; padding: 14px 16px calc(20px + env(safe-area-inset-bottom)); }
       #shade { position: fixed; inset: 0; z-index: 4; background: rgb(0 0 0 / 35%); }

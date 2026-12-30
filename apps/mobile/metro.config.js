@@ -17,7 +17,6 @@ config.resolver.resolveRequest = (context, name, platform) => {
   const from = context.originModulePath;
   if (
     found.filePath?.startsWith(lab) &&
-    !from.startsWith(lab) &&
     from.startsWith(join(__dirname, "src") + sep)
   )
     throw new Error(`${from} imports the UI lab, which can't ship: ${name}`);

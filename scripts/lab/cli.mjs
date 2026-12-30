@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { loadBoard } from "../review-board/store.mjs";
@@ -79,9 +79,28 @@ function install() {
       cwd: demo,
       stdio: "inherit",
     });
+  // Notes and sheets take their pictures with it. This does nothing when it's there.
+  run("pnpm", ["exec", "playwright", "install", "--only-shell", "chromium"], {
+    cwd: demo,
+    stdio: "inherit",
+  });
+}
+
+/** Without it, systemd stops a user's services at logout and doesn't start them after a reboot. */
+function checkLinger() {
+  const { stdout } = spawnSync(
+    "loginctl",
+    ["show-user", userInfo().username, "-p", "Linger"],
+    { encoding: "utf8" },
+  );
+  if (!stdout?.includes("Linger=yes"))
+    console.error(
+      "The lab stops when you log out. To keep it up: sudo loginctl enable-linger $USER",
+    );
 }
 
 async function up() {
+  checkLinger();
   install();
   let lab = mine();
   if (!lab) {
