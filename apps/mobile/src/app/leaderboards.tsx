@@ -416,7 +416,7 @@ function RankRow({
 }) {
   const styles = useStyles();
   // Large text leaves no room beside the name, so the numbers go under it.
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useWindowDimensions().fontScale >= 1.3;
   return (
     <View
       style={[
@@ -441,7 +441,7 @@ function RankRow({
         </Text>
       </View>
       <View style={stacked ? styles.under : styles.rankValueBox}>
-        <Text style={styles.rankValue} numberOfLines={1}>
+        <Text style={styles.rankValue} numberOfLines={stacked ? undefined : 1}>
           {value}
         </Text>
         {valueLabel ? (

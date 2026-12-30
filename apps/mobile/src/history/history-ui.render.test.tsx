@@ -1032,6 +1032,9 @@ describe("home, history and progress", () => {
     ).toBeGreaterThan(0);
     expect(screen.getByText("New bests")).toBeTruthy();
     expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
+    // Large text leaves no room for both, so the numbers can go under the label.
+    const max = screen.getByLabelText("Estimated max, 105 to 116.5 kg");
+    expect(StyleSheet.flatten(max.props.style).flexWrap).toBe("wrap");
   });
 
   it("saves your own workout as a routine", async () => {

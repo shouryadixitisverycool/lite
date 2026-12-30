@@ -485,23 +485,25 @@ export default function SelfWorkoutScreen() {
                       accessible
                       accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`.trim()}
                     >
-                      <Text role="small" style={styles.grow}>
+                      <Text role="small" style={styles.recordLabel}>
                         {r.label}
                       </Text>
-                      {r.before !== null && (
-                        <>
-                          <Text role="date" style={styles.was}>
-                            {r.before}
-                          </Text>
-                          <Icon
-                            name="arrow_forward"
-                            size="small"
-                            color="muted"
-                          />
-                        </>
-                      )}
-                      <Text role="date">{r.after}</Text>
-                      {r.unit !== "" && <Text role="small">{r.unit}</Text>}
+                      <View style={styles.recordNumbers}>
+                        {r.before !== null && (
+                          <>
+                            <Text role="date" style={styles.was}>
+                              {r.before}
+                            </Text>
+                            <Icon
+                              name="arrow_forward"
+                              size="small"
+                              color="muted"
+                            />
+                          </>
+                        )}
+                        <Text role="date">{r.after}</Text>
+                        {r.unit !== "" && <Text role="small">{r.unit}</Text>}
+                      </View>
                     </View>
                   ))}
                 </View>
@@ -876,11 +878,21 @@ const useStyles = themedStyles((c) => ({
   },
   blockHead: { flexDirection: "row", alignItems: "center", gap: 12 },
   recordGroup: { marginTop: 6 },
+  // The numbers go under the label when large text leaves no room for both.
   record: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "baseline",
-    gap: 8,
+    columnGap: 8,
     paddingVertical: 2,
+  },
+  recordLabel: { flexGrow: 1, flexShrink: 1 },
+  recordNumbers: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: 8,
+    flexShrink: 1,
   },
   was: { color: c.muted },
   // A line above and below, none between its exercises. The margin puts the next block's top line over the lower one.

@@ -1,3 +1,4 @@
+import { epley1RM } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   availableMetrics,
@@ -226,6 +227,13 @@ describe("numbers", () => {
   it("rounds an estimated max to half kilos", () => {
     expect(roundOneRm(93_333, "kg")).toBe(93_500);
     expect(roundOneRm(null, "kg")).toBeNull();
+  });
+
+  it("rounds an estimated max the same before and after core rounds it to a gram", () => {
+    // 225 lb × 5, right at the edge between 262 and 263 lb.
+    const raw = epley1RM(102_058, 5);
+    expect(roundOneRm(raw, "lb")).toBe(roundOneRm(Math.round(raw), "lb"));
+    expect(formatMetric(raw, "oneRm", "lb")).toBe("263 lb");
   });
 });
 

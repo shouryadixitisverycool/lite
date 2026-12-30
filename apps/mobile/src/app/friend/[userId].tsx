@@ -469,7 +469,7 @@ function BestList({
   const styles = useStyles();
   const [all, setAll] = useState(false);
   // Large text leaves no room beside the name, so the numbers go under it.
-  const stacked = useWindowDimensions().fontScale > 1.3;
+  const stacked = useWindowDimensions().fontScale >= 1.3;
   if (rows.length === 0) return null;
   return (
     <>
@@ -502,7 +502,9 @@ function BestList({
                 </Text>
               </View>
               <View style={stacked ? styles.under : styles.prNumbers}>
-                <Text style={styles.prValue}>{row.value}</Text>
+                <Text style={[styles.prValue, !stacked && styles.right]}>
+                  {row.value}
+                </Text>
                 {row.note && (
                   <Text role="small" style={!stacked && styles.right}>
                     {row.note}
