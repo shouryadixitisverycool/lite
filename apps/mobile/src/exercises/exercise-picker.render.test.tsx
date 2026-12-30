@@ -507,7 +507,8 @@ describe("exercise picker and custom exercises", () => {
     expect(screen.queryByRole("radio", { name: "Left side" })).toBeNull();
     expect(screen.queryByText("×1")).toBeNull();
 
-    await fireEvent.press(button(BENCH.name));
+    await fireEvent.press(button(`${BENCH.name} options`));
+    await fireEvent.press(await findButton("Exercise details"));
     await fireEvent.press(await findButton("Edit"));
     await fireEvent.press(
       await screen.findByRole("radio", { name: LEFT_RIGHT }),

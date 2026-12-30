@@ -1715,7 +1715,7 @@ describe("active workout", () => {
   });
 
   it.each([
-    ["an exercise", [BENCH_NAME], "Edit"],
+    ["an exercise", [`${BENCH_NAME} options`, "Exercise details"], "Edit"],
     ["the picker", ["Workout options", "Add exercise"], "New exercise"],
   ])("saves a number you typed before opening %s", async (_, taps, there) => {
     await open();
@@ -5320,7 +5320,8 @@ describe("active workout", () => {
       await start();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
-      await press("Dumbbell Bicep Curl");
+      await press("Dumbbell Bicep Curl options");
+      await press("Exercise details");
       await fireEvent.press(
         await screen.findByRole("button", { name: "Edit" }),
       );
@@ -5346,7 +5347,8 @@ describe("active workout", () => {
       const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
       net.server.workouts = [active()];
       await open();
-      await press(BENCH_NAME);
+      await press(`${BENCH_NAME} options`);
+      await press("Exercise details");
       await fireEvent.press(
         await screen.findByRole("button", { name: "Edit" }),
       );
