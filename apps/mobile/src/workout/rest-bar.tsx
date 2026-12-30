@@ -15,6 +15,8 @@ import { Text, themedStyles } from "@/ui/theme";
 
 /** The labels beside the time don't grow with the system font, or they'd cut the time off. */
 const BESIDE_TIME = 1;
+/** "1:00" has to fit on one line in a third of the closed deck, on a phone 320 wide. */
+const PRESET_TEXT = 1.7;
 const PRESETS = [60, 120, 180];
 
 const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
@@ -73,6 +75,7 @@ export function RestBar(props: {
             <Button
               label={`${s / 60}:00`}
               compact={large}
+              maxFontSizeMultiplier={PRESET_TEXT}
               accessibilityLabel={presetLabel(s)}
               haptic="tick"
               onPress={() => onChange(pickedRest(timer, s))}
