@@ -30,13 +30,13 @@ import {
 import {
   AccessibilityInfo,
   Alert,
-  type AlertButton,
   AppState,
   Dimensions,
   StyleSheet,
 } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
+import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 
 const mockSecureStore = new Map<string, string>();
@@ -248,7 +248,7 @@ function installFakeServer() {
     failPulls: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
-    /** The device list and the push settings wait for it while set. */
+    /** The device list, the push settings and logout wait for it while set. */
     hold: null as Promise<void> | null,
     /** What logout answers with: 204, or 401 when the token is already gone. */
     logoutStatus: 204 as 204 | 401,
@@ -424,6 +424,7 @@ function installFakeServer() {
           for (const socket of sockets) socket.close(4401, "revoked");
           throw new Error("connection reset");
         }
+        if (server.hold) await server.hold;
         if (server.offline) throw new Error("network down");
         if (server.logoutStatus === 401)
           return json(401, { error: "unauthorized" });
@@ -537,14 +538,10 @@ describe("settings and Hevy import", () => {
     return () => act(async () => release());
   }
 
-  /** Presses `button` on the newest alert, which must be titled `title`. */
-  async function answerAlert(title: string, button: string) {
-    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
-    const [shown, , buttons] = alertSpy.mock.calls.at(-1) ?? [];
-    expect(shown).toBe(title);
-    const choice = (buttons as AlertButton[]).find((b) => b.text === button);
-    if (!choice) throw new Error(`no ${button} button on ${title}`);
-    await act(async () => choice.onPress?.());
+  /** Presses `button` on the open question, which must be titled `title`. */
+  async function answer(title: string, button: string) {
+    await waitFor(() => expect(askedOnSheet()?.title).toBe(title));
+    await answerSheet(button);
   }
 
   it("says what to try when the database can't be opened, without the raw error", async () => {
@@ -746,10 +743,10 @@ describe("settings and Hevy import", () => {
       expect(screen.queryByText("reps must be between 0 and 1000")).toBeNull();
 
       await fireEvent.press(screen.getByRole("button", { name: "Clear all" }));
-      await answerAlert("Clear all these messages?", "Clear all");
-      expect(alertSpy.mock.lastCall?.[1]).toMatch(
-        /^This only hides the messages\./,
+      expect(askedOnSheet()?.message).toBe(
+        "The changes stay on this phone, and won't be sent again.",
       );
+      await answer("Clear all these messages?", "Clear all");
       await waitFor(() =>
         expect(screen.queryByText(/couldn't sync/)).toBeNull(),
       );
@@ -858,7 +855,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(
         screen.getByRole("button", { name: "Revoke iPad Air" }),
       );
-      await answerAlert("Revoke iPad Air?", "Revoke");
+      await answer("Revoke iPad Air?", "Revoke");
       await waitFor(() => expect(screen.queryByText("iPad Air")).toBeNull());
       expect(net.calls).toContain(`DELETE /v1/devices/${IPAD_ID}`);
     });
@@ -890,7 +887,7 @@ describe("settings and Hevy import", () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
+      await answer("Sign out?", "Sign out");
 
       // It opens on "Sign in", and only the password is left to type.
       expect(
@@ -948,7 +945,7 @@ describe("settings and Hevy import", () => {
         await fireEvent.press(screen.getByRole("switch", { name: "Sound" }));
         await waitFor(() => expect(saves).toBe(1));
         await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-        await answerAlert("Sign out?", "Sign out");
+        await answer("Sign out?", "Sign out");
         await screen.findByRole("header", { name: "Sign in" });
         await act(async () => land());
         await waitFor(() =>
@@ -1011,7 +1008,7 @@ describe("settings and Hevy import", () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
+      await answer("Sign out?", "Sign out");
       await screen.findByRole("header", { name: "Sign in" });
       await waitFor(() => expect(mockKvStore.has("exerciseBars")).toBe(false));
       expect(mockKvStore.get("gym")).toBe(kit);
@@ -1022,8 +1019,8 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.offline = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      await answerAlert("Couldn't reach lite.example.test", "Sign out anyway");
+      await answer("Sign out?", "Sign out");
+      await answer("Sign out on this phone only?", "Sign out anyway");
       await screen.findByRole("header", { name: "Sign in" });
       expect(mockSecureStore.has("session")).toBe(false);
     });
@@ -1065,10 +1062,33 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.logoutStatus = 401;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
+      await answer("Sign out?", "Sign out");
       await screen.findByRole("header", { name: "Sign in" });
-      expect(alertSpy).toHaveBeenCalledTimes(1);
+      expect(askedOnSheet()).toBeNull();
       expect(screen.queryByText(/sign-in expired/)).toBeNull();
+    });
+
+    it("takes the question away when the server ends the sign-in while it's open", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      expect(askedOnSheet()?.title).toBe("Sign out?");
+      await act(async () => {
+        for (const socket of sockets) socket.close(4401, "revoked");
+      });
+      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(askedOnSheet()).toBeNull();
+      expect(net.calls.some((call) => call.includes("/v1/logout"))).toBe(false);
+    });
+
+    it("takes the question away when a link opens another screen", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      expect(askedOnSheet()?.title).toBe("Sign out?");
+      await act(async () => router.push("/friends"));
+      expect(askedOnSheet()).toBeNull();
+      expect(mockSecureStore.has("session")).toBe(true);
     });
 
     it("asks to sign in again when you cancel after the server already revoked the token", async () => {
@@ -1078,8 +1098,8 @@ describe("settings and Hevy import", () => {
       mockKvStore.set("restSettings", rests);
       net.server.revokeThenFail = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      await answerAlert("Couldn't reach lite.example.test", "Cancel");
+      await answer("Sign out?", "Sign out");
+      await answer("Sign out on this phone only?", "Cancel");
       expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
       // The same person signs in again, so their rests stay.
       expect(mockKvStore.get("restSettings")).toBe(rests);
@@ -1124,13 +1144,31 @@ describe("settings and Hevy import", () => {
       },
     );
 
+    it("still asks about an offline sign-out over a Revoke opened meanwhile", async () => {
+      await open("/settings");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      const [revoke] = await screen.findAllByRole("button", {
+        name: /^Revoke /,
+      });
+      net.server.offline = true;
+      const release = holdServer();
+      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await answer("Sign out?", "Sign out");
+      await fireEvent.press(revoke as never);
+      expect(askedOnSheet()?.title).toMatch(/^Revoke /);
+      await release();
+      await answer("Sign out on this phone only?", "Cancel");
+      expect(mockSecureStore.has("session")).toBe(true);
+      expect(net.calls.some((c) => c.startsWith("DELETE"))).toBe(false);
+    });
+
     it("stays signed in when you cancel an offline sign-out", async () => {
       await open("/settings");
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.offline = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
-      await answerAlert("Couldn't reach lite.example.test", "Cancel");
+      await answer("Sign out?", "Sign out");
+      await answer("Sign out on this phone only?", "Cancel");
       expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
       expect(mockSecureStore.has("session")).toBe(true);
     });
@@ -1166,7 +1204,7 @@ describe("settings and Hevy import", () => {
       expect(mockPush.unregisterSaved).not.toHaveBeenCalled();
 
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
-      await answerAlert("Sign out?", "Sign out");
+      await answer("Sign out?", "Sign out");
       await screen.findByRole("header", { name: "Sign in" });
       expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
     });
@@ -1590,7 +1628,7 @@ describe("settings and Hevy import", () => {
       // Back is hidden while it runs.
       expect(screen.queryByText("Choose another file")).toBeNull();
       mockImportGate = null;
-      await act(async () => release());
+      await release();
       expect(await screen.findByText("Imported 2 workouts")).toBeTruthy();
       expect(screen.getByLabelText("After you started lite: 1")).toBeTruthy();
 

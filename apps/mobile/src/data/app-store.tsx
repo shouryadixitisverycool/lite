@@ -48,6 +48,7 @@ import {
   updateBanner,
 } from "@/sync/sync-loop";
 import { useAppearance } from "@/ui/appearance";
+import { ConfirmHost } from "@/ui/confirm-sheet";
 import { NavigationBar } from "@/ui/navigation-bar";
 import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
@@ -370,16 +371,19 @@ export function AppStoreProvider({
   if (DEMO && !session) return null; // It has no sign-in.
   if (!session || resumeProfile)
     return (
-      <Onboarding
-        local={local}
-        resumeProfileFor={resumeProfile && session ? session : undefined}
-        signInAgain={signedOut}
-        onDone={(s) => {
-          setSignedOut(false);
-          setResumeProfile(false);
-          setSession(s);
-        }}
-      />
+      <>
+        <Onboarding
+          local={local}
+          resumeProfileFor={resumeProfile && session ? session : undefined}
+          signInAgain={signedOut}
+          onDone={(s) => {
+            setSignedOut(false);
+            setResumeProfile(false);
+            setSession(s);
+          }}
+        />
+        <ConfirmHost />
+      </>
     );
   if (!value) return null;
   return (
@@ -387,9 +391,13 @@ export function AppStoreProvider({
       <BannerShown value={banner?.app === app}>{children}</BannerShown>
       {banner?.app === app && <SyncBanner text={banner.text} />}
       {footer}
+      <AppQuestions />
     </AppStoreContext>
   );
 }
+
+/** Its own component, so a new path re-renders only this. */
+const AppQuestions = () => <ConfirmHost screen={usePathname()} />;
 
 /** A sign-up link opened while signed in. It changes nothing here. */
 async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {

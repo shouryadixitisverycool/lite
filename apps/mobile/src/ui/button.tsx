@@ -111,6 +111,7 @@ export function Button({
 const useStyles = themedStyles((c, dark) => ({
   button: {
     minHeight: 48,
+    maxWidth: "100%", // In a browser a long label would run off a wrapping row.
     paddingHorizontal: 20,
     borderRadius: 8,
     alignItems: "center",

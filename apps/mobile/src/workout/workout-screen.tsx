@@ -504,15 +504,12 @@ export function WorkoutScreen({
       onEnding(false);
     });
   };
-  // confirmAction, not Alert.alert: react-native-web's Alert does nothing.
   const discard = () =>
     void confirmAction({
       title: "Discard workout?",
-      message: `${
-        logged > 0
-          ? `This deletes the workout and its ${countLabel(logged, "logged set")}.`
-          : "Nothing is logged yet."
-      } You can't undo this.`,
+      ...(logged > 0 && {
+        message: `This deletes its ${countLabel(logged, "logged set")} for good.`,
+      }),
       confirm: "Discard",
       destructive: true,
     }).then((ok) => ok && discardNow());
@@ -629,9 +626,8 @@ export function WorkoutScreen({
     if (logged === 0) {
       Haptic.tap();
       void confirmAction({
-        title: "Nothing logged yet",
-        message:
-          "A workout needs at least one done set to finish. Discard it instead?",
+        title: "Discard workout?",
+        message: "Nothing is logged yet, so there's nothing to finish.",
         confirm: "Discard",
         destructive: true,
       }).then((ok) => ok && discardNow());
@@ -1039,7 +1035,7 @@ export function WorkoutScreen({
     // A logged set can hold PRs, and later ones recompute without it.
     void confirmAction({
       title: isDropOf(view, set) ? "Delete this drop?" : "Delete this set?",
-      message: "It's logged, and you can't undo this.",
+      message: "It's logged. You can't undo this.",
       confirm: "Delete",
       destructive: true,
     }).then((ok) => ok && go());

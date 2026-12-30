@@ -271,7 +271,11 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
 - Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
 - A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
-- Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back or a tap outside closes it. It has no grabber, because you can't drag it.
+- Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back or a tap outside closes it. It has no grabber.
+- Every yes or no question uses `confirmAction`, which asks in that same sheet. Never use `Alert.alert` for one. It looks like another app, and in a browser it does nothing. `Alert.alert` is only for a message with one OK button.
+- The title says what will happen, as a question. Add one short line only for a consequence the title doesn't say. Then come Cancel and a button that names the action, in red if it deletes or removes something.
+- Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no.
+- An open sheet steps aside while a question is up, then comes back. State it must keep lives outside it.
 - The check pops when you tick a set. A set another device logged fills in without it.
 - With the system's reduced motion setting on, nothing shrinks or pops. It only dims.
 
@@ -491,7 +495,7 @@ One scrolling screen. Your name and @username are at the top, and the server is 
 - **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
 - **Server.** The URL, your username, and "Invite someone new", which opens Add friend on "New to lite".
 - **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm. While the list loads, a loading line takes the height of one device.
-- **Sign out.** After a confirm that says workouts stay on the phone. If the server can't be reached, it asks again before signing out on this phone only.
+- **Sign out.** After a confirm that says workouts stay on the phone, or how many changes haven't synced. If the server can't be reached, it asks again before signing out on this phone only.
 
 The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), say whether the weight on assisted exercises was help when there is any, watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
 
