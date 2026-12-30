@@ -39,7 +39,7 @@ const sameWeight = (a: number | null, b: number | null) =>
 
 /** The hint's reps for a set at `weightG`, which can still be on the pad. Null takes the hint's weight. */
 export const hintReps = (hint: Hint | null, weightG: number | null) =>
-  hint?.otherReps != null &&
+  hint?.otherReps !== undefined &&
   weightG !== null &&
   !sameWeight(weightG, hint.weightG)
     ? hint.otherReps

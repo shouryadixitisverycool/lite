@@ -101,6 +101,12 @@ describe("hintFor", () => {
     expect(hintReps(hint, null)).toBe(5);
     expect(hintReps(hint, 60_001)).toBe(5);
     expect(hintReps(hint, 61_000)).toBe(10);
+    // The set above can have no reps either.
+    const none = hintWithOther(1, same, [done(60_000, null), empty]);
+    expect(hintReps(none, 61_000)).toBe(8);
+    expect(
+      hintReps({ ...done(60_000, 5), otherReps: null }, 61_000),
+    ).toBeNull();
   });
 
   it("repeats the set above when last time had fewer sets", () => {

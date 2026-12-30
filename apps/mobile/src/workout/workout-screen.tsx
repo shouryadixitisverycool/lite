@@ -2253,8 +2253,9 @@ function prDetail(
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */
-const cellReps = (set: SetRow, hint: Hint | null) =>
-  (isLogged(set) ? setRepsOf(set) : set.reps) ?? hintReps(hint, set.weightG);
+const cellReps = (set: SetRow, side: SideName | null, hint: Hint | null) =>
+  (isLogged(set) ? setRepsOf(set) : set.reps) ??
+  hintReps(hint, onSide(set, side).weightG);
 
 /** The same for a timed set. */
 const cellTime = (set: SetRow, hintS: number | null) => {
@@ -2304,6 +2305,7 @@ function ClosedEntry(props: {
             const set = group.find(isLogged) ?? group[0];
             if (!set) return null;
             const i = entry.sets.indexOf(set);
+            const side = partsOf(set)[0] ?? null;
             const done = countDone([group]) > 0;
             return (
               <View
@@ -2325,13 +2327,8 @@ function ClosedEntry(props: {
                     ? cellTime(set, timeHint(i, entry.lastTime, entry.sets))
                     : cellReps(
                         set,
-                        hintOn(
-                          partsOf(set)[0] ?? null,
-                          i,
-                          entry.lastTime,
-                          entry.sets,
-                          lighter,
-                        ),
+                        side,
+                        hintOn(side, i, entry.lastTime, entry.sets, lighter),
                       )) ?? ""}
                 </Text>
               </View>
@@ -2769,7 +2766,7 @@ function SetValue(props: {
     : spokenValue(shownG, reps, app, assisted);
   // The grey says it to everyone else.
   const preset =
-    !own && (timed ? seconds > 0 : shownG !== null || reps !== null);
+    !own && !done && (timed ? seconds > 0 : shownG !== null || reps !== null);
   /** With one number filled in, the other one can still be the hint's. */
   const half =
     timed || !own || done
