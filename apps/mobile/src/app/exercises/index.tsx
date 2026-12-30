@@ -15,7 +15,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, Keyboard, SectionList, View } from "react-native";
+import { Keyboard, SectionList, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
@@ -35,6 +35,7 @@ import {
   pickerSections,
 } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -105,7 +106,7 @@ export default function ExercisePickerScreen() {
         },
         (e: unknown) => {
           adding.current = false;
-          Alert.alert("Couldn't add the exercise", String(e));
+          notifyFailure("Couldn't add the exercise", e);
         },
       );
     },

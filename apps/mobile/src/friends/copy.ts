@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
+import { notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { routineSavedMessage } from "./stats";
 
@@ -72,9 +73,9 @@ export function useCopyFriendWorkout(workoutId: Uuid) {
         if (!mounted.current) return null;
         const refusal = refusalAlert(e);
         if (refusal === null)
-          Alert.alert(
+          notifyFailure(
             kind === "copy" ? "Couldn't copy workout" : "Couldn't save routine",
-            String(e),
+            e,
           );
         else {
           Haptic.reject();

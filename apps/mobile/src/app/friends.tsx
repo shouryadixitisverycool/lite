@@ -77,6 +77,7 @@ import {
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { currentMonth, groupTitle } from "@/recap/logic";
+import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
@@ -174,7 +175,7 @@ export default function FriendsScreen() {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          Alert.alert("Couldn't load friends", String(e));
+          notifyFailure("Couldn't load friends", e, COME_BACK);
         },
       );
   }, [app]);

@@ -77,6 +77,7 @@ import {
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
 import { WeekdayPicker } from "@/routines/weekday-picker";
 import { toggleWeekday } from "@/routines/weekdays";
+import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -86,7 +87,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 type Loaded =
   | { status: "loading" }
   | { status: "missing" }
-  | { status: "error"; message: string }
+  | { status: "error" }
   | { status: "ready"; initial: RoutineDraft };
 
 const FOLDER_GONE =
@@ -199,7 +200,9 @@ export default function RoutineEditorScreen() {
           setDraft(initial);
         },
         (e: unknown) => {
-          if (live) setLoaded({ status: "error", message: String(e) });
+          if (!live) return;
+          console.warn("Couldn't load the routine", e);
+          setLoaded({ status: "error" });
         },
       );
     return () => {
@@ -447,7 +450,11 @@ export default function RoutineEditorScreen() {
         leave();
       } else {
         Haptic.reject();
-        Alert.alert("Couldn't save the routine", String(e));
+        notifyFailure(
+          "Couldn't save the routine",
+          e,
+          "Your changes are still here. Try again.",
+        );
       }
     } finally {
       if (!leavingNow) {
@@ -481,7 +488,7 @@ export default function RoutineEditorScreen() {
         <Text style={styles.muted}>
           {loaded.status === "missing"
             ? "It was deleted, maybe on another device."
-            : loaded.message}
+            : "Go back and open it again."}
         </Text>
         <Button
           haptic="none"

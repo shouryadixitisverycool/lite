@@ -2004,6 +2004,29 @@ describe("friends and live follow-along", () => {
       await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     });
 
+    it("shows no raw error when a copy fails for an unknown reason", async () => {
+      await open(`/friend-workout/${JUN_WORKOUT}`);
+      const copy = await screen.findByRole("button", {
+        name: "Copy Jun's workout and start it",
+      });
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      mockSqliteDb?.exec(
+        "CREATE TRIGGER full BEFORE INSERT ON workouts BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      await fireEvent.press(copy);
+      await waitFor(() =>
+        expect(alertSpy.mock.calls).toEqual([
+          ["Couldn't copy workout", undefined],
+        ]),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        "Couldn't copy workout",
+        expect.objectContaining({
+          message: expect.stringContaining("disk full"),
+        }),
+      );
+    });
+
     it("saves a friend's workout as a routine and says what it added", async () => {
       await open(`/friend-workout/${JUN_WORKOUT}`);
       await fireEvent.press(
@@ -2620,9 +2643,10 @@ describe("friends and live follow-along", () => {
         await waitFor(() =>
           expect(screen.queryByLabelText(/^Rank 1, /)).toBeNull(),
         );
-        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+        expect(alertSpy.mock.calls.at(-1)).toEqual([
           "Couldn't load leaderboard",
-        );
+          "Leave this screen and come back to try again.",
+        ]);
 
         // The next window that can be read shows again.
         mockBoardGate = null;

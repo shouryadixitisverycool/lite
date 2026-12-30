@@ -55,6 +55,12 @@ The theme's `accent` (`palettes.ts`) means training: work you did, how far along
 - Two accent buttons never sit side by side. On Routines the cards' Start buttons are accent, so New routine is a secondary button.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
 
+## When something fails
+
+- An alert's title says what failed. The line under it says what is still safe or what to do next, and only if that's true there. With nothing useful to add, the title stands alone.
+- Never show a raw error. `notifyFailure` in `apps/mobile/src/settings/failure.ts` shows the alert and sends the error to the phone's log. When core or the server gives a known reason, show that reason.
+- If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
+
 ## Navigation bar
 
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:

@@ -58,7 +58,7 @@ export default function RoutinesScreen() {
   const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
-  const { data, error, refresh } = useRoutineList();
+  const { data, failed, refresh } = useRoutineList();
   const catalog = useExerciseCatalog();
   const today = useToday();
   const actions = useRoutineActions(refresh);
@@ -125,7 +125,7 @@ export default function RoutinesScreen() {
     return (
       <View style={styles.screen}>
         {header}
-        {error === null ? (
+        {!failed ? (
           <ActivityIndicator
             color={c.primary}
             style={styles.loading}
@@ -134,7 +134,6 @@ export default function RoutinesScreen() {
         ) : (
           <View style={styles.errorBox} accessibilityRole="alert">
             <Text style={styles.errorTitle}>Couldn't load routines</Text>
-            <Text style={styles.muted}>{error}</Text>
             <Button label="Try again" onPress={() => void refresh()} />
           </View>
         )}

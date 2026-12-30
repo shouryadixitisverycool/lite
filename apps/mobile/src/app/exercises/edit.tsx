@@ -12,7 +12,6 @@ import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useRef, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   ScrollView,
   type ScrollViewInstance,
@@ -37,6 +36,7 @@ import {
 } from "@/exercises/logic";
 import { isOwn, OwnWeightPicker } from "@/exercises/own-weight";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
+import { notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -136,7 +136,7 @@ function Form({
       (e: unknown) => {
         inFlight.current = false;
         setBusy(null);
-        Alert.alert("Couldn't save", String(e));
+        notifyFailure("Couldn't save", e);
       },
     );
   };
@@ -154,7 +154,7 @@ function Form({
       (e: unknown) => {
         inFlight.current = false;
         setBusy(null);
-        Alert.alert("Couldn't save", String(e));
+        notifyFailure("Couldn't save", e);
       },
     );
   };

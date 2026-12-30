@@ -9,6 +9,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 import { accountApi } from "./account-api";
 import { Block, Divider, Note, Row, Section } from "./components";
 import { confirmAction, notify } from "./confirm";
+import { notifyFailure } from "./failure";
 import { useDevices, useMounted } from "./hooks";
 import { deviceSubtitle, plural, serverHost } from "./logic";
 
@@ -187,7 +188,13 @@ export function SignOutSection({ pending }: { pending: number }) {
       try {
         r = await accountApi(app.session).signOut();
       } catch (e) {
-        if (mounted.current) notify("Couldn't sign out", String(e));
+        if (mounted.current) {
+          notifyFailure(
+            "Couldn't sign out",
+            e,
+            "You're still signed in. Try again.",
+          );
+        }
         return false;
       }
       // unauthorized: the server already forgot this token, which is the goal.

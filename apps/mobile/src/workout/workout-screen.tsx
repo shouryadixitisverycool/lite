@@ -69,6 +69,7 @@ import {
 import { useKit } from "@/iron/gym";
 import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { confirmAction, notify } from "@/settings/confirm";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
 import { useAppearance } from "@/ui/appearance";
@@ -421,7 +422,7 @@ export function WorkoutScreen({
             void refresh().catch(() => {});
             return false;
           }
-          notify("Couldn't save", String(e));
+          notifyFailure("Couldn't save", e, NOTHING_CHANGED);
           return false;
         },
       );

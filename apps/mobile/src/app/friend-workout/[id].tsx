@@ -19,7 +19,6 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   AppState,
   KeyboardAvoidingView,
   RefreshControl,
@@ -70,6 +69,7 @@ import {
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -159,7 +159,7 @@ export default function FriendWorkoutScreen() {
           if (failing.current || !mounted.current || ticket !== latest.current)
             return;
           failing.current = true;
-          Alert.alert("Couldn't load workout", String(e));
+          notifyFailure("Couldn't load workout", e, COME_BACK);
         },
       );
   }, [app, id]);

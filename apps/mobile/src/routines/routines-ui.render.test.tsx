@@ -1323,6 +1323,44 @@ describe("routines, folders and the tab bar", () => {
     }
   });
 
+  it("says why core refused a copy, and that nothing changed when the write fails", async () => {
+    await openRoutines();
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const duplicatePush = async () => {
+      await fireEvent.press(button("More for Push"));
+      await fireEvent.press(await findButton("Duplicate"));
+    };
+    const before = routineRows().length;
+
+    mockSqliteDb?.exec(
+      "CREATE TRIGGER full BEFORE INSERT ON routines BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+    );
+    await duplicatePush();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't duplicate the routine",
+        "Nothing changed. Try again.",
+      ),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't duplicate the routine",
+      expect.objectContaining({ message: expect.stringMatching(/disk full/) }),
+    );
+    mockSqliteDb?.exec("DROP TRIGGER full");
+
+    mockSqliteDb
+      ?.prepare("UPDATE routines SET notes = ? WHERE id = ?")
+      .run("a".repeat(20_000), PUSH);
+    await duplicatePush();
+    await waitFor(() =>
+      expect(alertSpy).toHaveBeenLastCalledWith(
+        "Couldn't duplicate the routine",
+        expect.stringMatching(/^Notes can be up to /),
+      ),
+    );
+    expect(routineRows()).toHaveLength(before);
+  });
+
   it("duplicates, moves and deletes routines from the card menu", async () => {
     await openRoutines();
 
@@ -1798,10 +1836,15 @@ describe("routines, folders and the tab bar", () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
     await findButton("Start empty workout");
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockFailRoutineReads = true;
     await fireEvent.press(tab("Routines"));
     expect(await screen.findByText("Couldn't load routines")).toBeTruthy();
-    expect(screen.getByText("Error: disk I/O error")).toBeTruthy();
+    expect(screen.queryByText(/disk I\/O error/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load routines",
+      expect.objectContaining({ message: "disk I/O error" }),
+    );
     // The inline error says it; no alert on top.
     expect(alertSpy).not.toHaveBeenCalled();
     mockFailRoutineReads = false;
@@ -1813,6 +1856,12 @@ describe("routines, folders and the tab bar", () => {
       expoRouter.push({ pathname: "/routines/edit", params: { id: PUSH } }),
     );
     expect(await screen.findByText("Couldn't load the routine")).toBeTruthy();
+    expect(screen.getByText("Go back and open it again.")).toBeTruthy();
+    expect(screen.queryByText(/disk I\/O error/)).toBeNull();
+    expect(warn).toHaveBeenCalledWith(
+      "Couldn't load the routine",
+      expect.objectContaining({ message: "disk I/O error" }),
+    );
     mockFailRoutineReads = false;
     await fireEvent.press(button("Back to routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));

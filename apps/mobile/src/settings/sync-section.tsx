@@ -13,7 +13,8 @@ import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { Block, Divider, Section, StatusDot } from "./components";
-import { confirmAction, notify } from "./confirm";
+import { confirmAction } from "./confirm";
+import { notifyFailure } from "./failure";
 import { useEngineState, useMounted } from "./hooks";
 import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
 
@@ -105,7 +106,7 @@ function SyncErrors({
     try {
       await app.store.transaction(write);
     } catch (e) {
-      if (mounted.current) notify("Couldn't update the list", String(e));
+      if (mounted.current) notifyFailure("Couldn't update the list", e);
     }
     if (!mounted.current) return;
     await refresh();

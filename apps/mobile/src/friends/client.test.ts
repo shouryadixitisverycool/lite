@@ -122,7 +122,7 @@ describe("createFriendInvite", () => {
     expect(result).toEqual({
       ok: false,
       kind: "server_error",
-      message: "Something went wrong on the server. Try again.",
+      message: "The server had a problem. Try again, or tell whoever runs it.",
     });
   });
 });
@@ -275,7 +275,7 @@ describe("acceptFriendInvite", () => {
     expect(result).toEqual({
       ok: false,
       kind: "server_error",
-      message: "Something went wrong on the server. Try again.",
+      message: "The server had a problem. Try again, or tell whoever runs it.",
     });
   });
 
@@ -458,7 +458,7 @@ describe("createServerInvite", () => {
     ).toEqual({
       ok: false,
       kind: "server_error",
-      message: "Something went wrong on the server. Try again.",
+      message: "The server had a problem. Try again, or tell whoever runs it.",
     });
   });
 
@@ -580,13 +580,13 @@ describe("common error mapping and transport failures", () => {
       "503 unavailable",
       { status: 503, body: { error: "unavailable" } },
       "server_error",
-      "Something went wrong on the server. Try again.",
+      "The server had a problem. Try again, or tell whoever runs it.",
     ],
     [
       "500 non-JSON HTML error",
       { status: 500, rawBody: "<html>500</html>" },
       "server_error",
-      "Something went wrong on the server. Try again.",
+      "The server had a problem. Try again, or tell whoever runs it.",
     ],
   ])("maps %s", async (_label, reply, kind, message) => {
     const server = fakeServer({ "POST /v1/invites": reply });

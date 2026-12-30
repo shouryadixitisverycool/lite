@@ -17,7 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, View } from "react-native";
+import { Alert, AppState, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type Session, setPushToken } from "@/account/client";
 import {
@@ -188,7 +188,7 @@ export function AppStoreProvider({
   // The server rejected the token (401, or live closed with 4401).
   const [signedOut, setSignedOut] = useState(false);
   const [app, setApp] = useState<AppStore | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   // A pull can bring a unit set on another phone, e.g. on the first sign-in here.
   const [pulledUnit, setPulledUnit] = useState<{
     app: AppStore;
@@ -231,7 +231,9 @@ export function AppStoreProvider({
           setResumeProfile(s !== null && pendingFor === s.user.id);
         },
         (e: unknown) => {
-          if (active) setError(String(e));
+          if (!active) return;
+          console.warn("Couldn't open the database", e);
+          setFailed(true);
         },
       );
     return () => {
@@ -290,7 +292,9 @@ export function AppStoreProvider({
         else opened.sync.stop();
       },
       (e: unknown) => {
-        if (active) setError(String(e));
+        if (!active) return;
+        console.warn("Couldn't set up the local data", e);
+        setFailed(true);
       },
     );
     return () => {
@@ -361,7 +365,7 @@ export function AppStoreProvider({
         : app,
     [app, pulledUnit],
   );
-  if (error) return <Text>Couldn't open the database: {error}</Text>;
+  if (failed) return <OpenFailed />;
   if (!local || session === undefined) return null;
   if (DEMO && !session) return null; // It has no sign-in.
   if (!session || resumeProfile)
@@ -401,6 +405,32 @@ async function explainSignupLink(session: Session, invite: ParsedSignupInvite) {
   );
 }
 
+/** The local database couldn't be opened, so there is nothing else to show. */
+function OpenFailed() {
+  const styles = useStyles();
+  const { top, bottom } = useSafeAreaInsets();
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.failed,
+        { paddingTop: 24 + top, paddingBottom: 24 + bottom },
+      ]}
+    >
+      <Text role="title" accessibilityRole="header">
+        lite couldn't open your workouts
+      </Text>
+      <Text>
+        Close lite and open it again. If that doesn't help, update lite and make
+        sure your phone has free space.
+      </Text>
+      <Text>
+        Don't clear lite's data or uninstall it. That deletes any workouts that
+        haven't synced.
+      </Text>
+    </ScrollView>
+  );
+}
+
 function SyncBanner({ text }: { text: string }) {
   const c = useColors();
   const styles = useStyles();
@@ -427,6 +457,12 @@ const useStyles = themedStyles((c) => ({
     paddingTop: 12,
   },
   bannerText: { fontSize: 15 },
+  failed: {
+    flexGrow: 1,
+    justifyContent: "center",
+    gap: 12,
+    paddingHorizontal: 24,
+  },
 }));
 
 export function useAppStore(): AppStore {

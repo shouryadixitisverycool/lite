@@ -84,10 +84,11 @@ export function useHevyImport() {
             name: file.name,
             ...csvErrorMessage(e),
           });
+        console.warn("Couldn't check the Hevy file", e);
         setStep({
           kind: "failed",
           file,
-          message: `Couldn't read the file: ${String(e)}`,
+          message: "lite couldn't check this file. Nothing new was imported.",
         });
       } finally {
         busy.current = false;
@@ -140,15 +141,15 @@ export function useHevyImport() {
       } catch (e) {
         app.sync.trigger("local_write");
         if (!mounted.current) return;
-        setStep(
-          e instanceof HevyImportNotReadyError
-            ? { kind: "not_ready", file }
-            : {
-                kind: "failed",
-                file,
-                message: `The import stopped: ${String(e)}. Workouts written so far are saved; running it again picks up the rest.`,
-              },
-        );
+        if (e instanceof HevyImportNotReadyError)
+          return setStep({ kind: "not_ready", file });
+        console.warn("The Hevy import stopped", e);
+        setStep({
+          kind: "failed",
+          file,
+          message:
+            "Any workouts imported so far are saved. Try again to finish.",
+        });
       } finally {
         busy.current = false;
       }
