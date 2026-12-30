@@ -181,10 +181,7 @@ function StartSheet({
       <Text role="heading" style={styles.title} accessibilityRole="header">
         Start workout
       </Text>
-      <SheetScroll
-        style={styles.list}
-        contentContainerStyle={styles.rows}
-      >
+      <SheetScroll style={styles.list} contentContainerStyle={styles.rows}>
         {!plan && (
           <Text role="small" style={styles.failed}>
             Couldn't load your routines
