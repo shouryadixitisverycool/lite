@@ -218,6 +218,32 @@ describe("loading a weight", () => {
     expect(stage.turn.touched).toBe(false);
   });
 
+  it("takes a turned bar back with a double tap on its plates, and leaves them on", async () => {
+    const set = jest.spyOn(stage, "set");
+    await render(<Bar grams={100_000} />);
+    const text = () =>
+      screen.getByLabelText("Weight").props.accessibilityValue.text;
+    await act(async () => {
+      stage.turn.forget();
+      stage.turning.by(0.95, 0);
+    });
+    const plate = set.mock.lastCall?.[0].find(
+      (n) => n.model.kind === "plate" && n.turntable,
+    );
+    if (!plate) throw new Error("no plate");
+    const { x, y } = toScreen(
+      stage.view().turned(plate.pos),
+      BOX.width,
+      BOX.height,
+      EYE,
+    );
+    await tap(x, y);
+    expect(text()).not.toMatch(/^100 kg/);
+    await tap(x, y);
+    expect(text()).toBe("100 kg");
+    expect(stage.turn.touched).toBe(false);
+  });
+
   it("stops a glide as soon as a finger lands", async () => {
     await render(<Bar grams={60_000} />);
     await act(async () => {

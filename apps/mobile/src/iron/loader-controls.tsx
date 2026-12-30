@@ -157,6 +157,23 @@ export function Controls({
   const tapped = useDoubleTap(() => stage.turning.home());
   /** The weight before the last tap on the stack. */
   const before = useRef(total);
+  /** The plate the last tap took off the bar. */
+  const taken = useRef<number | null>(null);
+  /** False when it did nothing. On the bar's name only a plate right under the finger counts. */
+  const tapBar = (x: number, y: number, name = false) => {
+    const near = under(x, y);
+    const plate = name && !near?.hit ? null : near;
+    const { touched } = stage.turn;
+    // Seen end on, plates cover most of a turned bar, so a double tap on them counts too. The plate its first tap took goes back on.
+    if (tapped(x, y) && touched && (!name || taken.current !== null)) {
+      if (taken.current !== null) put(taken.current);
+      taken.current = null;
+      return true;
+    }
+    taken.current = plate ? (loaded.load.plates[plate.index] ?? null) : null;
+    if (plate) take(plate.index);
+    return plate !== null;
+  };
 
   // The big area: pull a plate off, slide the shelf, move the pin. A drag that
   // starts beside those turns the equipment.
@@ -180,10 +197,7 @@ export function Controls({
     origin,
     axis: "any",
     onTap: (x, y) => {
-      if (rig.kind === "bar") {
-        const plate = under(x, y);
-        return plate ? take(plate.index) : tapped(x, y);
-      }
+      if (rig.kind === "bar") return void tapBar(x, y);
       if (rig.kind === "pick") {
         // On the shelf you take the one you touch. Below it, either side is one step.
         if (y < SHELF_Y + 10) {
@@ -385,9 +399,7 @@ export function Controls({
             onPress={(e) => {
               const { pageX = 0, pageY = 0 } = e?.nativeEvent ?? {};
               const o = origin.current;
-              const plate = under(pageX - o.x, pageY - o.y);
-              if (plate?.hit) take(plate.index);
-              else cycleBar();
+              if (!tapBar(pageX - o.x, pageY - o.y, true)) cycleBar();
             }}
             // With one bar it only says which.
             disabled={rig.bars.length === 1}
