@@ -1,7 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import {
   createLocalWriter,
+  type DoneAs,
+  type ExerciseKind,
   libraryExerciseId,
+  readDoneAs,
   resolveExercise,
   resolveExerciseName,
   type SqlDatabase,
@@ -42,12 +45,32 @@ async function setup() {
     writeLocal(app as never, fn);
   const read = () => store.read((d) => readExerciseCatalog(d, ME));
   const outbox = () => store.transaction((tx) => tx.listOutbox());
-  return { db, store, writer, actions, write, read, outbox, triggers };
+  const own = { writer, db, ownerId: ME };
+  return { db, store, writer, own, actions, write, read, outbox, triggers };
 }
 
 describe("custom exercises", () => {
+  it("keeps how you do a new one, as its default and what the default can't say", async () => {
+    const { own, db, write, outbox } = await setup();
+    const make = async (doneAs: DoneAs, kind: ExerciseKind = "weightReps") => {
+      const id = nextId();
+      const draft = { ...emptyDraft(), kind };
+      await write((tx) =>
+        createCustomExercise(own, tx, id, draft, `Lift ${id}`, doneAs),
+      );
+      return readDoneAs(db, { ownerId: ME, exerciseId: id });
+    };
+    expect(await make("each")).toBe("each");
+    expect((await outbox()).map((op) => op.entity)).toEqual(["customExercise"]);
+    expect(await make("leftRight")).toBe("leftRight");
+    expect(await make("right")).toBe("right");
+    // Picked before switching to a kind without it.
+    expect(await make("leftRight", "duration")).toBe("once");
+    expect(await make("each", "repsOnly")).toBe("once");
+  });
+
   it("creates, edits and archives through the writer, queueing a sync op for each", async () => {
-    const { db, writer, write, read, outbox, triggers } = await setup();
+    const { own, db, writer, write, read, outbox, triggers } = await setup();
     const id = nextId();
     const draft = toggleMuscle(
       { ...emptyDraft(), equipment: "bands" },
@@ -55,7 +78,7 @@ describe("custom exercises", () => {
       "primary",
     );
     await write((tx) =>
-      createCustomExercise(writer, tx, id, draft, "Banded walk"),
+      createCustomExercise(own, tx, id, draft, "Banded walk"),
     );
     expect(triggers).toEqual(["local_write"]);
 
@@ -120,10 +143,10 @@ describe("custom exercises", () => {
   });
 
   it("never patches kind", async () => {
-    const { db, writer, write, read } = await setup();
+    const { own, db, writer, write, read } = await setup();
     const id = nextId();
     await write((tx) =>
-      createCustomExercise(writer, tx, id, emptyDraft(), "Plank"),
+      createCustomExercise(own, tx, id, emptyDraft(), "Plank"),
     );
     const [existing] = (await read()).custom;
     if (!existing) throw new Error("missing");
@@ -141,11 +164,11 @@ describe("custom exercises", () => {
   });
 
   it("keeps another phone's changes that synced in while the form was open", async () => {
-    const { db, store, writer, write, read, outbox } = await setup();
+    const { own, db, store, writer, write, read, outbox } = await setup();
     const id = nextId();
     await write((tx) =>
       createCustomExercise(
-        writer,
+        own,
         tx,
         id,
         toggleMuscle(
@@ -195,11 +218,11 @@ describe("custom exercises", () => {
   });
 
   it("resolves custom exercises by id next to the library", async () => {
-    const { writer, write, read } = await setup();
+    const { own, write, read } = await setup();
     const id = nextId();
     await write((tx) =>
       createCustomExercise(
-        writer,
+        own,
         tx,
         id,
         { ...emptyDraft(), equipment: "barbell" },
@@ -219,7 +242,7 @@ describe("custom exercises", () => {
 
 describe("recent exercises", () => {
   it("follow what was added to workouts, newest workout first", async () => {
-    const { actions, writer, write, read } = await setup();
+    const { own, actions, writer, write, read } = await setup();
     expect((await read()).recentIds).toEqual([]);
 
     const first = nextId();
@@ -241,7 +264,7 @@ describe("recent exercises", () => {
     const second = nextId();
     const custom = nextId();
     await write(async (tx) => {
-      await createCustomExercise(writer, tx, custom, emptyDraft(), "Sled push");
+      await createCustomExercise(own, tx, custom, emptyDraft(), "Sled push");
       await writer.createWorkout(tx, second, {
         title: "W",
         startedAt: "2026-12-03T10:00:00.000Z",

@@ -36,12 +36,13 @@ import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
 import { isAssisted } from "@/workout/help";
+import { hasDoneAs } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
  * One exercise: your note, your progress and all-time bests, muscles, equipment and the
- * library's step-by-step instructions. Custom exercises can be edited and
- * archived here.
+ * library's step-by-step instructions. Edit sets how you do it. Custom exercises
+ * can be changed and archived too.
  */
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
@@ -321,7 +322,7 @@ export default function ExerciseDetailsScreen() {
               onPress={openOldHelp}
             />
           )}
-          {custom && (
+          {(custom || hasDoneAs(exercise.kind)) && (
             <Button
               haptic="none"
               label="Edit"

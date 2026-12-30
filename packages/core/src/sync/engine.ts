@@ -362,6 +362,8 @@ function isValidPullResponse(
     !Array.isArray(page.bodyWeights) ||
     // Older servers leave this one out.
     (page.exerciseNotes !== undefined && !Array.isArray(page.exerciseNotes)) ||
+    (page.exerciseSettings !== undefined &&
+      !Array.isArray(page.exerciseSettings)) ||
     !Array.isArray(page.people) ||
     !Array.isArray(page.deleted)
   ) {

@@ -16,17 +16,18 @@ import (
 
 // Entity names on the wire.
 const (
-	EntityProfile        = "profile"
-	EntityWorkout        = "workout"
-	EntityExerciseEntry  = "exerciseEntry"
-	EntitySet            = "set"
-	EntityCustomExercise = "customExercise"
-	EntityRoutine        = "routine"
-	EntityRoutineFolder  = "routineFolder"
-	EntityBodyWeight     = "bodyWeight"
-	EntityReaction       = "reaction"
-	EntityComment        = "comment"
-	EntityExerciseNote   = "exerciseNote"
+	EntityProfile         = "profile"
+	EntityWorkout         = "workout"
+	EntityExerciseEntry   = "exerciseEntry"
+	EntitySet             = "set"
+	EntityCustomExercise  = "customExercise"
+	EntityRoutine         = "routine"
+	EntityRoutineFolder   = "routineFolder"
+	EntityBodyWeight      = "bodyWeight"
+	EntityReaction        = "reaction"
+	EntityComment         = "comment"
+	EntityExerciseNote    = "exerciseNote"
+	EntityExerciseSetting = "exerciseSetting"
 )
 
 // Operation kinds on the wire.
@@ -39,7 +40,7 @@ func isValidEntity(e string) bool {
 	switch e {
 	case EntityProfile, EntityWorkout, EntityExerciseEntry, EntitySet,
 		EntityCustomExercise, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityReaction, EntityComment,
-		EntityExerciseNote:
+		EntityExerciseNote, EntityExerciseSetting:
 		return true
 	default:
 		return false
@@ -49,6 +50,15 @@ func isValidEntity(e string) bool {
 func isDeletableEntity(e string) bool {
 	switch e {
 	case EntityWorkout, EntityExerciseEntry, EntitySet, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityComment:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidDoneAs(s string) bool {
+	switch s {
+	case "once", "each", "leftRight", "left", "right":
 		return true
 	default:
 		return false

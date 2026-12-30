@@ -1,4 +1,5 @@
 export * from "./constants.ts";
+export * from "./done-as.ts";
 export * from "./ids.ts";
 export * from "./reactions.ts";
 export * from "./sides.ts";

@@ -12,7 +12,13 @@ import { sidesMath } from "./sides-logic";
 const NAMES: Record<Sides, string> = { 1: "Once", 2: "Both sides" };
 
 /** A person, whole when a set counts once and split down the middle when each side counts. */
-function Body(props: { sides: Sides; size: number; color: string }) {
+export function Body(props: {
+  sides: Sides;
+  size: number;
+  color: string;
+  /** Dims the other half. */
+  only?: "left" | "right" | undefined;
+}) {
   const { sides, size, color } = props;
   // Whole is one head and one body. Two halves that touch round to pixels
   // on their own, and leave a line between them on some screens.
@@ -29,6 +35,7 @@ function Body(props: { sides: Sides; size: number; color: string }) {
     return (
       <View
         style={{
+          opacity: props.only && side !== props.only ? 0.25 : 1,
           alignItems:
             side === "whole" ? "center" : left ? "flex-end" : "flex-start",
         }}

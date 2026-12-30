@@ -43,6 +43,7 @@ All IDs are UUIDs, written in JSON as lowercase hyphenated strings.
 | Rows created by a Hevy import | The importing device, from the source data | UUIDv5, see [import.md](sync/import.md) |
 | Reactions | The reacting device, from reactor and target | UUIDv5, see [data-model.md](sync/data-model.md#reaction) |
 | Exercise notes | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisenote) |
+| Exercise settings | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisesetting) |
 | Seeded library exercises | Fixed in the repo | UUIDv5 from the free-exercise-db `id` |
 | User IDs (also the profile ID) | The server, at sign-up | Defined by the accounts PR. Any UUID works here. |
 
@@ -91,7 +92,7 @@ The app has its own floor, `MIN_SERVER_PROTOCOL_VERSION` in `packages/core/src/p
 
 Someone sets the floor by hand in each release. It isn't "one below the current version", because each step down needs a check of what the older server would get wrong. Version 2 servers are below it because they reject private workouts and comments.
 
-**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. Those fields are `routine.weekdays`, `routine.rightSides`, `profile.privateByDefault` and a set's `side`, `otherWeightG`, `otherReps` and `otherCompletedAt`. `FIELD_PROTOCOLS` in `packages/core/src/sync/store.ts` lists them. A whole entity can wait too: `ENTITY_PROTOCOLS` lists `exerciseNote`. A new field needs a line in `FIELD_PROTOCOLS` and an op of its own, also when the row is created with it, and deleting its row has to drop the waiting op. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting. Deleting a row drops its waiting ops. If another device deleted it, the pull drops them, because an op that waits can't bring a row back.
+**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. Those fields are `routine.weekdays`, `routine.rightSides`, `profile.privateByDefault` and a set's `side`, `otherWeightG`, `otherReps` and `otherCompletedAt`. `FIELD_PROTOCOLS` in `packages/core/src/sync/store.ts` lists them. A whole entity can wait too: `ENTITY_PROTOCOLS` lists `exerciseNote` and `exerciseSetting`. A new field needs a line in `FIELD_PROTOCOLS` and an op of its own, also when the row is created with it, and deleting its row has to drop the waiting op. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting. Deleting a row drops its waiting ops. If another device deleted it, the pull drops them, because an op that waits can't bring a row back.
 
 **When the version goes down**, because the server was rolled back or because `/v1/meta` and `/v1/sync` disagree during a deploy, the server answers `400 protocol_too_new`. The app reads `/v1/meta` again and repeats the cycle once on the lower version. It keeps its cursor.
 
@@ -129,6 +130,7 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 4 | 1 | `weekdays` on [`routine`](sync/data-model.md#routine) |
 | 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity |
 | 6 | 1 | `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides) |
+| 7 | 1 | The [`exerciseSetting`](sync/data-model.md#exercisesetting) entity |
 
 **Why version 6 keeps `minProtocolVersion` at 1.** Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
 

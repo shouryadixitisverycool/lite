@@ -45,6 +45,7 @@ import {
   encodeOutboxOp,
   entryCodec,
   exerciseNoteCodec,
+  exerciseSettingCodec,
   OUTBOX_COLUMNS,
   OWNED_TABLES,
   profileCodec,
@@ -669,6 +670,10 @@ function createSqliteTx(
     listExerciseNotes: () => listRows(exerciseNoteCodec, "", []),
     upsertExerciseNote: (row) => upsertRow(exerciseNoteCodec, row),
 
+    getExerciseSetting: (id) => getRow(exerciseSettingCodec, id),
+    listExerciseSettings: () => listRows(exerciseSettingCodec, "", []),
+    upsertExerciseSetting: (row) => upsertRow(exerciseSettingCodec, row),
+
     getReaction: (id) => getRow(reactionCodec, id),
     upsertReaction: (row) => upsertRow(reactionCodec, row),
     listReactionsByWorkout: (workoutId) =>
@@ -776,6 +781,7 @@ function createSqliteTx(
         routineCodec.table,
         bodyWeightCodec.table,
         exerciseNoteCodec.table,
+        exerciseSettingCodec.table,
         ...SOCIAL_TABLES,
       ]) {
         count(

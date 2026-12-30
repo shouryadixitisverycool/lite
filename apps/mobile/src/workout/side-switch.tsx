@@ -1,14 +1,8 @@
-import {
-  hasTwoSides,
-  oppositeSide,
-  type SideChoice,
-  type SideName,
-} from "@lite/core";
+import { hasTwoSides, oppositeSide, type SideName } from "@lite/core";
 import { View } from "react-native";
-import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
-import { type Checkable, isLogged, onSide } from "./parts";
+import { type Checkable, onSide } from "./parts";
 
 const NAMES: Record<SideName, string> = { left: "Left", right: "Right" };
 const LETTERS: Record<SideName, string> = { left: "L", right: "R" };
@@ -16,20 +10,16 @@ const LETTERS: Record<SideName, string> = { left: "L", right: "R" };
 const MAX_SCALE = 1.3;
 
 /**
- * Which side of a split set the deck has (docs/UI.md, "Split sets"). An even set
- * has one button that splits it. A split one has a button per side with the one
- * in the deck lit, and a link that joins them while nothing is logged. The small
- * deck has room for one letter, which goes to the other side.
+ * Which side the deck logs (docs/UI.md, "Split sets"). A split set has a button per
+ * side, with the one in the deck lit. The small deck has room for one letter, which
+ * goes to the other side. An even set has none.
  */
 export function SideSwitch(props: {
   set: Checkable;
   /** The side in the deck. Null for an even set. */
   side: SideName | null;
   small: boolean;
-  /** The deck offers to split this even set. */
-  splits: boolean;
   onPick(side: SideName): void;
-  onChoose(choice: SideChoice): void;
 }) {
   const styles = useStyles();
   const { set, side } = props;
@@ -44,23 +34,9 @@ export function SideSwitch(props: {
   const spoken = (s: SideName) =>
     `${NAMES[s]} side${onSide(set, s).completedAt === null ? "" : ", logged"}`;
 
-  if (side === null)
-    return props.splits && !props.small ? (
-      <Pressable
-        onPress={() => props.onChoose("both")}
-        hitSlop={SLOP}
-        accessibilityRole="button"
-        accessibilityLabel="Split left and right"
-        accessibilityHint="This set and the ones after it"
-        style={[styles.box, styles.split]}
-      >
-        {letter("left", false)}
-        <View style={styles.line} />
-        {letter("right", false)}
-      </Pressable>
-    ) : null;
+  if (side === null) return null;
 
-  // A set with one side has nothing to switch to. Its sheet brings the other one back.
+  // A set with one side has nothing to switch to.
   if (!hasTwoSides({ side: set.side ?? null }))
     return (
       <View
@@ -87,34 +63,20 @@ export function SideSwitch(props: {
     );
 
   return (
-    <View style={styles.row}>
-      <View style={styles.row} accessibilityRole="radiogroup">
-        {(["left", "right"] as const).map((s) => (
-          <Pressable
-            key={s}
-            onPress={s === side ? undefined : () => props.onPick(s)}
-            hitSlop={SLOP}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: s === side }}
-            accessibilityLabel={spoken(s)}
-            style={[styles.box, s === side && styles.on]}
-          >
-            {letter(s, s === side)}
-          </Pressable>
-        ))}
-      </View>
-      {!isLogged(set) && (
+    <View style={styles.row} accessibilityRole="radiogroup">
+      {(["left", "right"] as const).map((s) => (
         <Pressable
-          onPress={() => props.onChoose("even")}
+          key={s}
+          onPress={s === side ? undefined : () => props.onPick(s)}
           hitSlop={SLOP}
-          accessibilityRole="button"
-          accessibilityLabel="Join left and right"
-          accessibilityHint="This set and the ones after it"
-          style={styles.join}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: s === side }}
+          accessibilityLabel={spoken(s)}
+          style={[styles.box, s === side && styles.on]}
         >
-          <Icon name="link" size="small" color="muted" />
+          {letter(s, s === side)}
         </Pressable>
-      )}
+      ))}
     </View>
   );
 }
@@ -134,14 +96,6 @@ const useStyles = themedStyles((c) => ({
   },
   on: { backgroundColor: c.primary },
   smallBox: { minHeight: 48 },
-  split: { flexDirection: "row", paddingHorizontal: 12, gap: 8 },
-  line: { width: 1.5, height: 14, backgroundColor: c.muted },
   letter: { fontSize: 14, fontWeight: "600" },
   letterOn: { color: c.onPrimary },
-  join: {
-    minWidth: 44,
-    minHeight: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
 }));

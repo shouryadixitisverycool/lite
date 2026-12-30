@@ -16,7 +16,6 @@ import type {
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import { readCustomExercises } from "../sqlite/exercises.ts";
-import { readLastEntrySides } from "../sqlite/volume.ts";
 import {
   type LocalWriter,
   newWorkoutPrivacy,
@@ -27,6 +26,7 @@ import {
   type SyncStoreTx,
 } from "../sync/store.ts";
 import { groupSets } from "./drops.ts";
+import { readStartingSides } from "./exercise-settings.ts";
 import { compareByPosition } from "./order.ts";
 import {
   buildRightSides,
@@ -37,7 +37,12 @@ import {
 } from "./planned-sides.ts";
 import { computeNextRoutinePosition } from "./routines.ts";
 import { canHaveSides } from "./set-actions.ts";
-import { isAnySideLogged } from "./split-sets.ts";
+import {
+  applySidePatch,
+  chooseSides,
+  isAnySideLogged,
+  type SplitFields,
+} from "./split-sets.ts";
 
 const VALID_SET_TYPES: ReadonlySet<string> = new Set<SetType>([
   "normal",
@@ -403,8 +408,8 @@ function createCustomExerciseResolver(
  * (`completedAt: null`, `prKinds: []`). Any foreign custom exercises are cloned
  * (or matched to an existing unarchived custom exercise with identical
  * normalized name + kind) under `ownerId` so the workout survives an unfriend.
- * Entries take the `sides` override of `ownerId`'s latest entry for the
- * exercise, not the source's.
+ * Entries count volume the way `ownerId` does the exercise, not the source's.
+ * Sets keep the source's left and right unless `ownerId` has set how they do it.
  */
 export async function copyFriendWorkoutToActiveWorkout(
   tx: SyncStoreTx,
@@ -465,12 +470,13 @@ export async function copyFriendWorkoutToActiveWorkout(
   for (let entryPos = 0; entryPos < resolvedExercises.length; entryPos++) {
     const item = resolvedExercises[entryPos];
     if (!item) continue;
-    // The owner's own habit, never the friend's: `sides` says how the person
+    // The owner's own way, never the friend's: `sides` says how the person
     // logging counts their sets.
-    const sides = await readLastEntrySides(db, {
+    const start = await readStartingSides(tx, db, {
       ownerId,
       exerciseId: item.exerciseId,
     });
+    const { sides } = start;
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -483,6 +489,15 @@ export async function copyFriendWorkoutToActiveWorkout(
     });
 
     const splittable = await canHaveSides(tx, item.exerciseId);
+    const plan = (set: StoredWorkoutSet, type: string): SplitFields => {
+      // A logged drop can have sides. Its plan is even, as from a routine.
+      if (!splittable || type === "drop") return planEven(set);
+      const copied = planFromLogged(set);
+      // What the owner set on the exercise beats the friend's layout.
+      return start.saved
+        ? applySidePatch(copied, chooseSides(copied, start.layout))
+        : copied;
+    };
     for (let setPos = 0; setPos < item.source.sets.length; setPos++) {
       const sourceSet = item.source.sets[setPos];
       if (!sourceSet) continue;
@@ -492,10 +507,7 @@ export async function copyFriendWorkoutToActiveWorkout(
         entryId,
         position: setPos,
         type,
-        // A logged drop can have sides. Its plan is even, as from a routine.
-        ...(splittable && type !== "drop"
-          ? planFromLogged(sourceSet)
-          : planEven(sourceSet)),
+        ...plan(sourceSet, type),
         durationS: sourceSet.durationS,
         distanceM: sourceSet.distanceM,
         rpe: null,

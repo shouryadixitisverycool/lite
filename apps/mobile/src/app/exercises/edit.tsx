@@ -1,16 +1,21 @@
 import {
+  type DoneAs,
   EQUIPMENT,
   EXERCISE_KINDS,
+  type ExerciseItem,
   equipmentLabel,
   exerciseKindLabel,
   MUSCLES,
   muscleLabel,
+  readDoneAs,
+  resolveExercise,
+  type SqlDatabase,
   type StoredCustomExercise,
   type Uuid,
 } from "@lite/core";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   ScrollView,
@@ -35,23 +40,29 @@ import {
   toggleMuscle,
 } from "@/exercises/logic";
 import { isOwn, OwnWeightPicker } from "@/exercises/own-weight";
-import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { notifyFailure } from "@/settings/failure";
+import {
+  type ExerciseCatalog,
+  useExerciseCatalog,
+} from "@/exercises/use-exercise-catalog";
+import { useSelfRead } from "@/history/use-self-read";
+import { notify } from "@/settings/confirm";
+import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
-import { MessagePage } from "@/ui/message-page";
+import { FailedRead, MessagePage } from "@/ui/message-page";
 import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
-import { SidesPicker } from "@/workout/sides";
-import { countsSides } from "@/workout/sides-logic";
+import { DoneAsPicker } from "@/workout/done-as";
+import { workoutEdits } from "@/workout/edits";
+import { hasDoneAs } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
- * Creates a custom exercise, or edits one with `id`. From the picker it gets
- * `workoutId`, and offers to add the new exercise straight away; `name` fills
- * in what was typed in the search box.
+ * Creates a custom exercise, or edits one with `id`. A built-in one only has how
+ * you do it to change. From the picker it gets `workoutId`, and offers to add the
+ * new exercise straight away; `name` fills in what was typed in the search box.
  */
 export default function EditExerciseScreen() {
   const { id, workoutId, name } = useLocalSearchParams<{
@@ -59,17 +70,45 @@ export default function EditExerciseScreen() {
     workoutId?: string;
     name?: string;
   }>();
-  const router = useRouter();
   const catalog = useExerciseCatalog();
-  const title = id ? "Edit exercise" : "New exercise";
-  if (!catalog.ready) return <ScreenTitle title={title} />;
-  const existing = id ? catalog.customById.get(id) : undefined;
-  if (id && !existing)
+  if (id) return <EditExisting id={id} catalog={catalog} />;
+  return (
+    <>
+      <ScreenTitle title="New exercise" />
+      {catalog.ready && (
+        <Form
+          existing={undefined}
+          doneAs="once"
+          all={catalog.custom}
+          workoutId={workoutId}
+          initialName={name ?? ""}
+        />
+      )}
+    </>
+  );
+}
+
+function EditExisting({ id, catalog }: { id: Uuid; catalog: ExerciseCatalog }) {
+  const app = useAppStore();
+  const router = useRouter();
+  const read = useCallback(
+    (db: SqlDatabase) =>
+      readDoneAs(db, { ownerId: app.ownerId, exerciseId: id }),
+    [app.ownerId, id],
+  );
+  const doneAs = useSelfRead(read, "Couldn't load the exercise", {
+    failsOnPage: true,
+  });
+  const title = <ScreenTitle title="Edit exercise" />;
+  if (!catalog.ready) return title;
+  const existing = catalog.customById.get(id);
+  const builtIn = existing ? null : resolveExercise(id, catalog.customById);
+  if (!existing && !hasDoneAs(builtIn?.kind))
     return (
       <>
-        <ScreenTitle title={title} />
+        {title}
         <MessagePage
-          title="Exercise not found"
+          title={builtIn ? "Nothing to edit" : "Exercise not found"}
           text="You can only edit exercises you made."
           button="Back"
           onPress={() =>
@@ -78,26 +117,108 @@ export default function EditExerciseScreen() {
         />
       </>
     );
+  if (doneAs.data === undefined)
+    return (
+      <>
+        {title}
+        {doneAs.failure && <FailedRead {...doneAs.failure} />}
+      </>
+    );
   return (
     <>
-      <ScreenTitle title={title} />
-      <Form
-        existing={existing}
-        all={catalog.custom}
-        workoutId={workoutId}
-        initialName={name ?? ""}
-      />
+      {title}
+      {existing ? (
+        <Form
+          existing={existing}
+          doneAs={doneAs.data}
+          all={catalog.custom}
+          workoutId={undefined}
+          initialName=""
+        />
+      ) : (
+        builtIn && <BuiltInForm exercise={builtIn} doneAs={doneAs.data} />
+      )}
     </>
   );
 }
 
+/** What you can change on a built-in exercise. */
+function BuiltInForm({
+  exercise,
+  doneAs,
+}: {
+  exercise: ExerciseItem;
+  doneAs: DoneAs;
+}) {
+  const styles = useStyles();
+  const app = useAppStore();
+  const router = useRouter();
+  const { bottom } = useSafeAreaInsets();
+  const [picked, setPicked] = useState<DoneAs | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const save = () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    writeLocal(app, async (tx) =>
+      picked
+        ? (await workoutEdits(app).doneAs(tx, exercise.id, picked)).keptCount
+        : false,
+    ).then(
+      (keptCount) => {
+        setBusy(false);
+        Haptic.confirm();
+        router.back();
+        if (keptCount) sayKeptCount(exercise.name);
+      },
+      (e: unknown) => {
+        inFlight.current = false;
+        setBusy(false);
+        notifyFailure("Couldn't save", e, NOTHING_CHANGED);
+      },
+    );
+  };
+  return (
+    <View style={styles.flex}>
+      <ScrollView contentContainerStyle={styles.screen}>
+        <Text role="heading">{exercise.name}</Text>
+        <DoneAsPicker
+          value={picked ?? doneAs}
+          kind={exercise.kind}
+          onChange={setPicked}
+        />
+      </ScrollView>
+      <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
+        <Button
+          haptic="none"
+          label="Save changes"
+          kind="primary"
+          busy={busy}
+          onPress={save}
+        />
+      </View>
+    </View>
+  );
+}
+
+/** The running workout has sets logged with the old count, which holds for the whole exercise. */
+const sayKeptCount = (name: string) =>
+  notify(
+    "Saved for next time",
+    `${name} has logged sets in this workout, so its volume counts as before. You can change that in History when you're done.`,
+  );
+
 function Form({
   existing,
+  doneAs,
   all,
   workoutId,
   initialName,
 }: {
   existing: StoredCustomExercise | undefined;
+  /** How you do it when the form opens. */
+  doneAs: DoneAs;
   all: readonly StoredCustomExercise[];
   workoutId: string | undefined;
   initialName: string;
@@ -114,6 +235,8 @@ function Form({
     existing ? draftFrom(existing) : emptyDraft(initialName),
   );
   const [draft, setDraft] = useState<CustomExerciseDraft>(baseline);
+  // Null until you pick one, so saving a new name doesn't set it.
+  const [picked, setPicked] = useState<DoneAs | null>(null);
   const [error, setError] = useState<ReturnType<typeof checkDraft> | null>(
     null,
   );
@@ -138,13 +261,18 @@ function Form({
     saveDraft(app, {
       edit: existing ? { id: existing.id, baseline } : undefined,
       draft,
+      doneAs: picked,
       name: check.name,
       addTo: andAdd ? workoutId : undefined,
     }).then(
-      (added) => {
+      ({ added, keptCount }) => {
         setBusy(null);
         if (added || !andAdd) Haptic.confirm();
-        if (!andAdd) return router.back();
+        if (!andAdd) {
+          router.back();
+          if (keptCount) sayKeptCount(check.name);
+          return;
+        }
         if (!added) alertWorkoutFinished(check.name);
         router.dismissTo(added ? "/workout" : "/");
       },
@@ -253,17 +381,12 @@ function Form({
           />
         )}
 
-        {countsSides(draft.kind) && (
-          <View>
-            <Text role="small" accessibilityRole="header">
-              Volume counts
-            </Text>
-            <SidesPicker
-              value={draft.sides}
-              unit={app.weightUnit}
-              onChange={(sides) => setDraft((d) => ({ ...d, sides }))}
-            />
-          </View>
+        {hasDoneAs(existing?.kind ?? draft.kind) && (
+          <DoneAsPicker
+            value={picked ?? doneAs}
+            kind={existing?.kind ?? draft.kind}
+            onChange={setPicked}
+          />
         )}
 
         <ChipGroup label="Equipment">
@@ -350,7 +473,7 @@ function MusclePicker({
 
 /**
  * One transaction: create or patch, then add to the workout when asked.
- * Resolves false when the add was skipped because the workout had finished.
+ * `added` is false when the add was skipped because the workout had finished.
  */
 async function saveDraft(
   app: AppStore,
@@ -358,24 +481,31 @@ async function saveDraft(
     /** Set when editing: the exercise and the draft the form opened with. */
     edit: { id: Uuid; baseline: CustomExerciseDraft } | undefined;
     draft: CustomExerciseDraft;
+    /** Null when you didn't pick one. */
+    doneAs: DoneAs | null;
     name: string;
     addTo: Uuid | undefined;
   },
-): Promise<boolean> {
-  const { edit, draft, name, addTo } = args;
+): Promise<{ added: boolean; keptCount: boolean }> {
+  const { edit, draft, doneAs, name, addTo } = args;
   return writeLocal(app, async (tx) => {
     if (edit) {
       await updateCustomExercise(app, tx, edit.id, edit.baseline, draft, name);
-      return true;
+      const { keptCount } = doneAs
+        ? await workoutEdits(app).doneAs(tx, edit.id, doneAs)
+        : { keptCount: false };
+      return { added: true, keptCount };
     }
     const id = app.newId();
-    await createCustomExercise(app.writer, tx, id, draft, name);
-    if (!addTo) return true;
+    await createCustomExercise(app, tx, id, draft, name, doneAs ?? "once");
     // A finished workout keeps the new exercise; it just isn't added.
-    return app.actions.addExercise(tx, addTo, id, {
-      entryId: app.newId(),
-      setId: revealSet(app.newId()),
-    });
+    const added =
+      !addTo ||
+      (await app.actions.addExercise(tx, addTo, id, {
+        entryId: app.newId(),
+        setId: revealSet(app.newId()),
+      }));
+    return { added, keptCount: false };
   });
 }
 
