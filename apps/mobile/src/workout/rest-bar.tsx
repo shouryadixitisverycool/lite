@@ -395,6 +395,7 @@ const useStyles = themedStyles((c) => ({
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
+    alignContent: "center",
     columnGap: 8,
   },
   // Well under the 44 of the set's own numbers above it.
