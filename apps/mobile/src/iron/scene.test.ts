@@ -497,12 +497,12 @@ describe("equipment turned by hand", () => {
     toScreen(stage.view().turned(p), box.width, box.height, EYE);
 
   /** The nodes in front, not the rest of the shelf. */
-  const heaviest = () => {
+  const heaviest = (shape: PickShape) => () => {
     const slider = new Slider(0);
-    const { sizes, nodes } = shelf("dumbbell", slider);
+    const { sizes, nodes } = shelf(shape, slider);
     slider.settle(sizes.length - 1, 0);
     slider.land();
-    const id = `pick-dumbbell-${sizes.at(-1)}`;
+    const id = `pick-${shape}-${sizes.at(-1)}`;
     return { nodes, front: [nodes.findIndex((n) => n.id === id)] };
   };
   const all = ({ nodes }: { nodes: NodeSpec[] }) => ({
@@ -518,7 +518,9 @@ describe("equipment turned by hand", () => {
       () => all(loadedNodes(bar, 182.5, { racked: true })),
     ],
     ["a stack", () => all(loadedNodes(cable, 40))],
-    ["the heaviest dumbbell", heaviest],
+    ["the heaviest dumbbell", heaviest("dumbbell")],
+    ["the heaviest kettlebell", heaviest("kettlebell")],
+    ["the heaviest ball", heaviest("ball")],
   ] as const)("keeps %s in view from every angle", (_, get) => {
     const { nodes, front } = get();
     for (const [yaw, tilt] of ANGLES) {
@@ -647,6 +649,54 @@ describe("equipment turned by hand", () => {
     stage.set(another);
     stage.advance(0.016);
     expect(stage.turn.still).toBe(true);
+  });
+
+  it("lands a new load's size at once when animations are turned off halfway", () => {
+    const { stage } = turned(loadedNodes(bar, 20).nodes, 1, 0.4);
+    const heavy = loadedNodes(bar, 180).nodes;
+    stage.reduced = false;
+    stage.set(heavy);
+    const landed = [...turned(heavy, 1, 0.4).stage.view().matrix];
+    expect([...stage.view().matrix]).not.toEqual(landed);
+    stage.reduced = true;
+    expect([...stage.view().matrix]).toEqual(landed);
+  });
+
+  it("takes things off the way they're turned", () => {
+    const heavy = loadedNodes(bar, 60).nodes;
+    const { stage } = turned(heavy, Math.PI, 0.3);
+    stage.reduced = false;
+    const far = heavy.find((n) => n.id.endsWith("-far")) as NodeSpec;
+    const near = heavy.find((n) => `${n.id}-far` === far.id) as NodeSpec;
+    stage.set(heavy.filter((n) => n !== far && n !== near && n.id !== "clip"));
+    for (let i = 0; i < 6; i++) {
+      stage.advance(1 / 60);
+      // Its own angle on the turntable stays the same.
+      expect(stage.pose(far.id)?.rot).toEqual(far.rot);
+      expect(stage.pose("clip")?.rot ?? far.rot).toEqual(far.rot);
+    }
+    // The near one flies to its place in the tray, which doesn't turn.
+    const exit = near.exit?.pos as V3;
+    const off = () => {
+      const p = stage.pose(near.id)?.pos ?? exit;
+      return Math.hypot(p[0] - exit[0], p[1] - exit[1]);
+    };
+    const before = off();
+    for (let i = 0; i < 12; i++) stage.advance(1 / 60);
+    expect(off()).toBeLessThan(before / 2);
+  });
+
+  it("puts a plate you carried to a turned bar straight on its seat", () => {
+    const { nodes, loaded } = loadedNodes(bar, 60);
+    const key = loaded.keys[0] as string;
+    const seat = nodes.find((n) => n.id === key) as NodeSpec;
+    const { from: _, turntable: __, ...hand } = seat;
+    const rest = nodes.filter((n) => n !== seat);
+    const { stage } = turned([...rest, hand], 1, 0.3);
+    stage.hold(key, { pos: [40, 60, 160] });
+    stage.set(nodes);
+    // Before the finger's own release comes through.
+    expect(stage.pose(key)?.pos).toEqual(seat.pos);
   });
 
   it("leaves the tray and the shelf where they are", () => {

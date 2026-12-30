@@ -779,10 +779,11 @@ export function trayFit(count: number, box: LoaderBox) {
 function plateTravel(
   { x, size, y }: { x: number; size: number; y: number },
   tip: V3,
-): Pick<NodeSpec, "from" | "exit"> {
+): Pick<NodeSpec, "from" | "exit" | "exitsOff"> {
   return {
     from: { pos: tip, size: size * 1.6 },
     exit: { pos: [x, y, 0], size, rot: [0, -0.72, 0], fade: 0 },
+    exitsOff: true,
   };
 }
 

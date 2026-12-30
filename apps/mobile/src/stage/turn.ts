@@ -139,9 +139,11 @@ export class Turn {
     const k = Math.exp(-dt * FRICTION);
     const way = (1 - k) / FRICTION;
     this.yaw += this.vYaw * way;
-    this.tilt = this.kept(this.tilt + this.vTilt * way);
+    const tilt = this.tilt + this.vTilt * way;
+    this.tilt = this.kept(tilt);
     this.vYaw *= k;
-    this.vTilt *= k;
+    // At its limit there's nothing left to draw.
+    this.vTilt = this.tilt === tilt ? this.vTilt * k : 0;
     if (Math.hypot(this.vYaw, this.vTilt) < 0.03) this.stop();
     this.onMove();
     return true;

@@ -74,6 +74,8 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   from?: Partial<Pose> | undefined;
   /** Where it goes when a screen stops asking for it. */
   exit?: Partial<Pose> | undefined;
+  /** Its exit is a place on the screen, like the tray, and doesn't turn with the turntable. */
+  exitsOff?: boolean | undefined;
   /** 0 to 1. Heavy things start slowly, land hard and don't bounce much. */
   heft?: number | undefined;
   tint?: V3 | null | undefined;
@@ -145,6 +147,7 @@ export class Stage implements Layer {
       else this.land(node);
       node.spec.track?.slider.land();
     }
+    this.slack = [];
     this.wake();
   }
 
@@ -285,6 +288,8 @@ export class Stage implements Layer {
     if (node.spec.track || node.onTable === onTable) return;
     node.onTable = onTable;
     if (view === plain) return;
+    // Where a finger carried it was a place on the screen, and now it has its seat.
+    if (onTable) node.held = null;
     const x = (i: number) => (node.springs[i] as Spring).x;
     const pos: V3 = [x(0), x(1), x(2)];
     const now = compose([0, 0, 0], [x(3), x(4), x(5)], 1);
@@ -363,7 +368,8 @@ export class Stage implements Layer {
       }
       node.leaving = true;
       node.held = null;
-      this.move(node, false, view);
+      // The rest goes the way it's turned, so nothing swings round on its way out.
+      if (node.spec.exitsOff || !this.table) this.move(node, false, view);
       this.aim(node);
     }
     if (this.still) for (const n of this.nodes.values()) this.land(n);

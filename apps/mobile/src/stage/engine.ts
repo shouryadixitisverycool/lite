@@ -857,11 +857,8 @@ export class StageEngine implements Layer {
     if (!scene) return start;
     const actors = [...this.actors.values()];
     // Someone who only stands there turns in their own place, above their name.
-    const turned =
-      !this.turn.still ||
-      actors.some(
-        (a) => !a.turn.still && (actors.length === 1 || this.crowds(a)),
-      );
+    const wide = actors.filter((a) => actors.length === 1 || this.crowds(a));
+    const turned = !this.turn.still || wide.some((a) => !a.turn.still);
     if (!turned) {
       this.extra = 0;
       return start * Math.exp(this.slack.v);
@@ -928,7 +925,7 @@ export class StageEngine implements Layer {
     // The start may crop a little on purpose. Turned further, all of it shows.
     const most = Math.max(
       Math.hypot(short(this.turn.yaw), this.turn.tilt),
-      ...actors.map((a) => Math.abs(short(a.turn.yaw))),
+      ...wide.map((a) => Math.abs(short(a.turn.yaw))),
     );
     const crop = Math.min(1, start / home);
     const fits = crop + (1 - crop) * smooth(most / LEFT_START);

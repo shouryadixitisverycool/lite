@@ -562,6 +562,26 @@ describe("turning the people by hand", () => {
     expect(angle(stage, "b")).toBeCloseTo(1.5);
   });
 
+  it("doesn't jump when someone with a weight starts turning beside someone already turned", () => {
+    const stage = ready({});
+    const one = scene({});
+    stage.setScene({
+      ...one,
+      camera: { at: [0.5, 1, 0], height: 1.6 },
+      figures: [
+        { id: "a", person, at: [0, 0] as const },
+        { id: "b", person, at: [1, 0] as const, move: "squat" },
+      ],
+    });
+    settle(stage);
+    const far = () =>
+      (stage as unknown as { distance(pitch: number): number }).distance(0.1);
+    stage.hold("a").by(Math.PI / 2, 0);
+    const before = far();
+    stage.hold("b").by(0.01, 0);
+    expect(Math.abs(far() / before - 1)).toBeLessThan(0.02);
+  });
+
   it("only goes round when one of several turns, and the others still face their next lift", () => {
     const stage = ready({});
     const one = scene({});

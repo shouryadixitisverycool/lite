@@ -54,7 +54,8 @@ describe("a turn by hand", () => {
     expect(t.yaw).toBeCloseTo(20);
     expect(t.tilt).toBe(1.1);
     t.let(0, 9);
-    rest(t);
+    // It rests there at once, instead of drawing the same picture again.
+    expect(rest(t)).toBeLessThan(0.05);
     expect(t.tilt).toBe(1.1);
     for (let i = 0; i < 100; i++) t.by(0, -0.1);
     expect(t.tilt).toBe(-0.5);
