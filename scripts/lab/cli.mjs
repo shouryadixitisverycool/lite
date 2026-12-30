@@ -1,15 +1,29 @@
 #!/usr/bin/env node
 // `pnpm lab <command>`. See scripts/lab/README.md.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { LABS, ROOT, readLabs } from "./labs.mjs";
+import { parseArgs } from "node:util";
+import { loadBoard } from "../review-board/store.mjs";
+import { BOARD, HOME, LABS, ROOT, readExperiments, readLabs } from "./labs.mjs";
+import { resolveNote } from "./notes.mjs";
+import { takeSheet } from "./sheet.mjs";
 
 const HELP = `pnpm lab up      Start this checkout's lab as a service and print its link
 pnpm lab down    Stop it and take its link away
-pnpm lab links   Every running lab`;
+pnpm lab links   Every running lab
+
+pnpm lab notes [--exp home] [--all] [--json]   Open notes, likes and picks, with screenshots and links
+pnpm lab resolve <id> "what you changed"      Answer a note. The user sees the reply and checks it
+pnpm lab sheet <experiment> [--out folder]     Screenshot every version in every case`;
 
 const run = (cmd, args, options) =>
   execFileSync(cmd, args, { encoding: "utf8", ...options });
@@ -100,7 +114,7 @@ ConditionPathExists=${ROOT}/scripts/lab/server.mjs
 [Service]
 WorkingDirectory=${ROOT}
 Environment=PATH=${dirname(process.execPath)}:/usr/local/bin:/usr/bin:/bin
-ExecStart=${process.execPath} ${ROOT}/scripts/lab/server.mjs --port ${port} --name ${name}
+ExecStart=${process.execPath} --disable-warning=MODULE_TYPELESS_PACKAGE_JSON ${ROOT}/scripts/lab/server.mjs --port ${port} --name ${name}
 Restart=always
 RestartSec=3
 MemoryMax=4G
@@ -159,7 +173,116 @@ function links() {
     console.log(`${name}\n  ${url}/lab/\n  ${dir}`);
 }
 
+function notes(...rest) {
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      exp: { type: "string" },
+      all: { type: "boolean" },
+      json: { type: "boolean" },
+    },
+  });
+  const labs = readLabs();
+  const cards = loadBoard(BOARD)
+    .cards.filter((c) => c.lab && (!values.exp || c.lab.exp === values.exp))
+    // A like or a pick counts for as long as it stands. A note is open until someone resolves it.
+    .filter(
+      (c) =>
+        values.all ||
+        (c.marks.length ? !c.marks[0].resolved : c.pick || c.status !== "new"),
+    )
+    .map((c) => {
+      const from = labs.find((lab) => lab.name === c.lab.worktree) ?? mine();
+      const [mark] = c.marks;
+      return {
+        id: c.id,
+        experiment: c.lab.exp,
+        version: c.lab.v,
+        ...(mark
+          ? {
+              text: mark.text,
+              spot: { x: mark.x, y: mark.y },
+              state: !mark.resolved
+                ? "open"
+                : mark.checked
+                  ? "checked"
+                  : "waiting for the user's check",
+              reply: mark.reply,
+            }
+          : {
+              verdict:
+                { approved: "like", rejected: "dislike" }[c.status] ?? null,
+              pick: Boolean(c.pick),
+            }),
+        near: c.lab.near,
+        screen: c.lab.path,
+        switches: c.lab.state,
+        worktree: c.lab.worktree,
+        screenshot: c.asset && join(HOME, c.asset),
+        link: `${from?.url ?? ""}${c.lab.link}`,
+        createdAt: c.createdAt,
+      };
+    });
+  if (values.json) return console.log(JSON.stringify(cards, null, 2));
+  if (!cards.length) return console.log("No open notes.");
+  for (const c of cards) {
+    const where = `${c.experiment} ${c.version}`;
+    if (c.text) {
+      console.log(
+        `\n${c.id}  ${where}  ${c.state}\n  ${c.text.replaceAll("\n", "\n  ")}`,
+      );
+      const { label, components } = c.near;
+      console.log(
+        `  At: ${[label && `"${label}"`, components.join(" < ")].filter(Boolean).join(", ")}`,
+      );
+    } else
+      console.log(
+        `\n${where}  ${[c.verdict, c.pick && "picked"].filter(Boolean).join(", ") || "no verdict"}`,
+      );
+    if (c.reply) console.log(`  Reply: ${c.reply}`);
+    console.log(`  Screenshot: ${c.screenshot ?? "none"}\n  Link: ${c.link}`);
+  }
+}
+
+function resolve(id, ...words) {
+  const reply = words.join(" ").trim();
+  if (!id || !reply) fail('Usage: pnpm lab resolve <id> "what you changed"');
+  const { lab } = resolveNote(id, reply);
+  console.log(
+    `Resolved. ${lab.exp} ${lab.v} now shows your reply for the user to check.`,
+  );
+}
+
+async function sheet(...rest) {
+  const { values, positionals } = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: { out: { type: "string" } },
+  });
+  const { port } = mine() ?? fail("Run `pnpm lab up` first.");
+  const all = await readExperiments(ROOT);
+  const experiment = all.find((e) => e.id === positionals[0]);
+  if (!experiment)
+    fail(`Name an experiment: ${all.map((e) => e.id).join(", ")}`);
+  const out =
+    values.out ?? mkdtempSync(join(tmpdir(), `lite-lab-${experiment.id}-`));
+  const { count, problems, sheets } = await takeSheet({
+    experiment,
+    port,
+    out,
+  });
+  for (const problem of problems) console.error(`PROBLEM ${problem}`);
+  console.log(
+    `${count} screenshots, ${problems.length} problems\n${sheets.join("\n")}`,
+  );
+  if (problems.length) process.exitCode = 1;
+}
+
 const [command, ...args] = process.argv.slice(2);
-const commands = { up, down, links };
+const commands = { up, down, links, notes, resolve, sheet };
 if (!commands[command]) fail(HELP);
-await commands[command](...args);
+try {
+  await commands[command](...args);
+} catch (e) {
+  fail(e.message);
+}

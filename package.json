@@ -14,7 +14,7 @@
     "test": "pnpm -r --if-present test",
     "test:render": "pnpm -r --if-present test:render",
     "bench": "pnpm -r --if-present bench",
-    "lab": "node scripts/lab/cli.mjs"
+    "lab": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/lab/cli.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

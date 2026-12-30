@@ -120,6 +120,10 @@ function show(phone, v) {
     phone.key = pageKey(state);
     const { path } = experiment();
     const query = new URLSearchParams({ ...sent, seed: "lab" });
+    // The old page still answers until then.
+    phone.loaded = new Promise((done) => {
+      phone.frame.addEventListener("load", done, { once: true });
+    });
     phone.frame.src = `${path}${path.includes("?") ? "&" : "?"}${query}`;
   }
 }
@@ -270,6 +274,16 @@ window.visualViewport?.addEventListener("resize", () => {
     `${Math.max(0, window.innerHeight - height - offsetTop)}px`;
 });
 
+/** Scrolls the page's tallest list. False if nothing got that far. */
+const scrollTo = (phone, top) =>
+  [...phone.frame.contentDocument.querySelectorAll("*")]
+    .filter((e) => e.scrollHeight > e.clientHeight + 1)
+    .sort((a, b) => b.scrollHeight - a.scrollHeight)
+    .some((e) => {
+      e.scrollTop = top;
+      return Math.abs(e.scrollTop - top) < 2;
+    });
+
 /** Opens a note as it was made: its version, switches and scroll, with the pin on its spot. */
 async function openNote(card) {
   closeMenu();
@@ -277,16 +291,12 @@ async function openNote(card) {
   go({ ...card.lab.state, v: card.lab.v });
   const phone = phones.find((p) => p.v === card.lab.v);
   if (!phone) return;
+  await phone.loaded;
   for (let i = 0; i < 100 && !app(phone)?.ready; i++)
     await new Promise((r) => setTimeout(r, 100));
-  const tall = [...phone.frame.contentDocument.querySelectorAll("*")]
-    .filter((e) => e.scrollHeight > e.clientHeight + 1)
-    .sort((a, b) => b.scrollHeight - a.scrollHeight)
-    .find((e) => {
-      e.scrollTop = card.lab.scroll;
-      return card.lab.scroll === 0 || e.scrollTop > 0;
-    });
-  tall?.scrollTo?.({ top: card.lab.scroll });
+  // The list may still be filling, and a short one can't scroll that far yet.
+  for (let i = 0; i < 30 && !scrollTo(phone, card.lab.scroll); i++)
+    await new Promise((r) => setTimeout(r, 100));
   pinOn(phone, card.marks[0].x, card.marks[0].y);
   phone.box.scrollIntoView({ inline: "center" });
   toast(card.marks[0].reply || card.marks[0].text);

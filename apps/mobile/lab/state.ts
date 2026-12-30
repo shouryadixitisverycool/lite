@@ -42,6 +42,10 @@ const remember = () => {
 };
 remember();
 
+// scripts/lab/check-release.mjs looks for this text in a built app. It must be in every lab bundle and in no other.
+const LAB_MARK = "lite-ui-lab-is-in-this-bundle";
+Object.assign(window, { labMark: LAB_MARK });
+
 const listeners = new Set<() => void>();
 export const subscribe = (listener: () => void) => {
   listeners.add(listener);
