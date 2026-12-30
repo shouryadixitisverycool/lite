@@ -2,7 +2,8 @@ import type { Experiment } from "../../experiment";
 
 export default {
   title: "Home",
-  whatsNew: "The week is a line at the top now, and D adds a list of it",
+  whatsNew:
+    "While you train, a tap on the lift opens your workout, and the One UI workout card floats on every screen",
   route: "index",
   about: {
     A: "Today's lifts, on the bar",

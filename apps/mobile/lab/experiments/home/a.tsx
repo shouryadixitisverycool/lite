@@ -210,6 +210,7 @@ function Lifts({ session }: { session: Session }) {
   const still = useReduceMotion() !== false;
   const large = useLargeText();
   const { lifts, kind } = session;
+  const running = kind === "running";
   // A workout that runs opens on the lift you're on.
   const first = Math.max(
     0,
@@ -256,10 +257,12 @@ function Lifts({ session }: { session: Session }) {
               feedback="dim"
               style={[styles.page, { width }]}
               onPress={() =>
-                router.push({
-                  pathname: "/exercises/[id]",
-                  params: { id: l.exerciseId },
-                })
+                running
+                  ? openWorkout()
+                  : router.push({
+                      pathname: "/exercises/[id]",
+                      params: { id: l.exerciseId },
+                    })
               }
               accessibilityRole="button"
               accessibilityLabel={[
@@ -267,10 +270,13 @@ function Lifts({ session }: { session: Session }) {
                 weight,
                 l.sets,
                 l.record && "new record",
+                running && "opens the workout",
               ]
                 .filter(Boolean)
                 .join(", ")}
-              accessibilityHint="Shows your progress on it"
+              accessibilityHint={
+                running ? undefined : "Shows your progress on it"
+              }
             >
               <View style={styles.weightRow}>
                 <Text
@@ -321,9 +327,7 @@ function Lifts({ session }: { session: Session }) {
         </View>
       )}
       <View style={styles.under}>
-        {kind === "running" ? (
-          <More label="Back to your workout" onPress={openWorkout} />
-        ) : kind === "done" ? (
+        {running ? null : kind === "done" ? (
           <More
             label="See the workout"
             onPress={() =>
