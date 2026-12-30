@@ -57,6 +57,7 @@ import { changeAppearance } from "@/ui/appearance";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import { glyphs } from "@/ui/icon-glyphs";
 import { PALETTES } from "@/ui/palettes";
 import { confirmAction } from "@/ui/question";
 import * as sizes from "@/ui/size-of";
@@ -3885,17 +3886,18 @@ describe("active workout", () => {
     }
   });
 
-  it("says Skip until the rest is over, then Done", async () => {
+  it("has a skip icon until the rest is over, then Done", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    const SKIP_ICON = String.fromCharCode(glyphs.skip_next);
     const skip = () => screen.queryByRole("button", { name: "Skip rest" });
     const done = () => screen.queryByRole("button", { name: "Done resting" });
     await screen.findByRole("button", { name: /^Resting / });
-    expect(skip()).toHaveTextContent("Skip");
+    expect(skip()).toHaveTextContent(SKIP_ICON);
     expect(done()).toBeNull();
     await tick(95_000);
     expect(screen.getByLabelText("Ready")).toBeTruthy();
-    expect(skip()).toHaveTextContent("Skip");
+    expect(skip()).toHaveTextContent(SKIP_ICON);
     expect(done()).toBeNull();
     await tick(90_000);
     expect(skip()).toBeNull();
@@ -5032,19 +5034,13 @@ describe("active workout", () => {
           expect.objectContaining({ side: "right", upNext: false }),
         ]),
       );
-      // The buttons have a row of their own, and give up their padding only beside the time.
-      const names = ["15 seconds less", "15 seconds more", "Skip rest"];
-      for (const name of names)
-        expect(rowOf(name)).toHaveStyle({ paddingHorizontal: 20 });
+      // They look smaller, but a finger still gets 48.
+      for (const name of ["15 seconds less", "15 seconds more", "Skip rest"])
+        expect(rowOf(name)).toHaveStyle({ minWidth: 48, minHeight: 48 });
       await press(/^Right, resting /);
       await press("Skip rest");
       await press(/^Left, resting /);
       await waitFor(() => expect(rowOf("Skip rest")).toBeTruthy());
-      for (const name of names)
-        expect(rowOf(name)).toHaveStyle({
-          paddingHorizontal: 12,
-          minHeight: 48,
-        });
     });
 
     it("draws every part of a split set in the theme's colours", async () => {

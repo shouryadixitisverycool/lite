@@ -9,30 +9,36 @@ import { useEffect, useReducer, useState } from "react";
 import { View } from "react-native";
 import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
+import { Icon, type IconName } from "@/ui/icon";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
-/** The labels beside the time don't grow with the system font, or they'd cut the time off. */
-const BESIDE_TIME = 1;
+/** The words beside the time grow this far with the system font, or they'd cut the time off. */
+const BESIDE_TIME = 1.3;
 /** "1:00" has to fit on one line in a third of the closed deck, on a phone 320 wide. */
 const PRESET_TEXT = 1.7;
 const PRESETS = [60, 120, 180];
+/** The progress line, which also divides the strip from what's above it. */
+const TRACK = 6;
+/** The buttons are 48 to tap, which is what sets the strip's height. */
+const ROW_PAD = 4;
 
 const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
 
 /**
  * The rest strip at the bottom of the deck (docs/UI.md, "Rest timer"). With no
  * timer it shows the presets, so a rest is always one tap away. While resting
- * it shows the time, −15, +15 and Skip; tapping the time offers the presets.
+ * it shows the time, and a minus, a plus and a skip icon: 15 seconds less, 15
+ * more, or no more rest. Tapping the time offers the presets.
  * The time is what's left, or with `direction` "up" the time since the set was
- * logged. Ready and over turn the strip solid accent. Once over, Skip says Done.
+ * logged. Ready and over turn the strip solid accent. Once over, "Done" takes skip's place.
  *
  * While both sides of a split set rest, the big time is the side you do next. The
  * other one is small, and tapping it swaps them. It can also rest alone, when
  * the side you do next is free.
  *
- * −15 and +15 move only this timer's end. The exercise's rest stays as it was,
+ * Minus and plus move only this timer's end. The exercise's rest stays as it was,
  * so the next logged set rests for the usual time again.
  */
 export function RestBar(props: {
@@ -72,11 +78,10 @@ export function RestBar(props: {
       <View style={[styles.row, large && styles.presetsLarge]}>
         {PRESETS.map((s) => (
           <View key={s} style={styles.grow}>
-            <Button
+            <StripButton
               label={`${s / 60}:00`}
-              compact={large}
-              maxFontSizeMultiplier={PRESET_TEXT}
-              accessibilityLabel={presetLabel(s)}
+              maxText={PRESET_TEXT}
+              spoken={presetLabel(s)}
               haptic="tick"
               onPress={() => onChange(pickedRest(timer, s))}
             />
@@ -92,7 +97,7 @@ export function RestBar(props: {
         <Text
           role="timer"
           numberOfLines={1}
-          style={styles.invertedText}
+          style={[styles.time, styles.invertedText]}
           accessibilityLabel={
             spokenSide +
             (up
@@ -116,15 +121,12 @@ export function RestBar(props: {
     );
     // Once the rest is over there is nothing left to skip.
     const skip = (
-      <Pressable
-        haptic="tap"
-        style={styles.skip}
+      <StripButton
+        {...(ready ? { icon: "skip_next" } : { label: "Done" })}
+        spoken={ready ? "Skip rest" : "Done resting"}
+        onAccent
         onPress={() => onChange(null)}
-        accessibilityRole="button"
-        accessibilityLabel={ready ? "Skip rest" : "Done resting"}
-      >
-        <Text style={styles.skipText}>{ready ? "Skip" : "Done"}</Text>
-      </Pressable>
+      />
     );
     return other ? (
       <View style={[styles.sides, styles.inverted]}>
@@ -148,50 +150,43 @@ export function RestBar(props: {
     <Pressable
       haptic="tap"
       feedback="dim"
-      style={styles.grow}
+      style={styles.timeButton}
       onPress={props.onPresets}
       accessibilityRole="button"
       accessibilityLabel={`${spokenSide}${side ? "resting" : "Resting"} ${up ? "for " : ""}${state.label}`}
       accessibilityHint="Pick another rest"
     >
-      <Text role="timer" numberOfLines={1} adjustsFontSizeToFit>
+      <Text
+        role="timer"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        style={styles.time}
+      >
         {side && <Text style={styles.letter}>{SIDE_LETTERS[side]} </Text>}
         {state.label}
       </Text>
     </Pressable>
   );
   const buttons = (
-    <>
-      <View style={other && styles.grow}>
-        <Button
-          label="−15"
-          compact={!other}
-          maxFontSizeMultiplier={BESIDE_TIME}
-          accessibilityLabel="15 seconds less"
-          haptic="tick"
-          onPress={() => onChange(shiftRest(timer, -15))}
-        />
-      </View>
-      <View style={other && styles.grow}>
-        <Button
-          label="+15"
-          compact={!other}
-          maxFontSizeMultiplier={BESIDE_TIME}
-          accessibilityLabel="15 seconds more"
-          haptic="tick"
-          onPress={() => onChange(shiftRest(timer, 15))}
-        />
-      </View>
-      <View style={other && styles.grow}>
-        <Button
-          label="Skip"
-          compact={!other}
-          maxFontSizeMultiplier={BESIDE_TIME}
-          accessibilityLabel="Skip rest"
-          onPress={() => onChange(null)}
-        />
-      </View>
-    </>
+    <View style={styles.buttons}>
+      <StripButton
+        icon="remove"
+        spoken="15 seconds less"
+        haptic="tick"
+        onPress={() => onChange(shiftRest(timer, -15))}
+      />
+      <StripButton
+        icon="add"
+        spoken="15 seconds more"
+        haptic="tick"
+        onPress={() => onChange(shiftRest(timer, 15))}
+      />
+      <StripButton
+        icon="skip_next"
+        spoken="Skip rest"
+        onPress={() => onChange(null)}
+      />
+    </View>
   );
   return (
     <View>
@@ -204,7 +199,7 @@ export function RestBar(props: {
             {time}
             {small(false)}
           </View>
-          <View style={styles.times}>{buttons}</View>
+          {buttons}
         </View>
       ) : (
         <View style={styles.row}>
@@ -294,11 +289,51 @@ function SmallRest(props: {
       accessibilityRole="button"
       accessibilityLabel={`${SIDE_NAMES[side]}, ${resting ? `resting ${direction === "up" ? "for " : ""}${state.label}` : "ready"}`}
       accessibilityHint="Does this side next"
-      style={[styles.small, props.onAccent && styles.smallOnAccent]}
+      style={[styles.button, styles.small]}
     >
-      <Text style={[styles.smallText, ink]} maxFontSizeMultiplier={BESIDE_TIME}>
-        {SIDE_LETTERS[side]} {resting ? state.label : "Ready"}
-      </Text>
+      <View style={[styles.box, props.onAccent && styles.boxOnAccent]}>
+        <Text style={[styles.label, ink]} maxFontSizeMultiplier={BESIDE_TIME}>
+          {SIDE_LETTERS[side]} {resting ? state.label : "Ready"}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
+/** A button on the strip, a word or an icon. It looks smaller than what a finger can hit. */
+function StripButton(props: {
+  label?: string;
+  icon?: IconName;
+  spoken: string;
+  /** It's on the solid accent strip. */
+  onAccent?: boolean;
+  haptic?: "tick" | "tap";
+  /** How far the label grows with the system font. */
+  maxText?: number;
+  onPress(): void;
+}) {
+  const styles = useStyles();
+  const { onAccent, maxText = BESIDE_TIME } = props;
+  return (
+    <Pressable
+      haptic={props.haptic ?? "tap"}
+      onPress={props.onPress}
+      accessibilityRole="button"
+      accessibilityLabel={props.spoken}
+      style={styles.button}
+    >
+      <View style={[styles.box, onAccent && styles.boxOnAccent]}>
+        {props.icon ? (
+          <Icon name={props.icon} color={onAccent ? "onAccent" : "text"} />
+        ) : (
+          <Text
+            style={[styles.label, onAccent && styles.invertedText]}
+            maxFontSizeMultiplier={maxText}
+          >
+            {props.label}
+          </Text>
+        )}
+      </View>
     </Pressable>
   );
 }
@@ -326,17 +361,26 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: ROW_PAD,
   },
   // At 2x on a narrow phone, "1:00" only just fits in a third of the width.
   presetsLarge: { gap: 4, paddingHorizontal: 12 },
   sheetRowLarge: { gap: 4, marginHorizontal: -4 },
   grow: { flex: 1 },
-  // Two times don't fit beside the buttons, so those go under them.
-  sides: { paddingHorizontal: 16, paddingVertical: 12, gap: 8 },
+  // On a narrow phone two times don't fit beside the buttons, so those go under them.
+  sides: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    columnGap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: ROW_PAD,
+  },
   // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
-  times: { flexDirection: "row", alignItems: "center", gap: 8 },
+  times: { flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  // Each one's touch area reaches past its box, which is the gap between them.
+  buttons: { marginLeft: "auto", flexDirection: "row" },
   // Large text puts the words under the time when both don't fit beside the button.
   over: {
     flex: 1,
@@ -345,42 +389,37 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     columnGap: 8,
   },
-  letter: { fontSize: 20, fontWeight: "600" },
-  small: {
-    marginLeft: "auto",
+  // Well under the 44 of the set's own numbers above it.
+  time: { fontSize: 28, lineHeight: 34 },
+  timeButton: { flex: 1, minHeight: 48, justifyContent: "center" },
+  letter: { fontSize: 16, fontWeight: "600" },
+  button: {
     minHeight: 48,
     minWidth: 48,
-    paddingHorizontal: 12,
+    paddingHorizontal: 6,
+    justifyContent: "center",
+  },
+  small: { marginLeft: "auto" },
+  box: {
+    minHeight: 36,
+    minWidth: 36,
+    paddingHorizontal: 6,
     borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
-  smallOnAccent: {
+  boxOnAccent: {
     backgroundColor: "transparent",
     borderWidth: 1.5,
     borderColor: c.onAccent,
   },
-  smallText: { fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  track: { height: 6, backgroundColor: c.line },
-  fill: { height: 6, backgroundColor: c.accent },
-  inverted: { backgroundColor: c.accent, paddingTop: 18 },
+  label: { fontSize: 14, fontWeight: "600" },
+  track: { height: TRACK, backgroundColor: c.line },
+  fill: { height: TRACK, backgroundColor: c.accent },
+  // As tall as with the track, so nothing moves when the rest is over.
+  inverted: { backgroundColor: c.accent, paddingTop: TRACK + ROW_PAD },
   invertedText: { color: c.onAccent },
-  skip: {
-    minHeight: 48,
-    minWidth: 48,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1.5,
-    borderColor: c.onAccent,
-  },
-  skipText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: c.onAccent,
-  },
   sheet: { gap: 16 },
   sheetRow: { flexDirection: "row", gap: 8 },
 }));
