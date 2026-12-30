@@ -72,6 +72,8 @@ export interface DeckDrawer {
    * on under the deck. It would jump if it got taller as the deck starts to close.
    */
   docked: boolean;
+  /** Where the keyboard starts on the screen. Null while it's down. */
+  keyboardTop: number | null;
   slide: Slide | null;
   open: boolean;
   /** Which of the two takes the taps. */
@@ -115,11 +117,13 @@ export function useDeckDrawer({
   }
   const moving = !still && (held || settled !== open);
   const reader = useScreenReader() === true;
-  const [keyboard, setKeyboard] = useState(false);
+  const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
   useEffect(() => {
     const subs = [
-      Keyboard.addListener("keyboardDidShow", () => setKeyboard(true)),
-      Keyboard.addListener("keyboardDidHide", () => setKeyboard(false)),
+      Keyboard.addListener("keyboardDidShow", (e) =>
+        setKeyboardTop(e.endCoordinates.screenY),
+      ),
+      Keyboard.addListener("keyboardDidHide", () => setKeyboardTop(null)),
     ];
     return () => {
       for (const s of subs) s.remove();
@@ -207,7 +211,8 @@ export function useDeckDrawer({
     panel: settled || moving || slide !== null,
     card: !settled || moving || slide !== null,
     stands: settled && !slide,
-    docked: settled && !slide && (keyboard || reader),
+    docked: settled && !slide && (keyboardTop !== null || reader),
+    keyboardTop,
     slide,
     open,
     front,
@@ -365,11 +370,7 @@ export function DeckFrame({
     starts: CARD_STARTS,
   });
   return (
-    <View
-      collapsable={false}
-      pointerEvents="box-none"
-      style={!deck.docked && styles.over}
-    >
+    <View pointerEvents="box-none" style={styles.over}>
       <Animated.View
         ref={deck.panelRef}
         testID="deck-panel"

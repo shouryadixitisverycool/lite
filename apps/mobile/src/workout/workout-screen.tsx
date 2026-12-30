@@ -1027,6 +1027,12 @@ export function WorkoutScreen({
   }, [deckClosed, padPhase, deckGrows]);
   const [panelHeight, setPanelHeight] = useState(0);
   const [cardHeight, setCardHeight] = useState(0);
+  const [listBottom, setListBottom] = useState(0);
+  /** How much of the open deck the keyboard leaves in sight. The list ends above both. */
+  const aboveKeyboard = Math.max(
+    0,
+    panelHeight - Math.max(0, listBottom - (deck.keyboardTop ?? listBottom)),
+  );
   /** What the list keeps free at its end, so its last row clears the deck. */
   const cardRoom =
     cardHeight > 0 ? ABOVE + cardHeight + BELOW + deckBottom : LIST_END;
@@ -1557,7 +1563,13 @@ export function WorkoutScreen({
       <Stack.Screen options={{ headerShown: false, gestureEnabled: true }} />
       {header}
       {/* Only the list makes room for the keyboard, which may cover the deck: a note needs the space more. */}
-      <KeyboardAvoidingView style={styles.grow} behavior="padding">
+      <KeyboardAvoidingView
+        style={styles.grow}
+        behavior="padding"
+        onLayout={({ nativeEvent: { layout } }) =>
+          setListBottom(layout.y + layout.height)
+        }
+      >
         <ScrollView
           {...added.list}
           onScrollBeginDrag={() => stageView.dragScreen(true)}
@@ -1714,6 +1726,7 @@ export function WorkoutScreen({
             </View>
           )}
         </ScrollView>
+        {deck.docked && <View style={{ height: aboveKeyboard }} />}
         {/* Over the list and not the header, so it never covers Finish. */}
         {pr && prStillDone(pr, view) && (
           <PrBanner
