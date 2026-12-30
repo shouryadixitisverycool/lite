@@ -137,7 +137,8 @@ export function useStill(
       camera: {
         at: [0, tall / 2 - 0.04, 0],
         height: tall + 0.12,
-        width: wide,
+        // Hands and feet come closer than the middle, so they need more room.
+        width: wide + 0.45,
       },
       floor: { radius: 0.6 },
     }).then((uri) => {
