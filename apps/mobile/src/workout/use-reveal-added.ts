@@ -33,6 +33,8 @@ export function useRevealAdded() {
   const content = useRef(0);
   /** The same once the exercise that's closing has closed. Null while none is. */
   const settled = useRef<number | null>(null);
+  /** How much lower the list ends once the closing deck has closed. */
+  const shrinks = useRef(0);
   // Where each set's row is in the list, so the one the deck moves to comes into view.
   const entryTop = useRef(new Map<Uuid, number>());
   const rows = useRef(new Map<Uuid, { y: number; height: number }>());
@@ -49,9 +51,12 @@ export function useRevealAdded() {
   const seen = () => frame.current - cover.current;
   /** Never past the end, where the list would jump back once a drawer or the deck has closed. */
   const scrollTo = useCallback((y: number) => {
+    // With neither on its way, the list knows its own end best. As the deck opens,
+    // `content` is still the old one.
+    const moving = settled.current !== null || shrinks.current > 0;
     const height = settled.current ?? content.current;
-    const last = Math.max(0, height - frame.current);
-    ref.current?.scrollTo({ y: height > 0 ? Math.min(y, last) : y });
+    const last = Math.max(0, height - frame.current - shrinks.current);
+    ref.current?.scrollTo({ y: moving ? Math.min(y, last) : y });
   }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `seen` only reads refs
   const scrollToShown = useCallback(() => {
@@ -128,13 +133,14 @@ export function useRevealAdded() {
       const last = Math.max(0, height - frame.current);
       if (offset.current > last) scrollTo(last);
     },
-    /** The deck closes, and the list then ends this much lower. */
+    /** The deck closes, and the list then ends this much lower. 0 once it has. */
     deckShrinks: (by: number) => {
-      if (frame.current === 0 || content.current === 0) return;
+      shrinks.current = by;
+      if (by === 0 || frame.current === 0 || content.current === 0) return;
       const last = Math.max(0, content.current - frame.current - by);
       if (offset.current > last) ref.current?.scrollTo({ y: last });
     },
-    /** How much of the list's lower end is under the deck. */
+    /** How much of the list's lower end is under the deck, or will be once it stands still. */
     setCover: (height: number) => {
       const before = seen();
       cover.current = height;

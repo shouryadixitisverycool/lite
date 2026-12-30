@@ -296,6 +296,8 @@ export function EntryDrawer({
           {...away(isOpen)}
           style={[
             isOpen && styles.away,
+            // It can be taller than the open one's name, and then a set would show under it.
+            part && styles.covers,
             fades ? { opacity: fades.closed } : isOpen && styles.unseen,
           ]}
         >
@@ -311,9 +313,10 @@ export function EntryDrawer({
         pointerEvents="box-none"
         style={[
           styles.chevronPlace,
-          (part || isOpen) && {
-            bottom: undefined,
-            transform: [{ translateY: fades?.top ?? openTop }],
+          (part || isOpen) && { bottom: undefined },
+          // Always one, or the last place of a slide would stay.
+          {
+            transform: [{ translateY: fades?.top ?? (isOpen ? openTop : 0) }],
           },
         ]}
       >

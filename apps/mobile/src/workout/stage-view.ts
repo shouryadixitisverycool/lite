@@ -91,7 +91,7 @@ function useBefore(endsAt: number | null): boolean {
 }
 
 /** With a screen reader on, controls that go away by themselves take the focus with them. */
-function useScreenReader(): boolean | null {
+export function useScreenReader(): boolean | null {
   const [on, setOn] = useState(readerOn);
   useEffect(() => {
     // A browser can't tell, and react-native-web always says yes.

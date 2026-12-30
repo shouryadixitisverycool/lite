@@ -28,6 +28,7 @@ import { useReduceMotion } from "@/ui/reduce-motion";
 import { sizeOf } from "@/ui/size-of";
 import { themedStyles } from "@/ui/theme";
 import { BELOW, FLOATING_MAX } from "./floating-bar";
+import { useScreenReader } from "./stage-view";
 
 /** A flick in points a second goes on by itself, like the sheets' (ui/bottom-sheet.tsx). */
 const FLICK = 500;
@@ -67,8 +68,8 @@ export interface DeckDrawer {
   stands: boolean;
   /**
    * The list ends at the deck. Only with the keyboard up, so a note you type scrolls clear
-   * of both. Else the list goes on under the deck. It would jump if it got taller as the
-   * deck starts to close.
+   * of both, or with a screen reader, so it finds no row under the deck. Else the list goes
+   * on under the deck. It would jump if it got taller as the deck starts to close.
    */
   docked: boolean;
   slide: Slide | null;
@@ -113,6 +114,7 @@ export function useDeckDrawer({
     setHeld(false);
   }
   const moving = !still && (held || settled !== open);
+  const reader = useScreenReader() === true;
   const [keyboard, setKeyboard] = useState(false);
   useEffect(() => {
     const subs = [
@@ -205,7 +207,7 @@ export function useDeckDrawer({
     panel: settled || moving || slide !== null,
     card: !settled || moving || slide !== null,
     stands: settled && !slide,
-    docked: settled && !slide && keyboard,
+    docked: settled && !slide && (keyboard || reader),
     slide,
     open,
     front,
