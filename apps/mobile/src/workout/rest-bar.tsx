@@ -378,9 +378,11 @@ const useStyles = themedStyles((c) => ({
   },
   // On the narrowest phones the small time goes under the big one.
   wraps: { flexWrap: "wrap" },
+  // `maxWidth` and not `flexShrink`: Yoga starts a lone child that grows and shrinks at width 0,
+  // so the buttons would never wrap and would cover the times.
   times: {
     flexGrow: 1,
-    flexShrink: 1,
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -397,7 +399,12 @@ const useStyles = themedStyles((c) => ({
   },
   // Well under the 44 of the set's own numbers above it.
   time: { fontSize: 28, lineHeight: 34 },
-  timeButton: { minHeight: 48, minWidth: 48, justifyContent: "center" },
+  timeButton: {
+    flexShrink: 1,
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: "center",
+  },
   letter: { fontSize: 16, fontWeight: "600" },
   button: {
     minHeight: 48,
