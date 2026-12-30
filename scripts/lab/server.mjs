@@ -252,8 +252,10 @@ async function answerLab(req, res, url) {
       // Why new notes haven't reached the agent, if they haven't.
       held: waker.problem(),
       others: await Promise.all(
-        others.map(async ({ url: at, dir }) => ({
+        others.map(async ({ name, url: at, dir, agent }) => ({
+          name,
           url: at,
+          hasAgent: Boolean(agent),
           experiments: (await readExperiments(dir))
             .filter((e) => !isExample(e))
             .map(({ id, title, whatsNew, versions }) => ({

@@ -357,7 +357,10 @@ function startNote(phone) {
   });
   phone.box.append(aim);
 }
-$("cancel").onclick = stopWriting;
+$("cancel").onclick = () => {
+  $("writer").querySelector("textarea").value = "";
+  stopWriting();
+};
 $("writer").onsubmit = async (e) => {
   e.preventDefault();
   const field = $("writer").querySelector("textarea");
@@ -455,6 +458,7 @@ const STATES = {
 };
 const HELD = {
   none: "No agent was told. This lab isn't linked to one, so tell your agent yourself.",
+  over: "No agent was told. The lab you left this on has stopped, so tell an agent yourself.",
   gone: "No agent was told. The one that made this has been closed, so tell another agent yourself.",
   asking:
     "The agent is waiting for an answer in T3 Code. The lab tells it about this once you've answered.",
@@ -473,6 +477,13 @@ function timeOf(iso) {
   });
 }
 
+/** Why no agent hears about a card, as a key of `HELD`. Another lab only says whether it has an agent. */
+function heldFor({ lab: { worktree } }) {
+  if (worktree === lab.name) return lab.held;
+  const other = lab.others.find((o) => o.name === worktree);
+  return !other ? "over" : other.hasAgent ? null : "none";
+}
+
 function whatNext(card) {
   const { state, told, why } = card.progress;
   if (state !== "sent") return "";
@@ -480,9 +491,12 @@ function whatNext(card) {
   if (told?.busy)
     return `${again}The agent is busy. It gets this when it finishes what it's doing.`;
   if (told) return `${again}The agent got a message about it.`;
-  // Another lab knows about its own.
-  if (!card.log || card.lab.worktree !== lab.name) return again;
-  return again + (HELD[lab.held] ?? "Telling the agent now.");
+  if (!card.log) return again;
+  const held = HELD[heldFor(card)];
+  if (held) return again + held;
+  return card.lab.worktree === lab.name
+    ? `${again}Telling the agent now.`
+    : again;
 }
 
 function progressRows(card) {
@@ -574,7 +588,9 @@ function verdictRows(v) {
       : `builds ${name} into the app`;
   const { state, told } = card.progress;
   const unheard =
-    state === "sent" && !told && ["none", "gone"].includes(lab.held);
+    state === "sent" &&
+    !told &&
+    ["none", "gone", "over"].includes(heldFor(card));
   const isOver = unheard || ["ready", "done"].includes(state);
   return [
     el(
@@ -887,6 +903,8 @@ function hint(n = 0) {
 function render() {
   if (!experiment()) {
     phones = [];
+    $("menu").hidden = true;
+    $("shade").hidden = true;
     const things = otherThings();
     $("stage").replaceChildren(
       el(
@@ -915,6 +933,7 @@ function render() {
   for (const [i, phone] of phones.entries()) show(phone, shown[i]);
   renderBars();
   renderMenu();
+  if (wide) openMenu();
 }
 
 /** Changes the link, then what's on screen. */
@@ -938,7 +957,6 @@ if (at.exp && at.exp !== experiment()?.id)
 const { note } = at;
 delete at.note;
 go(experiment() ? { exp: experiment().id, v: version() } : {});
-if (wide && experiment()) openMenu();
 const opened = note && lab.cards.find((c) => c.id === note);
 if (opened) void openNote(opened);
 else if (experiment() && !cookie("labHints")) hint();

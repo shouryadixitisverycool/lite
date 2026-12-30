@@ -65,6 +65,7 @@ function log(card, state, more = {}) {
     at: now(),
     // The agent reads what's there when it gets the message, so it needs no second one.
     ...(same && isOnItsWay(last.told) && { told: last.told }),
+    ...(same && last.why && { why: last.why }),
     ...more,
   });
 }
@@ -131,8 +132,11 @@ export function setVerdict(sent, lab, port) {
         : "new";
     if ("pick" in sent)
       for (const c of board.cards)
-        if (c.lab?.exp === where.exp && !c.marks.length)
+        if (c.lab?.exp === where.exp && !c.marks.length) {
+          // The agent may be building the one you picked before.
+          if (c.pick && c.id !== id) log(c, "sent");
           c.pick = c.id === id && Boolean(sent.pick);
+        }
     log(mine, "sent");
     return mine;
   });
@@ -194,7 +198,8 @@ export const resolveNote = (id, reply) =>
 export const answerNote = ({ id, ok, text: why }) =>
   changeCard(id, (card, mark) => {
     const words = text(why, 2000);
-    const { reply } = progressOf(card);
+    const { state, reply } = progressOf(card);
+    if (state !== "ready") throw new Error("This one isn't ready to check");
     if (ok) log(card, "done", { reply });
     else log(card, "sent", { why: words });
     if (!mark) return;

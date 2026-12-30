@@ -14,6 +14,15 @@ function componentName(type: unknown): string | null {
   return displayName ?? (name || null);
 }
 
+/** The text in an element, with a space between its parts. `textContent` has none. */
+function wordsIn(el: Element) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let words = "";
+  while (words.length <= 200 && walker.nextNode())
+    words += `${walker.currentNode.nodeValue} `;
+  return words;
+}
+
 /** The label or words at a spot, and the components around it from the inside out. */
 export function nearestTo(x: number, y: number) {
   const hit = document.elementFromPoint(x, y);
@@ -21,7 +30,9 @@ export function nearestTo(x: number, y: number) {
   for (let el = hit; el && !label; el = el.parentElement) {
     label = el.getAttribute("aria-label") ?? "";
     // Without the icon font's characters, which mean nothing as text.
-    const words = el.textContent?.replace(/[\uE000-\uF8FF]/g, " ").trim() ?? "";
+    const words = wordsIn(el)
+      .replace(/[\uE000-\uF8FF]/g, " ")
+      .trim();
     if (!label && words.length <= 80) label = words;
   }
   const components: string[] = [];

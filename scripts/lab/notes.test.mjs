@@ -120,6 +120,23 @@ test("a pick has the same steps, and an agent hears when it's taken back", () =>
   assert.equal(isOpen(stored(id)), false);
 });
 
+test("changing a pick keeps why it wasn't right, and the agent hears about the old pick", () => {
+  const D = { ...from, exp: "switch", v: "D" };
+  const { id } = setVerdict({ ...D, pick: true }, "branch", 0);
+  assert.throws(() => answerNote({ id, ok: true }), /isn't ready/);
+  read(id);
+  resolveNote(id, "Built it");
+  answerNote({ id, ok: false, text: "Buttons too small" });
+  setVerdict({ ...D, status: "approved" }, "branch", 0);
+  assert.equal(progressOf(stored(id)).why, "Buttons too small");
+
+  read(id);
+  startNote(id);
+  setVerdict({ ...D, v: "E", pick: true }, "branch", 0);
+  assert.equal(stored(id).pick, false);
+  assert.throws(() => resolveNote(id, "Built it"), /has changed/);
+});
+
 test("a card from before the steps keeps what it had", () => {
   const { id } = addNote({ ...from, text: "Old" }, "branch", 0);
   changeBoard(BOARD, (board) => {

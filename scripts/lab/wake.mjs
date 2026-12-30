@@ -102,6 +102,8 @@ export function makeWaker(
         wakeWords(waiting.map((c) => c.id)),
       );
     } catch (e) {
+      // It doesn't count, unless it took too long and may have arrived.
+      if (!e.killed) sentAt.pop();
       console.error("Couldn't message the agent:", e.stderr || e.message);
       return hold("unreachable", 60 * SECOND);
     }
