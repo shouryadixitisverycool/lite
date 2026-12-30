@@ -17,7 +17,7 @@ import {
   render,
   screen,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AccessibilityInfo, AppState, ScrollView } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { expoSqliteDriver } from "@/data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "@/data/fake-expo-database";
@@ -254,6 +254,13 @@ describe("Home", () => {
       button("Show Barbell Curl, 2 of 2").props.accessibilityState.selected,
     ).toBe(true);
     expect(button(/^Show Barbell Bench.*, 1 of 2, done$/)).toBeTruthy();
+    // Hidden under the workout it couldn't scroll there, so it does once it has a size.
+    const { scrollTo } = ScrollView.prototype as unknown as {
+      scrollTo: jest.Mock;
+    };
+    scrollTo.mockClear();
+    await fireEvent(screen.getByTestId("home-lifts"), "layout");
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: PAGE, animated: false });
     for (const name of [/^Edit/, /^Start/, /^(back|open|see).*workout$/i])
       expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
     // The lift goes to the workout too, not to its own page.

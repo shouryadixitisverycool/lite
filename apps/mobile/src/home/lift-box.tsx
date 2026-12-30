@@ -140,7 +140,9 @@ export function LiftBox({
     );
   // Without 3D, a bar still shows its plates. Other equipment is in the words.
   const bar =
-    lift?.item && rigFor(lift.item.equipment, unit).kind === "bar" && lift;
+    lift?.item &&
+    rigFor(lift.item.equipment, unit, lift.item.kind).kind === "bar" &&
+    lift;
   return (
     <View
       style={{

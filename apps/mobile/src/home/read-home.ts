@@ -15,6 +15,7 @@ import {
   type Uuid,
   type Weekday,
 } from "@lite/core";
+import { routinesInOrder } from "../routines/weekdays";
 import { readActiveWorkout } from "../workout/read-workout";
 import { readRoutinesToStart } from "../workout/start-plan";
 import {
@@ -43,6 +44,7 @@ export interface HomeData {
   /** The latest workouts with something logged, newest first. */
   recent: SelfWorkoutSummary[];
   sessions: Session[];
+  /** In the order Routines shows them. */
   routines: RoutineSummary[];
   /** Your own exercises, since a workout only has their ids. */
   customs: Customs;
@@ -136,7 +138,7 @@ export async function readHome(
     home,
     recent,
     sessions,
-    routines: routines.list.routines,
+    routines: routinesInOrder(routines.list),
     customs,
     incoming: await readIncomingActivity(db, { ownerId }),
     // First run offers an invite only to someone with no friends yet.

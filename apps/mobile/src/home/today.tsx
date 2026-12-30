@@ -185,6 +185,8 @@ function Lifts({ session }: { session: Session }) {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         scrollEventThrottle={16}
+        // Under the workout it may have no size yet, and then it can't scroll.
+        onLayout={() => go(index, false)}
         onScroll={scrolled}
         testID="home-lifts"
       >
