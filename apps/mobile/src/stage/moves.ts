@@ -1145,7 +1145,7 @@ const UNLIKE: Partial<Record<MoveName, RegExp>> = {
 };
 
 /**
- * The move for showing how an exercise goes, next to its instructions. Null
+ * The move for showing how an exercise goes on its own page. Null
  * when its name doesn't say, or when the closest move is too far from it.
  */
 export function shownMoveFor(exercise: Named, rig: Rig): MoveName | null {

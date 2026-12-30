@@ -43,39 +43,27 @@ export function Segmented<T extends string>({
   const { fontScale } = useWindowDimensions();
   const still = useReduceMotion() !== false;
 
-  // Labels never shrink in a row, so they say how wide it has to be. Stacked ones can wrap, so what they said last is kept, for these words at this size.
-  const words = `${fontScale} ${options.map((o) => o.label).join("\n")}`;
+  // A segment can't say how wide its label wants to be: on a phone it only offers the label its own share. So a hidden row with room for all of them does.
   const [track, setTrack] = useState(0);
-  const [needs, setNeeds] = useState({ words: "", even: 0, fitted: 0 });
-  const tooWide = (width: number) =>
-    track > 0 && needs.words === words && width > track + 0.5;
-  const stacked = tooWide(needs.fitted);
-  const fitted = tooWide(needs.even);
-  const labels = useRef({ words: "", widths: new Map<T, number>() });
-  const measure = (key: T, width: number) => {
-    if (stacked) return;
-    if (labels.current.words !== words)
-      labels.current = { words, widths: new Map() };
-    const { widths } = labels.current;
-    widths.set(key, width);
-    if (widths.size < options.length) return;
-    const each = [...widths.values()].map((w) => w + 2 * PADDING);
-    setNeeds({
-      words,
-      even: 2 * INSET + each.length * Math.max(...each),
-      fitted: 2 * INSET + each.reduce((sum, w) => sum + w, 0),
-    });
-  };
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const nameOf = (o: { label: string }) => `${fontScale} ${o.label}`;
+  const fit = useRef<Fit>("even");
+  const wants = options.map((o) => widths[nameOf(o)]);
+  // Until a new label has been measured, the row stays as it was.
+  if (track > 0 && wants.every((w) => w !== undefined))
+    fit.current = fitFor(track, wants);
+  const stacked = fit.current === "stacked";
   const boxes = useRef(new Map<T, LayoutRectangle>());
 
   // The chosen segment draws the pill itself. A second one covers the way there, so it's always in the right place at rest.
   const [shown, setShown] = useState(value);
   const [slide, setSlide] = useState<Slide | null>(null);
   if (shown !== value) {
-    const from = boxes.current.get(shown);
+    // A second tap picks the pill up from where it is.
+    const from = slide ? whereIs(slide) : boxes.current.get(shown);
     const to = boxes.current.get(value);
     setShown(value);
-    setSlide(from && to && !still ? { from, to } : null);
+    setSlide(from && to && !still ? { from, to, at: Date.now() } : null);
   }
 
   return (
@@ -88,8 +76,9 @@ export function Segmented<T extends string>({
       <View style={styles.track} />
       {slide && (
         <SlidingPill
-          key={`${slide.from.x} ${slide.from.y} ${slide.to.x} ${slide.to.y}`}
-          {...slide}
+          key={slide.at}
+          from={slide.from}
+          to={slide.to}
           onEnd={() => setSlide((now) => (now === slide ? null : now))}
         />
       )}
@@ -102,39 +91,83 @@ export function Segmented<T extends string>({
             key={o.value}
             onPress={() => onChange(o.value)}
             onLayout={(e) => {
-              boxes.current.set(o.value, e.nativeEvent.layout);
+              const box = e.nativeEvent.layout;
+              const old = boxes.current.get(o.value);
+              boxes.current.set(o.value, box);
+              // The row changed under a moving pill, as when the phone turns.
+              if (old && (old.x !== box.x || old.y !== box.y)) setSlide(null);
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={o.label}
             style={[
               styles.segment,
-              !stacked && (fitted ? styles.fitted : styles.even),
+              fit.current !== "stacked" && styles[fit.current],
             ]}
           >
             <View style={[styles.fill, on && !slide && styles.pill]}>
-              <View
-                style={[styles.content, !stacked && styles.whole]}
-                onLayout={(e) => measure(o.value, e.nativeEvent.layout.width)}
-              >
-                {o.icon && (
-                  <Icon
-                    name={o.icon}
-                    size="small"
-                    color={on ? "text" : "muted"}
-                  />
-                )}
-                <Text
-                  style={[styles.label, on && styles.labelOn]}
-                  numberOfLines={stacked ? undefined : 1}
-                >
-                  {o.label}
-                </Text>
-              </View>
+              <Label option={o} on={on} lines={stacked ? undefined : 1} />
             </View>
           </Pressable>
         );
       })}
+      <View
+        style={styles.hidden}
+        pointerEvents="none"
+        aria-hidden
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <View style={styles.roomy}>
+          {options.map((o) => (
+            <View
+              key={nameOf(o)}
+              testID={`width of ${o.label}`}
+              onLayout={(e) => {
+                const { width } = e.nativeEvent.layout;
+                setWidths((now) =>
+                  now[nameOf(o)] === width
+                    ? now
+                    : { ...now, [nameOf(o)]: width },
+                );
+              }}
+            >
+              <Label option={o} on={false} lines={1} />
+            </View>
+          ))}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+type Fit = "even" | "fitted" | "stacked";
+
+function fitFor(track: number, labels: readonly number[]): Fit {
+  const room = track - 2 * INSET + 0.5;
+  const each = labels.map((w) => w + 2 * PADDING);
+  if (each.length * Math.max(...each) <= room) return "even";
+  return each.reduce((sum, w) => sum + w, 0) <= room ? "fitted" : "stacked";
+}
+
+function Label({
+  option,
+  on,
+  lines,
+}: {
+  option: { label: string; icon?: IconName };
+  on: boolean;
+  lines: number | undefined;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.content}>
+      {option.icon && (
+        <Icon name={option.icon} size="small" color={on ? "text" : "muted"} />
+      )}
+      <Text style={[styles.label, on && styles.labelOn]} numberOfLines={lines}>
+        {option.label}
+      </Text>
     </View>
   );
 }
@@ -142,10 +175,29 @@ export function Segmented<T extends string>({
 interface Slide {
   from: LayoutRectangle;
   to: LayoutRectangle;
+  /** When it set off. */
+  at: number;
+}
+
+const EASE = Easing.out(Easing.cubic);
+
+function whereIs({ from, to, at }: Slide): LayoutRectangle {
+  const way = EASE(Math.min(1, (Date.now() - at) / SLIDE_MS));
+  const go = (a: number, b: number) => a + (b - a) * way;
+  return {
+    x: go(from.x, to.x),
+    y: go(from.y, to.y),
+    width: go(from.width, to.width),
+    height: go(from.height, to.height),
+  };
 }
 
 /** The pill on its way. It runs on the native driver, so a chart redrawing underneath can't hold it up. */
-function SlidingPill({ from, to, onEnd }: Slide & { onEnd: () => void }) {
+function SlidingPill({
+  from,
+  to,
+  onEnd,
+}: Omit<Slide, "at"> & { onEnd: () => void }) {
   const styles = useStyles();
   const [way] = useState(() => new Animated.Value(0));
   const end = useRef(onEnd);
@@ -154,7 +206,7 @@ function SlidingPill({ from, to, onEnd }: Slide & { onEnd: () => void }) {
     const run = Animated.timing(way, {
       toValue: 1,
       duration: SLIDE_MS,
-      easing: Easing.out(Easing.cubic),
+      easing: EASE,
       useNativeDriver: true,
     });
     run.start(({ finished }) => finished && end.current());
@@ -221,7 +273,13 @@ const useStyles = themedStyles((c, dark) => ({
     flexShrink: 1,
     gap: 6,
   },
-  whole: { flexShrink: 0 },
+  hidden: { position: "absolute", width: 0, height: 0, overflow: "hidden" },
+  roomy: {
+    position: "absolute",
+    flexDirection: "row",
+    width: 4000,
+    opacity: 0,
+  },
   pill: { borderRadius: 17, backgroundColor: pillColor(c, dark) },
   sliding: { position: "absolute" },
   // One weight for both, so a label keeps its width while the pill moves.

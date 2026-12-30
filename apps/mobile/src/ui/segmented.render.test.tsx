@@ -57,13 +57,20 @@ const at = (width: number, x = 0) => ({
   nativeEvent: { layout: { x, y: 0, width, height: 48 } },
 });
 
-/** What a phone reports once it has laid the row out: the track, then each label at its own width. */
+/** What a phone reports: the track, each segment, and each label in the hidden row that measures them. */
+const measure = (name: string, width: number) =>
+  fireEvent(
+    screen.getByTestId(`width of ${name}`, { includeHiddenElements: true }),
+    "layout",
+    at(width),
+  );
+
 const layOut = async (track: number, labels: number[]) => {
   await fireEvent(screen.getByLabelText("Chart"), "layout", at(track));
   for (const [i, width] of labels.entries()) {
     const name = LABELS[i] as string;
     await fireEvent(tab(name), "layout", at(104, 3 + 104 * i));
-    await fireEvent(screen.getByText(name), "layout", at(width));
+    await measure(name, width);
   }
 };
 
@@ -106,9 +113,6 @@ it("stacks labels that don't fit in a row, and goes back when they do", async ()
   await show();
   await layOut(288, [190, 96, 108]);
   expect(direction()).toBe("column");
-  // Wrapped in the stack, a label is narrower than in a row.
-  await fireEvent(screen.getByText("Estimated max"), "layout", at(120));
-  expect(direction()).toBe("column");
   // Turned on its side.
   await fireEvent(screen.getByLabelText("Chart"), "layout", at(480));
   expect(direction()).toBe("row");
@@ -122,6 +126,52 @@ it("shares the width evenly, until a label needs more than its share", async () 
   await layOut(288, [97, 48, 53]);
   expect(grow()).toBeUndefined();
   expect(direction()).toBe("row");
+});
+
+it("measures only a label that changed, and keeps the row until then", async () => {
+  const row = (label: string) => (
+    <Segmented
+      label="Chart"
+      options={["Estimated max", "Weight", label].map((l, i) => ({
+        value: String(i),
+        label: l,
+      }))}
+      value="0"
+      onChange={() => {}}
+    />
+  );
+  const { rerender } = await render(row("Volume"));
+  await layOut(288, [97, 48, 53]);
+  expect(direction()).toBe("row");
+  await rerender(row("Volume 11"));
+  expect(StyleSheet.flatten(tab("Weight").props.style).flex).toBeUndefined();
+  await measure("Volume 11", 140);
+  expect(direction()).toBe("column");
+});
+
+it("carries on from where the pill is when tapped mid-slide", async () => {
+  await show();
+  await layOut(380, [97, 48, 53]);
+  const start = () => {
+    const { left, transform } = StyleSheet.flatten(
+      screen.getByTestId("sliding-pill").props.style,
+    );
+    return left + transform[0].translateX;
+  };
+  await fireEvent.press(tab("Volume"));
+  expect(start()).toBeCloseTo(107);
+  jest.setSystemTime(Date.now() + 60); // The test renderer ends animations early.
+  await fireEvent.press(tab("Estimated max"));
+  expect(start()).toBeGreaterThan(108);
+  expect(start()).toBeLessThan(210);
+});
+
+it("ends the slide when the row changes under it", async () => {
+  await show();
+  await layOut(380, [97, 48, 53]);
+  await fireEvent.press(tab("Volume"));
+  await fireEvent(tab("Volume"), "layout", at(140, 283));
+  expect(screen.queryByTestId("sliding-pill")).toBeNull();
 });
 
 it("reads in every theme", async () => {
