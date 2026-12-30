@@ -82,7 +82,7 @@ They are in the link, so a link shows someone else what you see. A note's link a
 | `w` | `fit`, `320`, `360`, `412` |
 | `now` | the local time on the phone, `2026-12-30T17:40` if you leave it out |
 
-The menu saves mode, theme, text size, bar and width in a cookie, so they come along to every lab. A link that names one wins, and doesn't change what's saved.
+The menu saves mode, theme, text size, bar and width in a cookie, so they come along to every lab. A link that names one wins, and doesn't change what's saved. When you reload a page, your saved ones win over the ones it had before.
 
 The data comes from `apps/mobile/lab/seed.ts`. It goes into the app's own database, so screens read it the way they read real data.
 
@@ -95,7 +95,7 @@ A note keeps its version, its switches, the spot, the component under it and a s
 An agent reads and answers them like this:
 
 ```sh
-pnpm lab notes --exp home       # open notes, likes and picks. --json for data, --all for old ones too
+pnpm lab notes --exp home       # open notes, likes and picks. --json for data, --all for finished ones too
 pnpm lab working n4-1c2e "Trying a smaller title"
 pnpm lab resolve n4-1c2e "Halved the title and moved the streak under it"
 pnpm lab sheet home             # every version in every case, as pictures of five cases each
@@ -110,7 +110,9 @@ The user sees each step on the open page, with its time:
 | Being worked on | you ran `pnpm lab working` |
 | Ready to check | you ran `pnpm lab resolve` |
 
-So read notes with the command, not from the file. Likes and picks have the same steps, with an id such as `v-home-A`.
+So read notes with the command, not from the file. It prints the ones left on this checkout's lab. `--every-lab` prints the others too and marks them as seen, so their own agents don't hear about them.
+
+You can't start or resolve something the user sent or changed after you last read it. Run `pnpm lab notes` again first. Likes and picks have the same steps, with an id such as `v-home-A`.
 
 A resolved note comes back on its version with the reply. "Looks good" closes it. "Not yet" opens it again with the reason added, so read the open notes once more before you say you're done.
 

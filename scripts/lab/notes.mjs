@@ -49,12 +49,24 @@ export function progressOf(card) {
   return { state, reply: mark.reply };
 }
 
+/** How long a message to the agent counts as on its way. After that it may be lost. */
+const TOLD_LASTS = 10 * 60_000;
+export const isOnItsWay = (told) =>
+  Boolean(told) && Date.now() - Date.parse(told.at) < TOLD_LASTS;
+
 /** The next step. A new one takes the place of an earlier one of the same kind. */
 function log(card, state, more = {}) {
-  card.log = (card.log ?? [progressOf(card)]).filter((step, i, all) => {
-    return i < all.length - 1 || step.state !== state;
+  const steps = card.log ?? [progressOf(card)];
+  const last = steps.at(-1);
+  const same = last.state === state;
+  card.log = same ? steps.slice(0, -1) : steps;
+  card.log.push({
+    state,
+    at: now(),
+    // The agent reads what's there when it gets the message, so it needs no second one.
+    ...(same && isOnItsWay(last.told) && { told: last.told }),
+    ...more,
   });
-  card.log.push({ state, at: now(), ...more });
 }
 
 export const hasVerdict = (card) =>
@@ -63,8 +75,12 @@ export const hasVerdict = (card) =>
 /** What an agent still has to deal with. A verdict the user took back counts until an agent has read that. */
 export const isOpen = (card) => {
   const { state } = progressOf(card);
-  if (card.marks.length) return !["ready", "done"].includes(state);
-  return hasVerdict(card) || (Boolean(card.log) && state === "sent");
+  if (["ready", "done"].includes(state)) return false;
+  return (
+    card.marks.length > 0 ||
+    hasVerdict(card) ||
+    (Boolean(card.log) && state === "sent")
+  );
 };
 
 export function addNote(sent, lab, port) {
@@ -148,9 +164,18 @@ export function readCards(wanted) {
   return read;
 }
 
+/** An agent can't answer what it hasn't read. The user may have changed it a moment ago. */
+function mustBeRead(card) {
+  if (progressOf(card).state === "sent")
+    throw new Error(
+      `${card.id} is new or has changed. Read it with \`pnpm lab notes\` first`,
+    );
+}
+
 /** An agent started on it. */
 export const startNote = (id, reply) =>
   changeCard(id, (card) => {
+    mustBeRead(card);
     if (!isOpen(card)) throw new Error(`${id} is already answered`);
     log(card, "working", { reply: text(reply, 2000) });
   });
@@ -158,6 +183,7 @@ export const startNote = (id, reply) =>
 /** An agent is done with a note. It shows on its version again until the user checks it. */
 export const resolveNote = (id, reply) =>
   changeCard(id, (card, mark) => {
+    mustBeRead(card);
     const words = text(reply, 2000);
     if (mark)
       Object.assign(mark, { resolved: true, checked: false, reply: words });

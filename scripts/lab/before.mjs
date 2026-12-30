@@ -1,6 +1,6 @@
 // The app's code from before a change, so the lab can show a screen as it was. Metro builds a second app from it when
 // a page asks for one (apps/mobile/metro.config.js). It has to be inside the checkout, or Metro can't see it.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "./labs.mjs";
@@ -16,6 +16,13 @@ export function codeBefore(ref = "origin/main") {
     .slice(0, 12);
   const folder = join(HOME, name);
   if (existsSync(folder)) return { name, isNew: false };
+  if (
+    spawnSync("git", ["cat-file", "-e", `${name}:apps/mobile/lab`], options)
+      .status
+  )
+    throw new Error(
+      `The app at ${ref} doesn't have the lab in it. Name another branch with \`before\` in index.ts.`,
+    );
   const part = `${folder}.part`;
   rmSync(part, { recursive: true, force: true });
   mkdirSync(part, { recursive: true });

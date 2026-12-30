@@ -28,8 +28,9 @@ const HELP = `pnpm lab up      Start this checkout's lab as a service and print 
 pnpm lab down    Stop it and take its link away
 pnpm lab links   Every running lab
 
-pnpm lab notes [--exp home] [--all] [--json]   Open notes, likes and picks, with screenshots and links
-                                              This marks them as seen, and the user sees that
+pnpm lab notes [--exp home] [--json]   This checkout's open notes, likes and picks, with screenshots and links.
+                 This marks them as seen, and the user sees that. --all adds the finished ones,
+                 and --every-lab the ones that belong to other checkouts
 pnpm lab working <id> ["what you'll do"]       Say that you started on a note or a pick
 pnpm lab resolve <id> "what you changed"      Answer it. The user sees the reply and checks it
 pnpm lab sheet <experiment> [--out folder]     Screenshot every version in every case`;
@@ -261,17 +262,26 @@ function notes(...rest) {
     options: {
       exp: { type: "string" },
       all: { type: "boolean" },
+      "every-lab": { type: "boolean" },
       json: { type: "boolean" },
     },
   });
   const labs = readLabs();
+  const here = mine()?.name;
+  // Another checkout's agent would never hear about a note that this one marked as seen.
+  if (!here && !values["every-lab"])
+    fail(
+      "This checkout has no lab running. Run `pnpm lab up`, or add --every-lab.",
+    );
   const cards = readCards(
     (c) =>
-      (!values.exp || c.lab.exp === values.exp) && (values.all || isOpen(c)),
+      (values["every-lab"] || c.lab.worktree === here) &&
+      (!values.exp || c.lab.exp === values.exp) &&
+      (values.all || isOpen(c)),
   ).map((c) => {
     const from = labs.find((lab) => lab.name === c.lab.worktree) ?? mine();
     const [mark] = c.marks;
-    const { state, at, reply, why } = progressOf(c);
+    const { state, at, reply } = progressOf(c);
     return {
       id: c.id,
       experiment: c.lab.exp,
@@ -285,11 +295,12 @@ function notes(...rest) {
             verdict:
               { approved: "like", rejected: "dislike" }[c.status] ?? null,
             pick: Boolean(c.pick),
+            // A note has this in its text.
+            stillOpen: c.log?.findLast((step) => step.state === "sent")?.why,
           }),
       state,
       stateAt: at,
       reply,
-      stillOpen: why,
       near: c.lab.near,
       screen: c.lab.path,
       switches: c.lab.state,

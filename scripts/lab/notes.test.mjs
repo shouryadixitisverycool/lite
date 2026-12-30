@@ -29,6 +29,7 @@ const from = {
 };
 const cards = () => loadBoard(BOARD).cards;
 const stored = (id) => cards().find((c) => c.id === id);
+const read = (id) => readCards((c) => c.id === id);
 
 test("a note goes from open to answered, back to open, and to checked", () => {
   const { id } = addNote(
@@ -39,6 +40,8 @@ test("a note goes from open to answered, back to open, and to checked", () => {
   assert.equal(stored(id).marks[0].y, 1);
   assert.deepEqual(stored(id).lab.state, { data: "rest" });
 
+  assert.throws(() => resolveNote(id, "Smaller now"), /has changed/);
+  read(id);
   resolveNote(id, "Smaller now");
   assert.deepEqual(
     [stored(id).marks[0].resolved, stored(id).marks[0].checked],
@@ -49,6 +52,7 @@ test("a note goes from open to answered, back to open, and to checked", () => {
   assert.equal(stored(id).marks[0].resolved, false);
   assert.match(stored(id).marks[0].text, /Too big\nStill open: Still big/);
 
+  read(id);
   resolveNote(id, "Half the size");
   answerNote({ id, ok: true });
   assert.equal(stored(id).marks[0].checked, true);
@@ -79,7 +83,7 @@ test("a note says how far it is, and only an agent that reads it makes it seen",
   assert.equal(stateOf(id), "sent");
   readCards((c) => c.id === "another");
   assert.equal(stateOf(id), "sent");
-  readCards((c) => c.id === id);
+  read(id);
   assert.equal(stateOf(id), "seen");
   startNote(id, "Trying two sizes");
   assert.equal(progressOf(stored(id)).reply, "Trying two sizes");
@@ -88,25 +92,31 @@ test("a note says how far it is, and only an agent that reads it makes it seen",
   assert.throws(() => startNote(id), /already answered/);
   answerNote({ id, ok: false, text: "Not enough" });
   assert.equal(stateOf(id), "sent");
+  read(id);
   resolveNote(id, "Half");
   answerNote({ id, ok: true });
   const steps = stored(id).log;
   assert.deepEqual(
     steps.map((s) => s.state),
-    ["sent", "seen", "working", "ready", "sent", "ready", "done"],
+    ["sent", "seen", "working", "ready", "sent", "seen", "ready", "done"],
   );
   assert.ok(steps.every((s) => s.at));
 });
 
 test("a pick has the same steps, and an agent hears when it's taken back", () => {
   const { id } = setVerdict({ ...from, v: "C", pick: true }, "branch", 0);
-  readCards((c) => c.id === id);
+  read(id);
   startNote(id);
   resolveNote(id, "It's in the app");
   assert.equal(stateOf(id), "ready");
+  assert.equal(isOpen(stored(id)), false);
+  assert.throws(() => startNote(id), /already answered/);
+  answerNote({ id, ok: true });
+  assert.equal(isOpen(stored(id)), false);
   setVerdict({ ...from, v: "C", pick: false }, "branch", 0);
+  assert.throws(() => resolveNote(id, "Built it"), /has changed/);
   assert.equal(isOpen(stored(id)), true);
-  readCards((c) => c.id === id);
+  read(id);
   assert.equal(isOpen(stored(id)), false);
 });
 
@@ -119,7 +129,7 @@ test("a card from before the steps keeps what it had", () => {
     state: "sent",
     at: stored(id).createdAt,
   });
-  readCards((c) => c.id === id);
+  read(id);
   assert.deepEqual(
     stored(id).log.map((s) => s.state),
     ["sent", "seen"],
@@ -164,14 +174,24 @@ test("one message covers several notes, and none goes out while a thread waits f
   assert.ok(progressOf(stored(third)).told);
 
   readCards((c) => c.lab.worktree === "waking");
-  note("Four");
+  const like = { ...from, v: "W", status: "approved" };
+  setVerdict(like, "waking", 0);
   await waker.poke();
   assert.equal(sent.length, 2);
+  // Changing it again before the agent reads it doesn't send another.
+  setVerdict({ ...like, pick: true }, "waking", 0);
+  await waker.poke();
+  assert.equal(sent.length, 2);
+
+  readCards((c) => c.lab.worktree === "waking");
+  note("Four");
+  await waker.poke();
+  assert.equal(sent.length, 3);
 
   thread.archived = true;
   readCards((c) => c.lab.worktree === "waking");
   note("Five");
   await waker.poke();
   assert.equal(waker.problem(), "gone");
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 3);
 });

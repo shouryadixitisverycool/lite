@@ -4,7 +4,11 @@ const $ = (id) => document.getElementById(id);
 const wide = window.matchMedia("(min-width: 900px)").matches;
 document.body.classList.toggle("wide", wide);
 
-const load = async () => (await fetch("/lab/api/state")).json();
+const load = async () => {
+  const res = await fetch("/lab/api/state");
+  if (!res.ok) throw new Error(`The lab answered ${res.status}`);
+  return res.json();
+};
 let lab = await load();
 
 /** How this browser likes to look at things. A cookie reaches every lab, since they differ only in their port. */
@@ -27,10 +31,24 @@ const like = (key, value) =>
     encodeURIComponent(new URLSearchParams({ ...liked(), [key]: value })),
   );
 
-/** What the link says. It wins over what this browser likes. */
+/** The settings that differ from what this browser likes, so they came with a link or a note. */
+const borrowed = () => {
+  const mine = liked();
+  return LIKES.filter((key) => key in at && at[key] !== mine[key]);
+};
+/**
+ * What the link says. It wins over what this browser likes. After a reload the address also has your own settings from
+ * back then, and those don't count, because you may have changed them in another lab.
+ */
 const at = {
   ...liked(),
-  ...Object.fromEntries(new URLSearchParams(window.location.search)),
+  ...Object.fromEntries(
+    [...new URLSearchParams(window.location.search)].filter(
+      ([key]) =>
+        !LIKES.includes(key) ||
+        (window.history.state?.borrowed?.includes(key) ?? true),
+    ),
+  ),
 };
 const forReview = () => lab.experiments.filter((e) => !e.example);
 const experiment = () =>
@@ -458,14 +476,13 @@ function timeOf(iso) {
 function whatNext(card) {
   const { state, told, why } = card.progress;
   if (state !== "sent") return "";
-  if (why !== undefined)
-    return "You said it isn't right yet. The agent looks again.";
+  const again = why === undefined ? "" : "You said it isn't right yet. ";
   if (told?.busy)
-    return "The agent is busy. It gets this when it finishes what it's doing.";
-  if (told) return "The agent got a message about it.";
+    return `${again}The agent is busy. It gets this when it finishes what it's doing.`;
+  if (told) return `${again}The agent got a message about it.`;
   // Another lab knows about its own.
-  if (!card.log || card.lab.worktree !== lab.name) return "";
-  return HELD[lab.held] ?? "Telling the agent now.";
+  if (!card.log || card.lab.worktree !== lab.name) return again;
+  return again + (HELD[lab.held] ?? "Telling the agent now.");
 }
 
 function progressRows(card) {
@@ -539,6 +556,10 @@ function verdictButtons(phone) {
     button("Pick this one", send({ pick: !card?.pick }), Boolean(card?.pick)),
   );
 }
+
+/** Whether a like, a dislike or a pick is still there, and not taken back. */
+const hasSay = (card) =>
+  card.pick || ["approved", "rejected"].includes(card.status);
 
 /** "You picked A", how far that has come, and what happens next. */
 function verdictRows(v) {
@@ -771,8 +792,9 @@ function renderBars() {
   const all = versions();
   // How far the last thing you sent has come, always in sight.
   const [latest] = lab.cards
-    .filter((c) => isHere(c) && c.log && !isDone(c))
-    .sort((a, b) => b.progress.at.localeCompare(a.progress.at));
+    .filter((c) => isHere(c) && c.log && !isDone(c) && (isNote(c) || hasSay(c)))
+    // One that was resolved on the review board has no time.
+    .sort((a, b) => (b.progress.at ?? "").localeCompare(a.progress.at ?? ""));
   for (const phone of phones) {
     const name = nameOf(phone.v, experiment());
     phone.bar.classList.toggle("dark", stateFor(phone.v).scheme === "dark");
@@ -839,7 +861,9 @@ const HINTS = wide
       [".add", "To say more, tap this and then the spot you mean."],
     ];
 function hint(n = 0) {
-  const target = HINTS[n] && document.querySelector(HINTS[n][0]);
+  let target = HINTS[n] && document.querySelector(HINTS[n][0]);
+  // A narrow phone has no room for the dots.
+  if (target && !target.offsetWidth) target = document.querySelector(".bar");
   $("hint").hidden = !target;
   if (!target) return;
   setCookie("labHints", "1");
@@ -862,6 +886,7 @@ function hint(n = 0) {
 
 function render() {
   if (!experiment()) {
+    phones = [];
     const things = otherThings();
     $("stage").replaceChildren(
       el(
@@ -897,7 +922,7 @@ function go(change) {
   Object.assign(at, change);
   if (!at.page) delete at.page;
   stopWriting();
-  window.history.replaceState(null, "", linkFor(at));
+  window.history.replaceState({ borrowed: borrowed() }, "", linkFor(at));
   render();
 }
 
@@ -947,8 +972,9 @@ function refresh() {
       render();
       if (NEWS[moved?.progress.state]) toast(NEWS[moved.progress.state]);
     } while (again);
+  })().finally(() => {
     refreshing = null;
-  })();
+  });
   return refreshing;
 }
 

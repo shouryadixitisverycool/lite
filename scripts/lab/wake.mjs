@@ -4,7 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { changeBoard, loadBoard } from "../review-board/store.mjs";
 import { BOARD, readLabs } from "./labs.mjs";
-import { progressOf } from "./notes.mjs";
+import { isOnItsWay, progressOf } from "./notes.mjs";
 
 const SECOND = 1000;
 const HOUR = 3600 * SECOND;
@@ -83,9 +83,7 @@ export function makeWaker(
       return quiet - newest;
 
     // The agent reads every open note at once, so one unread message is enough. After ten minutes it may be lost.
-    const out = unread
-      .map((c) => c.log.at(-1).told)
-      .find((told) => told && Date.now() - Date.parse(told.at) < HOUR / 6);
+    const out = unread.map((c) => c.log.at(-1).told).find(isOnItsWay);
     if (out) {
       mark(waiting, out);
       return hold(null, null);
