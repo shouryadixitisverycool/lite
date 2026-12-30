@@ -1,4 +1,4 @@
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { Plate } from "@/achievements/components";
 import {
@@ -16,6 +16,7 @@ import { useAppStore } from "@/data/app-store";
 import { shortDateLabel } from "@/history/logic";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** One achievement: how far along it is, and every step with the day it was reached. A reached step opens its workout. */
@@ -29,9 +30,7 @@ export default function AchievementScreen() {
   }>();
   const { data, failure, nowMs } = useAchievements(userId);
   const a = data?.list.find((x) => x.id === id);
-  const header = (
-    <Stack.Screen options={{ title: a ? nameOf(a) : "Achievement" }} />
-  );
+  const header = <ScreenTitle title={a ? nameOf(a) : "Achievement"} />;
   if (data === undefined)
     return failure ? (
       <>

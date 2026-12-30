@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { setNumber } from "@/workout/logic";
@@ -184,12 +185,16 @@ export function ReorderForm({
   const [picked, setPicked] = useState(initialKey);
   const index = exercises.findIndex((e) => e.key === picked);
   const list = useRef<ScrollViewInstance>(null);
-  const [rowHeight, setRowHeight] = useState(0);
+  const large = useLargeText();
+  // By exercise. With large text a long name takes more lines.
+  const [heights, setHeights] = useState<Record<string, number>>({});
   // Two rows stay visible above the picked one.
+  const top = exercises
+    .slice(0, Math.max(0, index - 2))
+    .reduce((y, e) => y + (heights[e.key] ?? 0), 0);
   useEffect(() => {
-    if (rowHeight > 0)
-      list.current?.scrollTo({ y: Math.max(0, (index - 2) * rowHeight) });
-  }, [index, rowHeight]);
+    list.current?.scrollTo({ y: top });
+  }, [top]);
   const step = (by: -1 | 1) => {
     const e = exercises[index];
     if (!e) return;
@@ -211,11 +216,12 @@ export function ReorderForm({
               key={e.key}
               haptic="tick"
               feedback="dim"
-              onLayout={
-                i === 0
-                  ? (ev) => setRowHeight(ev.nativeEvent.layout.height)
-                  : undefined
-              }
+              onLayout={(ev) => {
+                const { height } = ev.nativeEvent.layout;
+                setHeights((h) =>
+                  h[e.key] === height ? h : { ...h, [e.key]: height },
+                );
+              }}
               onPress={() => setPicked(e.key)}
               accessibilityRole="button"
               accessibilityLabel={`${i + 1}, ${exerciseName(e.exerciseId)}`}
@@ -225,7 +231,7 @@ export function ReorderForm({
               <Text style={styles.position}>{i + 1}</Text>
               <Text
                 style={[styles.rowName, selected && styles.rowNamePicked]}
-                numberOfLines={1}
+                numberOfLines={large ? undefined : 1}
               >
                 {exerciseName(e.exerciseId)}
               </Text>

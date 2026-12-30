@@ -18,6 +18,7 @@ import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { isAssisted, plannedHelp, plannedText } from "@/workout/help";
@@ -90,6 +91,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   onAddSet: (exerciseKey: string) => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const columns = setFields(kind);
   const assisted = isAssisted(kind);
   // Weights that are "added" while there's no number to go by.
@@ -131,13 +133,13 @@ export const ExerciseBlock = memo(function ExerciseBlock({
         <View style={styles.headText}>
           <Text
             style={styles.name}
-            numberOfLines={2}
+            numberOfLines={large ? undefined : 2}
             accessibilityRole="header"
           >
             {name}
           </Text>
           {subtitle.length > 0 && (
-            <Text style={styles.subtitle} numberOfLines={1}>
+            <Text style={styles.subtitle} numberOfLines={large ? undefined : 1}>
               {subtitle}
             </Text>
           )}

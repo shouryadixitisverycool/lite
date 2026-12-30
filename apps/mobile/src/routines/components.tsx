@@ -10,6 +10,7 @@ import { BottomSheet } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
@@ -45,6 +46,7 @@ export function RoutineCard({
   onMore: () => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   const note = notePreview(routine.notes);
   const label = [
     routine.name,
@@ -64,7 +66,7 @@ export function RoutineCard({
         style={styles.cardBody}
       >
         <View style={styles.titleRow}>
-          <Text style={styles.title} numberOfLines={2}>
+          <Text style={styles.title} numberOfLines={large ? undefined : 2}>
             {routine.name}
           </Text>
           {routine.syncError && (
@@ -80,8 +82,8 @@ export function RoutineCard({
           </Text>
         )}
       </Pressable>
-      <View style={styles.cardFoot}>
-        <View style={styles.footText}>
+      <View style={[styles.cardFoot, large && styles.cardFootLarge]}>
+        <View style={large ? styles.footTextLarge : styles.footText}>
           <Days days={routine.weekdays} today={today} />
           <Text style={styles.counts}>{routineCounts(routine)}</Text>
         </View>
@@ -150,6 +152,7 @@ export function FolderHeader({
   onMore: () => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <View style={styles.folderRow}>
       <Pressable
@@ -169,7 +172,7 @@ export function FolderHeader({
           size="small"
           color="muted"
         />
-        <Text style={styles.folderName} numberOfLines={1}>
+        <Text style={styles.folderName} numberOfLines={large ? undefined : 1}>
           {folder.name}
         </Text>
         <View style={styles.countPill}>
@@ -481,6 +484,9 @@ const useStyles = themedStyles((c) => ({
     paddingTop: 4,
     gap: 8,
   },
+  // Large text leaves the counts no room beside Start.
+  cardFootLarge: { flexDirection: "column", alignItems: "stretch" },
+  footTextLarge: { gap: 4 },
   footText: { flex: 1, gap: 4 },
   // Pulled left by a day's padding, so its text lines up with the counts.
   days: { flexDirection: "row", flexWrap: "wrap", marginLeft: -5 },
@@ -494,7 +500,12 @@ const useStyles = themedStyles((c) => ({
     color: c.muted,
     fontVariant: ["tabular-nums"],
   },
-  cardActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  cardActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 4,
+  },
   disabled: { opacity: 0.35 },
   folderRow: {
     flexDirection: "row",
@@ -512,7 +523,7 @@ const useStyles = themedStyles((c) => ({
   folderName: { flexShrink: 1, fontSize: 16, fontWeight: "700" },
   countPill: {
     minWidth: 24,
-    height: 22,
+    minHeight: 22,
     borderRadius: 8,
     paddingHorizontal: 7,
     alignItems: "center",
@@ -546,8 +557,10 @@ const useStyles = themedStyles((c) => ({
   emptyLine: { height: 8, borderRadius: 4, backgroundColor: c.secondary },
   emptyTitle: { fontSize: 18, fontWeight: "700" },
   emptyBody: { fontSize: 16, lineHeight: 22, color: c.muted },
+  // Large text puts the buttons under each other.
   emptyActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
     marginTop: 8,
@@ -575,6 +588,7 @@ const useStyles = themedStyles((c) => ({
   cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },
   sheetButtons: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "flex-end",
     gap: 8,
   },

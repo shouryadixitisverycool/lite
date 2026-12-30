@@ -1,5 +1,5 @@
 import type { Achievement } from "@lite/core";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { ScrollView, View } from "react-native";
 import { AchievementTile, Plate, PlateGrid } from "@/achievements/components";
 import {
@@ -10,21 +10,22 @@ import {
   toGo,
 } from "@/achievements/logic";
 import { useAchievements } from "@/achievements/use-achievements";
+import { useLargeText } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
+import { ScreenTitle } from "@/ui/screen-title";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** Every achievement, yours or a friend's (docs/UI.md, "Achievements"): the closest one, the ones reached, then the rest. */
 export default function AchievementsScreen() {
   const styles = useStyles();
+  const large = useLargeText();
   const router = useRouter();
   const { userId } = useLocalSearchParams<{ userId?: string }>();
   const { data, failure } = useAchievements(userId);
   const header = (
-    <Stack.Screen
-      options={{
-        title: data?.friend ? `${data.friend}'s achievements` : "Achievements",
-      }}
+    <ScreenTitle
+      title={data?.friend ? `${data.friend}'s achievements` : "Achievements"}
     />
   );
   if (data === undefined)
@@ -91,7 +92,7 @@ export default function AchievementsScreen() {
             onPress={() => open(nextUp.id)}
             accessibilityRole="button"
             accessibilityLabel={`${nameOf(nextUp)}. ${toGo(nextUp)}. ${progressText(nextUp)}`}
-            style={styles.nextUp}
+            style={[styles.nextUp, large && styles.nextUpLarge]}
           >
             <Plate
               size={120}
@@ -102,7 +103,7 @@ export default function AchievementsScreen() {
               look="ahead"
               fraction={nextUp.next.fraction}
             />
-            <View style={styles.grow}>
+            <View style={!large && styles.grow}>
               <Text role="title">{toGo(nextUp)}</Text>
               <Text style={styles.strong}>{nameOf(nextUp)}</Text>
               <Text role="small">{progressText(nextUp)}</Text>
@@ -120,6 +121,7 @@ const useStyles = themedStyles(() => ({
   screen: { padding: 16, paddingBottom: 32, gap: 24 },
   message: { padding: 16, gap: 6 },
   section: { gap: 14 },
+  nextUpLarge: { flexDirection: "column", alignItems: "flex-start" },
   nextUp: { flexDirection: "row", alignItems: "center", gap: 16 },
   grow: { flex: 1, minWidth: 0, gap: 2 },
   strong: { fontWeight: "600" },

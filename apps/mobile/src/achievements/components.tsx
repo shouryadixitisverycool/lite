@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { inkOn } from "@/ui/color-math";
 import { Haptic } from "@/ui/haptic";
+import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
@@ -185,7 +186,7 @@ function Rim({
   );
 }
 
-/** Three plates to a row. */
+/** Three plates to a row, or two with large text. */
 export function PlateGrid({ children }: { children: ReactNode }) {
   const styles = useStyles();
   return <View style={styles.grid}>{children}</View>;
@@ -206,13 +207,14 @@ function Tile({
   onPress: () => void;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <Pressable
       feedback="dim"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={styles.tile}
+      style={[styles.tile, large && styles.tileLarge]}
     >
       {plate}
       <Text role="small" style={styles.tileName}>
@@ -526,6 +528,7 @@ const useStyles = themedStyles((c) => ({
   rimEnd: { position: "absolute", top: 0, backgroundColor: c.accent },
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 18 },
   tile: { width: "33.33%", alignItems: "center", paddingHorizontal: 4 },
+  tileLarge: { width: "50%" },
   tileName: {
     marginTop: 8,
     textAlign: "center",
