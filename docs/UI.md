@@ -375,7 +375,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
 - The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
-- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Recent it has a lock.
+- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
 
 ## A finished workout
@@ -400,7 +400,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - That screen shows once. Opening the workout again, an import, a sync or the app being killed never brings it back. The plates stay on the workout, under "Reached today" right after Finish and "Reached here" later.
 - Finishing never depends on it. The workout is saved first, and the summary waits at most 0.6 seconds for the answer. If the read is slower, the summary shows and the plates join it when they arrive. If it fails, the summary is as it was.
 - With "Remove animations" on, the plate is in place from the start, still with the buzz.
-- The achievement under the week on Home opens the collection: the closest one, the ones you reached, then the rest. "Welcome back" is only there once you have it, because nobody should aim for a month off.
+- The achievement on Home opens the collection: the closest one, the ones you reached, then the rest. "Welcome back" is only there once you have it, because nobody should aim for a month off.
 - One achievement's page lists its steps with the day you reached each. A reached step opens its workout.
 - A friend's page opens theirs, without the three social ones.
 - A lift's goal is in the unit of your plates and a total's goal is in tonnes, whatever the app is set to. In lb, a total's page adds the pounds.
@@ -410,7 +410,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 `core` has the rules ([achievements.md](achievements.md)).
 
-- The month's name beside the week on Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. It shows once you have a finished workout.
+- The month's name at the top of Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. It shows once you have a finished workout.
 - The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
 - Under your month are the year, and the group's month once you have a friend. Friends has a row for the group's month too, under Leaderboards. The year has a tile per month that opens it.
 - The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Your bar is accent and your friends' are the grey Compare uses (`muted`). Private workouts don't count there, your own included. They do count in your own recap.
@@ -433,16 +433,19 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 `src/home/` draws it, and `readHome` reads all of it at once, so nothing on it jumps.
 
-- It opens on what you train today: the routine's name as large as it goes, and its lifts on a 3D bar. One lift shows at a time, with its weight, its sets and what comes next.
+- The week is the first line: a tick on a day you trained, a dot where a routine is planned, and a filled circle for today. A trained day opens its workout. Its heading is the streak from two weeks on, otherwise the day's name, with the month beside it.
+- Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
+- Under it is what you train today: the routine's name as large as it goes, and its lifts on a 3D bar. One lift shows at a time, with its weight, its sets and what comes next.
 - A sideways swipe changes the lift, and only the plates that differ come and go. The row of lines under it does the same with a tap. Because of that swipe the bar on Home doesn't turn, unlike every other 3D model (`lift-box.tsx` has no `TurnArea`).
+- A tap on the lift opens its progress. While a workout runs it opens that workout.
 - A lift that needs no equipment shows you doing it. A lift without a weight has its sets in the big spot. Without 3D a bar is drawn flat, and other equipment is only in the words.
 - What it opens on, in this order: the workout that runs, on the lift you're on; what's planned today and not done; what you did today; and otherwise the routine that comes next, with its day. When no routine has a day, that's the one on top of the start button's drawer, so both name the same one.
 - With several for today, their names stand side by side and a tap shows that one's lifts. Start opens the drawer with all of them on top.
 - There is one Start. With One UI it's beside the floating bar, with Material it's pinned under the list, and while a workout runs the in-progress bar takes its place.
-- Then the week. Its heading is the streak from two weeks on, and opens your month. A trained day opens its workout, and today and later days are outlined when something is planned. A planned day you missed looks like any other.
-- Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
-- Under the week is the achievement you're closest to. It's read after Home has drawn, because it goes through your whole history, and its room is held until then. It opens the collection.
-- Last come what others left on your workouts and your last three workouts. Before your first finished workout there's a way to make a routine, import from Hevy, look at the exercises and invite a friend. Routines and Friends are tabs, so Home has no button for them.
+- "This week" lists what you did since Monday and what's planned from today on. A done row opens the workout and a planned one opens the routine. The count says "2 of 3 complete" when routines have days, otherwise "2 complete". A planned day you missed isn't in the list or the count.
+- Each row has a small picture of you doing its first lift, with the muscles it works lit up. Each picture is drawn once, off screen, after Home shows (`src/stage/stills.ts`), so the list has no live 3D. Without 3D it's an icon.
+- Then comes the achievement you're closest to. It's read after Home has drawn, because it goes through your whole history, and its room is held until then. It opens the collection.
+- Last come what others left on your workouts and the last two workouts from before this week. Before your first finished workout there's a way to make a routine, import from Hevy, look at the exercises and invite a friend. Routines and Friends are tabs, so Home has no button for them.
 
 ## A routine's days
 
@@ -490,7 +493,7 @@ ARCHITECTURE.md describes the screen. From the research:
 
 ## On your workouts
 
-- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Recent. It shows three until you tap "Show all".
+- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Earlier. It shows three until you tap "Show all".
 - A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
 - A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
 

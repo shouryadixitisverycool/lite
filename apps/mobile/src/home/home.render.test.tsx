@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { format } from "node:util";
 import {
@@ -19,9 +21,12 @@ import { AccessibilityInfo } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { expoSqliteDriver } from "@/data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "@/data/fake-expo-database";
+import { seedBodyBinary } from "@/stage/body/body-binary";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import { forgetStills } from "@/stage/stills";
 import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
+import { glyphs } from "@/ui/icon-glyphs";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import {
   BENCH,
@@ -60,6 +65,33 @@ jest.mock("@/workout/start-button", () => ({
   useStartButton: () => ({ label: "Start", spoken: "Start", sheet: null }),
 }));
 
+const BODY = new Uint8Array(
+  fs.readFileSync(path.join(__dirname, "../../assets/stage/body.bin")),
+);
+// Only an APK has the equipment's file, so the weights are the simple ones.
+jest.mock("@/iron/pack", () => ({
+  ...jest.requireActual<object>("@/iron/pack"),
+  loadIron: () => Promise.reject(new Error("no file")),
+}));
+// The pictures' own context says yes to everything, or isn't there at all.
+let mockPictures = 0;
+let mockNoStudio = false;
+jest.mock("@/stage/studio", () => ({
+  openStudio: async () => {
+    if (mockNoStudio) return null;
+    return {
+      gl: new Proxy(
+        {},
+        { get: (_, key) => (/^[A-Z_\d]+$/.test(String(key)) ? 1 : () => ({})) },
+      ),
+      ready: async () => {},
+      begin: () => {},
+      develop: async () => `file:///picture-${++mockPictures}.png`,
+      close: () => {},
+    };
+  },
+}));
+
 let raw: DatabaseSync;
 let t: Awaited<ReturnType<typeof homeFixture>>;
 let errors: string[] = [];
@@ -86,6 +118,7 @@ const swipeTo = (page: number) =>
   });
 
 beforeEach(async () => {
+  forgetStills();
   jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
   jest
@@ -200,8 +233,8 @@ describe("Home", () => {
     };
     all();
     for (const page of [1, 2, 3]) await swipeTo(page);
-    await act(async () => glFailed(new Error("no GL")));
     jest.spyOn(console, "warn").mockImplementation(() => {});
+    await act(async () => glFailed(new Error("no GL")));
     all();
     for (const page of [2, 1, 0]) await swipeTo(page);
   });
@@ -221,12 +254,15 @@ describe("Home", () => {
       button("Show Barbell Curl, 2 of 2").props.accessibilityState.selected,
     ).toBe(true);
     expect(button(/^Show Barbell Bench.*, 1 of 2, done$/)).toBeTruthy();
-    for (const name of [/^Edit/, /^Start/, /workout$/i])
-      expect(
-        screen
-          .queryAllByRole("button", { name })
-          .filter((b) => b.props.accessibilityLabel !== "All workouts"),
-      ).toEqual([]);
+    for (const name of [/^Edit/, /^Start/, /^(back|open|see).*workout$/i])
+      expect(screen.queryAllByRole("button", { name })).toHaveLength(0);
+    // The lift goes to the workout too, not to its own page.
+    const lift = screen.getAllByRole("button", {
+      name: /^Barbell Curl, .*, opens the workout$/,
+    });
+    expect(lift).toHaveLength(1);
+    await fireEvent.press(lift[0] as (typeof lift)[number]);
+    expect(mockPush.mock.calls).toEqual([["/workout"]]);
   });
 
   it("shows what you did today, and opens it", async () => {
@@ -238,12 +274,15 @@ describe("Home", () => {
       pathname: "/history/[id]",
       params: { id },
     });
-    // The day in the strip goes there too.
+    // The day in the strip goes there too, and so does its row.
     await fireEvent.press(button("Wednesday 17, today, trained"));
-    expect(mockPush).toHaveBeenCalledTimes(2);
+    await fireEvent.press(button("Push, Wednesday, 1 lift, done"));
+    expect(mockPush.mock.calls).toEqual(
+      Array(3).fill([{ pathname: "/history/[id]", params: { id } }]),
+    );
   });
 
-  it("names the next day's routine on a rest day, and outlines the days that are planned", async () => {
+  it("names the next day's routine on a rest day, and marks the days that are planned", async () => {
     await t.workout("Old", [-30, -29], [[BENCH, [kg(80, 5)]]]);
     await t.routine("Legs", [1, 5], [[BENCH, [kg(100, 5)]]]);
     await open();
@@ -277,6 +316,93 @@ describe("Home", () => {
       expect(mockPush).toHaveBeenLastCalledWith(path);
     }
     expect(screen.queryByText("This week")).toBeNull();
+    // No workouts, so no month to look back on.
+    expect(screen.getByRole("header", { name: "Wednesday" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "June" })).toBeNull();
+  });
+
+  it("lists this week with its count, and each row opens what it is", async () => {
+    const push = await t.routine("Push", [1, 5], [[BENCH, [kg(80, 5)]]]);
+    const did = await t.workout(
+      "Push",
+      [-56, -55],
+      [
+        [BENCH, [kg(80, 5)]],
+        [CURL, [kg(30, 8)]],
+      ],
+      push,
+    );
+    for (const weeks of [1, 2, 3])
+      await t.workout(
+        `Old ${weeks}`,
+        [-168 * weeks, -168 * weeks + 1],
+        [[BENCH, [kg(80, 5)]]],
+      );
+    await open();
+    expect(
+      screen.getByRole("header", { name: "4 weeks in a row" }),
+    ).toBeTruthy();
+    expect(screen.getByText("1 of 2 complete")).toBeTruthy();
+    await fireEvent.press(button("Push, Monday, 2 lifts, done"));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/history/[id]",
+      params: { id: did },
+    });
+    await fireEvent.press(button("Push, Friday, 1 lift, planned"));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/routines/edit",
+      params: { id: push },
+    });
+    // The two before Monday, and the rest behind the link.
+    expect(screen.getByRole("header", { name: "Earlier" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Old \d, / })).toHaveLength(
+      2,
+    );
+    expect(button("All workouts")).toBeTruthy();
+    await fireEvent.press(button("June"));
+    expect(mockPush).toHaveBeenLastCalledWith({
+      pathname: "/recap",
+      params: { year: 2026, month: 6 },
+    });
+  });
+
+  it("counts without a total when no routine has a day, and has no empty Earlier", async () => {
+    await t.workout("Push", [-9, -8], [[BENCH, [kg(80, 5)]]]);
+    await open();
+    expect(screen.getByText("1 complete")).toBeTruthy();
+    expect(screen.queryByText("Earlier")).toBeNull();
+    expect(button("All workouts")).toBeTruthy();
+  });
+
+  it("draws each picture once, after the page, and shows an icon when it can't", async () => {
+    const pictures = () =>
+      JSON.stringify(screen.toJSON()).match(/picture-\d+/g) ?? [];
+    mockPictures = 0;
+    seedBodyBinary(BODY);
+    await t.workout("Push", [-34, -33], [[BENCH, [kg(80, 5)]]]);
+    await t.workout("Again", [-9, -8], [[BENCH, [kg(80, 5)]]]);
+    await t.workout("Arms", [-6, -5], [[CURL, [kg(30, 8)]]]);
+    await open();
+    expect(pictures()).toEqual([]);
+    await act(() => jest.advanceTimersByTimeAsync(3000));
+    expect(pictures()).toEqual(["picture-1", "picture-1", "picture-2"]);
+    await cleanup();
+    // Kept for the next time Home shows.
+    await open();
+    expect(pictures()).toHaveLength(3);
+    expect(mockPictures).toBe(2);
+    await cleanup();
+
+    mockNoStudio = true;
+    await t.workout("Core", [-4, -3], [[PLANK, [{ durationS: 60 }]]]);
+    await open();
+    const icon = String.fromCharCode(glyphs.fitness_center);
+    const icons = () => JSON.stringify(screen.toJSON()).split(icon).length - 1;
+    const before = icons();
+    await act(() => jest.advanceTimersByTimeAsync(3000));
+    expect(icons()).toBe(before + 1);
+    mockNoStudio = false;
+    seedBodyBinary(null);
   });
 
   it("has workouts but no routines", async () => {
@@ -288,7 +414,7 @@ describe("Home", () => {
       screen.queryByRole("button", { name: "Import from Hevy" }),
     ).toBeNull();
     expect(screen.getByText("This week")).toBeTruthy();
-    expect(button(/^Old, /)).toBeTruthy();
+    expect(button("Old, Tuesday, 1 lift, done")).toBeTruthy();
   });
 
   it("moves on to the next day's routine at midnight", async () => {

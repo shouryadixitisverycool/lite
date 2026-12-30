@@ -16,7 +16,13 @@ import {
 } from "@lite/core";
 import { readActiveWorkout } from "../workout/read-workout";
 import { readRoutinesToStart } from "../workout/start-plan";
-import { doneLifts, type LiftView, plannedLifts, runningLifts } from "./lifts";
+import {
+  type Customs,
+  doneLifts,
+  type LiftView,
+  plannedLifts,
+  runningLifts,
+} from "./lifts";
 import { homePlan } from "./plan";
 
 /** Something to train, training now, or trained today. */
@@ -26,7 +32,8 @@ export type Session = {
   name: string;
   lifts: LiftView[];
 } & (
-  | { kind: "running" | "today" | "done" }
+  | { kind: "today" | "done" }
+  | { kind: "running"; routineId: Uuid | null }
   | { kind: "next"; day: Weekday | null; upNext: boolean }
 );
 
@@ -36,12 +43,14 @@ export interface HomeData {
   recent: SelfWorkoutSummary[];
   sessions: Session[];
   routines: RoutineSummary[];
+  /** Your own exercises, since a workout only has their ids. */
+  customs: Customs;
   incoming: IncomingActivity;
   friends: number;
 }
 
-/** A few more than Recent shows, since it skips workouts finished with no sets. */
-const RECENT_READ = 10;
+/** Two a day for a whole week, and the two before it that Home shows. */
+const RECENT_READ = 16;
 
 /** Run it inside `store.read()`. */
 export async function readHome(
@@ -69,6 +78,7 @@ export async function readHome(
     sessions.push({
       kind: "running",
       id: running.id,
+      routineId: running.routineId,
       name: running.title.trim() || "Workout",
       lifts: runningLifts(running, customs),
     });
@@ -111,6 +121,7 @@ export async function readHome(
     recent,
     sessions,
     routines: routines.list.routines,
+    customs,
     incoming: await readIncomingActivity(db, { ownerId }),
     // First run offers an invite only to someone with no friends yet.
     friends:

@@ -14,6 +14,7 @@ import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
+import { useOpenWorkout } from "@/workout/active-workout";
 import { PrMark } from "@/workout/pr-mark";
 import { LiftBox } from "./lift-box";
 import { type LiftView, weightText } from "./lifts";
@@ -38,11 +39,9 @@ const lineOf = (s: Session): string => {
 
 /** The routine you're about to do, are doing or did today, with its lifts on the bar. */
 export function Today({
-  date,
   sessions,
   started,
 }: {
-  date: string;
   sessions: readonly Session[];
   /** You've finished a workout before. */
   started: boolean;
@@ -53,7 +52,6 @@ export function Today({
   return (
     <>
       <View style={styles.top}>
-        <Text role="small">{date}</Text>
         {session ? (
           <>
             <View
@@ -143,9 +141,11 @@ function Lifts({ session }: { session: Session }) {
   const still = useReduceMotion() !== false;
   const large = useLargeText();
   const { lifts, kind } = session;
+  const openWorkout = useOpenWorkout();
+  const running = kind === "running";
   // A workout that runs opens on the lift you're on.
   const [at, setAt] = useState(() =>
-    Math.max(0, kind === "running" ? lifts.findIndex((l) => !l.done) : 0),
+    Math.max(0, running ? lifts.findIndex((l) => !l.done) : 0),
   );
   const pager = useRef<ScrollViewInstance>(null);
   const box = useMemo(() => ({ width, height: STAGE }), [width]);
@@ -187,10 +187,12 @@ function Lifts({ session }: { session: Session }) {
               feedback="dim"
               style={[styles.page, { width }]}
               onPress={() =>
-                router.push({
-                  pathname: "/exercises/[id]",
-                  params: { id: l.exerciseId },
-                })
+                running
+                  ? openWorkout()
+                  : router.push({
+                      pathname: "/exercises/[id]",
+                      params: { id: l.exerciseId },
+                    })
               }
               accessibilityRole="button"
               accessibilityLabel={[
@@ -198,10 +200,13 @@ function Lifts({ session }: { session: Session }) {
                 weight,
                 l.sets,
                 l.record && "new record",
+                running && "opens the workout",
               ]
                 .filter(Boolean)
                 .join(", ")}
-              accessibilityHint="Shows your progress on it"
+              accessibilityHint={
+                running ? undefined : "Shows your progress on it"
+              }
             >
               <View style={styles.weightRow}>
                 <Text

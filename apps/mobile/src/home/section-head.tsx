@@ -4,15 +4,16 @@ import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 
-/** A heading with one thing to open on its right. */
+/** A heading, with one thing to open on its right. */
 export function Head({
   title,
   action,
   onAction,
   hint,
 }: {
-  title: string;
-  action: string;
+  title?: string | undefined;
+  /** Leave it out when there's nothing to open yet. */
+  action?: string | undefined;
   onAction: () => void;
   hint?: string;
 }) {
@@ -20,10 +21,14 @@ export function Head({
   const large = useLargeText();
   return (
     <View style={[styles.head, large && styles.headLarge]}>
-      <Text role="heading" style={styles.title} accessibilityRole="header">
-        {title}
-      </Text>
-      <More label={action} onPress={onAction} hint={hint} />
+      {title ? (
+        <Text role="heading" style={styles.title} accessibilityRole="header">
+          {title}
+        </Text>
+      ) : (
+        <View style={styles.title} />
+      )}
+      {action && <More label={action} onPress={onAction} hint={hint} />}
     </View>
   );
 }

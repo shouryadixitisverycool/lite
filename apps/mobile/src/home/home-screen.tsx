@@ -1,14 +1,13 @@
 import type { SqlDatabase } from "@lite/core";
 import { Stack, useRouter } from "expo-router";
-import { type ReactNode, useCallback, useEffect } from "react";
+import { useCallback, useEffect } from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLateAchievements } from "@/achievements/use-achievements";
 import { useAppStore } from "@/data/app-store";
 import { OnYourWorkouts } from "@/friends/on-your-workouts";
-import { localDateKey } from "@/friends/stats";
 import { WorkoutSummaryRow } from "@/history/components";
-import { todayTitle, weekStrip } from "@/history/logic";
+import { weekStrip } from "@/history/logic";
 import { useSelfRead } from "@/history/use-self-read";
 import { currentMonth, periodName } from "@/recap/logic";
 import { useNowToday } from "@/routines/use-today";
@@ -16,19 +15,23 @@ import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
 import { FailedRead } from "@/ui/message-page";
 import { useTabBottom } from "@/ui/tab-room";
-import { Text, themedStyles } from "@/ui/theme";
+import { themedStyles } from "@/ui/theme";
 import { useStartButton } from "@/workout/start-button";
+import { NextPlate } from "./next-plate";
 import { type HomeData, readHome } from "./read-home";
 import { Head } from "./section-head";
+import { ThisWeek } from "./this-week";
 import { Today } from "./today";
-import { NextPlate, Week } from "./week";
+import { homeWeek } from "./week";
+import { WeekStrip } from "./week-strip";
 
-const RECENT_SHOWN = 3;
+/** Enough to say what came before, since "All workouts" has the rest. */
+const EARLIER_SHOWN = 2;
 
 /**
- * Home (docs/UI.md, "Home"): the lifts of today's routine on the bar, then this
- * week with the next achievement, what others left on your workouts, and your
- * last three workouts.
+ * Home (docs/UI.md, "Home"): the week on one line, the lifts of today's routine
+ * on the bar, this week as a list, the next achievement, what others left on
+ * your workouts, and the last two from before this week.
  */
 export function HomeScreen({ running }: { running: boolean }) {
   const styles = useStyles();
@@ -61,31 +64,49 @@ export function HomeScreen({ running }: { running: boolean }) {
     return () => clearTimeout(t);
   }, [serverNow, refresh]);
   const started = (data?.home.stats.totalWorkouts ?? 0) > 0;
+  const streak = data?.home.streak.currentStreakWeeks ?? 0;
+  const month = currentMonth(serverNow);
+  const days = weekStrip(data?.home.trainedDays ?? [], serverNow);
+  const week = data && homeWeek(data, days);
 
   return (
     <View style={[styles.screen, { paddingTop: top }]}>
       <Stack.Screen options={{ headerShown: false }} />
       {!data && failure && <FailedRead {...failure} />}
-      {data && (
+      {data && week && (
         <>
           <ScrollView
             contentContainerStyle={{ paddingBottom: floating ? bottom : 24 }}
           >
-            <Today
-              date={todayTitle(serverNow)}
-              sessions={data.sessions}
-              started={started}
-            />
+            <View style={styles.sides}>
+              <Head
+                // "1 week in a row" says nothing. The strip has the day's number.
+                title={
+                  streak >= 2
+                    ? `${streak} weeks in a row`
+                    : days.find((d) => d.isToday)?.name
+                }
+                action={started ? periodName(month, serverNow) : undefined}
+                hint="Shows your month"
+                onAction={() =>
+                  router.push({
+                    pathname: "/recap",
+                    params: { year: month.year, month: month.month },
+                  })
+                }
+              />
+            </View>
+            <WeekStrip days={days} rows={week.rows} />
+            <Today sessions={data.sessions} started={started} />
             {data.sessions.length === 0 && (
               <FirstSteps data={data} started={started} />
             )}
             {started && (
               <>
-                <ThisWeek
-                  data={data}
-                  nowMs={serverNow}
-                  plate={<NextPlate list={achievements} />}
-                />
+                <ThisWeek {...week} />
+                <View style={styles.plate}>
+                  <NextPlate list={achievements} />
+                </View>
                 <View style={styles.sides}>
                   <OnYourWorkouts
                     activity={data.incoming}
@@ -95,16 +116,11 @@ export function HomeScreen({ running }: { running: boolean }) {
                 </View>
                 <View style={styles.section}>
                   <Head
-                    title="Recent"
+                    title={week.earlier.length > 0 ? "Earlier" : undefined}
                     action="All workouts"
                     onAction={() => router.push("/history")}
                   />
-                  {data.recent.length === 0 && (
-                    <Text role="small">
-                      Nothing logged in your latest workouts
-                    </Text>
-                  )}
-                  {data.recent.slice(0, RECENT_SHOWN).map((w, i) => (
+                  {week.earlier.slice(0, EARLIER_SHOWN).map((w, i) => (
                     <WorkoutSummaryRow
                       key={w.id}
                       workout={w}
@@ -132,48 +148,6 @@ export function HomeScreen({ running }: { running: boolean }) {
           )}
         </>
       )}
-    </View>
-  );
-}
-
-/** The streak, the days, the way to your month and the next achievement. */
-function ThisWeek({
-  data,
-  nowMs,
-  plate,
-}: {
-  data: HomeData;
-  nowMs: number;
-  plate: ReactNode;
-}) {
-  const styles = useStyles();
-  const router = useRouter();
-  const streak = data.home.streak.currentStreakWeeks;
-  const month = currentMonth(nowMs);
-  return (
-    <View style={styles.week}>
-      <Head
-        // "1 week in a row" says nothing.
-        title={streak >= 2 ? `${streak} weeks in a row` : "This week"}
-        action={periodName(month, nowMs)}
-        hint="Shows your month"
-        onAction={() =>
-          router.push({
-            pathname: "/recap",
-            params: { year: month.year, month: month.month },
-          })
-        }
-      />
-      <Week
-        days={weekStrip(data.home.trainedDays, nowMs)}
-        routines={data.routines}
-        workoutOn={(date) =>
-          data.recent.find(
-            (w) => localDateKey(Date.parse(w.startedAt)) === date,
-          )?.id
-        }
-      />
-      <View style={styles.plate}>{plate}</View>
     </View>
   );
 }
@@ -247,9 +221,8 @@ function PinnedStart({ bottom }: { bottom: number }) {
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   sides: { paddingHorizontal: 16 },
-  week: { paddingHorizontal: 16, marginTop: 16 },
   section: { paddingHorizontal: 16, marginTop: 24 },
-  plate: { marginTop: 12 },
+  plate: { paddingHorizontal: 16, marginTop: 16 },
   steps: { paddingHorizontal: 16, gap: 8 },
   stepRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center" },
   pinned: { paddingHorizontal: 16, paddingTop: 8 },
