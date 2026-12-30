@@ -94,8 +94,9 @@ export function Segmented<T extends string>({
               const box = e.nativeEvent.layout;
               const old = boxes.current.get(o.value);
               boxes.current.set(o.value, box);
-              // The row changed under a moving pill, as when the phone turns.
-              if (old && (old.x !== box.x || old.y !== box.y)) setSlide(null);
+              // The row changed under a moving pill, as when the phone turns. Clearing nothing isn't free: React would replay it over the next slide.
+              if (slide && old && (old.x !== box.x || old.y !== box.y))
+                setSlide(null);
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
