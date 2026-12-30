@@ -44,7 +44,7 @@ type Created<T> =
  * Settings, which adds `?who=new` to start on "New to lite". Invite a friend or
  * someone new to the server, or accept an invite. It slides up over the screen
  * it was opened from, like Finish's sheet. Tapping outside, Done, back or
- * dragging it down closes it.
+ * dragging it down closes it, but a drag doesn't once it holds an invite.
  */
 export default function AddFriendSheet() {
   const styles = useStyles();
@@ -78,13 +78,17 @@ export default function AddFriendSheet() {
   const friendCode = useServerInvite(true);
   const plainCode = useServerInvite(false);
   const close = () => router.back();
+  // A slip would lose it, and the server only makes a few codes a week. Behind the other choice it still counts.
+  const made = [link, friendCode, plainCode].some(
+    ({ state }) => state.kind === "busy" || state.kind === "ready",
+  );
   return (
     <BottomSheet
       visible={focused}
       testID="add-friend-sheet"
       style={styles.sheet}
       avoidsKeyboard
-      drags={form.input.trim() === ""}
+      drags={form.input.trim() === "" && !made}
       onClose={close}
     >
       <View style={styles.sheetHead}>

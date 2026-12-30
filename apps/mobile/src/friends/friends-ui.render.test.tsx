@@ -1902,6 +1902,28 @@ describe("friends and live follow-along", () => {
     );
   });
 
+  it.each([
+    ["Already on lite", "Create invite link", "Invite link"],
+    ["New to lite", "Create sign-up invite", /^Sign-up code /],
+  ])(
+    "keeps the Add friend sheet on a drag down once you've made an invite for someone %s",
+    async (who, create, made) => {
+      await open("/add-friend");
+      await fireEvent.press(await screen.findByRole("tab", { name: who }));
+      expect(sheetDrags()).toBe(true);
+      await fireEvent.press(screen.getByRole("button", { name: create }));
+      expect(await screen.findByLabelText(made)).toBeTruthy();
+      expect(sheetDrags()).toBe(false);
+      await dragSheet(200);
+      expect(screen.getByLabelText(made)).toBeTruthy();
+      // Tapping outside still closes it.
+      await fireEvent.press(screen.getByTestId("add-friend-sheet-scrim"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("add-friend-sheet")).toBeNull(),
+      );
+    },
+  );
+
   it("drops the old error when the same invite works the second time", async () => {
     const error =
       "Couldn't reach the server. Check your connection and try again.";
