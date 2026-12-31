@@ -236,9 +236,15 @@ export function Sortable({
             }}
             onDrag={(by) => {
               const s = now.current;
-              const start = topsOf(laid, s.heights, gap).get(key) ?? 0;
+              const tops = topsOf(laid, s.heights, gap);
+              const start = tops.get(key) ?? 0;
               if (place(orderAt(s.order, key, start + by, s.heights, gap)))
                 Haptic.tick();
+              // It stops at the ends of the list, which would cut it off.
+              const height = (k = "") => s.heights.get(k) ?? 0;
+              const last = laid.at(-1);
+              const end = (tops.get(last ?? "") ?? 0) + height(last);
+              return Math.max(-start, Math.min(by, end - height(key) - start));
             }}
             onDrop={(from, canceled) => {
               if (now.current.held !== key) return;
@@ -301,7 +307,8 @@ function SortableRow({
   held: boolean;
   onHeight: (height: number) => void;
   onHold: () => boolean;
-  onDrag: (by: number) => void;
+  /** Says how far it goes. */
+  onDrag: (by: number) => number;
   onDrop: (from: string[], canceled: boolean) => void;
   orderNow: () => string[];
   children: (handle: Row["handle"], hold: Row["hold"]) => ReactNode;
@@ -362,9 +369,7 @@ function SortableRow({
   const move = useCallback(() => {
     const d = drag.current;
     if (!d) return;
-    const to = d.base + d.finger + d.scrolled;
-    y.setValue(to);
-    latest.current.onDrag(to);
+    y.setValue(latest.current.onDrag(d.base + d.finger + d.scrolled));
   }, [y]);
   const config = useMemo(
     () => ({
