@@ -96,65 +96,35 @@ function Ring({ part, size }: { part: number; size: number }) {
   }, [part, still, turn]);
 
   const half = size / 2;
-  const borderWidth = (STROKE * size) / RING;
   const box = { width: size, height: size };
   const window = { width: half, height: size };
-  const spin = (outputRange: string[]) => ({
-    transform: [
-      { rotate: turn.interpolate({ inputRange: [0, 0.5, 1], outputRange }) },
-    ],
-  });
+  // Android draws a border that's even all round as one clean stroke, so half a ring is a whole one cut in two.
+  const circle = [
+    styles.circle,
+    box,
+    { borderRadius: half, borderWidth: (STROKE * size) / RING },
+  ];
+  /** The window at `left`, and the half ring that starts out of its sight. */
+  const side = (left: number, outputRange: string[]) => {
+    const hidden = half - left;
+    const rotate = turn.interpolate({ inputRange: [0, 0.5, 1], outputRange });
+    return (
+      <View style={[styles.window, window, { left }]}>
+        <Animated.View
+          style={[styles.layer, box, { left: -left, transform: [{ rotate }] }]}
+        >
+          <View style={[styles.window, window, { left: hidden }]}>
+            <View style={[circle, styles.filled, { left: -hidden }]} />
+          </View>
+        </Animated.View>
+      </View>
+    );
+  };
   return (
     <View style={box}>
-      <View style={[styles.track, box, { borderRadius: half, borderWidth }]} />
-      <View style={[styles.window, window, { left: half }]}>
-        <Animated.View
-          style={[
-            styles.layer,
-            box,
-            { left: -half },
-            spin(["0deg", "180deg", "180deg"]),
-          ]}
-        >
-          <View
-            style={[
-              styles.arc,
-              window,
-              {
-                left: 0,
-                borderWidth,
-                borderRightWidth: 0,
-                borderTopLeftRadius: half,
-                borderBottomLeftRadius: half,
-              },
-            ]}
-          />
-        </Animated.View>
-      </View>
-      <View style={[styles.window, window, { left: 0 }]}>
-        <Animated.View
-          style={[
-            styles.layer,
-            box,
-            { left: 0 },
-            spin(["0deg", "0deg", "180deg"]),
-          ]}
-        >
-          <View
-            style={[
-              styles.arc,
-              window,
-              {
-                left: half,
-                borderWidth,
-                borderLeftWidth: 0,
-                borderTopRightRadius: half,
-                borderBottomRightRadius: half,
-              },
-            ]}
-          />
-        </Animated.View>
-      </View>
+      <View style={circle} />
+      {side(half, ["0deg", "180deg", "180deg"])}
+      {side(0, ["0deg", "0deg", "180deg"])}
     </View>
   );
 }
@@ -170,8 +140,8 @@ const useStyles = themedStyles((c) => ({
   part: { flexDirection: "row", alignItems: "center", gap: 3 },
   // The clock has empty space around it in its box, and the ring has none.
   sets: { gap: 5 },
-  track: { position: "absolute", borderColor: c.line },
+  circle: { position: "absolute", top: 0, borderColor: c.line },
+  filled: { borderColor: c.accent },
   window: { position: "absolute", top: 0, overflow: "hidden" },
   layer: { position: "absolute", top: 0 },
-  arc: { position: "absolute", top: 0, borderColor: c.accent },
 }));
