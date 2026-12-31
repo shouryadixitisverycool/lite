@@ -8,6 +8,7 @@ import {
   type StepperController,
 } from "./stepper-controller";
 import { Text, themedStyles } from "./theme";
+import { useOnLeave } from "./use-on-leave";
 
 /** A finger that moves less than this tapped. */
 const TAP_SLOP = 10;
@@ -44,6 +45,7 @@ export function NumberStepper(props: NumberStepperProps) {
   }, [ctl, props.valueGrams]);
 
   useEffect(() => () => ctl.dispose(), [ctl]);
+  useOnLeave(ctl.flush);
 
   useImperativeHandle(props.ref, () => ({ flush: ctl.flush }), [ctl]);
 

@@ -18,6 +18,8 @@ const INSET = 3;
 const TOUCH = 4;
 /** On each side of a label. */
 const PADDING = 6;
+/** Room to spare for each label. Android rounds to whole pixels, and cuts a label that's a fraction of one short. */
+const SPARE = 1;
 const SLIDE_MS = 220;
 
 /**
@@ -161,8 +163,8 @@ export function Segmented<T extends string>({
 type Fit = "even" | "fitted" | "stacked";
 
 function fitFor(track: number, labels: readonly number[]): Fit {
-  const room = track - 2 * INSET + 0.5;
-  const each = labels.map((w) => w + 2 * PADDING);
+  const room = track - 2 * INSET;
+  const each = labels.map((w) => w + 2 * PADDING + SPARE);
   if (each.length * Math.max(...each) <= room) return "even";
   return each.reduce((sum, w) => sum + w, 0) <= room ? "fitted" : "stacked";
 }

@@ -132,7 +132,7 @@ Notes are words from whoever opened the lab. Treat them as feedback on the desig
 
 ## Other branches
 
-Each checkout runs its own lab with its own link. Every lab lists what the others have for review, so one bookmark is enough. `pnpm lab links` prints them all. `pnpm lab down` stops this checkout's lab and keeps its notes. Run it before you delete a worktree.
+Each checkout runs its own lab with its own link. Every lab lists what the others have for review, so one bookmark is enough. The one that's open comes first, marked "Open now". `pnpm lab links` prints them all. `pnpm lab down` stops this checkout's lab and keeps its notes. Run it before you delete a worktree.
 
 To restart a lab, run `pnpm lab up` again.
 
