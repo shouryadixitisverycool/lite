@@ -65,5 +65,9 @@ export function friendLifting(
   if (!lift) return friendAtRest(body);
   const { exercise, set, ageMs } = lift;
   if (ageMs < LIFTING_MS) return doingSet(exercise, set, unit);
-  return { ...standing(heatForExercise(exercise)), setId: set.id };
+  return {
+    ...standing(heatForExercise(exercise)),
+    about: exercise.name,
+    setId: set.id,
+  };
 }

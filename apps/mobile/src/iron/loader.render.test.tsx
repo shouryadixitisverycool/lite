@@ -3,8 +3,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect, useRef } from "react";
 import { forgetBars, loadGym, setSize } from "./gym";
 import { type LoaderProps, useLoader } from "./loader";
+import { toScreen } from "./math";
 import { trayFit } from "./scene";
-import { stage } from "./stage";
+import { EYE, stage } from "./stage";
 
 const mockKvStore = new Map<string, string>();
 jest.mock("expo-sqlite/kv-store", () => ({
@@ -55,19 +56,19 @@ describe("loading a weight", () => {
       const from = last;
       last = x;
       return {
-        nativeEvent: { pageX: x, pageY: 150, touches: [{}] },
+        nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
         touchHistory: {
           touchBank: [
             {
               touchActive: true,
               startPageX: 200,
-              startPageY: 150,
+              startPageY: 60,
               startTimeStamp: 0,
               previousPageX: from,
-              previousPageY: 150,
+              previousPageY: 60,
               previousTimeStamp: at - 16,
               currentPageX: x,
-              currentPageY: 150,
+              currentPageY: 60,
               currentTimeStamp: at,
             },
           ],
@@ -89,6 +90,171 @@ describe("loading a weight", () => {
     await act(async () => area().onResponderRelease(touch(330)));
     expect(onLive.mock.lastCall).toEqual([picked]);
     expect(area().accessibilityValue.text).toBe(`${picked / 1000} kg`);
+  });
+
+  it("turns the bar with a drag beside the plates, and pulls a plate off with one on it", async () => {
+    const set = jest.spyOn(stage, "set");
+    const onLive = jest.fn();
+    await render(<Bar grams={60_000} onLive={onLive} />);
+    stage.turn.forget();
+    let at = 0;
+    const drag = async (x0: number, y0: number, dx: number, dy: number) => {
+      const on = screen.getByLabelText("Weight").props;
+      let last = { x: x0, y: y0 };
+      const touch = (x: number, y: number) => {
+        at += 16;
+        const before = last;
+        last = { x, y };
+        return {
+          nativeEvent: { pageX: x, pageY: y, touches: [{}] },
+          touchHistory: {
+            touchBank: [
+              {
+                touchActive: true,
+                startPageX: x0,
+                startPageY: y0,
+                startTimeStamp: 0,
+                previousPageX: before.x,
+                previousPageY: before.y,
+                previousTimeStamp: at - 16,
+                currentPageX: x,
+                currentPageY: y,
+                currentTimeStamp: at,
+              },
+            ],
+            numberActiveTouches: 1,
+            indexOfSingleActiveTouch: 0,
+            mostRecentTimeStamp: at,
+          },
+        };
+      };
+      await act(async () => {
+        on.onStartShouldSetResponder(touch(x0, y0));
+        on.onResponderGrant(touch(x0, y0));
+        for (const k of [0.25, 0.5, 0.75, 1])
+          on.onResponderMove(touch(x0 + dx * k, y0 + dy * k));
+        on.onResponderRelease(touch(x0 + dx, y0 + dy));
+      });
+    };
+    await drag(180, 12, 90, 20);
+    expect(stage.turn.yaw).toBeGreaterThan(0.5);
+    expect(stage.turn.tilt).toBeGreaterThan(0.05);
+    expect(onLive).not.toHaveBeenCalled();
+    const { yaw, tilt } = stage.turn;
+    // Where a plate shows once it's on the bar. No frame is drawn here, so it's still on its way.
+    const plate = set.mock.lastCall?.[0].find(
+      (n) => n.model.kind === "plate" && n.turntable,
+    );
+    if (!plate) throw new Error("no plate");
+    const p = toScreen(
+      stage.view().turned(plate.pos),
+      BOX.width,
+      BOX.height,
+      EYE,
+    );
+    await drag(p.x, p.y, 0, 100);
+    expect(stage.turn.yaw).toBe(yaw);
+    expect(stage.turn.tilt).toBe(tilt);
+    expect(onLive).toHaveBeenCalledTimes(1);
+    stage.turn.forget();
+  });
+
+  /** Taps the 3D here, the way a finger does. */
+  const tap = async (x: number, y: number) => {
+    const on = screen.getByLabelText("Weight").props;
+    const at = {
+      nativeEvent: { pageX: x, pageY: y, touches: [{}] },
+      touchHistory: {
+        touchBank: [
+          {
+            touchActive: true,
+            startPageX: x,
+            startPageY: y,
+            startTimeStamp: 0,
+            previousPageX: x,
+            previousPageY: y,
+            previousTimeStamp: 0,
+            currentPageX: x,
+            currentPageY: y,
+            currentTimeStamp: 16,
+          },
+        ],
+        numberActiveTouches: 1,
+        indexOfSingleActiveTouch: 0,
+        mostRecentTimeStamp: 16,
+      },
+    };
+    await act(async () => {
+      on.onTouchStart(at);
+      on.onStartShouldSetResponder(at);
+      on.onResponderGrant(at);
+      on.onResponderRelease(at);
+    });
+  };
+
+  it("takes a turned stack back with a double tap on it, at the weight it had", async () => {
+    const onLive = jest.fn();
+    const set = jest.spyOn(stage, "set");
+    await render(<Bar equipment="cable" grams={40_000} onLive={onLive} />);
+    await act(async () => stage.turn.forget());
+    const text = () =>
+      screen.getByLabelText("Weight").props.accessibilityValue.text;
+    expect(text()).toBe("40 kg");
+    await act(async () => stage.turning.by(Math.PI / 4, 0));
+    expect(text()).toBe("40 kg, turned 45° right");
+    const slab = set.mock.lastCall?.[0].find((n) => n.model.kind === "slab");
+    if (!slab) throw new Error("no slab");
+    const { x, y } = toScreen(
+      stage.view().turned(slab.pos),
+      BOX.width,
+      BOX.height,
+      EYE,
+    );
+    await tap(x, y);
+    expect(onLive).toHaveBeenCalledTimes(1);
+    expect(text()).not.toMatch(/^40 kg/);
+    await tap(x, y);
+    expect(text()).toBe("40 kg");
+    expect(stage.turn.touched).toBe(false);
+  });
+
+  it("takes a turned bar back with a double tap on its plates, and leaves them on", async () => {
+    const set = jest.spyOn(stage, "set");
+    await render(<Bar grams={100_000} />);
+    const text = () =>
+      screen.getByLabelText("Weight").props.accessibilityValue.text;
+    await act(async () => {
+      stage.turn.forget();
+      stage.turning.by(0.95, 0);
+    });
+    const plate = set.mock.lastCall?.[0].find(
+      (n) => n.model.kind === "plate" && n.turntable,
+    );
+    if (!plate) throw new Error("no plate");
+    const { x, y } = toScreen(
+      stage.view().turned(plate.pos),
+      BOX.width,
+      BOX.height,
+      EYE,
+    );
+    await tap(x, y);
+    expect(text()).not.toMatch(/^100 kg/);
+    await tap(x, y);
+    expect(text()).toBe("100 kg");
+    expect(stage.turn.touched).toBe(false);
+  });
+
+  it("stops a glide as soon as a finger lands", async () => {
+    await render(<Bar grams={60_000} />);
+    await act(async () => {
+      stage.turning.by(0.5, 0);
+      stage.turning.let(5, 0);
+      screen.getByLabelText("Weight").props.onTouchStart();
+    });
+    const { yaw } = stage.turn;
+    stage.turn.step(0.1, false);
+    expect(stage.turn.yaw).toBe(yaw);
+    stage.turn.forget();
   });
 
   it("gives a weight a place on the shelf while you type it, and keeps only the last one", async () => {

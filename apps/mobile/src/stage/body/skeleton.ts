@@ -540,6 +540,35 @@ function solveLeg(
   skin[b + S.toe] = bone(toe, r.ball, ball);
 }
 
+/** The crown of the head, the same on both bodies. */
+const CROWN: Vec3 = [0, 1.7995, 0.0441];
+
+/** Where a figure's ends are, to keep them in view: head, hips, shoulders, elbows, hands, knees and feet. */
+export function joints({ skin }: Rig, figure: Figure): Vec3[] {
+  const at = (bone: number, p: Vec3) => transform(skin[bone] as Mat4, p);
+  const out = [
+    at(BONE.head, CROWN),
+    at(BONE.head, J.head),
+    at(BONE.pelvis, J.pelvis),
+  ];
+  for (const side of [1, -1] as const) {
+    const b = side === 1 ? LEFT : RIGHT;
+    const j = (name: string): Vec3 => {
+      const p = JOINTS[figure][name] as Vec3;
+      return side === 1 ? p : flip(p);
+    };
+    out.push(
+      at(b + S.arm, j("shoulder")),
+      at(b + S.fore, j("elbow")),
+      at(b + S.hand, j("f3")),
+      at(b + S.shin, j("knee")),
+      at(b + S.foot, j("ankle")),
+      at(b + S.toe, j("ball")),
+    );
+  }
+  return out;
+}
+
 /** Under the arch of a foot, at its outer edge, where a band runs around it. */
 export function archOf({ skin }: Rig, figure: Figure, side: Side): Vec3 {
   const { ankle, ball } = JOINTS[figure] as Record<"ankle" | "ball", Vec3>;

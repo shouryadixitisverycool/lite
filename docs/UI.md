@@ -160,10 +160,11 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 | Equipment | What you see | By hand | With a tap |
 |---|---|---|---|
 | Barbell, EZ bar, unknown | The whole bar with both loaded ends, and a tray of plates under it | Drag a plate on, or pull one off either end | A plate in the tray goes on. A plate on the bar comes off. The bar's label swaps the bar |
-| Bodyweight, dips, pull-ups | You, doing the exercise | Turn yourself around | A tap turns you around. Added weight is typed: tap the number |
+| Bodyweight, dips, pull-ups | You, doing the exercise | Turn yourself | Added weight is typed: tap the number |
 | Dumbbell, kettlebell, ball, band | One in front, the rest on a shelf | Slide the shelf | Minus and plus, or one on the shelf |
 | Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
 
+- A drag that starts on a plate, the shelf or the pin moves that. One that starts anywhere else turns the equipment (see "3D"). The plate or slab you see under your finger is the one you get, however it's turned. The tray and the shelf stay where they are.
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
 - The bars and the plates in the tray are the ones picked in Settings under "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
 - Seven plates fit in the tray side by side, or more on a wide screen. With more than fit, the tray slides sideways with the last one cut off, so you can see there's more. Dragging a plate up picks it up.
@@ -316,11 +317,18 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 - Anything 3D goes in a `StageBox` (`src/stage/stage-box.tsx`). It draws with `expo-gl`, and only the screen in front has a GL view, so there is never more than one.
 - `expo-gl` is patched (`patches/`) so closing a GL view can't freeze the app on phones that use ANGLE. Android builds it from source for that. Drop both once Expo fixes `deinitEGL`.
-- Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does.
+- Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does, or an action on the label where turning is concerned.
 - People are in `src/stage`. `engine.ts` poses and draws them, `moves.ts` has the exercises, and `body/` has the mesh and skeleton behind one `index.ts`. `pnpm figure` rebuilds the mesh with Blender. A person's look comes only from their `Person` value (`people.ts`).
 - The loader and the people share [Blender equipment](../apps/mobile/scripts/iron/README.md). Simple shapes stand in while the file loads or if it fails. Swapping meshes does not move the weights.
 - When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
-- With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it.
+- With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it. A turn has no glide then, and a double tap goes back at once.
+- Every model turns by hand, all the way around and up and down (`src/stage/turn.ts`). It stays where you leave it, with a short glide after a flick. A finger that lands stops the glide, so a tap gets the plate it lands on. It never goes to a front, back or side view by itself.
+  - Down stops where you look up at it from a little below the floor, which fades out. Up stops just short of straight above.
+  - All of a turned model stays in view, through the whole rep. The eye goes back as far as that takes, or the equipment gets smaller.
+  - A new exercise starts at its best angle. Yours stays through reps, sets, rests and another weight, and until then nothing else turns the model. Another exercise or a double tap eases it back. On a turned bar or stack that works on the plates and slabs too, and the weight stays what it was before the two taps. One tap does nothing to the angle.
+  - On a page that scrolls, a drag has to start sideways to turn the model, and then up and down tilts it too. In the workout's deck any direction turns it.
+  - On the friends floor a sideways drag turns the one person under your finger, only round and not up or down. The others still turn by themselves to face a new lift. Someone with a weight in their hands steps forward to clear the others. A tap opens them.
+  - A screen reader gets "Turn left", "Turn right", "Look from higher", "Look from lower" and "Back to the start angle" as actions, and hears which side is in view. The friends floor leaves out higher and lower.
 - It draws only while something moves. A still screen costs nothing.
 - Don't animate the box's size. Android can't resize a GL view's drawing, so each new size makes a new GL view.
 - `/dev/stage` shows all the equipment, to check it on a phone.
@@ -380,7 +388,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## A finished workout
 
-- You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
+- You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag sideways to turn yourself. Without 3D only the names are there.
 - A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
 - You edit the title in place, here and while the workout runs. A title too long for its line shows its start until you tap it, and again when you leave it.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
@@ -459,7 +467,7 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
 - Someone training has an accent ring around their feet while the app is connected (see "Training now" below) and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
-- A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
+- A profile and a live workout start with that friend alone, with a few words on the left. Drag sideways to turn them.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
 - Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
