@@ -77,6 +77,7 @@ import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
+import { usePopover } from "@/ui/popover";
 import { Pop, Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
@@ -91,7 +92,6 @@ import {
   type Drafts,
   NotesInput,
   PrBanner,
-  privacyAction,
   type SheetAction,
   TitleInput,
   useDrafts,
@@ -179,6 +179,7 @@ import {
 } from "./stopwatch";
 import { type Help, useHelp } from "./use-help";
 import { revealSet, useRevealAdded } from "./use-reveal-added";
+import { WorkoutMenu } from "./workout-menu";
 import { openFocus } from "./zen-logic";
 import { ZenScreen } from "./zen-screen";
 import { ZenSheet } from "./zen-sheet";
@@ -262,7 +263,6 @@ interface PadHandle {
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
-  | { kind: "workout" }
   | { kind: "entry"; entryId: Uuid }
   | { kind: "rest"; entryId: Uuid }
   | { kind: "restTime"; entryId: Uuid }
@@ -349,14 +349,13 @@ export function WorkoutScreen({
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
+  const menu = usePopover(largeText ? 0 : undefined);
   // The entry whose note field is open, which of its two notes, and a counter that focuses it.
   const [noteFor, setNoteFor] = useState<{
     entryId: Uuid;
     kind: NoteKind;
     n: number;
   } | null>(null);
-  // Bumped to open and focus the workout notes field.
-  const [notesFocus, setNotesFocus] = useState(0);
   const drafts = useDrafts();
   // Lasting notes aren't part of the workout, so discarding it still saves them.
   const lastingDrafts = useDrafts();
@@ -886,7 +885,7 @@ export function WorkoutScreen({
   };
 
   const sheetEntry =
-    sheet && sheet.kind !== "workout"
+    sheet !== null
       ? view.entries.find((e) => e.id === sheet.entryId)
       : undefined;
   const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
@@ -1142,39 +1141,6 @@ export function WorkoutScreen({
   };
 
   const content: SheetContent | null = (() => {
-    if (sheet?.kind === "workout")
-      return {
-        title: view.title.trim() || "Workout",
-        subtitle: `${p.done} of ${countLabel(p.total, "set")} done`,
-        actions: [
-          // An empty workout has its own button in the list.
-          ...(view.entries.length > 0
-            ? [
-                {
-                  label: "Add exercise",
-                  haptic: "none" as const,
-                  onPress: () => void addExercise(),
-                },
-              ]
-            : []),
-          // The leave control took Friends' header spot. The bar on Friends comes back here.
-          {
-            label: "Friends",
-            haptic: "none",
-            onPress: () => router.push("/friends"),
-          },
-          {
-            label: view.notes === null ? "Add notes" : "Edit notes",
-            onPress: () => setNotesFocus((n) => n + 1),
-          },
-          privacyAction(
-            view.private,
-            (isPrivate) =>
-              void write((tx) => edits.setPrivate(tx, workoutId, isPrivate)),
-          ),
-          { label: "Discard workout", danger: true, onPress: discard },
-        ],
-      };
     if (!sheetEntry) return null;
     const name = nameOf(sheetEntry.exerciseId);
     if (sheet?.kind === "entry")
@@ -1262,7 +1228,13 @@ export function WorkoutScreen({
       stopwatch={timing}
       name={nameOf(timingEntry.exerciseId)}
       lastS={deckLastS}
-      busy={confirming || zenSheet || (zen && quietIsNew) || sheet !== null}
+      busy={
+        confirming ||
+        zenSheet ||
+        (zen && quietIsNew) ||
+        sheet !== null ||
+        menu.spot !== null
+      }
       vibration={restSettings.vibration}
       onKeepGoing={setStopwatch}
       onStop={() => void stopTiming()}
@@ -1419,8 +1391,9 @@ export function WorkoutScreen({
   );
   const menuButton = (
     <Pressable
+      ref={menu.button}
       haptic="tap"
-      onPress={() => setSheet({ kind: "workout" })}
+      onPress={menu.open}
       hitSlop={4}
       accessibilityRole="button"
       accessibilityLabel="Workout options"
@@ -1432,7 +1405,7 @@ export function WorkoutScreen({
   // Large text leaves the title no room beside the buttons, so they go under it.
   const header = largeText ? (
     <View style={styles.headerLarge}>
-      <View style={styles.headerTop}>
+      <View ref={menu.row} collapsable={false} style={styles.headerTop}>
         {leaveButton}
         <View style={styles.grow}>{titleField}</View>
         {menuButton}
@@ -1444,13 +1417,15 @@ export function WorkoutScreen({
     </View>
   ) : (
     <View style={styles.header}>
-      {leaveButton}
-      <View style={styles.grow}>
-        {titleField}
-        {status}
+      <View ref={menu.row} collapsable={false} style={styles.headerTop}>
+        {leaveButton}
+        <View style={styles.grow}>
+          {titleField}
+          {status}
+        </View>
+        {headerButtons}
+        {menuButton}
       </View>
-      {headerButtons}
-      {menuButton}
     </View>
   );
 
@@ -1565,26 +1540,6 @@ export function WorkoutScreen({
           }}
           keyboardShouldPersistTaps="handled"
         >
-          {(view.notes !== null || notesFocus > 0) && (
-            <View style={styles.notes}>
-              <NotesInput
-                value={view.notes ?? ""}
-                placeholder="Notes for this workout"
-                label="Workout notes"
-                focusRequest={notesFocus}
-                drafts={drafts}
-                onCommit={(text) =>
-                  write((tx) =>
-                    edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
-                  )
-                }
-                // Stays open while a new note saves; only a blank one closes.
-                onBlur={(draft) => {
-                  if (draft.trim() === "") setNotesFocus(0);
-                }}
-              />
-            </View>
-          )}
           {view.entries.length === 0 && (
             <View style={styles.empty}>
               <Text role="heading">Empty workout</Text>
@@ -1827,7 +1782,28 @@ export function WorkoutScreen({
       {zenSheet && (
         <ZenSheet workoutId={workoutId} onClose={() => setZenSheet(false)} />
       )}
-      {/* One sheet for every menu, so going from the exercise menu to its
+      <WorkoutMenu
+        spot={menu.spot}
+        notes={view.notes}
+        noteField={{
+          drafts,
+          onCommit: (text) =>
+            write((tx) =>
+              edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
+            ),
+        }}
+        isPrivate={view.private}
+        onPrivate={(isPrivate) =>
+          void write((tx) => edits.setPrivate(tx, workoutId, isPrivate))
+        }
+        // An empty workout has its own button in the list.
+        onAddExercise={
+          view.entries.length > 0 ? () => void addExercise() : null
+        }
+        onDiscard={discard}
+        onClose={menu.close}
+      />
+      {/* One sheet for an exercise's menus, so going from the exercise menu to its
           rest picker swaps content instead of stacking a second Modal, which
           iOS refuses mid-dismissal. */}
       <ActionSheet
@@ -3534,16 +3510,14 @@ const useStyles = themedStyles((c, dark) => ({
   syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingLeft: 4,
-    paddingRight: 4,
-    paddingTop: 12,
-    paddingBottom: 16,
+  header: { paddingHorizontal: 4, paddingTop: 12, paddingBottom: 16 },
+  // The gap keeps Finish out of the menu's round corner, which starts where the title's row ends.
+  headerLarge: {
+    paddingHorizontal: 4,
+    paddingTop: 4,
+    paddingBottom: 8,
+    gap: 8,
   },
-  headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
   // The buttons share the line with the sets while both fit.
   headerUnder: {

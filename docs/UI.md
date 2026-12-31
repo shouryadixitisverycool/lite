@@ -43,6 +43,15 @@ Every app in the research shows the same row: last time's values greyed out, and
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
+## The running workout's menu
+
+The button at the header's right end opens it as a popover, from the top:
+
+- Exercise and Note, side by side. An empty workout has its own Add exercise button in the list, so there the menu has only Note.
+- Note opens a text box under the two, and saves when you leave the box or the menu closes. After that the button shows the note's first line. The note isn't on the page.
+- Friends, with how many train now ("2 training"). It says nothing when nobody does, or while that may be out of date.
+- Who can see the workout, and a bin that discards it after asking.
+
 ## Accent and ink
 
 The theme's `accent` (`palettes.ts`) means training: work you did, how far along you are, and the button that moves you on. In Lite, the default theme, it's orange. `ink`, near black in light mode and near white in dark, means a choice or a control. Each theme changes the colours and none of the jobs.
@@ -333,6 +342,10 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
   - `drags={false}` is for a sheet where a slip would lose something typed, or that needs an answer. It has no grabber. New folder and Rename folder never drag, and neither does "Still going?". A number pad sheet doesn't drag once you've typed on it, and Add friend doesn't while there's something in its invite field, or from the tap that makes an invite link or a sign-up code. If making it fails, it drags again.
+- A small menu for a button at the top right uses the kit's `Popover` (`src/ui/popover.tsx`): a card that springs out of that button over a lightly dimmed screen. The running workout's menu is one.
+  - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button.
+  - A tap outside or Android's back closes it, and screen readers find "Close" on the dim. It doesn't drag and has no Cancel. With reduced motion it doesn't grow.
+  - Its rows are pills, `PillButton` and `RoundButton` (`src/ui/pill-button.tsx`), as tall as a `Segmented`: 40 to see in a 48 touch area, 8 apart and 12 from the card's edge. With large text, two that share a row stack.
 - Every yes or no question uses `confirmAction`, which asks in that same sheet. Never use `Alert.alert` for one. It looks like another app, and in a browser it does nothing. `Alert.alert` is only for a message with one OK button.
 - The title says what will happen, as a question. Add one short line only for a consequence the title doesn't say. Then come Cancel and a button that names the action, in red if it deletes or removes something.
 - Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no. A question too tall for the screen scrolls, and drags from its top.
@@ -410,7 +423,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - Settings has "Who can see your workouts": Friends (the default) or Only me. A new workout has it from the moment it starts, whether it's empty, from a routine or copied. Changing it leaves running and past workouts alone.
 - Tapping Finish doesn't ask who can see the workout. The sheet says "Only you can see this" when it's private.
 - Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
-- The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
+- The running workout's menu has "Friends see it" and "Only me" side by side. A finished workout's menu has "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
 - While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
