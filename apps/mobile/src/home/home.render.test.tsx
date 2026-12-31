@@ -20,6 +20,7 @@ import {
 import {
   AccessibilityInfo,
   AppState,
+  Dimensions,
   ScrollView,
   StyleSheet,
 } from "react-native";
@@ -48,6 +49,7 @@ import { HomeScreen } from "./home-screen";
 const NOW = new Date(2026, 5, 17, 18).getTime();
 /** The test window's width, one page of lifts. */
 const PAGE = 750;
+const WINDOW = Dimensions.get("window");
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
@@ -146,6 +148,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await cleanup();
   changeAppearance(DEFAULT_APPEARANCE);
+  Dimensions.set({ window: WINDOW });
   forgetGlFailure();
   jest.restoreAllMocks();
   jest.useRealTimers();
@@ -191,21 +194,33 @@ describe("Home", () => {
   });
 
   // Android cuts off what's outside a line, and a browser doesn't.
-  it("gives the big words a line as tall as their letters", async () => {
-    await t.routine("Leg day", [3], [[BENCH, [kg(80, 5)]]]);
-    await open();
-    // Archivo's descent, and how far its "g" and "Å" go, in parts of the size.
-    const [ascent, descent, g, ring] = [0.878, 0.21, 0.198, 0.931];
-    for (const words of ["Leg day", "80 kg"]) {
-      const { fontSize, lineHeight } = StyleSheet.flatten(
-        screen.getByText(words).props.style,
-      );
-      // Android takes half of what's missing from each side.
-      const half = (lineHeight / fontSize - ascent - descent) / 2;
-      expect(descent + half).toBeGreaterThan(g);
-      expect(ascent + half).toBeGreaterThan(ring);
-    }
-  });
+  it.each([
+    [0.85, 0.85],
+    [1, 1],
+    [1.3, 1.3],
+    [2, 1.3],
+  ])(
+    "gives the big words a line as tall as their letters at %sx text",
+    async (fontScale, grows) => {
+      Dimensions.set({ window: { ...WINDOW, fontScale } });
+      await t.routine("Leg day", [3], [[BENCH, [kg(80, 5)]]]);
+      await open();
+      // Archivo's descent, and how far its "g" and "Å" go, in parts of the size.
+      const [ascent, descent, g, ring] = [0.878, 0.21, 0.198, 0.931];
+      for (const words of ["Leg day", "80 kg"]) {
+        const { props } = screen.getByText(words);
+        const { fontSize, lineHeight } = StyleSheet.flatten(props.style);
+        // Android would let the line grow past where the letters stop.
+        expect(props.allowFontScaling).toBe(false);
+        expect(fontSize).toBeCloseTo(64 * grows);
+        expect(lineHeight).toBeCloseTo(78 * grows);
+        // Android takes half of what's missing from each side.
+        const half = (lineHeight / fontSize - ascent - descent) / 2;
+        expect(descent + half).toBeGreaterThan(g);
+        expect(ascent + half).toBeGreaterThan(ring);
+      }
+    },
+  );
 
   it("has a tap for each of several routines today, and one Start", async () => {
     await t.routine("Push", [3], [[BENCH, [kg(80, 5)]]]);
