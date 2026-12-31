@@ -118,7 +118,13 @@ export function createStepperController(opts: {
   }
 
   const flush = () => {
-    if (tapped) release();
+    if (!tapped) return;
+    // A finger that came down after the tap keeps its slot. Letting go of it here would add its step again on the next move.
+    if (held !== 0) {
+      // The tap is saved. What's left is a plain drag, which only letting go saves.
+      tapped = false;
+      commit();
+    } else release();
   };
 
   return {
