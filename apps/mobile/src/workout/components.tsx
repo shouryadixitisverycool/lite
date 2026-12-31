@@ -8,13 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, TextInput, View } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Icon, type IconName } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
-import { useReduceMotion } from "@/ui/reduce-motion";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
-import { PrMark } from "./pr-mark";
 
 export interface SheetAction {
   label: string;
@@ -129,88 +127,6 @@ export function ActionSheet({
         <Text style={styles.cancelText}>Cancel</Text>
       </Pressable>
     </BottomSheet>
-  );
-}
-
-/**
- * The PR moment (docs/UI.md, "The PR moment"): a banner that drops in over
- * the workout. The screen shows it only after a live tap on this device
- * earned a PR, never after a pull or a recompute.
- */
-export function PrBanner({
-  title,
-  name,
-  detail,
-  onDismiss,
-}: {
-  title: string;
-  /** The exercise. A long one is cut short, so the numbers under it always show. */
-  name: string;
-  detail: string;
-  onDismiss: () => void;
-}) {
-  const styles = useStyles();
-  const reduce = useReduceMotion() !== false;
-  const enter = useRef(new Animated.Value(reduce ? 1 : 0)).current;
-  useEffect(() => {
-    if (reduce) {
-      enter.setValue(1);
-      return;
-    }
-    const anim = Animated.spring(enter, {
-      toValue: 1,
-      stiffness: 220,
-      damping: 16,
-      mass: 1,
-      useNativeDriver: true,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [reduce, enter]);
-  return (
-    <Animated.View
-      style={[
-        styles.banner,
-        {
-          opacity: enter,
-          transform: [
-            {
-              translateY: enter.interpolate({
-                inputRange: [0, 1],
-                outputRange: [-24, 0],
-              }),
-            },
-            {
-              scale: enter.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.96, 1],
-              }),
-            },
-          ],
-        },
-      ]}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="assertive"
-    >
-      <PrMark />
-      <View style={styles.flex}>
-        <Text style={styles.bannerTitle}>{title}</Text>
-        <Text role="small" numberOfLines={1}>
-          {name}
-        </Text>
-        {detail ? <Text role="small">{detail}</Text> : null}
-      </View>
-      <Pressable
-        haptic="tap"
-        onPress={onDismiss}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss PR"
-        style={styles.dismiss}
-      >
-        <Icon name="close" color="muted" />
-      </Pressable>
-    </Animated.View>
   );
 }
 
@@ -505,30 +421,6 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
   },
   cancelText: { fontSize: 16, fontWeight: "600" },
-  banner: {
-    position: "absolute",
-    top: 8,
-    left: 16,
-    right: 16,
-    zIndex: 10,
-    elevation: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    backgroundColor: c.surface,
-    // Light mode outlines the banner, since its surface is white on a near-white list.
-    ...(dark ? {} : { borderWidth: 1, borderColor: c.line }),
-  },
-  bannerTitle: { fontSize: 16, fontWeight: "600" },
-  dismiss: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   titleInput: {
     fontFamily: fonts.semiBold,
     fontSize: 24,

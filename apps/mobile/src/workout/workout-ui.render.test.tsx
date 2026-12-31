@@ -7208,15 +7208,16 @@ describe("active workout", () => {
     ).toBeTruthy();
     expect(haptics.notificationAsync).toHaveBeenCalledWith("Success");
     // It lies over the list and not over the header, so Finish stays free.
-    let card = screen.getByText("3 new PRs");
-    while (card.props.accessibilityRole !== "alert" && card.parent)
-      card = card.parent;
-    const around = within(card.parent as typeof card);
+    const card = screen.getByTestId("pr-banner");
+    const around = within(card.parent?.parent as typeof card); // Past the gesture detector.
     // Once on the card, once in the list.
     expect(around.getAllByText(BENCH_NAME)).toHaveLength(2);
     expect(around.queryByRole("button", { name: "Finish" })).toBeNull();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Dismiss PR" }));
+    expect(screen.queryByRole("button", { name: /Dismiss/ })).toBeNull();
+    await fireEvent(screen.getByTestId("pr-banner"), "accessibilityAction", {
+      nativeEvent: { actionName: "activate" },
+    });
     expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
 
     // Another phone gives the first set a PR. The badge shows; the banner doesn't.
@@ -7238,6 +7239,21 @@ describe("active workout", () => {
     expect(await screen.findByText("3 new PRs")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(6_500));
     expect(screen.queryByText(/^(New .* PRs?|\d+ new PRs)$/)).toBeNull();
+  });
+
+  it("keeps the PR banner while a finger is on it, and starts its time over after", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    expect(await screen.findByText("3 new PRs")).toBeTruthy();
+    const finger = createGestureController("pr-drag");
+    await act(async () => finger.begin({}));
+    await act(() => jest.advanceTimersByTimeAsync(20_000));
+    expect(screen.getByText("3 new PRs")).toBeTruthy();
+    await act(async () => finger.fail({}));
+    await act(() => jest.advanceTimersByTimeAsync(5_000));
+    expect(screen.getByText("3 new PRs")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(1_500));
+    expect(screen.queryByText("3 new PRs")).toBeNull();
   });
 
   it("leaves the workout running, shows the bar elsewhere and resumes from it", async () => {
