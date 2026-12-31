@@ -50,15 +50,15 @@ export interface StageView {
   swap(): void;
   /** Closes or opens the deck by hand. */
   setClosed(closed: boolean): void;
-  /** A finger went down on the 3D area or the rep counts, or came off them. */
+  /** A finger went down on the 3D area or the slider, or came off them. */
   touch(down: boolean): void;
   /** The weight changed by hand. */
   moved(): void;
   /** The same as `touch`, for a finger anywhere on the screen. `first` when no other one was down. */
   touchScreen(down: boolean, first?: boolean): void;
-  /** A finger started or stopped pulling the rep counts. */
+  /** A finger started or stopped sliding the tray of plates. */
   drag(on: boolean): void;
-  /** The rep counts went away, and a finger on them never says that it went. */
+  /** The slider went away, and a finger on them never says that it went. */
   letGo(): void;
   /** The same as `drag`, for the list. */
   dragScreen(on: boolean): void;

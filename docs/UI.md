@@ -204,7 +204,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
   - What you pick holds for that rest, also in another exercise or after you leave the workout and come back. A deck you close without a rest stays closed in every exercise, until you open it, the next rest starts or you leave the workout. With a screen reader on, it stays closed through that rest too, and opens when the rest is over.
   - The open deck slides down into the card's place (`deck-drawer.tsx`). The 3D keeps its size, because a view that changes size on every frame drops them. The check works on the way too. The open deck stays where it is when the keyboard comes up for a note, and the list gets shorter. Moving the deck there would close the keyboard.
   - Tapping a number in the card opens the pad under it. The card stays until the pad closes. With the pad open, on either deck, there is no arrow, grabber or drag, because a slip would lose the number you typed.
-  - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the rep counts or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
+  - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the reps slider or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
   - With a screen reader on, only your tap closes it. You still make way for the weight when a rest starts.
   - With large text on a phone too short for the sets and the open deck, it's closed outside a rest too. The arrow opens it, until you close it or go to another exercise. With a screen reader on, it starts closed as well, and only your tap opens or closes it. There is no button for the muscles then. An open deck taller than the room under the header covers the lower part of the header until you close it. Where the rest strip doesn't fit under the open deck, such as at 2x on a phone 320 wide, it's hidden until the deck closes.
   - After one side of a split set, it closes only if the side you do next is resting too. The card then has one letter, the side in the deck, and a tap on it switches sides. On a phone narrower than 370 the letter and the check go under the numbers.
@@ -220,16 +220,20 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
 - The unit comes right after the number, at 5 as at 102.5. A short number's touch area is wider than what you see, so its box never is.
-- Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
-- While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-weight.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
+- Tapping either number opens lite's own number pad, never the system keyboard. The reps slider is under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
+- While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-numbers.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What your plates can't make is kept until you change the load. Changing your bars or plates never changes a weight either.
 
-### Picking reps: `RepStrip`
+### Picking reps: `RepSlider`
 
-- Five counts are in view, from the hint's reps. The strip scrolls sideways to the rest, from 1 to 1000, and always stops on whole counts. The next ones peek in at the screen's edges.
-- A tap picks a count and never moves the strip, so no number shifts under a finger. Scrolling picks nothing.
-- The strip scrolls by itself only when the reps change to a count out of view, for example from the pad. It puts that one in the middle, and jumps there with "Remove animations" on. With a finger on the strip it stays where you scroll it, also when another phone changes the reps.
+- Pull the thumb sideways. Every 20 dp is one rep, and pulling back takes it off again, so the number stops where your finger does. The thumb says how many you've added. On release it springs back to the middle, or jumps there with "Remove animations" on.
+- A tap on the left half takes one off, and on the right half adds one. The middle does nothing.
+- The thumb stops at the end of the track, and the reps still follow the finger. Within 20 dp of the edge of the screen, where the finger has no room left, they go on by themselves, faster and faster.
+- A finger that first goes 6 dp up or down changes nothing, as on the rest ruler. If the system takes the finger, such as for Android's back, the reps from before the pull return.
+- The reps go from 1 to 1000. At either end there's one reject, not one per step. 0 can only come from the pad. A set with no reps and no preset starts at 8.
+- The number and the set's row show the reps as you pull (`live-numbers.ts`). They save once, on release, or 450 ms after the last of a row of taps, or at once when you log the set. Pull back to a preset and it's grey again. If a save fails, the old number comes back.
+- A screen reader hears one slider, "Reps". Up and down go by one, and a double tap opens the pad.
 
 ### Without 3D: `NumberStepper`
 
@@ -238,7 +242,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
 - A tap on a step adds it once, or takes it off. The middle does nothing. Taps save together, 450 ms after the last one, or at once when you log the set or move on. A tick waits for a weight or reps still being saved, here and in Zen. If that save fails, the set isn't logged and the old number comes back.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
-- The first tap on a number selects it (the stepper for weight, the rep counts for reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
+- The first tap on a number selects it (its slider comes, for the weight or the reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
 - For a barbell, draw a flat bar with each plate on it, sized by its weight and labelled with it. It picks the bar and plates the same way as the 3D. A bar other than the usual 20 kg (45 lb) is named in the middle. There's no way to swap the bar here.
 - The stepper writes to SQLite once, when the value is committed (release, the last of a row of taps, or pad confirm), not on every step. Each write is an outbox op, so ten taps must not become ten ops.
@@ -288,8 +292,8 @@ Kenko ticks on every step and does nothing else. lite grades them:
 |---|---|
 | Button that does something, icon button, opening a menu or sheet | Tap |
 | Number pad key | Tap |
-| One stepper step | Tick |
-| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests, opening or closing an exercise or the deck | Tick |
+| One stepper step, one rep on the slider | Tick |
+| Chip, segmented choice, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests, opening or closing an exercise or the deck | Tick |
 | A routine's day on or off | Tick |
 | Another lift or another routine on Home | Tick |
 | Unticking a set | Tick |
@@ -300,8 +304,8 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Picking up or taking off a plate | Tap |
 | A plate you put on lands, one slab on the weight stack | Firmer click |
 | The next dumbbell on the shelf, another bar | Tick |
-| Minus or plus with nothing lighter or heavier left | Reject |
-| Reaching last time's weight | Confirm |
+| Minus or plus with nothing lighter or heavier left, the reps slider at 1 or 1000 | Reject |
+| Reaching last time's weight, or the preset reps on the slider | Confirm |
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
 | Holding the start button to open its drawer | Tap |
