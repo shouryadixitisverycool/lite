@@ -32,18 +32,6 @@ export interface SheetAction {
   haptic?: PressHaptic;
 }
 
-/** The menu's switch between "Make private" and "Share with friends", for a finished workout. */
-export function privacyAction(
-  isPrivate: boolean,
-  onChange: (isPrivate: boolean) => void,
-): SheetAction {
-  return {
-    label: isPrivate ? "Share with friends" : "Make private",
-    icon: isPrivate ? "group" : "lock",
-    onPress: () => onChange(!isPrivate),
-  };
-}
-
 /**
  * A bottom sheet of choices, also on web, where `Alert` has no buttons.
  * Picking an action closes the sheet first, so the action can open an alert or

@@ -59,6 +59,11 @@ export function usePopover(gap = GAP) {
         );
       });
     },
+    /** For a button at the right end of the stack's own header, which can't say for sure where its buttons are. `y` is where the header ends. */
+    openUnderHeader: (y: number) => {
+      Keyboard.dismiss();
+      setSpot({ top: y + gap, right: EDGE });
+    },
     close: () => setSpot(null),
   };
 }

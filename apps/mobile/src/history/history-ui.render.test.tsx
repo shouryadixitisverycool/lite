@@ -1064,16 +1064,18 @@ describe("home, history and progress", () => {
     );
     await openMenu();
     expect(screen.queryByText("Only you can see this")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
     expect(await screen.findByText("Only you can see this")).toBeTruthy();
     const isPrivate = () =>
       db().prepare("SELECT private FROM workouts WHERE id = ?").get(push.id);
     expect(isPrivate()).toEqual({ private: 1 });
 
-    // The menu offers the way back, and the list says it too.
-    await openMenu();
-    expect(screen.queryByRole("button", { name: "Make private" })).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    // The menu stays open and shows it, and the list says it too.
+    expect(
+      screen.getByRole("tab", { name: "Only me", selected: true }),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("tab", { name: "Only me" })).toBeNull();
     await act(async () => expoRouter.back());
     expect(
       await screen.findByRole("button", {
@@ -1151,7 +1153,8 @@ describe("home, history and progress", () => {
     );
 
     await openMenu();
-    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     expect(
       await screen.findByText("No new comments while it's private."),
     ).toBeTruthy();

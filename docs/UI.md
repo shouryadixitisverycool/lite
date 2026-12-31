@@ -337,8 +337,8 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
   - `drags={false}` is for a sheet where a slip would lose something typed, or that needs an answer. It has no grabber. New folder and Rename folder never drag, and neither does "Still going?". A number pad sheet doesn't drag once you've typed on it, and Add friend doesn't while there's something in its invite field, or from the tap that makes an invite link or a sign-up code. If making it fails, it drags again.
-- `Popover` (`src/ui/popover.tsx`) is a card that springs out of the button that opens it over a lightly dimmed screen. The running workout's menu is one.
-  - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button.
+- `Popover` (`src/ui/popover.tsx`) is a card that springs out of the button that opens it over a lightly dimmed screen. The running workout's menu and a finished workout's are two.
+  - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button. For a button in the stack's own header use `openUnderHeader` with the header's height, as Android can report a wrong place for that button.
   - A tap outside or Android's back closes it, and screen readers find "Close" on the dim. It doesn't drag and has no Cancel. With reduced motion it doesn't grow.
   - Its rows are pills, `PillButton` and `RoundButton` (`src/ui/pill-button.tsx`), as tall as a `Segmented`: 40 to see in a 48 touch area, 8 apart and 12 from the card's edge. With large text, two that share a row stack.
 - `confirmAction` asks a yes or no question in that same sheet. `Alert.alert` would look like another app, and in a browser it does nothing.
@@ -418,7 +418,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - Settings has "Who sees new workouts" on its Friends page: Friends (the default) or Only me. A new workout has it from the moment it starts, whether it's empty, from a routine or copied. Changing it leaves running and past workouts alone.
 - Tapping Finish doesn't ask who can see the workout. The sheet says "Only you can see this" when it's private.
 - Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
-- The running workout's menu has "Friends see it" and "Only me" side by side. A finished workout's menu has "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
+- The running workout's menu has "Friends see it" and "Only me" side by side, and so does a finished workout's. A tap saves it and the menu stays open. It doesn't ask, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
 - While a private workout runs, the header has a lock after the sets, which a screen reader calls "private". A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
@@ -428,7 +428,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag sideways to turn yourself. Without 3D only the names are there.
 - A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
 - You edit the title in place, here and while the workout runs. A title too long for its line shows its start until you tap it, and again when you leave it.
-- Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
+- Its menu is a popover with Save as routine, who can see the workout, and a bin that deletes it after asking. Without a logged set there's nothing to save, so Save as routine isn't there. Right after Finish the screen has no header, so the menu's button is beside the title.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
 ## Progress
