@@ -9,13 +9,26 @@ export * from "./exercises.ts";
 export * from "./friend-bodies.ts";
 export * from "./friend-profile.ts";
 export * from "./friends.ts";
+export * from "./inbox.ts";
 export * from "./node-driver.ts";
 export * from "./pr-history.ts";
 export * from "./recap.ts";
 export * from "./routines.ts";
 export * from "./schema.ts";
 export * from "./self-history.ts";
-export * from "./social.ts";
+export {
+  type IncomingActivity,
+  type IncomingActivityItem,
+  type IncomingCommentActivity,
+  type IncomingReactionActivity,
+  type ReadIncomingActivityOptions,
+  type ReadWorkoutSocialOptions,
+  readIncomingActivity,
+  readWorkoutSocial,
+  type WorkoutCommentView,
+  type WorkoutReactionView,
+  type WorkoutSocialView,
+} from "./social.ts";
 export {
   readSyncMetadata,
   SqliteSyncStore,

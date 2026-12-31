@@ -1,12 +1,14 @@
 import {
   EXERCISE_NOTES_PROTOCOL_VERSION,
   EXERCISE_SETTINGS_PROTOCOL_VERSION,
+  INBOX_PROTOCOL_VERSION,
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
   SPLIT_SETS_PROTOCOL_VERSION,
   TARGET_PUSH_BYTES,
   WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
+import { INBOX_ALL, inboxMarkId } from "../protocol/ids.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import {
   normalizeRightSides,
@@ -19,6 +21,7 @@ import type {
   PullDeletedTombstone,
   PullExerciseNote,
   PullExerciseSetting,
+  PullInboxMark,
   PullProfile,
   PullResponse,
   PullRoutine,
@@ -41,6 +44,7 @@ import type {
   StoredExerciseEntry,
   StoredExerciseNote,
   StoredExerciseSetting,
+  StoredInboxMark,
   StoredProfile,
   StoredRoutine,
   StoredRoutineFolder,
@@ -49,7 +53,11 @@ import type {
   SyncStoreTx,
   WorkoutRowIds,
 } from "./store.ts";
-import { createLocalWriter, deleteWorkoutSocialRows } from "./store.ts";
+import {
+  createLocalWriter,
+  deleteWorkoutSocialRows,
+  inboxMarkFields,
+} from "./store.ts";
 
 /** Entities with tombstones: the ones a push may delete, and that a `deleted` rejection may name. */
 export const DELETABLE_ENTITIES: ReadonlySet<string> = new Set<string>([
@@ -225,6 +233,7 @@ export function countPullPageRows(page: PullResponse): PullPageCounts {
   rows += (page.bodyWeights ?? []).length;
   rows += (page.exerciseNotes ?? []).length;
   rows += (page.exerciseSettings ?? []).length;
+  rows += (page.inboxMarks ?? []).length;
   rows += (page.deleted ?? []).length;
 
   return { rows, sets };
@@ -744,6 +753,57 @@ export async function applyExerciseSettingRow(
   });
 }
 
+const laterMs = (a: number | null, b: number | null): number | null =>
+  a === null ? b : b === null ? a : Math.max(a, b);
+
+const markMs = (at: string | null): number | null => {
+  const ms = at === null ? Number.NaN : Date.parse(at);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+/**
+ * Merges a mark: the later time wins on both sides, waiting op or not. One the
+ * server doesn't have all of keeps no `updatedAt`, so a last page queues it, once
+ * no older op for it waits.
+ */
+export async function applyInboxMarkRow(
+  tx: SyncStoreTx,
+  row: PullInboxMark,
+  serverMs: number | null,
+): Promise<void> {
+  const existing = await tx.getInboxMark(row.id);
+  if (existing && existing.ownerId !== row.ownerId) {
+    throw new Error(`InboxMark ${row.id} owner mismatch`);
+  }
+  const theirs = { seen: markMs(row.seenAt), cleared: markMs(row.clearedAt) };
+  // The server cuts a time in the future back to its own. So do we, or this
+  // phone would go on hiding what the others show.
+  const cut = (ms: number | null | undefined) =>
+    typeof ms === "number" && serverMs !== null
+      ? Math.min(ms, serverMs)
+      : (ms ?? null);
+  const mine = {
+    seen: cut(existing?.seenMs),
+    cleared: cut(existing?.clearedMs),
+  };
+  const ahead = (ms: number | null, server: number | null) =>
+    ms !== null && (server === null || ms > server);
+  const unsent =
+    existing !== null &&
+    existing.updatedAt === null &&
+    !existing.syncError &&
+    (ahead(mine.seen, theirs.seen) || ahead(mine.cleared, theirs.cleared));
+  await tx.upsertInboxMark({
+    id: row.id,
+    ownerId: row.ownerId,
+    updatedAt: unsent ? null : row.updatedAt,
+    key: row.key,
+    seenMs: laterMs(mine.seen, theirs.seen),
+    clearedMs: laterMs(mine.cleared, theirs.cleared),
+    syncError: existing?.syncError ?? false,
+  });
+}
+
 /**
  * Replaces a workout's reactions and comments with the server's copy, by the
  * same pending-op rules as its sets.
@@ -900,6 +960,7 @@ export async function applyPullPageInTx(
   //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
   //    It doesn't send exercise notes or settings at all, so those stay too. Without an `updatedAt`
   //    they count as unconfirmed, and stay until a server that knows them has answered.
+  //    Inbox marks always stay that way: merging can only move them forward.
   if (page.reset) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     const own = selfId === undefined ? null : await tx.getProfile(selfId);
@@ -910,11 +971,13 @@ export async function applyPullPageInTx(
       (setting) =>
         page.exerciseSettings === undefined || setting.updatedAt === null,
     );
+    const keptMarks = await tx.listInboxMarks();
     await tx.resetSyncedRows(
       new Set([
         ...pending.upsertIds,
         ...keptNotes.map((note) => note.id),
         ...keptSettings.map((setting) => setting.id),
+        ...keptMarks.map((mark) => mark.id),
       ]),
     );
     if (own) await tx.upsertProfile(own);
@@ -923,6 +986,18 @@ export async function applyPullPageInTx(
     }
     for (const setting of keptSettings) {
       await tx.upsertExerciseSetting({ ...setting, updatedAt: null });
+    }
+    for (const mark of keptMarks) {
+      await tx.upsertInboxMark({ ...mark, updatedAt: null });
+    }
+  }
+
+  // A server restored while it was too old for marks says nothing about a reset
+  // once it knows them. So a pull from the start checks them all again.
+  if (options.wasNoCursor && !page.reset) {
+    for (const mark of await tx.listInboxMarks()) {
+      if (mark.updatedAt !== null)
+        await tx.upsertInboxMark({ ...mark, updatedAt: null });
     }
   }
 
@@ -989,18 +1064,24 @@ export async function applyPullPageInTx(
   for (const setting of page.exerciseSettings ?? []) {
     await applyExerciseSettingRow(tx, setting, pending);
   }
+  const serverMs = markMs(page.serverTime);
+  for (const mark of page.inboxMarks ?? []) {
+    await applyInboxMarkRow(tx, mark, serverMs);
+  }
   // The pull is complete, so the server doesn't have the rows still unconfirmed:
   // it lost them in a restore. Queue them only now, so its own wins if it has one.
   if (!page.hasMore) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     // One the server refused stays an error, not a new try at every pull.
-    const isLost = (row: StoredExerciseNote | StoredExerciseSetting) =>
+    const isLost = (
+      row: StoredExerciseNote | StoredExerciseSetting | StoredInboxMark,
+    ) =>
       row.updatedAt === null &&
       !row.syncError &&
       row.ownerId === selfId &&
       !pending.rowIds.has(row.id);
     const queue = (
-      entity: "exerciseNote" | "exerciseSetting",
+      entity: "exerciseNote" | "exerciseSetting" | "inboxMark",
       rowId: Uuid,
       fields: Record<string, unknown>,
       minProtocol: number,
@@ -1036,6 +1117,24 @@ export async function applyPullPageInTx(
         );
       }
     }
+    if (page.inboxMarks !== undefined) {
+      // Cut back like the server would, so the next pull finds them equal.
+      const cut = (ms: number | null) =>
+        ms === null || serverMs === null ? ms : Math.min(ms, serverMs);
+      for (const row of (await tx.listInboxMarks({ unsent: true })).filter(
+        isLost,
+      )) {
+        const seenMs = cut(row.seenMs);
+        const clearedMs = cut(row.clearedMs);
+        await tx.upsertInboxMark({ ...row, seenMs, clearedMs });
+        await queue(
+          "inboxMark",
+          row.id,
+          inboxMarkFields(row.key, seenMs, clearedMs),
+          INBOX_PROTOCOL_VERSION,
+        );
+      }
+    }
   }
   await tx.upsertPeople(page.people ?? []);
   await tx.prunePeople();
@@ -1055,15 +1154,17 @@ export async function applyPullPageInTx(
     serverClockOffsetMs: options.serverClockOffsetMs,
     pendingPrRecompute: shouldMarkPrRecompute,
     firstSyncDone: nextFirstSyncDone,
+    pullUnfinished: page.hasMore,
   });
 
-  // 6. What's already there when a phone first catches up isn't news.
-  if (!page.hasMore && prevMeta.activitySeenMs === null) {
-    if (self !== undefined) {
-      await tx.setMetadata({
-        activitySeenMs: (await tx.getLatestIncomingActivityMs(self)) ?? 0,
-      });
-    }
+  // 6. What's already there when a phone first catches up isn't news, unless
+  //    another phone says how far you had read.
+  if (!page.hasMore && prevMeta.activitySeenMs === null && self !== undefined) {
+    const read = await tx.getInboxMark(inboxMarkId(self, INBOX_ALL));
+    const latest = await tx.getLatestIncomingActivityMs(self);
+    await tx.setMetadata({
+      activitySeenMs: read?.seenMs ?? laterMs(latest, serverMs) ?? 0,
+    });
   }
 
   return countPullPageRows(page);
@@ -1112,6 +1213,9 @@ async function applyCurrentSnapshot(
         current as PullExerciseSetting,
         pending,
       );
+      break;
+    case "inboxMark":
+      await applyInboxMarkRow(tx, current as PullInboxMark, null);
       break;
     case "reaction":
     case "comment":

@@ -13,6 +13,8 @@ import {
   deleteComment,
   exerciseNoteId,
   exerciseSettingId,
+  INBOX_ALL,
+  inboxMarkId,
   libraryExerciseId,
   newWorkoutPrivacy,
   setWorkoutPrivate,
@@ -612,6 +614,59 @@ describe("who sees reactions, comments and private workouts", {
       "the counter friends see didn't move",
     );
     for (const name of ["ana", "cal"]) assertNeverReceived(name, [id], mark);
+  });
+
+  test("how far Ben has read reaches Ben's phones and nobody else", async () => {
+    await syncAll(ana, cal);
+    const cursors = [ana, cal].map((d) => d.store.getMetadata().cursor);
+    const mark = wire.mark();
+    const cheer = `cheer:${legs}`;
+    const ids = [INBOX_ALL, cheer].map((key) => inboxMarkId(ben.userId, key));
+    const marksOn = (d: Device) =>
+      d.store.transaction((tx) =>
+        Promise.all(
+          ids.map(async (id) => {
+            const row = await tx.getInboxMark(id);
+            return [row?.seenMs ?? null, row?.clearedMs ?? null];
+          }),
+        ),
+      );
+    const readAt = Date.now() - 60_000;
+
+    await ben.write(async (tx, w) => {
+      await w.setInboxMark(tx, INBOX_ALL, { seenMs: readAt });
+      await w.setInboxMark(tx, cheer, { clearedMs: readAt - 5_000 });
+    });
+    await ben.sync();
+    assert.deepEqual(ben.store.getOutbox(), []);
+    const benNew = fresh(ben, "ben-inbox-phone");
+    await benNew.sync();
+    const want = [
+      [readAt, null],
+      [null, readAt - 5_000],
+    ];
+    assert.deepEqual(await marksOn(benNew), want);
+    assert.equal(benNew.store.getMetadata().activitySeenMs, readAt);
+
+    // A phone that was offline since before can't make it new again, and a
+    // clock that runs fast settles on the server's time.
+    await benNew.write((tx, w) =>
+      w.setInboxMark(tx, cheer, { clearedMs: Date.now() + 86_400_000 }),
+    );
+    await benNew.sync();
+    await ben.sync();
+    const cleared = (await marksOn(ben))[1]?.[1] ?? 0;
+    assert.ok(cleared > readAt && cleared <= Date.now() + 1_000);
+    await benNew.sync();
+    assert.deepEqual(benNew.store.getOutbox(), []);
+
+    await syncAll(ana, cal);
+    assert.deepEqual(
+      [ana, cal].map((d) => d.store.getMetadata().cursor),
+      cursors,
+      "the counter friends see didn't move",
+    );
+    for (const name of ["ana", "cal"]) assertNeverReceived(name, ids, mark);
   });
 
   test("showing it again brings everything back", async () => {

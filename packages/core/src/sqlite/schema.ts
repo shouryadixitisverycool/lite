@@ -383,6 +383,29 @@ CREATE TABLE exercise_settings (
 CREATE INDEX exercise_settings_owner ON exercise_settings (owner_id, exercise_id);
 `,
   },
+  {
+    version: 13,
+    // How far notifications have been read (docs/sync/data-model.md,
+    // "inboxMark"), and who accepted your invite. `invited` is NULL until a
+    // server says. A phone that has synced may be halfway through a pull, and
+    // the next one to finish says it isn't.
+    sql: `
+CREATE TABLE inbox_marks (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  key TEXT NOT NULL,
+  seen_ms INTEGER,
+  cleared_ms INTEGER,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX inbox_marks_owner ON inbox_marks (owner_id, key);
+CREATE INDEX inbox_marks_unsent ON inbox_marks (updated_at) WHERE updated_at IS NULL;
+ALTER TABLE owners ADD COLUMN invited INTEGER;
+ALTER TABLE sync_meta ADD COLUMN pull_unfinished INTEGER NOT NULL DEFAULT 0;
+UPDATE sync_meta SET pull_unfinished = 1 WHERE cursor IS NOT NULL;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

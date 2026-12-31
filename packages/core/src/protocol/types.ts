@@ -48,7 +48,8 @@ export type SyncEntity =
   | "reaction"
   | "comment"
   | "exerciseNote"
-  | "exerciseSetting";
+  | "exerciseSetting"
+  | "inboxMark";
 
 export type DeletableEntity =
   | "workout"
@@ -245,6 +246,17 @@ export interface PullExerciseSetting {
   updatedAt: Timestamp;
   exerciseId: Uuid;
   doneAs: DoneAs;
+}
+
+/** How far you've read your notifications. Friends never get it. */
+export interface PullInboxMark {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  /** "all", or one notification. */
+  key: string;
+  seenAt: Timestamp | null;
+  clearedAt: Timestamp | null;
 }
 
 /** Nested in its workout. */
@@ -458,6 +470,13 @@ export interface ExerciseSettingFields {
   doneAs: DoneAs;
 }
 
+/** Always with its key. The later time wins, field by field. */
+export interface InboxMarkFields {
+  key: string;
+  seenAt?: Timestamp;
+  clearedAt?: Timestamp;
+}
+
 export interface EntityPatchMap {
   profile: ProfilePatch;
   workout: WorkoutPatch;
@@ -471,6 +490,7 @@ export interface EntityPatchMap {
   comment: CommentPatch;
   exerciseNote: ExerciseNoteFields;
   exerciseSetting: ExerciseSettingFields;
+  inboxMark: InboxMarkFields;
 }
 
 // ---------------------------------------------------------------------------
@@ -505,6 +525,7 @@ export type SyncOp =
   | UpsertOp<"comment">
   | UpsertOp<"exerciseNote">
   | UpsertOp<"exerciseSetting">
+  | UpsertOp<"inboxMark">
   | DeleteOp;
 
 export interface PushRequest {
@@ -519,7 +540,8 @@ export type PushCurrentSnapshot =
   | PullRoutineFolder
   | PullBodyWeight
   | PullExerciseNote
-  | PullExerciseSetting;
+  | PullExerciseSetting
+  | PullInboxMark;
 
 export interface PushOpAppliedResult {
   opId: Uuid;
@@ -554,6 +576,11 @@ export interface PullOwner {
   self: boolean;
   displayName: string;
   friendsSince: Timestamp | null;
+  /**
+   * They accepted your invite, not you theirs. Missing for yourself and on
+   * servers older than INBOX_PROTOCOL_VERSION.
+   */
+  invited?: boolean;
 }
 
 export interface PullDeletedTombstone {
@@ -575,6 +602,8 @@ export interface PullResponse {
   exerciseNotes?: PullExerciseNote[];
   /** Missing on servers older than EXERCISE_SETTINGS_PROTOCOL_VERSION. */
   exerciseSettings?: PullExerciseSetting[];
+  /** Missing on servers older than INBOX_PROTOCOL_VERSION. */
+  inboxMarks?: PullInboxMark[];
   /** Names for the authors of reactions and comments on this page. */
   people: PullPerson[];
   deleted: PullDeletedTombstone[];
