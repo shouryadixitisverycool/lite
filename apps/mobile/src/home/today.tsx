@@ -1,5 +1,11 @@
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -14,6 +20,7 @@ import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
+import { roles } from "@/ui/type";
 import { useOpenWorkout } from "@/workout/active-workout";
 import { PrMark } from "@/workout/pr-mark";
 import { LiftBox } from "./lift-box";
@@ -71,14 +78,9 @@ export function Today({
             <Text>{lineOf(session)}</Text>
           </>
         ) : (
-          <Text
-            role="timer"
-            style={styles.name}
-            maxFontSizeMultiplier={MAX_SCALE}
-            accessibilityRole="header"
-          >
+          <BigText style={styles.name} accessibilityRole="header">
             {started ? "Nothing planned" : "Load your first bar"}
-          </Text>
+          </BigText>
         )}
       </View>
       {session && session.lifts.length > 0 ? (
@@ -94,8 +96,25 @@ export function Today({
 /** The biggest text already fills a narrow phone, so it grows less than the rest. */
 const MAX_SCALE = 1.3;
 
-/** Android cuts off what's outside the line, and at 64 a "g" or an "Å" needs this much. */
-const BIG_LINE = 78;
+/** Android cuts off what's outside the line, and a "g" or an "Å" needs this much of it. */
+const BIG_LINE = 78 / 64;
+
+/**
+ * The biggest words on Home. It scales itself, because React Native on Android
+ * stops the letters at `maxFontSizeMultiplier` but lets the line grow on.
+ */
+function BigText({ style, ...props }: ComponentProps<typeof Text>) {
+  const { fontScale } = useWindowDimensions();
+  const fontSize = roles.timer.fontSize * Math.min(MAX_SCALE, fontScale);
+  return (
+    <Text
+      role="timer"
+      allowFontScaling={false}
+      {...props}
+      style={[{ fontSize, lineHeight: fontSize * BIG_LINE }, style]}
+    />
+  );
+}
 
 /** A routine's name, as large as it goes. With several today, a tap shows that one's lifts. */
 function Name({
@@ -111,14 +130,12 @@ function Name({
 }) {
   const styles = useStyles();
   const text = (
-    <Text
-      role="timer"
+    <BigText
       style={[styles.name, !on && styles.off]}
-      maxFontSizeMultiplier={MAX_SCALE}
       accessibilityRole={alone ? "header" : undefined}
     >
       {name}
-    </Text>
+    </BigText>
   );
   if (alone) return text;
   return (
@@ -224,13 +241,7 @@ function Lifts({ session }: { session: Session }) {
               }
             >
               <View style={styles.weightRow}>
-                <Text
-                  role="timer"
-                  style={styles.weight}
-                  maxFontSizeMultiplier={MAX_SCALE}
-                >
-                  {weight ?? l.sets}
-                </Text>
+                <BigText style={styles.weight}>{weight ?? l.sets}</BigText>
                 {l.record && <PrMark />}
               </View>
               <Text role="heading" numberOfLines={large ? undefined : 1}>
@@ -316,12 +327,12 @@ function EmptyBar() {
 const useStyles = themedStyles((c) => ({
   top: { paddingHorizontal: 16, paddingTop: 8 },
   names: { flexDirection: "row", flexWrap: "wrap", columnGap: 20 },
-  name: { lineHeight: BIG_LINE, letterSpacing: -0.5 },
+  name: { letterSpacing: -0.5 },
   off: { color: c.faint },
   stage: { position: "absolute", top: 0, left: 0, right: 0 },
   page: { paddingTop: STAGE - WORDS, paddingHorizontal: 16 },
   weightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  weight: { lineHeight: BIG_LINE, flexShrink: 1 },
+  weight: { flexShrink: 1 },
   setsRow: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
   next: { flexShrink: 1 },
   ticks: { flexDirection: "row", paddingHorizontal: 14, marginTop: 4 },
