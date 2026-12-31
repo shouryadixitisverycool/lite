@@ -50,7 +50,7 @@ const at = {
     ),
   ),
 };
-const forReview = () => lab.experiments.filter((e) => !e.example);
+const forReview = () => lab.experiments.filter((e) => !e.example && !e.picked);
 const experiment = () =>
   lab.experiments.find((e) => e.id === at.exp) ?? forReview()[0];
 const versions = () => experiment().versions;

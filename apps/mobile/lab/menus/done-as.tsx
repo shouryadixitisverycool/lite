@@ -140,7 +140,9 @@ export function DoneAsSheet({
         <Text role="title" accessibilityRole="header">
           {name}
         </Text>
-        <Text role="small">Changes it everywhere, once you save this routine</Text>
+        <Text role="small">
+          Changes it everywhere, once you save this routine
+        </Text>
       </View>
       <DoneAsPicker value={value} kind={kind} onChange={onChange} />
       <Text role="small" accessibilityLiveRegion="polite">
