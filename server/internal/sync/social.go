@@ -295,6 +295,9 @@ func (s *Service) AcceptInvite(ctx context.Context, callerID uuid.UUID, token st
 		return AcceptInviteResponse{}, err
 	}
 
+	if createdFriendship {
+		s.RecordJoined(callerID, friend.UserID)
+	}
 	if createdFriendship && s.notifier != nil {
 		s.notifier.SetFriend(callerID, friend.UserID, true, u1Rev)
 		s.notifier.NotifyFriendship(callerID, friend.UserID)

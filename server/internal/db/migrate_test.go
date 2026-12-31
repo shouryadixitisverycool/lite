@@ -447,6 +447,49 @@ func TestMigrationInboxKeepsOldRowsAndWrites(t *testing.T) {
 	}
 }
 
+func TestMigrationPushKindsKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "push_kinds" })
+	if at < 0 {
+		t.Fatal("no push_kinds migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := func(n int) string { return fmt.Sprintf("00000000-0000-7000-8000-%012d", n) }
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash')`, id(0))
+	for n := 1; n <= 2; n++ {
+		exec(`INSERT INTO devices (id, user_id, token_hash, name, platform) VALUES ($1, $2, $3, 'Phone', 'android')`, id(n), id(0), []byte{byte(n)})
+	}
+	// What the previous release runs.
+	register := `INSERT INTO push_tokens (device_id, token) VALUES ($1, $2)
+		ON CONFLICT (device_id) DO UPDATE SET token = EXCLUDED.token, updated_at = now()`
+	exec(register, id(1), "one")
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	exec(register, id(1), "one again")
+	exec(register, id(2), "two")
+	var rows, unsaid int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE kinds IS NULL) FROM push_tokens`).Scan(&rows, &unsaid); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 || unsaid != 2 {
+		t.Fatalf("%d tokens, %d without kinds, want 2 and 2", rows, unsaid)
+	}
+}
+
 // TestMigrationSplitSetsKeepsOldRowsAndWrites upgrades a database that has a
 // set and a routine, then writes like the previous release, which doesn't know
 // the new columns.

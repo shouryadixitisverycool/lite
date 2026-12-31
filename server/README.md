@@ -93,7 +93,7 @@ Full contract and field rules live in [docs/sync-protocol.md](../docs/sync-proto
 | Route | Auth | Body | Returns |
 |---|---|---|---|
 | `GET /v1/push` | token | | `{"enabled", "firebase", "categories"}`. `firebase` is `{"projectId", "appId", "apiKey", "senderId"}`, or `null` when push is off. `categories` maps each category to on or off for this user. |
-| `PUT /v1/push/token` | token | `{"token"}` | `204`. Sets this device's push token. `409 push_off` when push is off. Signing out or revoking the device deletes it. |
+| `PUT /v1/push/token` | token | `{"token", "kinds"}` | `204`. Sets this device's push token. `kinds` lists the categories the app can show, at most 64 names of 1 to 64 bytes. Left out, it means the first five. `[]` means none. `409 push_off` when push is off. Signing out or revoking the device deletes it. |
 | `PATCH /v1/push/categories` | token | `{"friendPr": false}` | `200`, same as `GET /v1/push`. Categories left out don't change. |
 
 ### Notes
