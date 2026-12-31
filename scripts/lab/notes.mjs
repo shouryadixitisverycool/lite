@@ -73,6 +73,14 @@ function log(card, state, more = {}) {
 export const hasVerdict = (card) =>
   Boolean(card.pick) || ["approved", "rejected"].includes(card.status);
 
+/** A pick the user made. It stops counting when an agent asks for a new look. */
+const counts = (card) =>
+  Boolean(card.lab && card.pick && !card.again && !card.marks.length);
+
+/** The experiments that have a pick, so there's nothing left to review in them. */
+export const pickedIn = (cards) =>
+  new Set(cards.filter(counts).map((card) => card.lab.exp));
+
 /** Why the user's last "Not yet" was, until the agent answers again. */
 export const stillOpen = ({ log: steps = [] }) =>
   steps
@@ -142,6 +150,7 @@ export function setVerdict(sent, lab, port) {
           // The agent may be building the one you picked before.
           if (c.pick && c.id !== id) log(c, "sent", { moved: true });
           c.pick = c.id === id && Boolean(sent.pick);
+          delete c.again;
         }
     log(mine, "sent");
     return mine;
@@ -173,6 +182,15 @@ export function readCards(wanted) {
     });
   return read;
 }
+
+/** The design changed after the user picked, so it goes back in the list. The old pick stays on its card. */
+export const askAgain = (exp) =>
+  changeBoard(BOARD, (board) => {
+    const picks = board.cards.filter((c) => counts(c) && c.lab.exp === exp);
+    if (!picks.length)
+      throw new Error(`${exp} has no pick, so nothing hides it from the list`);
+    for (const card of picks) card.again = now();
+  });
 
 /** An agent can't answer what it hasn't read. The user may have changed it a moment ago. */
 function mustBeRead(card) {

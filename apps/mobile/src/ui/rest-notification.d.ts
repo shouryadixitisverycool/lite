@@ -5,21 +5,19 @@ import type { RestSettings } from "@/workout/rest-settings";
 export type RestSide = "left" | "right" | null;
 
 /**
- * Puts the rest timer on the lock screen and sets the alarm for its next phase.
+ * Puts the rest timer on the lock screen and sets the alarm for its end.
  * Each call replaces the one before for that side, and silences every side's alert. The alarm moves the
- * notification on by itself, and alerts when the app isn't in front. Returns true
- * when the notification vibrates for a phase that `began`, so the app needn't.
+ * notification on and alerts by itself. Returns true when the phone's side handles the alert of
+ * a rest that `ended`, so the app plays nothing.
  */
 export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   /** "Bench press, set 2", or "" when no set started the rest. */
   label: string,
-  /** A phase just began with the app in front. A sound or a ring that goes on then comes from the notification. */
-  began: boolean,
+  /** The rest ended just now, with the app in front. */
+  ended: boolean,
   side?: RestSide,
-  /** Whether this side is lifted next. The other one doesn't alert when its rest is over. */
-  upNext?: boolean,
 ): boolean;
 /** How the notification alerts from now on, also while the app is closed. */
 export function setRestAlerts(
@@ -28,6 +26,8 @@ export function setRestAlerts(
     "sound" | "vibration" | "longVibration" | "keepRinging"
   >,
 ): void;
+/** Ends the buzz or ring of a rest that's over, on every side. The rests go on. */
+export function endRestAlerts(): void;
 /** True when Android 12 or 12L has exact alarms off for lite, so alerts can be late. */
 export function exactAlarmsOff(): boolean;
 /** Opens the system screen that allows them. */
@@ -51,14 +51,14 @@ export function quietSupported(): boolean;
 export function quietAllowed(): boolean;
 /** Opens the system screen that allows it. */
 export function openQuietSettings(): void;
-/** What Stop or "+1 min" on the notification did to a rest, all presses since the last one read. */
+/** What Skip, Done or "+1 min" on the notification did to a rest, all presses since the last one read. */
 export interface RestChange {
   id: string;
   side: RestSide;
   startedAt: number;
   /** The end before each press. The change is about a rest with this start and one of these ends. */
   knownEnds: number[];
-  /** The new end, or null after Stop. */
+  /** The new end, or null after Skip or Done. */
   endsAt: number | null;
 }
 /** The change that isn't acknowledged yet, also one from while the app was closed. */
