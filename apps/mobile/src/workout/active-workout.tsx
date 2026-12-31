@@ -700,8 +700,11 @@ function RestAlerts({
   useEffect(() => {
     if (!timer) return;
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active")
-        showRestNotification(timer, direction, label, false, side);
+      if (state !== "active") return;
+      // The next tick would find a rest that ended meanwhile, and show it again on top of this alert.
+      const { phase } = restState(timer, Date.now());
+      shown.current = { timer, phase, direction };
+      showRestNotification(timer, direction, label, false, side);
     });
     return () => sub.remove();
   }, [timer, direction, label, side]);

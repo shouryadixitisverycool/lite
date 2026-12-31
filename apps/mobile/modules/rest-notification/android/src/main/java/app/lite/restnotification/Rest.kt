@@ -80,8 +80,8 @@ internal data class Rest(
   fun plusMinute(now: Long) = copy(endsAt = maxOf(endsAt, now) + MORE_MS)
 }
 
-/** Whether the rest JS sets (null for none) ends the buzz of the one shown before. The same rest doesn't. */
-internal fun cutsBuzz(shown: Rest?, next: Rest?) = if (next == null) shown != null else !next.hasTimesOf(shown)
+/** Whether the rest JS sets (null for none) ends the buzz of the one saved before. The same rest doesn't. */
+internal fun cutsBuzz(saved: Rest?, next: Rest?) = if (next == null) saved != null else !next.hasTimesOf(saved)
 
 /** Counts from or, when `down`, to this time in epoch ms. */
 internal data class Clock(val at: Long, val down: Boolean)

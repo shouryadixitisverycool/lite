@@ -49,16 +49,16 @@ internal object RestAlerts {
   fun set(context: ReactContext, side: Side, rest: Rest?, ended: Boolean): Boolean {
     app = WeakReference(context)
     val store = RestStore(context, side)
-    val last = posted[side]
     if (!ended) {
       silence(context, Side.entries - side)
       // Skip, more time or the next set. Not the app coming back, or a rest that ends just then
       // would hardly be felt.
-      if (cutsBuzz(last?.rest, rest)) Buzz.stop(context)
+      if (cutsBuzz(store.state.rest, rest)) Buzz.stop(context)
     }
-    if (rest != null && (ended || rest.missedEnd(store.awaitedEnd, System.currentTimeMillis()))) {
+    val missed = !ended && rest?.missedEnd(store.awaitedEnd, System.currentTimeMillis()) == true
+    if (rest != null && (ended || missed)) {
       // JS is behind a press. The notification shows that already.
-      if (keep(store, rest)) announce(context, side, rest)
+      if (keep(store, rest)) announce(context, side, rest, repeats = !missed)
     } else if (keep(store, rest)) update(context, side, rest, alert = false)
     return ended
   }
@@ -71,17 +71,20 @@ internal object RestAlerts {
     return true
   }
 
-  /** The rest ended. JS and the alarm both come here in front, and only the first one alerts. */
-  private fun announce(context: Context, side: Side, rest: Rest) {
+  /**
+   * The rest ended. JS and the alarm both come here in front, and only the first one alerts. Someone
+   * who just opened the app needs no alert that `repeats` until they do.
+   */
+  private fun announce(context: Context, side: Side, rest: Rest, repeats: Boolean = true) {
     val now = System.currentTimeMillis()
     // Still resting after the alarm means the phone's clock was set back.
     if (rest.phase(now) != Rest.Phase.OVER) return update(context, side, rest, alert = false)
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
-    val alerts = alerts(context)
+    val alerts = alerts(context).let { if (repeats) it else it.copy(keepRinging = false) }
     val announce = alerts.announce(inFront, posted[side]?.shows(rest, now) == true)
     if (announce == Announce.NOTHING) return
     // First, because it makes the channel.
-    update(context, side, rest, announce == Announce.ALERT)
+    update(context, side, rest, announce == Announce.ALERT, alerts)
     if (alerts.buzzes(channelVibrates(context, alerts))) Buzz.play(context, *alerts.pattern)
   }
 
@@ -165,13 +168,15 @@ internal object RestAlerts {
     app?.get()?.takeIf { it.hasActiveReactInstance() }?.emitDeviceEvent(CHANGED_EVENT)
   }
 
-  private fun update(context: Context, side: Side, rest: Rest?, alert: Boolean) {
+  private fun update(
+    context: Context, side: Side, rest: Rest?, alert: Boolean, alerts: AlertSettings = alerts(context)
+  ) {
     val now = System.currentTimeMillis()
     val live = rest?.takeIf { now < it.goneAt }
     schedule(context, side, live, now)
     if (live == null) posted.remove(side) else posted[side] = Posted(live, live.phase(now))
     if (live == null) NotificationManagerCompat.from(context).cancel(side.notificationId)
-    else notify(context, side, live, now, alert)
+    else notify(context, side, live, now, alert, alerts)
   }
 
   /** One alarm at a time for each side, for the end of its rest. It replaces or cancels the one before. */
@@ -189,11 +194,12 @@ internal object RestAlerts {
     RestStore(context, side).awaitedEnd = end
   }
 
-  private fun notify(context: Context, side: Side, rest: Rest, now: Long, alert: Boolean) {
+  private fun notify(
+    context: Context, side: Side, rest: Rest, now: Long, alert: Boolean, alerts: AlertSettings
+  ) {
     val manager = NotificationManagerCompat.from(context)
     // Missing permission (Android 13+, not yet granted): the in-app rest bar still works.
     if (!manager.areNotificationsEnabled()) return
-    val alerts = alerts(context)
     createChannel(manager, alerts)
     val open = PendingIntent.getActivity(
       context,

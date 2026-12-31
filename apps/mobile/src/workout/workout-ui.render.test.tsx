@@ -4432,7 +4432,8 @@ describe("active workout", () => {
         expect(mockRestNotification.show).not.toHaveBeenCalled();
         await appState("active");
         await tick(500);
-        expect(mockRestNotification.show).toHaveBeenCalled();
+        // Once, because a second one would cut short a late alert that starts now.
+        expect(mockRestNotification.show).toHaveBeenCalledTimes(1);
         expect(mockRestNotification.show.mock.calls.some((c) => c[4])).toBe(
           false,
         );

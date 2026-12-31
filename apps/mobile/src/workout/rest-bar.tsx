@@ -155,7 +155,7 @@ export function RestBar(props: {
           maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : BESIDE_TIME}
           style={[
             // Against the button, so a longer time doesn't move it.
-            !small && !other && styles.toButton,
+            !small && styles.toButton,
             styles.invertedText,
           ]}
         >
@@ -186,7 +186,7 @@ export function RestBar(props: {
     return strip(
       other ? (
         <View style={sides}>
-          <View style={[times, styles.wraps]}>
+          <View style={[times, small && styles.wraps]}>
             {label}
             {second(true)}
           </View>
