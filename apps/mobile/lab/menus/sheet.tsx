@@ -9,11 +9,14 @@ import { themedStyles } from "@/ui/theme";
 export function MenuSheet({
   visible,
   onClose,
+  onBack,
   children,
   footer,
 }: {
   visible: boolean;
   onClose: () => void;
+  /** For one you came to from another. The system's back does it too. */
+  onBack?: () => void;
   children: ReactNode;
   /** Stays under what scrolls. */
   footer?: ReactNode;
@@ -26,6 +29,7 @@ export function MenuSheet({
       visible={visible}
       avoidsKeyboard
       onClose={onClose}
+      onBack={onBack ?? onClose}
       style={{
         ...styles.sheet,
         ...(floats && { ...styles.floating, marginBottom: 8 + bottom }),

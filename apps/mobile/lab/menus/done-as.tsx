@@ -9,6 +9,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
 import { DoneAsPicker } from "@/workout/done-as";
 import { Body } from "@/workout/sides";
 import { countsSides, doneAsFor } from "@/workout/sides-logic";
+import { BackTitle } from "./back-title";
 import { LinkRow } from "./link-row";
 import { MenuSheet } from "./sheet";
 
@@ -120,6 +121,7 @@ export function DoneAsSheet({
   doneAs,
   tookRight,
   onChange,
+  onBack,
   onClose,
 }: {
   visible: boolean;
@@ -129,21 +131,21 @@ export function DoneAsSheet({
   /** Whether joining took right sides with numbers of their own out of the plan. */
   tookRight: boolean;
   onChange: (doneAs: DoneAs) => void;
+  /** To the exercise's menu. */
+  onBack: () => void;
   onClose: () => void;
 }) {
   const styles = useStyles();
   const value = doneAsFor(kind, doneAs);
   const plan = countsSides(kind) ? "weight and reps" : "reps";
   return (
-    <MenuSheet visible={visible} onClose={onClose}>
-      <View style={styles.title}>
-        <Text role="title" accessibilityRole="header">
-          {name}
-        </Text>
-        <Text role="small">
-          Changes it everywhere, once you save this routine
-        </Text>
-      </View>
+    <MenuSheet visible={visible} onClose={onClose} onBack={onBack}>
+      <BackTitle
+        title={name}
+        subtitle="Changes it everywhere, once you save this routine"
+        back="the exercise's menu"
+        onBack={onBack}
+      />
       <DoneAsPicker value={value} kind={kind} onChange={onChange} />
       <Text role="small" accessibilityLiveRegion="polite">
         {value === "leftRight"
@@ -151,7 +153,7 @@ export function DoneAsSheet({
           : value === "left" || value === "right"
             ? `Each set here is for your ${value} side.`
             : tookRight
-              ? `Each set here now has the ${plan} from the left. Pick "Left, then right" again to get the right's back.`
+              ? `Kept the left's ${plan}. Pick "Left, then right" to undo.`
               : "Each set here is for both sides."}
       </Text>
     </MenuSheet>
@@ -159,7 +161,6 @@ export function DoneAsSheet({
 }
 
 const useStyles = themedStyles(() => ({
-  title: { gap: 2 },
   picture: {
     width: 32,
     height: 32,

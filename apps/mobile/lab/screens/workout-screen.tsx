@@ -1870,6 +1870,7 @@ export function WorkoutScreen({
           }))}
           marked={sheet.entryId}
           onOrder={reorder}
+          onBack={() => setSheet({ kind: "entry", entryId: sheet.entryId })}
           onClose={() => setSheet(null)}
         />
       )}

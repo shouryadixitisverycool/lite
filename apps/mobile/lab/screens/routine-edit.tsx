@@ -882,6 +882,9 @@ export default function RoutineEditorScreen() {
             (s) => !s.split && takenRights.current.has(s.key),
           )}
           onChange={pickDoneAs}
+          onBack={() =>
+            openSheet({ kind: "exercise", exerciseKey: target.key })
+          }
           onClose={closeSheet}
         />
       )}
@@ -898,6 +901,10 @@ export default function RoutineEditorScreen() {
         }))}
         marked={shownSheet?.kind === "order" ? shownSheet.exerciseKey : null}
         onOrder={orderExercises}
+        onBack={() =>
+          shownSheet?.kind === "order" &&
+          openSheet({ kind: "exercise", exerciseKey: shownSheet.exerciseKey })
+        }
         onClose={closeSheet}
       />
       <SetMenu

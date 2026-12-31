@@ -7,6 +7,7 @@ import { useAppStore } from "@/data/app-store";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet } from "@/ui/bottom-sheet";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { BackTitle } from "../back-title";
 import { unitsOf } from "./logic";
 import { Grip, type Row, Sortable, SortableScroll, useShown } from "./sortable";
 
@@ -27,6 +28,7 @@ export function OrderSheet({
   items,
   marked,
   onOrder,
+  onBack,
   onClose,
 }: {
   visible: boolean;
@@ -35,6 +37,8 @@ export function OrderSheet({
   marked: string | null;
   /** All the keys, each time you let go. */
   onOrder: (keys: string[]) => void;
+  /** To the exercise's menu. */
+  onBack: () => void;
   onClose: () => void;
 }) {
   const styles = useStyles();
@@ -61,14 +65,19 @@ export function OrderSheet({
     <BottomSheet
       visible={visible}
       onClose={onClose}
+      onBack={onBack}
       style={{
         ...styles.sheet,
         ...(floats && { ...styles.floating, marginBottom: 8 + bottom }),
       }}
     >
-      <Text role="title" accessibilityRole="header" style={styles.title}>
-        Exercise order
-      </Text>
+      <View style={styles.title}>
+        <BackTitle
+          title="Exercise order"
+          back="the exercise's menu"
+          onBack={onBack}
+        />
+      </View>
       <SortableScroll>
         <Sortable
           keys={order}
