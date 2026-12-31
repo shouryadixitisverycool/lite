@@ -147,22 +147,29 @@ export function RoutineRows({
   );
 }
 
+/** The bin, its gap, and a pill that only just fits its word. */
+export const folderWidth = (textScale: number) => 72 + 112 * textScale;
+
 export function FolderRows({
   name,
+  naming,
+  onNaming,
   onRename,
   onDelete,
 }: {
   name: string;
+  /** Whether the name is a field now, which needs the wide card. */
+  naming: boolean;
+  onNaming: () => void;
   onRename: SaveName;
   onDelete: () => void;
 }) {
   const styles = useStyles();
-  const [naming, setNaming] = useState(false);
   if (naming)
     return <NameRow initial={name} confirm="Save" onSave={onRename} />;
   return (
     <View style={styles.row}>
-      <PillButton share label="Rename" onPress={() => setNaming(true)} />
+      <PillButton share label="Rename" onPress={onNaming} />
       <RoundButton
         icon="delete"
         label={`Delete ${name} folder`}

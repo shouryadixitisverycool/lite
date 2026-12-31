@@ -32,13 +32,18 @@ import { routinesOn } from "@/routines/weekdays";
 import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
-import { useLargeText } from "@/ui/large-text";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { FolderRows, NameRow, RoutineRows } from "../menus/folders";
+import {
+  FolderRows,
+  folderWidth,
+  NameRow,
+  RoutineRows,
+} from "../menus/folders";
 import { Pop } from "../menus/pop";
 
 type SheetState =
@@ -79,6 +84,9 @@ export default function RoutinesScreen() {
     setSheet({ ...s, seq: seq.current });
   };
   const close = () => setSheet(null);
+  // The `seq` of the folder menu whose name is a field.
+  const [naming, setNaming] = useState<number | null>(null);
+  const textScale = useTextScale();
   /** Closes, or says what's wrong. */
   const saved = (r: { ok: boolean; message?: string | null }) => {
     if (r.ok) close();
@@ -263,7 +271,12 @@ export default function RoutinesScreen() {
           </>
         )}
       </DragScrollView>
-      <Pop visible={sheet !== null} onClose={close}>
+      <Pop
+        visible={sheet !== null}
+        onClose={close}
+        {...(shown?.kind === "folder" &&
+          naming !== shown.seq && { width: folderWidth(textScale) })}
+      >
         {shown?.kind === "routine" && (
           <RoutineRows
             key={shown.seq}
@@ -300,6 +313,8 @@ export default function RoutinesScreen() {
           <FolderRows
             key={shown.seq}
             name={shown.folder.name}
+            naming={naming === shown.seq}
+            onNaming={() => setNaming(shown.seq)}
             onRename={async (name) =>
               saved(await actions.renameFolder(shown.folder.id, name))
             }

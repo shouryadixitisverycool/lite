@@ -36,9 +36,12 @@ for (const type of ["pointerdown", "click"])
 export function Pop({
   visible,
   onClose,
+  width = WIDTH,
   children,
 }: {
   visible: boolean;
+  /** Less for a card with little in it. */
+  width?: number;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -62,13 +65,25 @@ export function Pop({
           accessibilityRole="button"
           accessibilityLabel="Close"
         />
-        {from.current && <Card from={from.current}>{children}</Card>}
+        {from.current && (
+          <Card from={from.current} most={width}>
+            {children}
+          </Card>
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
-function Card({ from, children }: { from: Box; children: ReactNode }) {
+function Card({
+  from,
+  most,
+  children,
+}: {
+  from: Box;
+  most: number;
+  children: ReactNode;
+}) {
   const styles = useStyles();
   const { height, width } = useWindowDimensions();
   const { top, bottom } = useSafeAreaInsets();
@@ -90,7 +105,7 @@ function Card({ from, children }: { from: Box; children: ReactNode }) {
     run.start();
     return () => run.stop();
   }, [side, still, grow]);
-  const wide = Math.min(WIDTH, width - 2 * EDGE);
+  const wide = Math.min(most, width - 2 * EDGE);
   const atLeft = (from.left + from.right) / 2 < width / 2;
   const left = Math.max(
     EDGE,
