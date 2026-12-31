@@ -1,40 +1,5 @@
-// Pure rules for dragging a routine into a folder. Free of React Native so vitest runs them
-// in Node.
-import type { RoutineFolderView, RoutineSummary, Uuid } from "@lite/core";
-
-/** A section of the list a card can be dropped on: a folder's id, or `UNFILED`. */
-export type SectionKey = string;
-
-/** The "My routines" section. Folder ids are UUIDs, so this can't clash with one. */
-export const UNFILED: SectionKey = "unfiled";
-
-export const sectionOf = (folderId: Uuid | null): SectionKey =>
-  folderId ?? UNFILED;
-
-/** Where a section sits in the list's content. Scrolling doesn't change it. */
-export interface SectionBox {
-  y: number;
-  height: number;
-}
-
-/**
- * The section under the finger, or null. `fingerY` is measured from the top of
- * the visible list, so a finger over the header or the tab bar hits nothing.
- */
-export function sectionAt(
-  boxes: Readonly<Record<SectionKey, SectionBox>>,
-  fingerY: number,
-  scrollY: number,
-  viewportHeight: number,
-): SectionKey | null {
-  if (fingerY < 0 || fingerY > viewportHeight) return null;
-  const y = fingerY + scrollY;
-  for (const key in boxes) {
-    const box = boxes[key];
-    if (box && y >= box.y && y <= box.y + box.height) return key;
-  }
-  return null;
-}
+// Pure rules for scrolling a list while you drag something to its edge. Free of
+// React Native so vitest runs them in Node.
 
 /** How close to an edge the finger must be before the list scrolls, in points. */
 export const EDGE = 88;
@@ -66,39 +31,4 @@ export function clampScroll(
   viewportHeight: number,
 ): number {
   return Math.max(0, Math.min(y, contentHeight - viewportHeight));
-}
-
-interface ListData {
-  folders: readonly Pick<RoutineFolderView, "id">[];
-  routines: readonly Pick<RoutineSummary, "id" | "folderId">[];
-}
-
-/** The section a routine is listed under, or null if it's gone. A missing folder reads as unfiled. */
-export function sectionOfRoutine(
-  data: ListData,
-  routineId: Uuid,
-): SectionKey | null {
-  const routine = data.routines.find((r) => r.id === routineId);
-  if (!routine) return null;
-  const inFolder = data.folders.some((f) => f.id === routine.folderId);
-  return inFolder ? sectionOf(routine.folderId) : UNFILED;
-}
-
-export type Drop = { kind: "move"; folderId: Uuid | null } | { kind: "back" };
-
-/**
- * What letting go does. `data` is the list as it is now, not as it was at
- * pick-up, because a sync may have moved or deleted either side since.
- */
-export function decideDrop(
-  data: ListData,
-  routineId: Uuid,
-  target: SectionKey | null,
-): Drop {
-  const from = sectionOfRoutine(data, routineId);
-  if (from === null || target === null || target === from)
-    return { kind: "back" };
-  if (target === UNFILED) return { kind: "move", folderId: null };
-  const folder = data.folders.find((f) => f.id === target);
-  return folder ? { kind: "move", folderId: folder.id } : { kind: "back" };
 }

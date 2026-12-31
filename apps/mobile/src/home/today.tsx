@@ -20,6 +20,7 @@ import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
+import { Ticks } from "@/ui/ticks";
 import { roles } from "@/ui/type";
 import { useOpenWorkout } from "@/workout/active-workout";
 import { PrMark } from "@/workout/pr-mark";
@@ -262,25 +263,7 @@ function Lifts({ session }: { session: Session }) {
       </ScrollView>
       {lifts.length > 1 && (
         <View style={styles.ticks}>
-          {lifts.map((l, i) => (
-            <Pressable
-              key={l.key}
-              style={styles.tickBox}
-              hitSlop={{ top: 8, bottom: 8 }}
-              onPress={() => go(i)}
-              accessibilityRole="button"
-              accessibilityLabel={`Show ${l.name}, ${i + 1} of ${lifts.length}${l.done ? ", done" : ""}`}
-              accessibilityState={{ selected: i === index }}
-            >
-              <View
-                style={[
-                  styles.tick,
-                  l.done && styles.tickDone,
-                  i === index && styles.tickOn,
-                ]}
-              />
-            </Pressable>
-          ))}
+          <Ticks items={lifts} index={index} onPick={go} />
         </View>
       )}
     </View>
@@ -335,16 +318,7 @@ const useStyles = themedStyles((c) => ({
   weight: { flexShrink: 1 },
   setsRow: { flexDirection: "row", justifyContent: "space-between", gap: 24 },
   next: { flexShrink: 1 },
-  ticks: { flexDirection: "row", paddingHorizontal: 14, marginTop: 4 },
-  tickBox: {
-    flex: 1,
-    height: 32,
-    paddingHorizontal: 2,
-    justifyContent: "center",
-  },
-  tick: { height: 4, borderRadius: 2, backgroundColor: c.secondary },
-  tickDone: { backgroundColor: c.accent },
-  tickOn: { height: 8, borderRadius: 4, backgroundColor: c.text },
+  ticks: { marginTop: 4 },
   links: {
     flexDirection: "row",
     flexWrap: "wrap",

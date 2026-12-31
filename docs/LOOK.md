@@ -7,7 +7,7 @@ Read this whole page before you change a screen. [UI.md](UI.md) says how each sc
 ## What stands out
 
 1. Decide what matters most on the screen and make it the biggest thing on it. Everything else is smaller or quieter. In Settings the rest time is one big number, and on Home it's today's lift. If every row weighs the same, it's just a list of buttons and toggles.
-2. One accent button at a time. It's the one that moves you on, and the others are `secondary` or `plain`. The main exception is Routines, where every routine planned for today has an accent Start.
+2. One accent button at a time. It's the one that moves you on, and the others are `secondary` or `plain`.
 3. `accent` means training: work done, progress, and that button. `ink`, the theme's `text` and `primary`, means a choice or a control. In a comparison you're accent and a friend is `muted`. Accent text and thin icons are too faint to read, except the two on `onAccent` that UI.md names. Errors are red.
 4. Colour is never the only sign. A word, a shape or a number says it too.
 

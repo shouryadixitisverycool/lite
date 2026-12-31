@@ -1,27 +1,47 @@
-import { type ReadRoutinesResult, readRoutines } from "@lite/core";
+import {
+  type ReadRoutinesResult,
+  readRoutines,
+  type SqlDatabase,
+  type Uuid,
+} from "@lite/core";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
+import { type RoutinePage, readRoutinePage } from "./page";
 
-export interface RoutineList {
+export interface RoutineRead<T> {
   /** Undefined until the first read lands. */
-  data: ReadRoutinesResult | undefined;
+  data: T | undefined;
   /** The latest read failed. False again once the next one starts. */
   failed: boolean;
   refresh: () => Promise<void>;
 }
 
+const readList = (db: SqlDatabase, ownerId: Uuid) =>
+  readRoutines(db, { ownerId });
+
+/** The user's folders and routines. */
+export const useRoutineList = (): RoutineRead<ReadRoutinesResult> =>
+  useRoutineRead(readList);
+
+/** The same with every routine's lifts and when you last did it, for the Routines page. */
+export const useRoutinePage = (): RoutineRead<RoutinePage> =>
+  useRoutineRead(readRoutinePage);
+
 /**
- * The user's folders and routines. Re-reads on focus (the editor may have
+ * Re-reads on focus (the editor may have
  * saved) and after a sync cycle that changed rows (another device edited a
  * routine). A failed first read is the screen's to show, with a retry; a
  * failed refresh after that alerts once until a read succeeds.
  */
-export function useRoutineList(): RoutineList {
+function useRoutineRead<T>(
+  /** Has to stay the same function. */
+  read: (db: SqlDatabase, ownerId: Uuid) => Promise<T>,
+): RoutineRead<T> {
   const app = useAppStore();
-  const [data, setData] = useState<ReadRoutinesResult>();
+  const [data, setData] = useState<T>();
   const [failed, setFailed] = useState(false);
   const live = useRef(true);
   const latest = useRef(0);
@@ -39,7 +59,7 @@ export function useRoutineList(): RoutineList {
     // A retry shows the spinner again, so the tap visibly does something.
     setFailed(false);
     return app.store
-      .read((db) => readRoutines(db, { ownerId: app.ownerId }))
+      .read((db) => read(db, app.ownerId))
       .then(
         (r) => {
           if (!live.current || ticket !== latest.current) return;
@@ -63,7 +83,7 @@ export function useRoutineList(): RoutineList {
           );
         },
       );
-  }, [app]);
+  }, [app, read]);
   useFocusEffect(
     useCallback(() => {
       void refresh();
