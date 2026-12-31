@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { Haptic } from "@/ui/haptic";
@@ -25,11 +25,14 @@ const RULER_END = 300;
  */
 export function RestDial({
   seconds,
+  now,
   onChange,
   onType,
 }: {
   /** 0 is off. */
   seconds: number;
+  /** The same, but `onChange` sets it at once. Two taps can come before a render, and each one counts. */
+  now: RefObject<number>;
   onChange: (seconds: number) => void;
   /** Tapping the number. */
   onType: () => void;
@@ -42,8 +45,8 @@ export function RestDial({
     // From 1:40, one step goes to the next quarter and not to 1:55.
     const next =
       by > 0
-        ? (Math.floor(seconds / STEP) + 1) * STEP
-        : (Math.ceil(seconds / STEP) - 1) * STEP;
+        ? (Math.floor(now.current / STEP) + 1) * STEP
+        : (Math.ceil(now.current / STEP) - 1) * STEP;
     if (next < 0 || next > MAX_REST_S) return Haptic.reject();
     Haptic.tick();
     onChange(next);
@@ -78,7 +81,7 @@ export function RestDial({
         onPass={setPassing}
         onPick={(s) => {
           setPassing(null);
-          if (s !== null && s !== seconds) onChange(s);
+          if (s !== null && s !== now.current) onChange(s);
         }}
       />
     </View>

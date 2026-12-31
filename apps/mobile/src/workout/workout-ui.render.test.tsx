@@ -4697,6 +4697,29 @@ describe("active workout", () => {
           ).toBeTruthy();
         });
 
+        it("counts taps that come before the menu draws again", async () => {
+          const today = active();
+          const entry = today.entries[0];
+          if (!entry) throw new Error("no entry");
+          entry.restSeconds = 180;
+          net.server.workouts = [lastWeek(), today];
+          await open();
+          await screen.findByText(/rest 3:00/);
+          await menu();
+          const back = screen.getByRole("button", {
+            name: "Back to default, 1:30",
+          });
+          const plus = screen.getByRole("button", { name: "15 seconds more" });
+          await act(async () => {
+            for (const button of [back, plus, plus])
+              button.props.onClick({ nativeEvent: {} });
+          });
+          await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
+          expect(
+            await screen.findByRole("button", { name: "Rest, 2 minutes" }),
+          ).toBeTruthy();
+        });
+
         it("lists them in Settings, to change or remove", async () => {
           set({ sound: true, exercises: { [BENCH]: 135, [ROW]: 0 } });
           await open();

@@ -4,7 +4,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type ScrollView, View } from "react-native";
+import { type ScrollView, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
@@ -56,6 +56,7 @@ export function ExerciseMenu({
 }) {
   const styles = useStyles();
   const { bottom } = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const floats = useAppearance().nav === "one-ui";
   const [typing, setTyping] = useState(false);
   const [writing, setWriting] = useState(false);
@@ -65,11 +66,14 @@ export function ExerciseMenu({
   const [picked, setPicked] = useState<{ rest: number | null } | null>(null);
   const own = picked ? picked.rest : rest;
   const seconds = own ?? defaultRest;
+  const now = useRef(seconds);
+  now.current = seconds;
   const pick = (next: number | null) => {
-    const now = { rest: next };
-    setPicked(now);
+    const mine = { rest: next };
+    now.current = next ?? defaultRest;
+    setPicked(mine);
     // From then on `rest` has it, and what another phone changes after it.
-    void onRest(next).then(() => setPicked((p) => (p === now ? null : p)));
+    void onRest(next).then(() => setPicked((p) => (p === mine ? null : p)));
   };
   const step = (by: -1 | 1) => {
     // `index` can be behind while a move saves.
@@ -136,6 +140,7 @@ export function ExerciseMenu({
           <Text style={styles.wellTitle}>Rest after each set</Text>
           <RestDial
             seconds={seconds}
+            now={now}
             onChange={pick}
             onType={() => {
               // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
@@ -191,7 +196,7 @@ export function ExerciseMenu({
           </Pressable>
         )}
         <View style={styles.foot}>
-          <View style={styles.move}>
+          <View style={[styles.move, { minWidth: 104 + 70 * fontScale }]}>
             <Arrow by={-1} off={index <= 0} name={name} onMove={step} />
             <View style={styles.place}>
               <Text style={styles.moveText}>Move exercise</Text>
@@ -327,7 +332,14 @@ const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   noteText: { flex: 1 },
   box: { gap: 12 },
-  foot: { flexDirection: "row", alignItems: "center", gap: 8 },
+  // Large text on a small phone puts the bin under the arrows, or "exercise" breaks in two.
+  foot: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "flex-end",
+    alignItems: "center",
+    gap: 8,
+  },
   move: {
     flex: 1,
     minHeight: 56,
