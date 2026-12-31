@@ -115,7 +115,9 @@ export function SetMenu({
             importantForAccessibility="no-hide-descendants"
             aria-hidden
           >
-            <Text role="small">{longest(types.map((t) => t.hint))}</Text>
+            <Text role="small">
+              {longest([note ?? "", ...types.map((t) => t.hint)])}
+            </Text>
           </View>
           <Text
             role="small"
