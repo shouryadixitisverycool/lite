@@ -6,7 +6,6 @@ import {
   previousLift,
   type SideName,
 } from "@lite/core";
-import { DAYS_SHORT, dayMonthLabel } from "../history/logic";
 import {
   asSplit,
   type Checkable,
@@ -15,7 +14,9 @@ import {
   isLogged,
   loggedAt,
   nextPart,
+  onSide,
   type Part,
+  partsOf,
   sideToShow,
 } from "./parts";
 
@@ -26,34 +27,43 @@ export type WeightReps = {
   reps: number | null;
 };
 
+/** What an empty field shows and the check logs. Read the reps with `hintReps`. */
+export type Hint = WeightReps & {
+  /** The reps for another weight than the hint's, when those differ. */
+  otherReps?: number | null;
+};
+
+/** Whether two weights read the same. Typed in pounds, one can be a few grams off (0.01 lb is 4.5 g). */
+const sameWeight = (a: number | null, b: number | null) =>
+  a === null || b === null ? a === b : Math.abs(a - b) <= 5;
+
+/** The hint's reps for a set at `weightG`, which can still be on the pad. Null takes the hint's weight. */
+export const hintReps = (hint: Hint | null, weightG: number | null) =>
+  hint?.otherReps !== undefined &&
+  weightG !== null &&
+  !sameWeight(weightG, hint.weightG)
+    ? hint.otherReps
+    : (hint?.reps ?? null);
+
 /** A set's type. Left out, it's a working set. */
 type Typed = { type?: string };
 
 export const isWarmup = (set: Typed | undefined) => set?.type === "warmup";
 
 /**
- * Last time's set to compare the one at `index` with, and its drops: warm-ups
- * line up with warm-ups, and working sets with working sets.
+ * Last time's set at the same place as the one at `index`, or its drop with the same number.
+ * Warm-ups line up with warm-ups, and working sets with working sets.
  */
-export function lastGroupFor<L extends Typed>(
-  index: number,
-  lastTime: readonly L[],
-  sets: readonly Typed[],
-): L[] {
-  const mine = groupSets(sets.slice(0, index + 1));
-  const warmup = isWarmup(mine.at(-1)?.[0]);
-  const alike = (g: readonly Typed[]) => isWarmup(g[0]) === warmup;
-  return groupSets(lastTime).filter(alike)[mine.filter(alike).length - 1] ?? [];
-}
-
-/** The one in `lastGroupFor` at the same place: the set itself, or its drop with the same number. */
 export function lastFor<L extends Typed>(
   index: number,
   lastTime: readonly L[],
   sets: readonly Typed[],
 ): L | null {
-  const place = (groupSets(sets.slice(0, index + 1)).at(-1)?.length ?? 1) - 1;
-  return lastGroupFor(index, lastTime, sets)[place] ?? null;
+  const mine = groupSets(sets.slice(0, index + 1));
+  const group = mine.at(-1) ?? [];
+  const alike = (g: readonly Typed[]) => isWarmup(g[0]) === isWarmup(group[0]);
+  const last = groupSets(lastTime).filter(alike)[mine.filter(alike).length - 1];
+  return last?.[group.length - 1] ?? null;
 }
 
 /** The next weight down from one, in grams. Null when either way could be down. */
@@ -66,8 +76,10 @@ export const headType = (type: string): "normal" | "warmup" | "failure" =>
 /**
  * The hint for the set at `index` in an exercise entry: what one tap on its check logs. The first
  * working set takes last time's first one (`lastTime` is that exercise's completed sets from its
- * most recent earlier workout, in position order). Every later one takes the working set above it,
- * its own values or else its hint, so "Add set" repeats the previous set (spec, "Add set").
+ * most recent earlier workout, in position order). Every later one takes last time's set at its
+ * place, as long as the working set above it has the weight it had last time. Where last time's
+ * weight changed, every working set above has to match. With another weight today, or fewer sets
+ * last time, it repeats the set above: its own values or else its hint.
  * Warm-ups follow warm-ups the same way, so a warm-up never lowers the sets after it. With no
  * working set to go by, a working set takes the set above, or else last time's first. A warm-up
  * takes nothing then, because a working weight is too heavy to warm up with.
@@ -80,12 +92,13 @@ export function hintFor(
   lastTime: readonly (WeightReps & Typed)[],
   sets: readonly (WeightReps & Typed)[],
   lighter: Lighter = (grams) => grams,
-): WeightReps | null {
+): Hint | null {
   /** What the set at `i` shows. */
   const shown = (i: number): WeightReps | null => {
     const hint = hintFor(i, lastTime, sets, lighter);
-    const weightG = sets[i]?.weightG ?? hint?.weightG ?? null;
-    const reps = sets[i]?.reps ?? hint?.reps ?? null;
+    const own = sets[i]?.weightG ?? null;
+    const weightG = own ?? hint?.weightG ?? null;
+    const reps = sets[i]?.reps ?? hintReps(hint, own);
     return weightG === null && reps === null ? null : { weightG, reps };
   };
   if (isDrop(sets, index)) {
@@ -116,9 +129,33 @@ export function hintFor(
     if (warmup) return null;
     from = before(() => true);
   }
-  if (from >= 0) return shown(from);
-  const first = last ?? lastTime[0];
-  return first ? { weightG: first.weightG, reps: first.reps } : null;
+  if (from < 0) {
+    const first = last ?? lastTime[0];
+    return first ? { weightG: first.weightG, reps: first.reps } : null;
+  }
+  const prev = shown(from);
+  const here = lastFor(index, lastTime, sets);
+  const lastAbove = lastFor(from, lastTime, sets);
+  // `here` has the set's own kind, so a set above of the other kind never leads to it.
+  if (!here || !lastAbove || !prev) return prev;
+  if (!sameWeight(prev.weightG, lastAbove.weightG)) return prev;
+  // One set can match by chance: after going up on set 1, set 2 may be at last time's top weight.
+  // An empty set needs no look, because its hint only leaves last time after one that did.
+  if (
+    !sameWeight(here.weightG, lastAbove.weightG) &&
+    above.some(
+      (s, i) =>
+        s.weightG !== null &&
+        alike(s) &&
+        !isDrop(above, i) &&
+        !sameWeight(s.weightG, lastFor(i, lastTime, sets)?.weightG ?? null),
+    )
+  )
+    return prev;
+  // Last time's reps were for its weight, so another one typed here takes the reps from above.
+  const reps = here.reps ?? prev.reps;
+  const hint = { weightG: here.weightG, reps };
+  return reps === prev.reps ? hint : { ...hint, otherReps: prev.reps };
 }
 
 /**
@@ -131,7 +168,7 @@ export function hintOn(
   lastTime: readonly (WeightReps & Typed & Checkable)[],
   sets: readonly (WeightReps & Typed & Checkable)[],
   lighter?: Lighter,
-): WeightReps | null {
+): Hint | null {
   return hintFor(
     index,
     lastTime.map((s) => ({ ...s, ...previousLift(asSplit(s), side) })),
@@ -142,27 +179,34 @@ export function hintOn(
 
 /**
  * The weight a closed exercise shows: its first working set's, or that set's
- * hint. With only warm-ups, the first warm-up's.
+ * hint. With only warm-ups, the first warm-up's. A split set shows its first side's.
  */
 export function shownWeightG(
-  lastTime: readonly (WeightReps & Typed)[],
-  sets: readonly (WeightReps & { type: string })[],
+  lastTime: readonly (WeightReps & Typed & Checkable)[],
+  sets: readonly (WeightReps & Checkable & { type: string })[],
 ): number | null {
   const i = Math.max(
     0,
     sets.findIndex((s) => s.type !== "warmup"),
   );
-  if (!sets[i]) return null;
-  return sets[i].weightG ?? hintFor(i, lastTime, sets)?.weightG ?? null;
+  const set = sets[i];
+  if (!set) return null;
+  const side = partsOf(set)[0] ?? null;
+  return (
+    onSide(set, side).weightG ??
+    hintOn(side, i, lastTime, sets)?.weightG ??
+    null
+  );
 }
 
 /** A set's time in seconds. 0 isn't a time, so it counts as none. */
 export type SetTime = { durationS: number | null };
 
 /**
- * The hint for a timed set, by the same rule as `hintFor`: the set above of its kind, or last
- * time's first one. Only a working set falls back on the other kind.
- * Sets skip the drops above them.
+ * The hint for a timed set: last time's at its place, or else what the set above of its kind
+ * shows, or last time's first one. There's no weight to compare as in `hintFor`, and two times
+ * rarely match to the second. Only a working set falls back on the other kind. Sets skip the
+ * drops above them.
  */
 export function timeHint(
   index: number,
@@ -172,12 +216,16 @@ export function timeHint(
   const warmup = isWarmup(sets[index]);
   const drop = isDrop(sets, index);
   const alike = (s: Typed) => drop || isWarmup(s) === warmup;
+  const lastAt = (i: number) =>
+    (!isDrop(sets, i) && lastFor(i, lastTime, sets)?.durationS) || null;
   const above = sets
     .slice(0, index)
+    .map((s, i) => ({ ...s, durationS: s.durationS || lastAt(i) }))
     .filter((_, i) => drop || !isDrop(sets, i))
     .reverse();
   const timed = (s: SetTime) => !!s.durationS;
   const own =
+    lastAt(index) ||
     above.find((s) => alike(s) && timed(s))?.durationS ||
     lastTime.find(alike)?.durationS ||
     null;
@@ -188,12 +236,13 @@ export function timeHint(
 /** The patch the check writes before completing a set: each empty field takes the hint's value. */
 export function fillFromHint(
   set: WeightReps,
-  hint: WeightReps | null,
+  hint: Hint | null,
 ): Partial<WeightReps> {
   const patch: Partial<WeightReps> = {};
   if (set.weightG === null && hint?.weightG != null)
     patch.weightG = hint.weightG;
-  if (set.reps === null && hint?.reps != null) patch.reps = hint.reps;
+  const reps = hintReps(hint, set.weightG);
+  if (set.reps === null && reps !== null) patch.reps = reps;
   return patch;
 }
 
@@ -297,23 +346,6 @@ export function repStart(first: number, current: number | null): number {
     (current >= first && current <= first + REPS_IN_VIEW - 1);
   const start = inView ? first : current - Math.floor(REPS_IN_VIEW / 2);
   return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
-}
-
-/**
- * When last time was, to go before its weight in a set row: the weekday within the past six days,
- * else "12 Dec", or "12 Dec 2025," in another year, so the year and the weight don't run together.
- * Local time.
- */
-export function lastTimeLabel(thenMs: number, nowMs: number): string {
-  const then = new Date(thenMs);
-  const midnight = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((midnight(new Date(nowMs)) - midnight(then)) / 864e5);
-  if (days < 7) return DAYS_SHORT[then.getDay()] ?? "";
-  const date = dayMonthLabel(thenMs, nowMs);
-  return then.getFullYear() === new Date(nowMs).getFullYear()
-    ? date
-    : `${date},`;
 }
 
 /** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */

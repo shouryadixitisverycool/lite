@@ -282,6 +282,16 @@ type ExerciseNote struct {
 	Text       *string   `json:"text"`
 }
 
+// ExerciseSetting is how a user does an exercise on the wire. Private to its
+// owner.
+type ExerciseSetting struct {
+	ID         uuid.UUID `json:"id"`
+	OwnerID    uuid.UUID `json:"ownerId"`
+	UpdatedAt  Timestamp `json:"updatedAt"`
+	ExerciseID uuid.UUID `json:"exerciseId"`
+	DoneAs     string    `json:"doneAs"`
+}
+
 // Reaction is a set reaction in the top-level list that clients before
 // ProtocolSocial read.
 type Reaction struct {
@@ -313,12 +323,14 @@ type PullResponse struct {
 	BodyWeights     []BodyWeight     `json:"bodyWeights"`
 	// Left out for clients before ProtocolNotes.
 	ExerciseNotes []ExerciseNote `json:"exerciseNotes,omitzero"`
-	Reactions     []Reaction     `json:"reactions"`
-	Deleted       []Tombstone    `json:"deleted"`
-	People        []Person       `json:"people,omitzero"`
-	Cursor        string         `json:"cursor"`
-	HasMore       bool           `json:"hasMore"`
-	Reset         bool           `json:"reset"`
+	// Left out for clients before ProtocolExerciseSettings.
+	ExerciseSettings []ExerciseSetting `json:"exerciseSettings,omitzero"`
+	Reactions        []Reaction        `json:"reactions"`
+	Deleted          []Tombstone       `json:"deleted"`
+	People           []Person          `json:"people,omitzero"`
+	Cursor           string            `json:"cursor"`
+	HasMore          bool              `json:"hasMore"`
+	Reset            bool              `json:"reset"`
 }
 
 // FriendInvite is returned by POST /v1/invites.

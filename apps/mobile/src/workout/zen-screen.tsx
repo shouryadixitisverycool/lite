@@ -51,7 +51,7 @@ import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { signed, sizeAs, spokenSize } from "./help";
 import { helpWords } from "./help-pill";
-import { groupSets, lastLogged, progress, type WeightReps } from "./logic";
+import { groupSets, type Hint, hintReps, lastLogged, progress } from "./logic";
 import { isDone, isLogged, partKey } from "./parts";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { SIDE_NAMES, shiftRest } from "./rest-bar";
@@ -90,7 +90,7 @@ export interface ZenProps {
   /** What to do next, with one side's numbers for a split set. Null once every set is logged. */
   next: { entry: EntryView; set: SetRow; side: SideName | null } | null;
   exercise: ExerciseItem | null;
-  hint: WeightReps | null;
+  hint: Hint | null;
   /** The hint for a timed set. */
   hintS: number | null;
   /** The set's time came from the stopwatch, so it's there to log. */
@@ -641,7 +641,7 @@ function planText({ next, exercise, hint, hintS, unit }: ZenProps) {
     return seconds ? timeLabel(seconds) : null;
   }
   const weightG = next.set.weightG ?? hint?.weightG ?? null;
-  const reps = next.set.reps ?? hint?.reps ?? null;
+  const reps = next.set.reps ?? hintReps(hint, next.set.weightG);
   return (
     [
       weightG !== null && formatWeight(weightG, unit),
@@ -814,7 +814,17 @@ function Lift(props: FaceProps & { set: SetRow; id: string }) {
   const u = useSize();
   const { set, hint, unit, help, exercise, filled, editing, onEdit } = props;
   const weightG = set.weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
+  const sizeG = weightG === null || !help ? weightG : Math.abs(weightG);
+  // What the weight shows while you step it, before it's saved.
+  const [stepped, setStepped] = useState<number | null>(null);
+  const reps =
+    set.reps ??
+    hintReps(
+      hint,
+      stepped === null || stepped === (sizeG ?? 0)
+        ? set.weightG
+        : signed(stepped, help?.on ?? false),
+    );
   // Push-ups have no weight to show, so the reps are the big number.
   const repsOnly = exercise?.kind === "repsOnly" && weightG === null;
   const field = (name: "weight" | "reps") => {
@@ -834,7 +844,8 @@ function Lift(props: FaceProps & { set: SetRow; id: string }) {
       {!repsOnly && (
         <Amount
           {...field("weight")}
-          grams={weightG === null || !help ? weightG : Math.abs(weightG)}
+          grams={sizeG}
+          onStep={setStepped}
           unit={unit}
           help={help}
           equipment={exercise?.equipment ?? null}
@@ -876,6 +887,8 @@ function Amount(props: {
   filled: boolean;
   editing: boolean;
   onEdit(): void;
+  /** Each change on screen, before it's saved. */
+  onStep?(grams: number): void;
   onSave(grams: number): Promise<boolean>;
 }) {
   const styles = useStyles();
@@ -896,7 +909,10 @@ function Amount(props: {
         }),
     }),
     haptic: (kind) => Haptic[kind](),
-    onChange: setGrams,
+    onChange: (g) => {
+      setGrams(g);
+      latest.current.onStep?.(g);
+    },
   });
   const steps = ref.current;
   useEffect(() => steps.sync(stored), [steps, stored]);

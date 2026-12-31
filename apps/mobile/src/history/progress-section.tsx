@@ -6,9 +6,8 @@ import {
 } from "@lite/core";
 import { useState } from "react";
 import { View } from "react-native";
-import { Segmented } from "@/friends/components";
 import { countLabel, groupDigits } from "@/friends/stats";
-import { Chip } from "@/ui/chip";
+import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
 import {
   availableMetrics,
@@ -149,17 +148,16 @@ export function ExerciseProgress({
             value={range}
             onChange={onRange}
           />
-          {metrics.length > 1 && (
-            <View style={styles.metrics}>
-              {metrics.map((m) => (
-                <Chip
-                  key={m}
-                  label={METRIC_LABELS[m]}
-                  selected={m === metric}
-                  onPress={() => setPicked(m)}
-                />
-              ))}
-            </View>
+          {metric && metrics.length > 1 && (
+            <Segmented
+              label="Chart"
+              options={metrics.map((m) => ({
+                value: m,
+                label: METRIC_LABELS[m],
+              }))}
+              value={metric}
+              onChange={setPicked}
+            />
           )}
         </View>
         {metric && points.length > 0 ? (
@@ -193,5 +191,4 @@ const useStyles = themedStyles(() => ({
   emptyTitle: { fontWeight: "600" },
   cards: { flexDirection: "row", flexWrap: "wrap", rowGap: 12, columnGap: 16 },
   stat: { flexGrow: 1, flexBasis: "40%" },
-  metrics: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 }));

@@ -157,6 +157,7 @@ export function LiftBox({
           exerciseId={bar.exerciseId}
           weight={gramsToUnit(bar.weightG ?? 0, unit)}
           unit={unit}
+          on="background"
         />
       )}
     </View>

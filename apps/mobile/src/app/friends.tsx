@@ -44,7 +44,6 @@ import {
   ReactionChip,
   ReactionPicker,
   SectionTitle,
-  Segmented,
   TagRow,
 } from "@/friends/components";
 import { seedFakeFriends } from "@/friends/dev-seed";
@@ -80,6 +79,7 @@ import { Icon } from "@/ui/icon";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { Segmented } from "@/ui/segmented";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 

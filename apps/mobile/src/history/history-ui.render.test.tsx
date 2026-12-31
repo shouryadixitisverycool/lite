@@ -1239,7 +1239,7 @@ describe("home, history and progress", () => {
       ),
     ).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Weight" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Weight" }));
     expect(
       await screen.findByLabelText(
         "Weight chart, 2 sessions, from 90 kg to 100 kg",

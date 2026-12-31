@@ -43,6 +43,10 @@ import {
   StyleSheet,
   Vibration,
 } from "react-native";
+import {
+  createGestureController,
+  getByGestureTestId,
+} from "react-native-gesture-handler/jest-utils";
 import * as SafeArea from "react-native-safe-area-context";
 import { stage } from "@/iron/stage";
 import { Director } from "@/stage/director";
@@ -53,8 +57,10 @@ import { changeAppearance } from "@/ui/appearance";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import { glyphs } from "@/ui/icon-glyphs";
 import { PALETTES } from "@/ui/palettes";
 import { confirmAction } from "@/ui/question";
+import * as sizes from "@/ui/size-of";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import * as readWorkout from "@/workout/read-workout";
@@ -711,7 +717,7 @@ describe("active workout", () => {
       const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
       await fireEvent(typing, "focus");
       await fireEvent.changeText(typing, "Seat 4");
-      await fireEvent.press(screen.getByRole("button", { name: BENCH_NAME }));
+      await menu("Exercise details");
       const field = await screen.findByPlaceholderText(
         "Add a note, like seat height",
       );
@@ -758,79 +764,17 @@ describe("active workout", () => {
     );
   });
 
-  it("counts an exercise's volume once or for both sides, from the sheet or by holding", async () => {
+  it("has nothing about sides for a lift you do with both together", async () => {
     await open();
-    const sides = () =>
-      row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
-    const pill = (counts: string) =>
-      screen.findByRole("button", {
-        name: `${BENCH_NAME}, volume counts ${counts}`,
-      });
-
-    await fireEvent.press(await pill("once"));
-    const once = await screen.findByRole("radio", { name: /^Once, / });
-    expect(once.props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.queryByRole("radio", { name: / side$/ })).toBeNull();
+    expect(screen.queryByText(/^×[12]$/)).toBeNull();
     await fireEvent.press(
-      screen.getByRole("radio", {
-        name: /^Both sides, [\d.]+ × \d+ × 2 is [\d,]+ kg$/,
-      }),
+      screen.getByRole("button", { name: "Set 3, Normal" }),
     );
-    expect(await pill("both sides")).toBeTruthy();
-    expect(sides()).toEqual({ sides: 2 });
-    // Picking closes the sheet.
-    expect(screen.queryByRole("radio", { name: /^Once, / })).toBeNull();
-
-    // A barbell's default is once, so going back leaves no override.
-    const { performAndroidHapticsAsync: haptic } = require("expo-haptics") as {
-      performAndroidHapticsAsync: jest.Mock;
-    };
-    const say = jest
-      .spyOn(AccessibilityInfo, "announceForAccessibility")
-      .mockImplementation(() => {});
-    haptic.mockClear();
-    await fireEvent(await pill("both sides"), "longPress");
-    expect(await pill("once")).toBeTruthy();
-    expect(sides()).toEqual({ sides: null });
-    expect(haptic.mock.calls).toEqual([["Clock_Tick"]]);
-    await waitFor(() =>
-      expect(say.mock.calls).toEqual([["Volume counts once"]]),
-    );
-  });
-
-  it("starts a dumbbell curl on both sides, from the library's default", async () => {
-    const curl = exerciseId("Dumbbell Bicep Curl");
-    const workout = active();
-    const [bench] = workout.entries;
-    if (!bench) throw new Error("fixture");
-    bench.exerciseId = curl;
-    net.server.workouts = [workout];
-    await open();
+    await screen.findByRole("button", { name: /^Drop set/ });
     expect(
-      await screen.findByRole("button", {
-        name: "Dumbbell Bicep Curl, volume counts both sides",
-      }),
-    ).toBeTruthy();
-    expect(
-      row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
-    ).toEqual({ sides: null });
-  });
-
-  it("closes the PR banner when the count changes, not when it's picked again", async () => {
-    await open();
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    expect(await screen.findByText("3 new PRs")).toBeTruthy();
-    const pick = async (now: string, choice: RegExp) => {
-      await fireEvent.press(
-        screen.getByRole("button", {
-          name: `${BENCH_NAME}, volume counts ${now}`,
-        }),
-      );
-      await fireEvent.press(await screen.findByRole("radio", { name: choice }));
-    };
-    await pick("once", /^Once, /);
-    expect(screen.getByText("3 new PRs")).toBeTruthy();
-    await pick("once", /^Both sides, /);
-    expect(screen.queryByText("3 new PRs")).toBeNull();
+      screen.queryByRole("button", { name: /left|right|only|counts/i }),
+    ).toBeNull();
   });
 
   it("adds drops under the set you logged, as one set, and edits one of them", async () => {
@@ -1089,7 +1033,7 @@ describe("active workout", () => {
     );
   });
 
-  it("shows last time's drops and starts a new one from them", async () => {
+  it("starts a new drop from last time's", async () => {
     const last = lastWeek();
     last.entries[0]?.sets.splice(1, 1, {
       ...set("0193c8a1-0000-7000-8000-0000000000b3", 1, 62.5, 7, 10_065),
@@ -1097,11 +1041,6 @@ describe("active workout", () => {
     });
     net.server.workouts = [last, active()];
     await open();
-    expect(
-      screen.getByText(/80\u00a0×\u00a05, .*62\.5\u00a0×\u00a07/, {
-        normalizer: (text) => text,
-      }),
-    ).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Set 1, Normal" }),
     );
@@ -1111,33 +1050,112 @@ describe("active workout", () => {
     ).toBeTruthy();
   });
 
-  it("keeps weight and reps together with non-breaking spaces in rows and last time", async () => {
-    const last = lastWeek();
-    const sidedSet = last.entries[0]?.sets[1];
-    if (!sidedSet) throw new Error("no second set");
-    sidedSet.side = "left";
-    sidedSet.weightG = 20_000;
-    sidedSet.reps = 8;
-    sidedSet.otherWeightG = 18_000;
-    sidedSet.otherReps = 7;
-    sidedSet.otherCompletedAt = sidedSet.completedAt;
-    net.server.workouts = [last, active()];
+  it("keeps weight and reps together with non-breaking spaces", async () => {
     await open();
-    const raw = { normalizer: (text: string) => text };
-    expect(screen.getAllByText("90\u00a0×\u00a05", raw).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.getByText(/ 80\u00a0×\u00a05$/, raw)).toBeTruthy();
-    expect(
-      screen.getByText(
-        / L\u00a020\u00a0×\u00a08, R\u00a018\u00a0×\u00a07$/,
-        raw,
-      ),
-    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Set 2, 90 × 5" }).props
         .accessibilityLabel,
     ).toBe("Set 2, 90\u00a0×\u00a05");
+  });
+
+  it("carries last time in the preset, says it's one, and logs it", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(
+      0,
+      2,
+      set("0193c8a1-0000-7000-8000-0000000000b2", 0, 5, 7, 10_070),
+      set("0193c8a1-0000-7000-8000-0000000000b3", 1, 5, 10, 10_065),
+      set("0193c8a1-0000-7000-8000-0000000000b4", 2, 5, 7, 10_060),
+    );
+    const today = active();
+    today.entries[0]?.sets.splice(
+      0,
+      3,
+      set(SET_DONE, 0, 5, 10, 10),
+      set(SET_HEAVY, 1, 5, 10, 5),
+      set(SET_EMPTY, 2, null, null, null),
+    );
+    net.server.workouts = [last, today];
+    await open(/ 2 of 4 sets/);
+    expect(
+      screen.getByRole("button", { name: "Set 3, 5 × 7, preset" }),
+    ).toBeTruthy();
+    // Each number is in its row once, with no line for last time.
+    expect(screen.getAllByText("5 × 7")).toHaveLength(1);
+    expect(screen.getAllByText("5 × 10")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Weight 5 kg" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "7 reps" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 3 done" }));
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g AS weightG, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_EMPTY,
+        ),
+      ).toEqual({ weightG: 5000, reps: 7, done: 1 }),
+    );
+  });
+
+  it("logs the reps it shows beside a weight that's still on the pad", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(
+      0,
+      2,
+      set("0193c8a1-0000-7000-8000-0000000000b2", 0, 5, 7, 10_070),
+      set("0193c8a1-0000-7000-8000-0000000000b3", 1, 5, 10, 10_065),
+      set("0193c8a1-0000-7000-8000-0000000000b4", 2, 5, 7, 10_060),
+    );
+    const today = active();
+    today.entries[0]?.sets.splice(
+      0,
+      3,
+      set(SET_DONE, 0, 5, 10, 10),
+      set(SET_HEAVY, 1, 5, 10, 5),
+      set(SET_EMPTY, 2, null, null, null),
+    );
+    net.server.workouts = [last, today];
+    await open(/ 2 of 4 sets/);
+    await fireEvent.press(screen.getByRole("button", { name: "Weight 5 kg" }));
+    await fireEvent.press(screen.getByRole("button", { name: "8" }));
+    // Last time's 7 reps were for 5 kg, so another weight repeats the 10 from above.
+    expect(
+      screen.getByRole("button", { name: "Set 3, 8 × 10, reps preset" }),
+    ).toBeTruthy();
+    await fireEvent.press(
+      screen.getByRole("checkbox", { name: "This set done" }),
+    );
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g AS weightG, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_EMPTY,
+        ),
+      ).toEqual({ weightG: 8000, reps: 10, done: 1 }),
+    );
+  });
+
+  it("says which number of a half-planned set is the preset", async () => {
+    const last = lastWeek();
+    last.entries[0]?.sets.splice(
+      0,
+      1,
+      set("0193c8a1-0000-7000-8000-0000000000b2", 0, 80, 6, 10_070),
+    );
+    const today = active();
+    today.entries[0]?.sets.splice(
+      0,
+      3,
+      set(SET_DONE, 0, 80, null, null),
+      set(SET_HEAVY, 1, null, 4, null),
+      set(SET_EMPTY, 2, 90, 5, null),
+    );
+    net.server.workouts = [last, today];
+    await open(/ 0 of 4 sets/);
+    for (const name of ["Set 1, 80 × 6, reps preset", "Set 3, 90 × 5"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /^Set 2, .* × 4, weight preset$/ }),
+    ).toBeTruthy();
   });
 
   it("adds a drop to an older set from its sheet", async () => {
@@ -1769,6 +1787,19 @@ describe("active workout", () => {
       await screen.findByRole("button", { name: "Weight 120 kg" }),
     ).toBeTruthy();
     expect(heavy()).toEqual({ weight_g: 120_000 });
+  });
+
+  it.each([
+    ["an exercise", [`${BENCH_NAME} options`, "Exercise details"], "Edit"],
+    ["the picker", ["Workout options", "Add exercise"], "New exercise"],
+  ])("saves a number you typed before opening %s", async (_, taps, there) => {
+    await open();
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "0"]) await press(key);
+    for (const name of taps)
+      await fireEvent.press(await screen.findByRole("button", { name }));
+    expect(await screen.findByRole("button", { name: there })).toBeTruthy();
+    expect(heavy()).toEqual({ weight_g: 100_000 });
   });
 
   it("changes the weight in one place at a time while the pad is open", async () => {
@@ -2523,8 +2554,6 @@ describe("active workout", () => {
       expect(screen.getByText("20\u00a0×\u00a08", raw)).toBeTruthy();
       // The empty set plans to repeat it.
       expect(screen.getAllByText("+5\u00a0×\u00a08", raw)).toHaveLength(2);
-      expect(screen.getByText(/ 25\u00a0×\u00a08$/, raw)).toBeTruthy();
-      expect(screen.getByText(/ \+25\u00a0×\u00a08$/, raw)).toBeTruthy();
     });
 
     it("keeps help in Zen", async () => {
@@ -2973,6 +3002,492 @@ describe("active workout", () => {
     expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
+  describe("drawers", () => {
+    const benchName = () => screen.getByRole("button", { name: BENCH_NAME });
+    const check = () => screen.getByRole("checkbox", { name: "This set done" });
+    const logged = (id: Uuid) =>
+      waitFor(() =>
+        expect(
+          row("SELECT completed_at FROM sets WHERE id = ?", id)?.completed_at,
+        ).not.toBeNull(),
+      );
+    /** Pulls the deck by `dy` and lets go at `velocity`, in points a second. */
+    const pull = async (
+      from: "deck-drag" | "card-drag",
+      dy: number,
+      { velocity = 0, cancel = false } = {},
+    ) => {
+      const finger = createGestureController(from);
+      const at = { translationY: dy, velocityY: velocity };
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+        finger.update(at);
+        if (cancel) finger.cancel(at);
+        else finger.end(at);
+      });
+    };
+    /** Gives views a size, so the slides play as on a phone. */
+    const slides = () => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(false);
+      jest.spyOn(sizes, "sizeOf").mockImplementation((view) => {
+        if (!view) return null;
+        const id = (view as { props?: { testID?: string } }).props?.testID;
+        return {
+          width: id === "deck-card" ? 358 : 390,
+          height: id === "deck-panel" ? 600 : 150,
+        };
+      });
+    };
+
+    it("closes an exercise on a second tap, and the deck keeps its set", async () => {
+      const router = await open();
+      const played = recordHaptics();
+      expect(benchName()).toBeExpanded();
+      await fireEvent.press(benchName());
+      expect(router.getPathname()).toBe("/workout");
+      expect(played.splice(0)).toEqual(["tick"]);
+      expect(
+        screen.queryByRole("button", { name: `${BENCH_NAME} options` }),
+      ).toBeNull();
+      const closed = screen.getByRole("button", {
+        name: `${BENCH_NAME}, 1 of 3 sets logged`,
+      });
+      expect(closed).toBeCollapsed();
+      expect(
+        screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
+      ).toBeCollapsed();
+
+      // The set still logs in one tap, and the next one comes.
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+      await fireEvent.press(check());
+      await screen.findByLabelText("Set 3 of 3");
+      await fireEvent.press(
+        screen.getByRole("button", {
+          name: `${BENCH_NAME}, 2 of 3 sets logged`,
+        }),
+      );
+      expect(benchName()).toBeExpanded();
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("opens the next exercise after the last set, also with this one closed", async () => {
+      await open();
+      await fireEvent.press(benchName());
+      await fireEvent.press(check());
+      await screen.findByLabelText("Set 3 of 3");
+      await fireEvent.press(check());
+      expect(
+        await screen.findByRole("button", { name: ROW_NAME }),
+      ).toBeExpanded();
+    });
+
+    it("has the details first in the exercise's menu, then this workout, then the exercise", async () => {
+      await open();
+      await press(`${BENCH_NAME} options`);
+      const all = screen.getAllByText(
+        /^(Exercise details|This workout|Exercise|Add note for this workout|Rest timer|Add exercise note|Move up|Move down|Remove exercise)$/,
+      );
+      expect(all.map((t) => t.props.children)).toEqual([
+        "Exercise details",
+        "This workout",
+        "Add note for this workout",
+        "Rest timer",
+        "Exercise",
+        "Add exercise note",
+        "Move up",
+        "Move down",
+        "Remove exercise",
+      ]);
+    });
+
+    it("closes the deck by hand with no rest running, until you open it", async () => {
+      await open();
+      await press("Show fewer controls");
+      expect(inView()).toBe("one row");
+      // The next exercise keeps it closed.
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
+      await later(10_000);
+      expect(inView()).toBe("one row");
+      await press("Show more controls");
+      expect(inView()).toBe("the weight");
+    });
+
+    it("goes back to closing and opening around rests after one starts", async () => {
+      await open();
+      await press("Show fewer controls");
+      await fireEvent.press(check());
+      await logged(SET_HEAVY);
+      await later(2000);
+      expect(inView()).toBe("one row");
+      await press("Skip rest");
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it.each([false, true])("drags closed and open (slides: %s)", async (s) => {
+      if (s) slides();
+      await open();
+      const played = recordHaptics();
+      await later(100);
+      await pull("deck-drag", 40);
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(played).toEqual([]);
+      await pull("deck-drag", 400);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      expect(played.splice(0)).toEqual(["tick"]);
+      await pull("card-drag", -40);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      await pull("card-drag", -400);
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      // A short flick is enough. A touch the phone takes away isn't one.
+      await pull("deck-drag", 30, { velocity: 900, cancel: true });
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      await pull("deck-drag", 30, { velocity: 900 });
+      await later(1500);
+      expect(inView()).toBe("one row");
+      await pull("card-drag", -30, { velocity: -900 });
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    /** How far up and down a finger goes before it drags. */
+    const starts = (id: string) => {
+      const { activeOffsetYStart: up, activeOffsetYEnd: down } =
+        getByGestureTestId(id).config as Record<string, number>;
+      return [up, down];
+    };
+
+    it("only drags the way it can go", async () => {
+      await open();
+      expect(starts("deck-drag")).toEqual([-100_000, 7]);
+      await press("Show fewer controls");
+      await later(1500);
+      expect(starts("card-drag")).toEqual([-10, 100_000]);
+    });
+
+    it("drags both ways as it slides", async () => {
+      slides();
+      await open();
+      await later(100);
+      jest
+        .spyOn(Animated, "spring")
+        .mockImplementation(
+          () => ({ start() {}, stop() {}, reset() {} }) as never,
+        );
+      await press("Show fewer controls");
+      expect(starts("deck-drag")).toEqual([-7, 7]);
+      expect(starts("card-drag")).toEqual([-10, 16]);
+    });
+
+    it("closes and opens on a tap on the grabber", async () => {
+      await open();
+      const grabber = () =>
+        screen.getByTestId("deck-grabber", { includeHiddenElements: true });
+      await fireEvent.press(grabber());
+      expect(inView()).toBe("one row");
+      await fireEvent.press(grabber());
+      expect(inView()).toBe("the weight");
+    });
+
+    it("doesn't drag while the number pad is open", async () => {
+      await open();
+      await press(/^Weight \d/);
+      expect(
+        screen.queryByTestId("deck-grabber", { includeHiddenElements: true }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Show fewer controls" }),
+      ).toBeNull();
+      await press("Done");
+      expect(
+        screen.getByRole("button", { name: "Show fewer controls" }),
+      ).toBeTruthy();
+    });
+
+    // On Android a field loses focus, and an empty note goes away, when the deck moves in the layout.
+    it("stays over the list when the keyboard comes up for a note", async () => {
+      await open();
+      const place = () =>
+        StyleSheet.flatten(screen.getByTestId("deck-panel").parent?.props.style)
+          .position;
+      expect(place()).toBe("absolute");
+      await act(async () => {
+        DeviceEventEmitter.emit("keyboardDidShow", {
+          endCoordinates: { screenX: 0, screenY: 500, width: 390, height: 344 },
+        });
+      });
+      expect(place()).toBe("absolute");
+      await act(async () => {
+        DeviceEventEmitter.emit("keyboardDidHide");
+      });
+    });
+
+    it("doesn't drag the closed deck while its number pad is open", async () => {
+      await open();
+      await press("Show fewer controls");
+      await press(/^Weight \d/);
+      await press("9");
+      expect(getByGestureTestId("card-drag").config.enabled).toBe(false);
+      await press("Done");
+      expect(getByGestureTestId("card-drag").config.enabled).toBe(true);
+    });
+
+    it("keeps a deck you closed closed through a rest with a screen reader", async () => {
+      jest
+        .mocked(AccessibilityInfo.isScreenReaderEnabled)
+        .mockResolvedValue(true);
+      try {
+        await open();
+        await press("Show fewer controls");
+        await fireEvent.press(check());
+        await logged(SET_HEAVY);
+        await later(6000);
+        expect(inView()).toBe("one row");
+        // The rest being over does open it, as with one you closed in the rest.
+        await press("Skip rest");
+        await later(1500);
+        expect(inView()).toBe("the weight");
+      } finally {
+        jest
+          .mocked(AccessibilityInfo.isScreenReaderEnabled)
+          .mockResolvedValue(false);
+      }
+    });
+
+    it("doesn't go back to a note when its exercise opens again", async () => {
+      await open();
+      await press(`${BENCH_NAME} options`);
+      await press("Add note for this workout");
+      const label = `${BENCH_NAME} note for this workout`;
+      const field = () => screen.queryByLabelText(label);
+      expect(field()).toBeTruthy();
+      await fireEvent.press(benchName());
+      await later(1500);
+      await press(`${BENCH_NAME}, 1 of 3 sets logged`);
+      expect(benchName()).toBeExpanded();
+      // Nothing was typed, so it's gone, and no request to focus it is left.
+      expect(field()).toBeNull();
+    });
+
+    it("counts a tap on the check while the deck and an exercise slide", async () => {
+      slides();
+      await open();
+      await later(100);
+      await fireEvent.press(benchName());
+      await press("Show fewer controls");
+      // Both decks are there on the way, and a screen reader finds only the one that comes.
+      const panel = screen.getByTestId("deck-panel", {
+        includeHiddenElements: true,
+      });
+      expect(panel).toHaveProp("accessibilityElementsHidden", true);
+      expect(check()).toBeTruthy();
+      // The open deck still covers the card at first, so a finger lands on its check.
+      expect(panel).toHaveProp("pointerEvents", "box-none");
+      expect(screen.getByTestId("deck-card")).toHaveProp(
+        "pointerEvents",
+        "none",
+      );
+      await fireEvent.press(
+        within(panel).getByRole("checkbox", {
+          name: "This set done",
+          includeHiddenElements: true,
+        }),
+      );
+      await logged(SET_HEAVY);
+      // Then the card does.
+      await later(250);
+      expect(panel).toHaveProp("pointerEvents", "none");
+      expect(screen.getByTestId("deck-card")).toHaveProp(
+        "pointerEvents",
+        "auto",
+      );
+      await later(1500);
+      expect(inView()).toBe("one row");
+    });
+
+    it("turns the full rest strip into the small one on the way, with one of them to tap", async () => {
+      slides();
+      await open();
+      await fireEvent.press(check());
+      await logged(SET_HEAVY);
+      await later(2000);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      const all = { includeHiddenElements: true };
+      const inCard = () => within(screen.getByTestId("card-rest", all));
+      const between = () => screen.queryByTestId("deck-rest-small", all);
+      const icon = String.fromCharCode(glyphs.skip_next);
+      expect(inCard().getByText(icon, all)).toBeTruthy();
+      expect(between()).toBeNull();
+
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      // Both decks are there, and the open one has a copy of the small strip over its own.
+      const copy = between();
+      if (!copy) throw new Error("no small strip on the way");
+      expect(copy).toHaveProp("pointerEvents", "none");
+      expect(within(copy).getByText(icon, all)).toBeTruthy();
+      expect(
+        within(screen.getByTestId("deck-rest", all)).getByText("Skip", all),
+      ).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "Skip rest" })).toHaveLength(
+        1,
+      );
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(between()).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Skip rest" }),
+      ).toHaveTextContent("Skip");
+      expect(screen.queryByText(icon, all)).toBeNull();
+    });
+
+    it("keeps its height when the rest ends under your finger", async () => {
+      slides();
+      await open();
+      await fireEvent.press(check());
+      await logged(SET_HEAVY);
+      await later(2000);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      const muscles = () =>
+        screen.queryByLabelText("Show the muscles", {
+          includeHiddenElements: true,
+        });
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      await later(600_000);
+      expect(
+        screen.getAllByText("Rest over", { includeHiddenElements: true })
+          .length,
+      ).toBeGreaterThan(0);
+      expect(muscles()).toBeNull();
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(muscles()).toBeTruthy();
+    });
+
+    it("comes back up with the weight, also when you were looking at the muscles", async () => {
+      slides();
+      await open();
+      await later(100);
+      await press("Show the muscles");
+      await press("Show fewer controls");
+      await later(1500);
+      expect(inView()).toBe("one row");
+      // A finger takes the card and holds it.
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      expect(
+        screen.queryByLabelText(/^Works /, { includeHiddenElements: true }),
+      ).toBeNull();
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it.each([false, true])(
+      "leaves no gap after a one-digit number, and still lets a finger hit it (closed: %s)",
+      async (closed) => {
+        await open();
+        if (closed) await press("Show fewer controls");
+        for (const name of [/^Weight \d/, /^(Reps \d|\d+ reps?$)/]) {
+          const [number] = screen.getAllByRole("button", { name });
+          if (!number) throw new Error("no number");
+          expect(
+            StyleSheet.flatten(number.props.style).minWidth,
+          ).toBeUndefined();
+          const { left, right } = number.props.hitSlop;
+          // The narrowest digit is about 14 wide.
+          expect(14 + left + right).toBeGreaterThanOrEqual(44);
+        }
+      },
+    );
+
+    it("is where it was going when you come back from Zen, also from halfway", async () => {
+      mockKvStore.set(
+        "zen",
+        JSON.stringify({ started: true, quietSeen: true }),
+      );
+      slides();
+      await open();
+      await later(100);
+      // Tests end every animation at once. These never do, as when their views go away.
+      const endless = () => ({
+        start() {},
+        stop() {},
+        reset() {},
+      });
+      const springs = [
+        jest.spyOn(Animated, "spring").mockImplementation(endless as never),
+        jest.spyOn(Animated, "parallel").mockImplementation(endless as never),
+      ];
+      await fireEvent.press(benchName());
+      await press("Show fewer controls");
+      const panel = () =>
+        StyleSheet.flatten(
+          screen.getByTestId("deck-panel", { includeHiddenElements: true })
+            .props.style,
+        );
+      const benchMenu = () =>
+        screen.queryByRole("button", {
+          name: `${BENCH_NAME} options`,
+          includeHiddenElements: true,
+        });
+      // Both are on their way.
+      expect(panel().display).toBeUndefined();
+      expect(benchMenu()).toBeTruthy();
+      await press("Zen mode");
+      await press("Leave Zen");
+      expect(panel().display).toBe("none");
+      expect(benchMenu()).toBeNull();
+      expect(inView()).toBe("one row");
+      for (const s of springs) s.mockRestore();
+      await press("Show more controls");
+      await later(1500);
+      expect(inView()).toBe("the weight");
+    });
+
+    it("turns back when an exercise is tapped again halfway", async () => {
+      slides();
+      await open();
+      await later(100);
+      const chevron = () =>
+        screen.getByTestId(`drawer-${BENCH_ENTRY}`, {
+          includeHiddenElements: true,
+        });
+      await fireEvent.press(chevron());
+      await later(60);
+      await fireEvent.press(chevron());
+      await later(1500);
+      expect(benchName()).toBeExpanded();
+      expect(
+        screen.queryByRole("button", {
+          name: `${BENCH_NAME}, 1 of 3 sets logged`,
+        }),
+      ).toBeNull();
+    });
+  });
+
   it("keeps a drop's row in view when the deck opens", async () => {
     await open();
     const { scrollTo } = (
@@ -3278,7 +3793,8 @@ describe("active workout", () => {
     await act(async () => forgetGlFailure());
   });
 
-  it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
+  /** Opens the workout with the flat stepper, and slides a finger along it. */
+  const openFlat = async () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     await open();
     await act(async () => glFailed(new Error("no GL")));
@@ -3317,18 +3833,26 @@ describe("active workout", () => {
         },
       };
     };
-    const slide = (from: number, to: number) =>
+    return (from: number, to: number, lift = true) =>
       act(async () => {
         track().props.onStartShouldSetResponder(touch(from, from));
         track().props.onResponderGrant(touch(from, from));
         if (to !== from) track().props.onResponderMove(touch(to, from));
-        track().props.onResponderRelease(touch(to, from));
+        if (lift) track().props.onResponderRelease(touch(to, from));
       });
+  };
+
+  it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
+    const slide = await openFlat();
     const weight = (kg: number) =>
       screen.getByRole("button", { name: `Weight ${kg} kg` });
     // Five slots of 70: -5, -2.5, nothing, +2.5, +5.
     await slide(245, 245);
     expect(weight(92.5)).toBeTruthy();
+    // Not saved yet, and the set's row already agrees.
+    expect(
+      screen.getByRole("button", { name: "Set 2, 92.5 × 5" }),
+    ).toBeTruthy();
     await slide(315, 315);
     expect(weight(97.5)).toBeTruthy();
     await slide(105, 105);
@@ -3349,6 +3873,27 @@ describe("active workout", () => {
       ).toEqual({ weight_g: 97_500, done: 1 }),
     );
     expect(await screen.findByText(/97.5 kg × 5/)).toBeTruthy();
+    await act(async () => forgetGlFailure());
+  });
+
+  it("drops a weight still held on the flat stepper when the set is logged", async () => {
+    const slide = await openFlat();
+    await slide(175, 245, false);
+    expect(
+      screen.getByRole("button", { name: "Set 2, 92.5 × 5" }),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await waitFor(() =>
+      expect(
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        ),
+      ).toEqual({ weight_g: 90_000, done: 1 }),
+    );
+    expect(
+      await screen.findByRole("button", { name: /^Set 2, 90 × 5/ }),
+    ).toBeTruthy();
     await act(async () => forgetGlFailure());
   });
 
@@ -3465,27 +4010,39 @@ describe("active workout", () => {
     }
   });
 
-  it("says Skip until the rest is over, then Done", async () => {
-    await open();
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    const skip = () => screen.queryByRole("button", { name: "Skip rest" });
-    const done = () => screen.queryByRole("button", { name: "Done resting" });
-    await screen.findByRole("button", { name: /^Resting / });
-    expect(skip()).toHaveTextContent("Skip");
-    expect(done()).toBeNull();
-    await tick(95_000);
-    expect(screen.getByLabelText("Ready")).toBeTruthy();
-    expect(skip()).toHaveTextContent("Skip");
-    expect(done()).toBeNull();
-    await tick(90_000);
-    expect(skip()).toBeNull();
-    const button = screen.getByRole("button", { name: "Done resting" });
-    expect(button).toHaveTextContent("Done");
-    await fireEvent.press(button);
-    expect(done()).toBeNull();
-    expect(screen.queryByText("Rest over")).toBeNull();
-    expect(mockKvStore.has("rest")).toBe(false);
-  });
+  it.each([false, true])(
+    "skips until the rest is over, then says Done (closed: %s)",
+    async (closed) => {
+      await open();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await later(2000);
+      expect(inView()).toBe("one row");
+      if (!closed) await press("Show more controls");
+      // The open deck has room for the word.
+      const SKIP = closed ? String.fromCharCode(glyphs.skip_next) : "Skip";
+      const skip = () => screen.queryByRole("button", { name: "Skip rest" });
+      const done = () => screen.queryByRole("button", { name: "Done resting" });
+      await screen.findByRole("button", { name: /^Resting / });
+      expect(skip()).toHaveTextContent(SKIP);
+      expect(done()).toBeNull();
+      await tick(95_000);
+      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      // The deck opened by itself.
+      if (closed) await press("Show fewer controls");
+      expect(skip()).toHaveTextContent(SKIP);
+      expect(done()).toBeNull();
+      await tick(90_000);
+      expect(skip()).toBeNull();
+      const button = screen.getByRole("button", { name: "Done resting" });
+      expect(button).toHaveTextContent("Done");
+      await fireEvent.press(button);
+      expect(done()).toBeNull();
+      expect(screen.queryByText("Rest over")).toBeNull();
+      expect(mockKvStore.has("rest")).toBe(false);
+    },
+  );
 
   it("counts rest up from the set through every phase, and −15 and +15 only move the end", async () => {
     mockKvStore.set("restDirection", "up");
@@ -4516,15 +5073,21 @@ describe("active workout", () => {
     const CURL_1 = SET_DONE;
     const CURL_2 = SET_HEAVY;
     const CURL_3 = SET_EMPTY;
-    /** Today: three planned sets of 20 × 8, no rows and no last time. */
+    /** A planned set of 20 × 8 a side. */
+    const split = (id: Uuid, position: number) => ({
+      ...set(id, position, 20, 8, null),
+      side: "left" as const,
+      otherWeightG: 20_000,
+      otherReps: 8,
+      otherCompletedAt: null,
+    });
+    /** Today: three planned split sets, no rows and no last time. */
     beforeEach(() => {
       const today = active();
       const entry = today.entries[0];
       if (!entry) throw new Error("no entry");
       entry.exerciseId = CURL;
-      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
-        set(id, i, 20, 8, null),
-      );
+      entry.sets = [CURL_1, CURL_2, CURL_3].map(split);
       today.entries = [entry];
       net.server.workouts = [today];
       mockRestNotification.show.mockClear();
@@ -4536,10 +5099,6 @@ describe("active workout", () => {
     };
     const press = (name: string | RegExp) =>
       fireEvent.press(screen.getByRole("button", { name }));
-    const split = async () => {
-      await press("Split left and right");
-      await screen.findByRole("radio", { name: "Left side" });
-    };
     const logDeck = () =>
       fireEvent.press(
         screen.getByRole("checkbox", { name: /^(This set|\w+ side) done$/ }),
@@ -4563,23 +5122,8 @@ describe("active workout", () => {
         .slice(-2)
         .map(([, , , , label, , side, upNext]) => ({ label, side, upNext }));
 
-    it("splits this set and the ones after it, and joins them again", async () => {
-      await start();
-      await split();
-      for (const id of [CURL_1, CURL_2, CURL_3])
-        expect(stored(id)).toMatchObject({ side: "left", done: 0 });
-      expect(rowOf(/^Set 1, left, 20 × 8/)).toBeTruthy();
-      expect(rowOf(/^Set 1, right, 20 × 8/)).toBeTruthy();
-      expect(lit()).toEqual(["Left side"]);
-
-      await press("Join left and right");
-      await screen.findByRole("button", { name: "Split left and right" });
-      expect(stored(CURL_3)).toMatchObject({ side: null });
-    });
-
     it("logs one side after the other, with a rest each", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(stored(CURL_1)).toMatchObject({
@@ -4587,11 +5131,10 @@ describe("active workout", () => {
         done: 1,
         otherDone: 0,
       });
-      // It says so on the side you left, and it can't be joined any more.
+      // It says so on the side you left.
       expect(
         screen.getByRole("radio", { name: "Left side, logged" }),
       ).toBeTruthy();
-      expect(rowOf("Join left and right")).toBeNull();
       // Only the left rests, so nothing holds you up.
       expect(rowOf(/^Left, resting 1:/)).toBeTruthy();
       expect(rowOf("Skip rest")).toBeNull();
@@ -4612,19 +5155,12 @@ describe("active workout", () => {
           expect.objectContaining({ side: "right", upNext: false }),
         ]),
       );
-      // The buttons have a row of their own, and give up their padding only beside the time.
-      const names = ["15 seconds less", "15 seconds more", "Skip rest"];
-      for (const name of names)
-        expect(rowOf(name)).toHaveStyle({ paddingHorizontal: 20 });
+      for (const name of ["15 seconds less", "15 seconds more", "Skip rest"])
+        expect(rowOf(name)).toHaveStyle({ minHeight: 48 });
       await press(/^Right, resting /);
       await press("Skip rest");
       await press(/^Left, resting /);
       await waitFor(() => expect(rowOf("Skip rest")).toBeTruthy());
-      for (const name of names)
-        expect(rowOf(name)).toHaveStyle({
-          paddingHorizontal: 12,
-          minHeight: 48,
-        });
     });
 
     it("draws every part of a split set in the theme's colours", async () => {
@@ -4636,10 +5172,6 @@ describe("active workout", () => {
       old.sets = old.sets.map((s) => ({ ...s, weightG: 10_000 }));
       net.server.workouts.push(before);
       await start();
-      expect(rowOf("Split left and right")).toBeTruthy();
-      expect(await themeFaults()).toEqual([]);
-
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(rowOf(/^Left, resting /)).toBeTruthy();
@@ -4669,7 +5201,6 @@ describe("active workout", () => {
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
       await start();
-      await split();
       await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await logDeck();
@@ -4682,7 +5213,6 @@ describe("active workout", () => {
 
     it("swaps the two rests, and the deck goes along", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -4704,7 +5234,6 @@ describe("active workout", () => {
 
     it("changes the numbers of one side only", async () => {
       await start();
-      await split();
       await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("7 reps");
@@ -4717,7 +5246,6 @@ describe("active workout", () => {
 
     it("logs and unticks a side from its row with a screen reader", async () => {
       await start();
-      await split();
       const right = () =>
         screen.getByRole("button", { name: /^Set 1, right,/ });
       expect(right().props.accessibilityActions).toEqual([
@@ -4740,33 +5268,8 @@ describe("active workout", () => {
       expect(rowOf(/^Right, resting /)).toBeNull();
     });
 
-    it("splits, joins and drops a side in the set's sheet", async () => {
-      await start();
-      await press("Set 3, Normal");
-      // The deck has the first one, for the first set.
-      const splits = screen.getAllByRole("button", {
-        name: "Split left and right",
-      });
-      expect(splits).toHaveLength(2);
-      await fireEvent.press(splits[1] as (typeof splits)[number]);
-      await waitFor(() =>
-        expect(stored(CURL_3)).toMatchObject({ side: "left" }),
-      );
-      expect(stored(CURL_2)).toMatchObject({ side: null });
-      await press("Set 3, Normal");
-      await press("Right only");
-      await waitFor(() =>
-        expect(stored(CURL_3)).toMatchObject({ side: "rightOnly" }),
-      );
-      expect(rowOf(/^Set 3, left/)).toBeNull();
-      await press("Set 3, Normal");
-      await press("Left and right");
-      await screen.findByRole("button", { name: /^Set 3, left/ });
-    });
-
     it("says before Finish which sets have one side done, and keeps that side", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("Finish");
@@ -4787,7 +5290,6 @@ describe("active workout", () => {
 
     it("comes back with both rests and the side up next after a restart", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -4804,7 +5306,6 @@ describe("active workout", () => {
 
     it("rests on when you add a drop with one side still to do", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(rowOf(/^Left, resting /)).toBeTruthy();
@@ -4830,7 +5331,6 @@ describe("active workout", () => {
 
     it("rests on when you make the next set a drop with one side still to do", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("Set 2, Normal");
@@ -4846,7 +5346,6 @@ describe("active workout", () => {
 
     it("keeps a side's rest when you untick a drop of its set", async () => {
       await start();
-      await split();
       await press("Set 2, Normal");
       await press(/^Drop set/);
       await screen.findByText(/ 0 of 2 sets/);
@@ -4869,14 +5368,11 @@ describe("active workout", () => {
       const [entry, next] = today.entries;
       if (!entry || !next) throw new Error("no entries");
       entry.exerciseId = CURL;
-      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
-        set(id, i, 20, 8, null),
-      );
+      entry.sets = [CURL_1, CURL_2, CURL_3].map(split);
       net.server.workouts = [today];
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
       await screen.findByText(/ 0 of 4 sets/);
-      await split();
       await press("Set 2, Normal");
       await press(/^Drop set/);
       await fireEvent.press(
@@ -4902,7 +5398,6 @@ describe("active workout", () => {
 
     it("rests for the side you pick while the last one still saves", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -4933,7 +5428,6 @@ describe("active workout", () => {
 
     it("says in the deck which side it's about", async () => {
       await start();
-      await split();
       expect(rowOf("Left side, Weight 20 kg")).toBeTruthy();
       expect(
         screen.getByRole("checkbox", { name: "Left side done" }),
@@ -4942,7 +5436,6 @@ describe("active workout", () => {
 
     it("keeps the other side's rest when you log before the rests are read", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -4980,7 +5473,6 @@ describe("active workout", () => {
 
     it("moves only the side whose notification you pressed while the app was closed", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -5022,30 +5514,65 @@ describe("active workout", () => {
       }
     });
 
-    it("counts a barbell lift once again after a join, also when you left in between", async () => {
-      net.server.workouts = [active()];
-      await open();
-      const sides = () =>
-        row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
-      const inSheet = async (name: string) => {
-        await press("Set 3, Normal");
-        await press(name);
-      };
-      await inSheet("Split left and right");
-      await waitFor(() => expect(sides()).toEqual({ sides: 2 }));
-      await cleanup();
-      await renderRouter("./src/app", { initialUrl: "/workout" });
-      await screen.findByRole("button", { name: "Set 3, Normal" });
-      await inSheet("Join left and right");
-      await waitFor(() => expect(sides()).toEqual({ sides: null }));
+    it("only logs: a set's sheet doesn't change its sides", async () => {
+      await start();
+      await press("Set 3, Normal");
+      await screen.findByRole("button", { name: /^Drop set/ });
+      expect(
+        rowOf(/^(Split|Join) left and right$|^Left and right$|only$/),
+      ).toBeNull();
     });
 
-    it("offers a barbell lift its split in the sheet and not in the deck", async () => {
+    it("follows the exercise when you change it halfway, and keeps the sets you did", async () => {
+      await start();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press("Dumbbell Bicep Curl options");
+      await press("Exercise details");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Edit" }),
+      );
+      const each = await screen.findByRole("radio", {
+        name: /^The same on each side/,
+      });
+      expect(
+        screen.getByRole("radio", { name: /^Left, then right/ }).props
+          .accessibilityState,
+      ).toMatchObject({ checked: true });
+      await fireEvent.press(each);
+      await press("Save changes");
+      await waitFor(() => expect(stored(CURL_2)).toMatchObject({ side: null }));
+      expect(stored(CURL_3)).toMatchObject({ side: null, reps: 8, done: 0 });
+      expect(stored(CURL_1)).toMatchObject({
+        side: "left",
+        done: 1,
+        otherDone: 0,
+      });
+    });
+
+    it("says when the sets you did keep the old count", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
       net.server.workouts = [active()];
       await open();
-      expect(rowOf("Split left and right")).toBeNull();
-      await press("Set 2, Normal");
-      expect(rowOf("Split left and right")).toBeTruthy();
+      await press(`${BENCH_NAME} options`);
+      await press("Exercise details");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Edit" }),
+      );
+      await fireEvent.press(
+        await screen.findByRole("radio", { name: /^The same on each side/ }),
+      );
+      await press("Save changes");
+      await waitFor(() =>
+        expect(alert).toHaveBeenCalledWith(
+          "This workout keeps its count",
+          expect.stringContaining(BENCH_NAME),
+        ),
+      );
+      expect(
+        row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+      ).toEqual({ sides: null });
+      alert.mockRestore();
     });
   });
 
@@ -5112,7 +5639,7 @@ describe("active workout", () => {
     it("shows the hint, last time and no weight, and logs the hint in one tap", async () => {
       await open();
       expect(
-        screen.getByRole("button", { name: "Time 1 minute 5 seconds" }),
+        screen.getByRole("button", { name: "Time 1 minute" }),
       ).toBeTruthy();
       expect(screen.getByLabelText("Last time 1 minute")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /^Weight/ })).toBeNull();
@@ -5120,7 +5647,7 @@ describe("active workout", () => {
         screen.getByRole("button", { name: /^Set 1, 1 minute 5 seconds/ }),
       ).toBeTruthy();
       await check();
-      await waitFor(() => expect(stored()).toEqual({ s: 65, done: 1 }));
+      await waitFor(() => expect(stored()).toEqual({ s: 60, done: 1 }));
       expect(row("SELECT reps FROM sets WHERE id = ?", PLANK_2)).toEqual({
         reps: null,
       });
@@ -5453,9 +5980,9 @@ describe("active workout", () => {
       });
 
       it("goes by today's sets when last time has no match, and doesn't offer them", async () => {
-        const first = net.server.workouts[1]?.entries[0]?.sets[0];
-        if (!first) throw new Error("no set");
-        first.durationS = 1800;
+        const above = net.server.workouts[1]?.entries[0]?.sets[1];
+        if (!above) throw new Error("no set");
+        above.durationS = 1800;
         await open();
         await press(/^Set 3, \d/);
         const t0 = await start();
@@ -5756,7 +6283,7 @@ describe("active workout", () => {
 
     it("types a time from the right, in place of the button", async () => {
       await open();
-      await press("Time 1 minute 5 seconds");
+      await press("Time 1 minute");
       expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
       for (const key of ["1", "1", "0"]) await press(key);
       expect(screen.getByText("1:10")).toBeTruthy();
@@ -5769,7 +6296,7 @@ describe("active workout", () => {
 
     it("saves the typed time on Back and on the check, and refuses 0:00", async () => {
       await open();
-      await press("Time 1 minute 5 seconds");
+      await press("Time 1 minute");
       await press("0");
       expect(
         screen.getByRole("checkbox", { name: "This set done" }).props
@@ -5853,11 +6380,13 @@ describe("active workout", () => {
   it("adds a set that copies the set above and moves the deck to it", async () => {
     await open();
     // Set 3 is empty, so it shows set 2's 90 × 5 as its hint.
-    expect(screen.getByRole("button", { name: "Set 3, 90 × 5" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Set 3, 90 × 5, preset" }),
+    ).toBeTruthy();
 
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
     expect(
-      await screen.findByRole("button", { name: "Set 4, 90 × 5" }),
+      await screen.findByRole("button", { name: "Set 4, 90 × 5, preset" }),
     ).toBeTruthy();
     expect(screen.getByLabelText("Set 4 of 4")).toBeTruthy();
 
@@ -5897,7 +6426,7 @@ describe("active workout", () => {
 
     // The exercise's layout comes before the list's, which the deck just made smaller.
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-    await screen.findByRole("button", { name: "Set 4, 90 × 5" });
+    await screen.findByRole("button", { name: "Set 4, 90 × 5, preset" });
     await fireEvent(bench(), "layout", layout(0, 432));
     await fireEvent(list(), "layout", layout(0, 400));
     await act(() => jest.advanceTimersByTimeAsync(50));
@@ -6151,6 +6680,20 @@ describe("active workout", () => {
       expect(played).toEqual(["success", "tick", "confirm"]);
     });
 
+    it("ticks as you go from one exercise without sets to another", async () => {
+      const mine = active();
+      for (const e of mine.entries) e.sets = [];
+      net.server.workouts = [mine];
+      await open(/ 0 sets|0 of 0/);
+      const played = recordHaptics();
+      // The last one is open.
+      await button(new RegExp(`^${BENCH_NAME}, `));
+      expect(
+        await screen.findByRole("button", { name: BENCH_NAME }),
+      ).toBeExpanded();
+      expect(played).toEqual(["tick"]);
+    });
+
     it("leaves a typed weight's haptic to the check that logs it", async () => {
       await open();
       // Set 2 is planned at 90, and its hint is the set above's 80.
@@ -6261,13 +6804,14 @@ describe("active workout", () => {
     it("stays silent for screens, back and what another phone changed", async () => {
       const router = await open();
       const played = recordHaptics();
-      await button(BENCH_NAME);
+      // Opening the menu taps. The item that opens a screen adds nothing.
+      await button(`${BENCH_NAME} options`);
+      await button("Exercise details");
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
       );
       await act(async () => expoRouter.back());
-      expect(played).toEqual([]);
-      // Opening the menu taps. The item that opens a screen adds nothing.
+      expect(played.splice(0)).toEqual(["tap"]);
       await button("Workout options");
       await button("Add exercise");
       await waitFor(() => expect(router.getPathname()).toBe("/exercises"));
@@ -6654,7 +7198,6 @@ describe("active workout", () => {
     expect(
       row("SELECT count(*) AS n FROM outbox WHERE entity = ?", "profile"),
     ).toEqual({ n: 0 });
-    expect(screen.queryByText("Your friends see this workout.")).toBeNull();
 
     // Right after Finish there's no header, so the menu sits by the title.
     await fireEvent.press(
@@ -6666,9 +7209,10 @@ describe("active workout", () => {
         .getAllByRole("button", { name: "Share with friends" })
         .at(-1) as never,
     );
-    expect(
-      await screen.findByText("Your friends see this workout."),
-    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText("Only you can see this")).toBeNull(),
+    );
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 0 });
   });
 
@@ -7171,6 +7715,40 @@ describe("active workout", () => {
       await press("Done");
       await waitFor(() =>
         expect(stored(SET_HEAVY)).toEqual({ g: 92_500, reps: 7, done: 1 }),
+      );
+    });
+
+    it("shows the reps for the weight you're stepping to before it's saved", async () => {
+      const last = lastWeek();
+      last.entries[0]?.sets.splice(
+        0,
+        2,
+        set("0193c8a1-0000-7000-8000-0000000000b2", 0, 5, 7, 10_070),
+        set("0193c8a1-0000-7000-8000-0000000000b3", 1, 5, 10, 10_065),
+        set("0193c8a1-0000-7000-8000-0000000000b4", 2, 5, 7, 10_060),
+      );
+      const today = active();
+      today.entries[0]?.sets.splice(
+        0,
+        3,
+        set(SET_DONE, 0, 5, 10, 10),
+        set(SET_HEAVY, 1, 5, 10, 5),
+        set(SET_EMPTY, 2, null, null, null),
+      );
+      net.server.workouts = [last, today];
+      await openZen();
+      expect(await button("Reps 7")).toBeTruthy();
+      await press("Weight 5 kg");
+      const more = await button("2.5 kg more");
+      await fireEvent(more, "pressIn");
+      // Last time's 7 reps were for 5 kg.
+      expect(await button("Weight 7.5 kg")).toBeTruthy();
+      expect(await button("Reps 10")).toBeTruthy();
+      expect(stored(SET_EMPTY)).toMatchObject({ g: null, reps: null });
+      await fireEvent(more, "pressOut");
+      await press("Done");
+      await waitFor(() =>
+        expect(stored(SET_EMPTY)).toEqual({ g: 7_500, reps: 10, done: 1 }),
       );
     });
 

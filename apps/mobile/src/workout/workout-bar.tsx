@@ -10,6 +10,7 @@ import { useBannerShown } from "@/data/app-store";
 import { durationLabel } from "@/friends/logic";
 import { useAppearance } from "@/ui/appearance";
 import { WindowBottomInset } from "@/ui/bottom-sheet";
+import { floatingCard } from "@/ui/floating-card";
 import { Icon } from "@/ui/icon";
 import { NavigationBar } from "@/ui/navigation-bar";
 import { Pressable } from "@/ui/pressable";
@@ -248,10 +249,7 @@ const useStyles = themedStyles((c, dark) => ({
     width: "100%",
     maxWidth: FLOATING_MAX,
     alignSelf: "center",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: c.line,
-    boxShadow: `0 4px 16px rgba(0,0,0,${dark ? 0.5 : 0.16})`,
+    ...floatingCard(c, dark),
   },
   inverted: { backgroundColor: c.accent, borderColor: c.accent },
   row: {

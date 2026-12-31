@@ -1,4 +1,5 @@
 import {
+  type DoneAs,
   EVEN_SET,
   gramsToUnit,
   isExerciseKind,
@@ -22,6 +23,22 @@ export function countsSides(kind: string | null | undefined): boolean {
     kind === "weightedBodyweight" ||
     !isExerciseKind(kind)
   );
+}
+
+/**
+ * Whether an exercise can be done one side at a time, so it has a setting for
+ * how you do it. Timed and distance exercises have none.
+ */
+export function hasDoneAs(kind: string | null | undefined): boolean {
+  return (
+    countsSides(kind) || kind === "repsOnly" || kind === "assistedBodyweight"
+  );
+}
+
+/** How an exercise of this kind can be done. `each` needs a volume to count twice. */
+export function doneAsFor(kind: string, doneAs: DoneAs): DoneAs {
+  if (!hasDoneAs(kind)) return "once";
+  return doneAs === "each" && !countsSides(kind) ? "once" : doneAs;
 }
 
 const volumeG = ({ weightG, reps }: WeightReps, sides: Sides) =>

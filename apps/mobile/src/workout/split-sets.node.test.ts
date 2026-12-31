@@ -1,9 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import {
   createLocalWriter,
+  type DoneAs,
   LIBRARY_EXERCISES,
-  SetStaysEvenError,
-  type SideChoice,
   SideMissingError,
   type SideName,
   type SqlDatabase,
@@ -79,8 +78,9 @@ async function setup() {
     });
   const tap = (setId: Uuid, side: SideName | null, minute: number) =>
     run((tx) => actions.completeSet(tx, setId, at(minute), undefined, side));
-  const choose = (setId: Uuid, choice: SideChoice, backToOne = false) =>
-    run((tx) => edits.chooseSides(tx, setId, choice, backToOne));
+  /** Changes how the exercise is done, as its edit page does. */
+  const doAs = (exerciseId: Uuid, doneAs: DoneAs) =>
+    run((tx) => edits.doneAs(tx, exerciseId, doneAs));
   const get = async (setId: Uuid) => {
     const set = await run((tx) => tx.getSet(setId));
     if (!set) throw new Error("no set");
@@ -100,7 +100,8 @@ async function setup() {
     add,
     log,
     tap,
-    choose,
+    doAs,
+    edits,
     get,
     on,
     sides,
@@ -112,7 +113,7 @@ describe("logging a side", () => {
   it("keeps each side's numbers and time, with the right side first", async () => {
     const t = await setup();
     const { setId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     await t.log(setId, "right", 18, 7, 1);
     expect(await t.on(setId, "left")).toMatchObject({ completedAt: null });
 
@@ -134,14 +135,14 @@ describe("logging a side", () => {
   it("needs a side for a split set", async () => {
     const t = await setup();
     const { setId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     await expect(t.tap(setId, null, 1)).rejects.toThrow(SideMissingError);
   });
 
   it("fills an empty side from the same side of the set above", async () => {
     const t = await setup();
     const { entryId, setId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     await t.log(setId, "left", 20, 8, 1);
     await t.log(setId, "right", 18, 7, 2);
     const next = await t.add(entryId);
@@ -162,7 +163,7 @@ describe("logging a side", () => {
   it("unticks one side and leaves the other", async () => {
     const t = await setup();
     const { setId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     await t.log(setId, "left", 20, 8, 1);
     await t.log(setId, "right", 18, 7, 2);
     await t.run((tx) => t.actions.uncompleteSet(tx, setId, "left"));
@@ -181,7 +182,7 @@ describe("logging a side", () => {
     await t.run((tx) => t.actions.finishWorkout(tx, before.workoutId, at(1)));
 
     const { setId } = await t.start(CURL, at(10));
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     expect(await t.log(setId, "left", 20, 8, 11)).toContain("weight");
     // Lighter than the left, so nothing new.
     expect(await t.log(setId, "right", 18, 8, 12)).not.toContain("weight");
@@ -189,57 +190,55 @@ describe("logging a side", () => {
   });
 });
 
-describe("choosing sides", () => {
-  it("splits this set and the ones after it, and joins them again", async () => {
+describe("changing how an exercise is done during a workout", () => {
+  it("changes the open sets and those added later, and keeps the logged one", async () => {
     const t = await setup();
     const { entryId, setId } = await t.start(CURL);
-    const [second, third] = [await t.add(entryId), await t.add(entryId)];
-    const all = async () =>
-      Promise.all(
-        [setId, second, third].map(async (s) => (await t.get(s)).side),
-      );
-    await t.choose(second, "both");
-    expect(await all()).toEqual([null, "left", "left"]);
-    await t.choose(second, "even");
-    expect(await all()).toEqual([null, null, null]);
+    const second = await t.add(entryId);
+    await t.log(setId, null, 20, 8, 1);
+    await t.doAs(CURL, "leftRight");
+    const third = await t.add(entryId);
+    const side = async (id: Uuid) => (await t.get(id)).side;
+    expect([await side(setId), await side(second), await side(third)]).toEqual([
+      null,
+      "left",
+      "left",
+    ]);
+    await t.doAs(CURL, "right");
+    expect(await side(setId)).toBeNull();
+    expect(await side(third)).toBe("rightOnly");
+    expect(await side(await t.add(entryId))).toBe("rightOnly");
   });
 
-  it("turns a ×1 exercise to ×2 with the first split, and back when asked", async () => {
+  it("counts a ×1 exercise twice while nothing is logged, and says when it can't", async () => {
     const t = await setup();
     const { entryId, setId } = await t.start(BENCH);
-    expect(await t.choose(setId, "both")).toBe(true);
+    expect(await t.doAs(BENCH, "each")).toEqual({ keptCount: false });
     expect(await t.sides(entryId)).toBe(2);
-    await t.choose(setId, "even", true);
-    expect(await t.sides(entryId)).toBeNull();
-  });
-
-  it("keeps ×2 when you didn't ask, or a split set is left", async () => {
-    const t = await setup();
-    const { entryId, setId } = await t.start(BENCH);
-    await t.choose(setId, "both");
-    await t.log(setId, "left", 20, 8, 1);
-    const next = await t.add(entryId);
-    await t.choose(next, "even", true);
+    await t.log(setId, null, 20, 8, 1);
+    expect(await t.doAs(BENCH, "once")).toEqual({ keptCount: true });
     expect(await t.sides(entryId)).toBe(2);
-
-    const u = await setup();
-    const other = await u.start(BENCH);
-    await u.choose(other.setId, "both");
-    await u.choose(other.setId, "even");
-    expect(await u.sides(other.entryId)).toBe(2);
   });
 
-  it("leaves an exercise that was ×2 already", async () => {
-    const t = await setup();
-    const { entryId, setId } = await t.start(CURL);
-    expect(await t.choose(setId, "both")).toBe(false);
-    expect(await t.sides(entryId)).toBeNull();
-  });
-
-  it("refuses a timed exercise", async () => {
+  it("leaves a timed exercise even", async () => {
     const t = await setup();
     const { setId } = await t.start(PLANK);
-    await expect(t.choose(setId, "both")).rejects.toThrow(SetStaysEvenError);
+    await t.doAs(PLANK, "leftRight");
+    expect((await t.get(setId)).side).toBeNull();
+  });
+
+  it("gives a drop the exercise's sides when it becomes a set", async () => {
+    const t = await setup();
+    await t.doAs(CURL, "leftRight");
+    const { setId } = await t.start(CURL);
+    const [drop, other] = [nextId(), nextId()];
+    await t.run((tx) => t.actions.addDrop(tx, setId, drop));
+    await t.run((tx) => t.actions.addDrop(tx, setId, other));
+    expect((await t.get(drop)).side).toBeNull();
+    await t.run((tx) => t.edits.setType(tx, other, "normal"));
+    expect((await t.get(other)).side).toBe("left");
+    await t.run((tx) => t.edits.deleteSet(tx, setId));
+    expect(await t.get(drop)).toMatchObject({ type: "normal", side: "left" });
   });
 });
 
@@ -247,7 +246,7 @@ describe("the next workout and Finish", () => {
   it("starts split after you ended on a split set", async () => {
     const t = await setup();
     const first = await t.start(CURL);
-    await t.choose(first.setId, "both");
+    await t.doAs(CURL, "leftRight");
     await t.log(first.setId, "left", 20, 8, 1);
     await t.log(first.setId, "right", 18, 7, 2);
     await t.run((tx) => t.actions.finishWorkout(tx, first.workoutId, at(3)));
@@ -264,7 +263,7 @@ describe("the next workout and Finish", () => {
   it("keeps a half-done set with its done side and drops an empty one", async () => {
     const t = await setup();
     const { workoutId, entryId, setId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     const empty = await t.add(entryId);
     await t.log(setId, "right", 18, 7, 1);
     await t.run((tx) => t.actions.finishWorkout(tx, workoutId, at(2)));
@@ -283,7 +282,7 @@ describe("a split set with only its other side logged", () => {
   it("counts as last time, and its weight is one of yours", async () => {
     const t = await setup();
     const { setId, workoutId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     await t.log(setId, "left", 20, 8, 1);
     await t.log(setId, "right", 18, 7, 2);
     const set = await t.get(setId);
@@ -306,7 +305,7 @@ describe("a split set with only its other side logged", () => {
   it("counts as not synced yet", async () => {
     const t = await setup();
     const { setId } = await t.start(CURL);
-    await t.choose(setId, "both");
+    await t.doAs(CURL, "leftRight");
     await t.log(setId, "left", 20, 8, 1);
     await t.log(setId, "right", 18, 7, 2);
     const set = await t.get(setId);

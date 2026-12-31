@@ -164,6 +164,21 @@ describe("readHome", () => {
     ]);
   });
 
+  it("shows a routine you did twice today once, with the latest", async () => {
+    const t = await setup();
+    const push = await t.routine("Push", [3], [[BENCH, [kg(80, 5)]]]);
+    await t.workout("Push", [-9, -8], [[BENCH, [kg(80, 5)]]], push);
+    await t.workout("Push", [-3, -2], [[BENCH, [kg(85, 5)]]], push);
+    // Not from a routine, so these are two workouts.
+    await t.workout("Extra", [-7, -6], [[CURL, [kg(30, 8)]]]);
+    await t.workout("Extra", [-5, -4], [[CURL, [kg(32.5, 8)]]]);
+    expect(said(await t.read())).toEqual([
+      ["done", "Push", "85 kg, 1 set of 5"],
+      ["done", "Extra", "32.5 kg, 1 set of 8"],
+      ["done", "Extra", "30 kg, 1 set of 8"],
+    ]);
+  });
+
   it("goes by the day a workout ended, and moves on at midnight", async () => {
     const t = await setup();
     await t.routine("Pull", [4], [[CURL, [kg(30, 10)]]]);

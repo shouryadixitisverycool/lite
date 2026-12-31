@@ -1,5 +1,7 @@
 import {
+  type DoneAs,
   type ExerciseItem,
+  type ExerciseKind,
   LIBRARY_EXERCISES,
   libraryExerciseId,
   mergeExerciseCatalog,
@@ -277,7 +279,7 @@ describe("custom exercise drafts", () => {
       equipment: "bands",
     };
     expect(
-      createFields(toggleMuscle(d, "calves", "primary"), "Band walk"),
+      createFields(toggleMuscle(d, "calves", "primary"), "Band walk", "once"),
     ).toEqual({
       name: "Band walk",
       kind: "duration",
@@ -288,22 +290,15 @@ describe("custom exercise drafts", () => {
     });
   });
 
-  it("counts once unless both sides are picked, and only for a kind with volume", () => {
-    const both = { ...emptyDraft(), sides: 2 as const };
-    expect(createFields(emptyDraft(), "Curl").sides).toBe(1);
-    expect(createFields(both, "Curl").sides).toBe(2);
-    expect(
-      createFields({ ...both, kind: "duration" }, "Side plank").sides,
-    ).toBe(1);
-  });
-
-  it("patches sides only when they were changed", () => {
-    const baseline = draftFrom(custom(ZERCHER.id, ZERCHER.name, { sides: 2 }));
-    expect(baseline.sides).toBe(2);
-    expect(patchFields(baseline, baseline, ZERCHER.name)).toEqual({});
-    expect(
-      patchFields(baseline, { ...baseline, sides: 1 }, ZERCHER.name),
-    ).toEqual({ sides: 1 });
+  it("counts twice by default only when both sides work, and only for a kind with volume", () => {
+    const sides = (doneAs: DoneAs, kind: ExerciseKind = "weightReps") =>
+      createFields({ ...emptyDraft(), kind }, "Curl", doneAs).sides;
+    expect(sides("once")).toBe(1);
+    expect(sides("each")).toBe(2);
+    expect(sides("leftRight")).toBe(2);
+    expect(sides("left")).toBe(1);
+    expect(sides("each", "duration")).toBe(1);
+    expect(sides("leftRight", "repsOnly")).toBe(1);
   });
 
   it("patches only what changed, and never kind", () => {

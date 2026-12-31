@@ -1291,6 +1291,31 @@ describe("routines, folders and the tab bar", () => {
     expect(rightSides("Push")).toEqual([]);
   });
 
+  it("starts a new exercise split when you do it left, then right", async () => {
+    await openRoutines();
+    mockSqliteDb
+      ?.prepare(
+        "INSERT INTO exercise_settings (id, owner_id, exercise_id, done_as) VALUES (?, ?, ?, 'leftRight')",
+      )
+      .run("0193c8a1-0000-7000-8000-00000000d0a5", USER_ID, exerciseId(SQUAT));
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button("Add exercises"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      SQUAT,
+    );
+    await fireEvent.press(await findButton(pickerRow(SQUAT)));
+    await fireEvent.press(button("Add 1 exercise"));
+    expect(
+      await screen.findByLabelText(`${SQUAT} set 3 right weight in kg`),
+    ).toBeTruthy();
+    // The routine's own choice stays: this set is planned even.
+    await fireEvent.press(button(`${SQUAT} set 3, Normal`));
+    await fireEvent.press(await findButton("Join left and right"));
+    expect(screen.getByLabelText(`${SQUAT} set 3 weight in kg`)).toBeTruthy();
+  });
+
   it("offers no sides for a drop set", async () => {
     await openRoutines();
     await fireEvent.press(button(/^Push, /));

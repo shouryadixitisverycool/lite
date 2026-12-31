@@ -30,7 +30,7 @@ export const FREE_EXERCISE_DB_COMMIT =
 export const FREE_EXERCISE_DB_SHA256 =
   "92bc8e1dc8f083023edfdf3e10eae7e829e9f64d3d3631d7d268b438b38dc248";
 export const FREE_EXERCISE_DB_URL = `https://raw.githubusercontent.com/${FREE_EXERCISE_DB_REPO}/${FREE_EXERCISE_DB_COMMIT}/dist/exercises.json`;
-export const LIBRARY_VERSION = 2;
+export const LIBRARY_VERSION = 3;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..");
@@ -61,7 +61,7 @@ export const HIDDEN_SOURCE_IDS = new Set([]);
 /**
  * Upstream source IDs whose logged weight and reps are per side, so volume
  * counts them twice (`"sides": 2`). Classified by reading each exercise's
- * instructions, because names mislead: `Incline_Bench_Pull` is filed under
+ * upstream instructions, because names mislead: `Incline_Bench_Pull` is filed under
  * barbell and uses two dumbbells, `Seated_Triceps_Press` is one dumbbell in
  * both hands.
  *
@@ -518,15 +518,6 @@ function inferExerciseKind(raw, equipment) {
   return "repsOnly";
 }
 
-function normalizeInstructions(rawInstructions, sourceId) {
-  if (!Array.isArray(rawInstructions)) {
-    throw new Error(`Expected instructions array on ${sourceId}`);
-  }
-  return rawInstructions
-    .map((step) => String(step).trim())
-    .filter((step) => step.length > 0);
-}
-
 export function buildExerciseLibrary(
   rawEntries,
   {
@@ -577,7 +568,6 @@ export function buildExerciseLibrary(
       sourceId,
       "secondaryMuscles",
     ).filter((m) => !primaryMuscles.includes(m));
-    const instructions = normalizeInstructions(raw.instructions, sourceId);
 
     const entry = {
       id,
@@ -586,7 +576,6 @@ export function buildExerciseLibrary(
       equipment,
       primaryMuscles,
       secondaryMuscles,
-      instructions,
     };
     if (hiddenSet.has(sourceId)) {
       entry.hidden = true;

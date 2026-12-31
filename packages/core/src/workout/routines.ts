@@ -20,7 +20,6 @@ import type {
 import { utf8ByteLength } from "../protocol/utf8.ts";
 import { normalizeWeekdays } from "../protocol/weekdays.ts";
 import type { SqlDatabase } from "../sqlite/driver.ts";
-import { readLastEntrySides, readLastSetWasSplit } from "../sqlite/volume.ts";
 import {
   type LocalWriter,
   newWorkoutPrivacy,
@@ -28,6 +27,7 @@ import {
   type SyncStoreTx,
 } from "../sync/store.ts";
 import { ActiveWorkoutExistsError } from "./copy-workout.ts";
+import { readStartingSides, startOn } from "./exercise-settings.ts";
 import { compareByPosition } from "./order.ts";
 import { createRightSideReader, plannedSplit } from "./planned-sides.ts";
 import { canHaveSides } from "./set-actions.ts";
@@ -873,11 +873,11 @@ export async function deleteRoutineFolder(
  *
  * Creates the workout (`title: routine.name`, `routineId`, `startedAt`),
  * each `exercise_entry` (preserving `exerciseId`, `supersetGroup`,
- * `restSeconds`, `notes`, `position`, plus the `sides` override of the owner's
- * latest entry for the exercise), and all planned sets (`completedAt: null`,
- * `rpe: null`, `prKinds: []`). Sets with a right side in `rightSides` start
- * split. An exercise without any starts split too when the owner's last set of
- * it was, with the routine's numbers on both sides. Uses the injected `nextId` so it is RN-safe.
+ * `restSeconds`, `notes`, `position`, plus the `sides` of how the owner does the
+ * exercise), and all planned sets (`completedAt: null`, `rpe: null`,
+ * `prKinds: []`). Sets with a right side in `rightSides` start split. An
+ * exercise without any starts the way its owner does it (`readStartingSides`),
+ * with the routine's numbers on both sides. Uses the injected `nextId` so it is RN-safe.
  *
  * Must run inside a `SyncStore.transaction` so any error rolls back atomically.
  */
@@ -938,19 +938,12 @@ export async function startWorkoutFromRoutine(
   for (let entryPos = 0; entryPos < routine.exercises.length; entryPos++) {
     const exercise = routine.exercises[entryPos];
     if (!exercise) continue;
-    const sides = await readLastEntrySides(db, {
-      ownerId,
-      exerciseId: exercise.exerciseId,
-    });
+    const { exerciseId } = exercise;
+    const start = await readStartingSides(tx, db, { ownerId, exerciseId });
+    const { sides } = start;
     const rights = rightsByEntry[entryPos] ?? [];
     const splittable = await canHaveSides(tx, exercise.exerciseId);
-    const splitLastTime =
-      splittable &&
-      !plannedSplits.has(exercise.exerciseId) &&
-      (await readLastSetWasSplit(db, {
-        ownerId,
-        exerciseId: exercise.exerciseId,
-      }));
+    const planned = plannedSplits.has(exerciseId);
     const entryId = nextId();
     await writer.createEntry(tx, entryId, {
       workoutId,
@@ -965,11 +958,10 @@ export async function startWorkoutFromRoutine(
     for (let setPos = 0; setPos < exercise.sets.length; setPos++) {
       const plannedSet = exercise.sets[setPos];
       if (!plannedSet) continue;
-      // Drops, timed and distance sets start even, whatever the routine or the last workout has.
-      const right =
-        !splittable || plannedSet.type === "drop"
-          ? null
-          : (rights[setPos] ?? (splitLastTime ? plannedSet : null));
+      // Drops, timed and distance sets start even, whatever the routine or the exercise says.
+      const canSplit = splittable && plannedSet.type !== "drop";
+      const right = canSplit ? rights[setPos] : null;
+      const layout = canSplit && !planned ? start.layout : "even";
       await writer.createSet(tx, nextId(), {
         workoutId,
         entryId,
@@ -982,7 +974,9 @@ export async function startWorkoutFromRoutine(
         rpe: null,
         completedAt: null,
         prKinds: [],
-        ...(right === null ? {} : plannedSplit(plannedSet, right)),
+        ...(right
+          ? plannedSplit(plannedSet, right)
+          : startOn(layout, plannedSet)),
       });
       setCount++;
     }
