@@ -2516,6 +2516,43 @@ describe("active workout", () => {
       expect(stored(SET_DONE)).toMatchObject({ weight_g: 0 });
     });
 
+    it("doesn't log help while the switch to added weight fails to save", async () => {
+      await openHelped();
+      await type(/^Weight /, "20");
+      await type(/^Reps /, "5");
+      db().exec(
+        "CREATE TRIGGER full BEFORE UPDATE OF weight_g ON sets WHEN NEW.weight_g IS NOT OLD.weight_g BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      const pill = screen.getByRole("button", { name: "Help" });
+      const check = screen.getByRole("checkbox", { name: "This set done" });
+      // In one go, so the switch is still being saved when the tick comes.
+      await act(async () => {
+        for (const node of [pill, check])
+          node.props.onClick({ stopPropagation() {}, preventDefault() {} });
+      });
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't save",
+          expect.anything(),
+        ),
+      );
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      const logged = () =>
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_DONE,
+        );
+      expect(logged()).toEqual({ weight_g: -20_000, done: 0 });
+      expect(await screen.findByRole("button", { name: "Help" })).toBeTruthy();
+      db().exec("DROP TRIGGER full");
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "This set done" }),
+      );
+      await waitFor(() =>
+        expect(logged()).toEqual({ weight_g: -20_000, done: 1 }),
+      );
+    });
+
     it("has no pill on other lifts", async () => {
       await open();
       for (const name of ["Help", "No help", "Added weight"])
@@ -3900,6 +3937,59 @@ describe("active workout", () => {
     ).toBeTruthy();
     await act(async () => forgetGlFailure());
   });
+
+  it.each([
+    ["weight", "weight_g"],
+    ["reps", "reps"],
+  ])(
+    "doesn't log the old %s from the flat panel while the new one fails to save",
+    async (name, column) => {
+      const before = { weight_g: 90_000, reps: 5 };
+      const slide = await openFlat();
+      if (name === "reps")
+        await fireEvent.press(screen.getByRole("button", { name: "5 reps" }));
+      db().exec(
+        `CREATE TRIGGER full BEFORE UPDATE OF ${column} ON sets WHEN NEW.${column} IS NOT OLD.${column} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+      );
+      const click = { stopPropagation() {}, preventDefault() {} };
+      const check = screen.getByRole("checkbox", { name: "Set 2 done" });
+      // In one go, so the save is still on its way when the tick comes.
+      await act(async () => {
+        const step =
+          name === "reps"
+            ? screen
+                .getByRole("button", { name: "6 reps" })
+                .props.onClick(click)
+            : slide(175, 245);
+        check.props.onClick(click);
+        await step;
+      });
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't save",
+          expect.anything(),
+        ),
+      );
+      // Time for the tick, but not for Home's pictures, which load the equipment.
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      const logged = () =>
+        row(
+          "SELECT weight_g, reps, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_HEAVY,
+        );
+      expect(logged()).toEqual({ ...before, done: 0 });
+      db().exec("DROP TRIGGER full");
+      expect(
+        await screen.findByRole("button", { name: "Set 2, 90 × 5" }),
+      ).toBeTruthy();
+      // The old number is back on screen, so this tick may log it.
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await waitFor(() => expect(logged()).toEqual({ ...before, done: 1 }));
+      await act(async () => forgetGlFailure());
+    },
+  );
 
   it("forgets the bars when you sign out before a plate is saved", async () => {
     mockKvStore.set("splashSeen", "1");
@@ -7724,6 +7814,43 @@ describe("active workout", () => {
         expect(stored(SET_HEAVY)).toEqual({ g: 92_500, reps: 7, done: 1 }),
       );
     });
+
+    it.each([
+      ["weight", "weight_g", "Weight 90 kg", "2.5 kg more"],
+      ["reps", "reps", "Reps 5", "1 rep more"],
+    ])(
+      "doesn't log the old %s while the new one fails to save",
+      async (_, column, number, more) => {
+        await openZen();
+        await press(number);
+        db().exec(
+          `CREATE TRIGGER full BEFORE UPDATE OF ${column} ON sets WHEN NEW.${column} IS NOT OLD.${column} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+        );
+        const step = await button(more);
+        const done = await button("Done");
+        // In one go, so the save is still on its way when Done comes.
+        await act(async () => {
+          for (const node of [step, done])
+            node.props.onClick({ stopPropagation() {}, preventDefault() {} });
+        });
+        await waitFor(() =>
+          expect(alertSpy).toHaveBeenCalledWith(
+            "Couldn't save",
+            expect.anything(),
+          ),
+        );
+        // Time for the tick, but not for Home's pictures, which load the equipment.
+        await tick(100);
+        const before = { g: 90_000, reps: 5 };
+        expect(stored(SET_HEAVY)).toEqual({ ...before, done: 0 });
+        expect(await button(number)).toBeTruthy();
+        db().exec("DROP TRIGGER full");
+        await press("Done");
+        await waitFor(() =>
+          expect(stored(SET_HEAVY)).toEqual({ ...before, done: 1 }),
+        );
+      },
+    );
 
     it("shows the reps for the weight you're stepping to before it's saved", async () => {
       const last = lastWeek();
