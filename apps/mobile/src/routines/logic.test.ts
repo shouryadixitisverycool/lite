@@ -20,7 +20,6 @@ import {
   type RoutineDraft,
   removeSet,
   restLabel,
-  restOptions,
   routineCounts,
   sameDraft,
   setFields,
@@ -107,8 +106,7 @@ describe("labels", () => {
     expect(restLabel(null)).toBe("Default");
     expect(restLabel(90)).toBe("1:30");
     expect(restLabel(45)).toBe("0:45");
-    expect(restOptions(90)).toEqual([null, 30, 60, 90, 120, 180, 300]);
-    expect(restOptions(45)).toEqual([null, 30, 45, 60, 90, 120, 180, 300]);
+    expect(restLabel(0)).toBe("Off");
   });
 
   it("counts exercises and sets", () => {

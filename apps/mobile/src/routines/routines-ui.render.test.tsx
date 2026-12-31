@@ -44,7 +44,7 @@ import {
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { changeAppearance } from "@/ui/appearance";
-import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
+
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
@@ -1005,14 +1005,14 @@ describe("routines, folders and the tab bar", () => {
 
     // A folder made here is picked for the routine.
     await fireEvent.press(button("Folder, none"));
-    expect(sheetDrags()).toBe(true);
+    expect(
+      (await findButton("No folder")).props.accessibilityState?.selected,
+    ).toBe(true);
     await fireEvent.press(await findButton("New folder"));
     await fireEvent.changeText(
       await screen.findByLabelText("Folder name"),
       "PPL",
     );
-    expect(sheetDrags()).toBe(false);
-    await dragSheet(200);
     await fireEvent.press(button("Create"));
     expect(await findButton("Folder, PPL")).toBeTruthy();
 
@@ -1072,18 +1072,22 @@ describe("routines, folders and the tab bar", () => {
     const benchBlock = screen.getByLabelText(`Notes for ${BENCH}`);
     await fireEvent.changeText(benchBlock, "Pause the last rep");
     await fireEvent.press(button(`Rest for ${BENCH}, Default`));
-    await fireEvent.press(await findButton("Rest 2:00"));
+    expect(screen.getByText("Your default rest")).toBeTruthy();
+    for (const _ of [105, 120])
+      await fireEvent.press(await findButton("15 seconds more"));
+    expect(screen.getByLabelText("Rest, 2 minutes")).toBeTruthy();
+    await fireEvent.press(await findButton("Close"));
     expect(button(`Rest for ${BENCH}, 2:00`)).toBeTruthy();
 
     // Dumbbells first, then the barbell.
     await fireEvent.press(button(`Options for ${DB_BENCH}`));
-    await fireEvent.press(await findButton("Reorder"));
-    await fireEvent.press(await findButton("Move up"));
-    expect(button(`1, ${DB_BENCH}`).props.accessibilityState?.selected).toBe(
-      true,
-    );
-    expect(button("Move up").props.accessibilityState?.disabled).toBe(true);
-    await fireEvent.press(button("Done"));
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    await fireEvent.press(await findButton(`Move ${DB_BENCH} up`));
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(
+      button(`Move ${DB_BENCH} up`).props.accessibilityState?.disabled,
+    ).toBe(true);
+    await fireEvent.press(button("Close"));
     // A new set takes the last one's numbers.
     await fireEvent.press(button(`Add set to ${DB_BENCH}`));
     expect(
@@ -1158,9 +1162,8 @@ describe("routines, folders and the tab bar", () => {
     expect(router.getPathname()).toBe("/routines/edit");
 
     await fireEvent.press(button(`Options for ${BENCH}`));
-    await fireEvent.press(await findButton("Reorder"));
-    await fireEvent.press(await findButton("Move down"));
-    await fireEvent.press(button("Done"));
+    await fireEvent.press(await findButton(`Move ${BENCH} down`));
+    await fireEvent.press(button("Close"));
     await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
     await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button("Folder, PPL"));
@@ -1362,19 +1365,42 @@ describe("routines, folders and the tab bar", () => {
     expect(button(`Add a note for ${BENCH}`)).toBeTruthy();
 
     await fireEvent.press(button(`Options for ${DB_BENCH}`));
-    await fireEvent.press(await findButton("Remove exercise"));
-    expect(screen.queryByText(DB_BENCH)).toBeNull();
-    // One exercise left, so there's nothing to reorder.
+    await fireEvent.press(await findButton(`Remove ${DB_BENCH}`));
+    await waitFor(() => expect(screen.queryByText(DB_BENCH)).toBeNull());
+    // One exercise left, so there's nowhere to move it.
     await fireEvent.press(button(`Options for ${BENCH}`));
-    await findButton("Remove exercise");
-    expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
-    await fireEvent.press(button("Cancel"));
+    await findButton(`Remove ${BENCH}`);
+    expect(screen.queryByText("Move exercise")).toBeNull();
+    await fireEvent.press(button("Close"));
 
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRow("Push").exercises.map((e) => e.exerciseId)).toEqual([
       exerciseId(BENCH),
     ]);
+  });
+
+  it("sets an exercise's rest to off, to a typed time and back to the default", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    // The dots and the rest chip open the same sheet.
+    await fireEvent.press(button(`Options for ${DB_BENCH}`));
+    for (let left = 6; left > 0; left--)
+      await fireEvent.press(await findButton("15 seconds less"));
+    expect(button(`Rest for ${DB_BENCH}, Off`)).toBeTruthy();
+    expect(screen.getByText("Rest off")).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText("Rest, off"));
+    await fireEvent.press(await findButton("4"));
+    await fireEvent.press(await findButton("5"));
+    await fireEvent.press(await findButton("Done"));
+    expect(await findButton(`Rest for ${DB_BENCH}, 0:45`)).toBeTruthy();
+
+    await fireEvent.press(await findButton("Back to default, 1:30"));
+    expect(button(`Rest for ${DB_BENCH}, Default`)).toBeTruthy();
+    // It's still open for the rest of the menu.
+    expect(button(`Remove ${DB_BENCH}`)).toBeTruthy();
   });
 
   it("moves the keyboard's next key across a row, then down, and ends on the last field", async () => {
@@ -1433,10 +1459,10 @@ describe("routines, folders and the tab bar", () => {
     });
     jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
     for (const [opener, close] of [
-      [/^Folder, /, "Cancel"],
-      [new RegExp(`^Rest for ${BENCH}`), "Cancel"],
+      [/^Folder, /, "Close"],
+      [new RegExp(`^Rest for ${BENCH}`), "Close"],
       [new RegExp(`^${BENCH} set 1, `), "Close"],
-      [`Options for ${BENCH}`, "Cancel"],
+      [`Options for ${BENCH}`, "Close"],
     ] as const) {
       dismiss.mockClear();
       await fireEvent.press(button(opener));

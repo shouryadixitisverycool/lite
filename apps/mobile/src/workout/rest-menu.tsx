@@ -72,20 +72,23 @@ export function DefaultLine({
   );
 }
 
-/** A sheet with only the dial. Tapping its number swaps the sheet for the number pad. */
-function DialSheet({
+/** A sheet with the dial, and maybe more under it. Tapping its number swaps the sheet for the number pad. */
+export function DialSheet({
   visible,
   title,
+  subtitle,
   seconds,
   padSeconds = seconds,
   onChange,
   onClose,
   about,
   min = 0,
+  children,
   ...well
 }: {
   visible: boolean;
   title: string;
+  subtitle?: string;
   /** Over the number. */
   about: string;
   seconds: number;
@@ -95,7 +98,10 @@ function DialSheet({
   onChange: (seconds: number) => void;
   onClose: () => void;
   under?: ReactNode;
+  /** Under the dial's card. */
+  children?: ReactNode;
 }) {
+  const styles = useStyles();
   const [typing, setTyping] = useState(false);
   if (typing && !visible) setTyping(false);
   const now = useRef(seconds);
@@ -115,9 +121,12 @@ function DialSheet({
     );
   return (
     <MenuSheet visible={visible} onClose={onClose}>
-      <Text role="title" accessibilityRole="header">
-        {title}
-      </Text>
+      <View style={styles.title}>
+        <Text role="title" accessibilityRole="header">
+          {title}
+        </Text>
+        {subtitle !== undefined && <Text role="small">{subtitle}</Text>}
+      </View>
       <RestWell
         {...well}
         min={min}
@@ -130,6 +139,7 @@ function DialSheet({
         }}
         onType={() => setTyping(true)}
       />
+      {children}
     </MenuSheet>
   );
 }
@@ -227,6 +237,7 @@ export function RestNowSheet({
 }
 
 const useStyles = themedStyles((c) => ({
+  title: { gap: 2 },
   well: {
     borderRadius: 24,
     paddingHorizontal: 12,

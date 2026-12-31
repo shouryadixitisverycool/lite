@@ -3,7 +3,7 @@ import {
   type RoutineFolderView,
   type Uuid,
 } from "@lite/core";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
@@ -103,6 +103,31 @@ export function FolderName({
         onPress={save}
       />
     </View>
+  );
+}
+
+/** The editor's folders, and a new one, which turns the list into a field. */
+export function FolderPicker({
+  busy,
+  onCreate,
+  ...list
+}: Omit<ComponentProps<typeof FolderList>, "disabled"> & {
+  busy: boolean;
+  onCreate: SaveName;
+}) {
+  const [naming, setNaming] = useState(false);
+  if (naming)
+    return <FolderName confirm="Create" busy={busy} onSave={onCreate} />;
+  return (
+    <>
+      <FolderList {...list} disabled={busy} />
+      <PillButton
+        label="New folder"
+        icon="add"
+        disabled={busy}
+        onPress={() => setNaming(true)}
+      />
+    </>
   );
 }
 

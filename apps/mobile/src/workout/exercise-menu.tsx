@@ -4,13 +4,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { type ScrollView, useWindowDimensions, View } from "react-native";
+import { type ScrollView, View } from "react-native";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
 import { announce } from "./announce";
 import { NotesInput } from "./components";
+import { ExerciseFoot } from "./exercise-foot";
 import { MenuSheet } from "./menu-sheet";
 import { DefaultLine, RestWell } from "./rest-menu";
 import { RestSheet } from "./rest-sheet";
@@ -52,7 +53,6 @@ export function ExerciseMenu({
   onClose: () => void;
 }) {
   const styles = useStyles();
-  const { fontScale } = useWindowDimensions();
   const [typing, setTyping] = useState(false);
   const [writing, setWriting] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -164,56 +164,14 @@ export function ExerciseMenu({
           </Text>
         </Pressable>
       )}
-      <View style={styles.foot}>
-        <View style={[styles.move, { minWidth: 104 + 70 * fontScale }]}>
-          <Arrow by={-1} off={index <= 0} name={name} onMove={step} />
-          <View style={styles.place}>
-            <Text style={styles.moveText}>Move exercise</Text>
-            <Text role="small" accessibilityLiveRegion="polite">
-              {index + 1} of {count}
-            </Text>
-          </View>
-          <Arrow by={1} off={index >= count - 1} name={name} onMove={step} />
-        </View>
-        <Pressable
-          haptic="tap"
-          onPress={go(onRemove)}
-          accessibilityRole="button"
-          accessibilityLabel={`Remove ${name}`}
-          style={styles.bin}
-        >
-          <Icon name="delete" />
-        </Pressable>
-      </View>
+      <ExerciseFoot
+        name={name}
+        index={index}
+        count={count}
+        onMove={step}
+        onRemove={go(onRemove)}
+      />
     </MenuSheet>
-  );
-}
-
-/** The menu stays open, so three places is three taps. */
-function Arrow({
-  by,
-  off,
-  name,
-  onMove,
-}: {
-  by: -1 | 1;
-  off: boolean;
-  name: string;
-  onMove: (direction: -1 | 1) => void;
-}) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      haptic="tick"
-      disabled={off}
-      onPress={() => onMove(by)}
-      accessibilityRole="button"
-      accessibilityLabel={`Move ${name} ${by < 0 ? "up" : "down"}`}
-      accessibilityState={{ disabled: off }}
-      style={[styles.arrow, off && styles.off]}
-    >
-      <Icon name={by < 0 ? "arrow_upward" : "arrow_downward"} size="small" />
-    </Pressable>
   );
 }
 
@@ -282,38 +240,4 @@ const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   noteText: { flex: 1 },
   box: { gap: 12 },
-  // Large text on a small phone puts the bin under the arrows, or "exercise" breaks in two.
-  foot: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    alignItems: "center",
-    gap: 8,
-  },
-  move: {
-    flex: 1,
-    minHeight: 56,
-    borderRadius: 28,
-    paddingHorizontal: 4,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: c.secondary,
-  },
-  place: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 6 },
-  moveText: { fontWeight: "600", textAlign: "center" },
-  arrow: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  off: { opacity: 0.3 },
-  bin: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
 }));

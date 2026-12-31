@@ -67,7 +67,6 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badRest,
   onChange,
   onMenu,
-  onRest,
   onSetMenu,
 }: {
   exercise: DraftExercise;
@@ -84,8 +83,8 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   /** Its rest is out of range (only a pulled routine can do that). */
   badRest: boolean;
   onChange: (next: DraftExercise) => void;
+  /** Its rest, moving it and removing it. The rest chip opens it too. */
   onMenu: (key: string) => void;
-  onRest: (key: string) => void;
   /** Opens a set's menu beside `button`. Without a key it's the types, to add a set of another one. */
   onSetMenu: (
     exercise: DraftExercise,
@@ -164,13 +163,13 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           label={
             exercise.restSeconds === null
               ? "Default rest"
-              : `Rest ${restLabel(exercise.restSeconds)}`
+              : `Rest ${restLabel(exercise.restSeconds).toLowerCase()}`
           }
           accessibilityLabel={`Rest for ${name}, ${restLabel(exercise.restSeconds)}`}
           trailingIcon="keyboard_arrow_down"
           invalid={badRest}
           haptic="tap"
-          onPress={() => onRest(exercise.key)}
+          onPress={() => onMenu(exercise.key)}
         />
         {!note.shown && (
           <Chip

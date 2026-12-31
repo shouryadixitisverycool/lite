@@ -45,30 +45,13 @@ export function setTypeName(type: string): string {
   return SET_TYPE_NAMES[type as SetType] ?? "Set";
 }
 
-/** Rest presets the editor offers, in seconds. Null keeps the app's default. */
-export const REST_PRESETS: readonly (number | null)[] = [
-  null,
-  30,
-  60,
-  90,
-  120,
-  180,
-  300,
-];
-
-/** "1:30" for 90, "Default" for null. */
+/** "1:30" for 90, "Off" for 0, "Default" for null. */
 export function restLabel(seconds: number | null): string {
   if (seconds === null) return "Default";
+  if (seconds === 0) return "Off";
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-/** The rest chips for an exercise: the presets, plus its own value if it isn't one. */
-export function restOptions(current: number | null): (number | null)[] {
-  if (REST_PRESETS.includes(current)) return [...REST_PRESETS];
-  const timed = [...REST_PRESETS.filter((r) => r !== null), current as number];
-  return [null, ...timed.sort((a, b) => a - b)];
 }
 
 export function plural(n: number, noun: string, many = `${noun}s`): string {

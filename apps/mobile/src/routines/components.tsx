@@ -1,18 +1,11 @@
-import {
-  MAX_TITLE_LENGTH,
-  type RoutineFolderView,
-  type RoutineSummary,
-  type Weekday,
-} from "@lite/core";
-import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import type { RoutineFolderView, RoutineSummary, Weekday } from "@lite/core";
+import { type ComponentProps, useRef, useState } from "react";
 import { TextInput, View, type ViewInstance } from "react-native";
-import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useLargeText } from "@/ui/large-text";
-import { Pressable, type PressHaptic } from "@/ui/pressable";
-import { TextField } from "@/ui/text-field";
+import { Pressable } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { notePreview, plural, routineCounts } from "./logic";
 import { spokenWeekdays, WEEKDAYS } from "./weekdays";
@@ -250,198 +243,6 @@ export function EmptyRoutines({
   );
 }
 
-export interface SheetAction {
-  /** Defaults to the label. Folders can share a name, so they pass their id. */
-  key?: string;
-  label: string;
-  /** A second line. */
-  hint?: string;
-  /** Before the label, in a column of its own. */
-  mark?: ReactNode;
-  onPress: () => void;
-  destructive?: boolean;
-  selected?: boolean;
-  /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
-  haptic?: PressHaptic;
-}
-
-/**
- * A bottom sheet. One host per screen: its content swaps in place (actions,
- * then a name form or a confirm), because opening a second modal or an alert
- * while one is closing is unreliable on iOS. Tapping outside, back
- * or dragging it down closes it.
- */
-export function Sheet({
-  visible,
-  scrolls = true,
-  drags = true,
-  onClose,
-  children,
-}: {
-  visible: boolean;
-  /** False for content that has its own list and shrinks it to fit, so the buttons under the list stay put. */
-  scrolls?: boolean;
-  /** False for a form with a text field, where a slip would lose the text. */
-  drags?: boolean;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const styles = useStyles();
-  return (
-    // Screen readers close the sheet with Cancel or back, so the dim stays out of their way.
-    <BottomSheet
-      visible={visible}
-      style={styles.sheet}
-      closeLabel={null}
-      avoidsKeyboard
-      drags={drags}
-      onClose={onClose}
-    >
-      {scrolls ? (
-        <SheetScroll
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.sheetContent}
-        >
-          {children}
-        </SheetScroll>
-      ) : (
-        <View style={styles.sheetFixed}>{children}</View>
-      )}
-    </BottomSheet>
-  );
-}
-
-/** A list of actions in a sheet, with Cancel at the end. Android's alert keeps only three buttons. */
-export function SheetActions({
-  title,
-  subtitle,
-  actions,
-  disabled = false,
-  onClose,
-}: {
-  title?: string;
-  subtitle?: string;
-  actions: readonly SheetAction[];
-  /** While another write is saving, so a tap isn't silently dropped. */
-  disabled?: boolean;
-  onClose: () => void;
-}) {
-  const styles = useStyles();
-  return (
-    <>
-      {title !== undefined && (
-        <Text
-          role="heading"
-          style={styles.sheetTitle}
-          numberOfLines={2}
-          accessibilityRole="header"
-        >
-          {title}
-        </Text>
-      )}
-      {subtitle !== undefined && (
-        <Text style={styles.sheetSubtitle}>{subtitle}</Text>
-      )}
-      {actions.map((a) => (
-        <Pressable
-          haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
-          feedback="dim"
-          key={a.key ?? a.label}
-          onPress={a.onPress}
-          disabled={disabled}
-          accessibilityRole="button"
-          accessibilityLabel={a.label}
-          accessibilityHint={a.hint}
-          accessibilityState={
-            a.selected === undefined
-              ? { disabled }
-              : { disabled, selected: a.selected }
-          }
-          style={[styles.sheetRow, disabled && styles.disabled]}
-        >
-          {a.mark && <View style={styles.sheetMark}>{a.mark}</View>}
-          <View style={styles.sheetLabel}>
-            <Text style={[styles.sheetText, a.destructive && styles.danger]}>
-              {a.label}
-            </Text>
-            {a.hint !== undefined && <Text role="small">{a.hint}</Text>}
-          </View>
-          {a.selected && <Icon name="check" />}
-        </Pressable>
-      ))}
-      <Pressable
-        haptic="tap"
-        feedback="dim"
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Cancel"
-        style={[styles.sheetRow, styles.cancelRow]}
-      >
-        <Text style={styles.cancelText}>Cancel</Text>
-      </Pressable>
-    </>
-  );
-}
-
-/** Asks for one name, for a new or renamed folder. Alert.prompt is iOS-only. */
-export function NameForm({
-  title,
-  initial,
-  confirmLabel,
-  busy,
-  error,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  initial: string;
-  confirmLabel: string;
-  busy: boolean;
-  error: string | null;
-  onSubmit: (name: string) => void;
-  onClose: () => void;
-}) {
-  const styles = useStyles();
-  const [name, setName] = useState(initial);
-  // The error is about the name that was sent; editing it clears the message.
-  const [sent, setSent] = useState<string | null>(null);
-  const ready = name.trim().length > 0 && !busy;
-  const submit = () => {
-    if (!ready) return;
-    setSent(name);
-    onSubmit(name);
-  };
-  return (
-    <View style={styles.form}>
-      <Text role="heading" accessibilityRole="header">
-        {title}
-      </Text>
-      <TextField
-        value={name}
-        onChangeText={setName}
-        onClear={() => setName("")}
-        placeholder="Folder name"
-        accessibilityLabel="Folder name"
-        autoFocus
-        maxLength={MAX_TITLE_LENGTH}
-        returnKeyType="done"
-        onSubmitEditing={submit}
-      />
-      {error !== null && sent === name && <FieldError message={error} />}
-      <View style={styles.sheetButtons}>
-        <Button label="Cancel" kind="plain" onPress={onClose} />
-        <Button
-          label={confirmLabel}
-          kind="primary"
-          busy={busy}
-          disabled={!ready}
-          onPress={submit}
-        />
-      </View>
-    </View>
-  );
-}
-
 /** A filled multi-line input for notes. */
 export function NotesField({
   invalid = false,
@@ -557,7 +358,6 @@ const useStyles = themedStyles((c) => ({
     marginTop: 16,
     marginHorizontal: 4,
   },
-  danger: { color: c.error },
   empty: {
     marginTop: 24,
     padding: 24,
@@ -584,33 +384,6 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 8,
     marginTop: 8,
-  },
-  sheet: { maxHeight: "90%" },
-  form: { gap: 12 },
-  sheetTitle: { paddingBottom: 8 },
-  sheetSubtitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    color: c.muted,
-    paddingBottom: 8,
-  },
-  sheetRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: 52,
-  },
-  sheetContent: { flexGrow: 0 },
-  sheetFixed: { flexShrink: 1 },
-  sheetMark: { minWidth: 28, marginRight: 12, alignItems: "center" },
-  sheetLabel: { flex: 1, paddingVertical: 6 },
-  sheetText: { fontSize: 16, fontWeight: "500" },
-  cancelRow: { justifyContent: "center", marginTop: 4 },
-  cancelText: { fontSize: 16, fontWeight: "600", color: c.muted },
-  sheetButtons: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    gap: 8,
   },
   notes: {
     minHeight: 72,
