@@ -84,10 +84,17 @@ import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
+import { workoutEdits } from "@/workout/edits";
 import { setNumber } from "@/workout/logic";
 import { typeActions } from "@/workout/set-type";
 import { hasDoneAs } from "@/workout/sides-logic";
-import { DoneAsRow, DoneAsSheet, planFor, useDoneAs } from "../menus/done-as";
+import {
+  DoneAsRow,
+  DoneAsSheet,
+  planFor,
+  type RightSides,
+  useDoneAs,
+} from "../menus/done-as";
 import { FolderPicker } from "../menus/folders";
 import { OrderFoot } from "../menus/link-row";
 import { OrderSheet } from "../menus/order/sheet";
@@ -163,8 +170,10 @@ export default function RoutineEditorScreen() {
   );
   const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
   const lastTarget = useRef<DraftExercise | undefined>(undefined);
-  // The sets from before you picked how you do it, so going back to "Left, then right" has both sides' numbers again.
-  const plannedBefore = useRef(new Map<string, DraftExercise["sets"]>());
+  // New answers to "How you do it". They wait for Save, like the rest of the draft.
+  const [answers, setAnswers] = useState<Readonly<Record<Uuid, DoneAs>>>({});
+  // For as long as the editor is open, so picking "Left, then right" again brings them back.
+  const takenRights = useRef<RightSides>(new Map());
   const sheetSeq = useRef(0);
   const openSheet = useCallback((s: EditorSheet) => {
     // A keyboard that's already up would cover the sheet's lower buttons.
@@ -178,7 +187,8 @@ export default function RoutineEditorScreen() {
     askedId.current = draft.exercises.find(
       (e) => e.key === sheet.exerciseKey,
     )?.exerciseId;
-  const doneAs = useDoneAs(askedId.current);
+  const savedDoneAs = useDoneAs(askedId.current);
+  const doneAs = answers[askedId.current ?? ""] ?? savedDoneAs;
   const scroll = useRef<ScrollViewInstance>(null);
   const keyboard = useKeyboardRoom(scroll, sheet !== null);
   // Where each exercise's card starts in the list, by its key.
@@ -238,7 +248,13 @@ export default function RoutineEditorScreen() {
     [items],
   );
 
-  const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
+  // Without those of exercises you took out again.
+  const newAnswers = Object.entries(answers).filter(([id]) =>
+    draft.exercises.some((e) => e.exerciseId === id),
+  );
+  const dirty =
+    loaded.status === "ready" &&
+    (newAnswers.length > 0 || !sameDraft(loaded.initial, draft));
   const disablePrevention = usePreventRemove(
     picking || (dirty && !leaving),
     ({ repeat }) => {
@@ -364,7 +380,8 @@ export default function RoutineEditorScreen() {
       return new Set(
         ids.filter(
           (id, i) =>
-            doneAs[i] === "leftRight" && hasDoneAs(items.get(id)?.kind),
+            (answers[id] ?? doneAs[i]) === "leftRight" &&
+            hasDoneAs(items.get(id)?.kind),
         ),
       );
     } catch {
@@ -417,7 +434,8 @@ export default function RoutineEditorScreen() {
     const check = checkDraft(draft, unit);
     if (!check.ok) return report(check.problems);
     const changed = changedFields(loaded.initial, draft);
-    if (routineId && !Object.values(changed).some(Boolean)) {
+    const routineChanged = Object.values(changed).some(Boolean);
+    if (routineId && !routineChanged && newAnswers.length === 0) {
       // Nothing to write; just leave.
       savingRef.current = true;
       leave();
@@ -431,8 +449,11 @@ export default function RoutineEditorScreen() {
     // that moment would create the routine again under the same id.
     let leavingNow = false;
     try {
-      await writeLocal(app, (tx) =>
-        routineId
+      await writeLocal(app, async (tx) => {
+        for (const [id, answer] of newAnswers)
+          await workoutEdits(app).doneAs(tx, id, answer);
+        if (routineId && !routineChanged) return;
+        await (routineId
           ? updateRoutine(tx, app.writer, app.db, {
               ownerId: app.ownerId,
               routineId,
@@ -456,8 +477,8 @@ export default function RoutineEditorScreen() {
               notes: check.notes,
               exercises: check.exercises,
               rightSides: check.rightSides,
-            }),
-      );
+            }));
+      });
       leavingNow = true;
       if (!mounted.current) return;
       Haptic.confirm();
@@ -581,7 +602,10 @@ export default function RoutineEditorScreen() {
   const targetKind = target && (items.get(target.exerciseId)?.kind ?? "");
   const pickDoneAs = (next: DoneAs) => {
     if (!target) return;
-    doneAs.save(next);
+    const { exerciseId } = target;
+    setAnswers(({ [exerciseId]: _, ...rest }) =>
+      next === savedDoneAs ? rest : { ...rest, [exerciseId]: next },
+    );
     // It's a setting of the exercise, so it counts for each time it's in here.
     change((d) => ({
       ...d,
@@ -589,7 +613,7 @@ export default function RoutineEditorScreen() {
         e.exerciseId === target.exerciseId
           ? {
               ...e,
-              sets: planFor(plannedBefore.current.get(e.key) ?? e.sets, next),
+              sets: planFor(e.sets, next, takenRights.current),
             }
           : e,
       ),
@@ -827,14 +851,11 @@ export default function RoutineEditorScreen() {
         >
           {hasDoneAs(targetKind) && targetKind && (
             <DoneAsRow
-              doneAs={doneAs.doneAs}
+              doneAs={doneAs}
               kind={targetKind}
-              onPress={() => {
-                plannedBefore.current = new Map(
-                  draft.exercises.map((e) => [e.key, e.sets]),
-                );
-                openSheet({ kind: "doneAs", exerciseKey: target.key });
-              }}
+              onPress={() =>
+                openSheet({ kind: "doneAs", exerciseKey: target.key })
+              }
             />
           )}
           <OrderFoot
@@ -851,13 +872,15 @@ export default function RoutineEditorScreen() {
           />
         </ExerciseRestSheet>
       )}
-      {target && targetKind && doneAs.doneAs && (
+      {target && targetKind && doneAs && (
         <DoneAsSheet
           visible={sheet?.kind === "doneAs"}
           name={exerciseName(target.exerciseId)}
           kind={targetKind}
-          doneAs={doneAs.doneAs}
-          sets={plannedBefore.current.get(target.key) ?? target.sets}
+          doneAs={doneAs}
+          tookRight={target.sets.some(
+            (s) => !s.split && takenRights.current.has(s.key),
+          )}
           onChange={pickDoneAs}
           onClose={closeSheet}
         />

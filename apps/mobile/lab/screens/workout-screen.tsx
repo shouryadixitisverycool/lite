@@ -1839,7 +1839,7 @@ export function WorkoutScreen({
             hasDoneAs(sheetKind) &&
             sheetKind && (
               <DoneAsRow
-                doneAs={sheetDoneAs.doneAs}
+                doneAs={sheetDoneAs}
                 kind={sheetKind}
                 onPress={() => {
                   setSheet(null);

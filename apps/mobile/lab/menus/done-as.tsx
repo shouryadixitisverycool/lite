@@ -1,15 +1,12 @@
 // How you do an exercise, from its menu.
 import { type DoneAs, readDoneAs, type Uuid } from "@lite/core";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
-import { writeLocal } from "@/data/write";
 import type { DraftSet } from "@/routines/logic";
 import { splitSets } from "@/routines/logic";
-import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { DoneAsPicker } from "@/workout/done-as";
-import { workoutEdits } from "@/workout/edits";
 import { Body } from "@/workout/sides";
 import { countsSides, doneAsFor } from "@/workout/sides-logic";
 import { LinkRow } from "./link-row";
@@ -23,8 +20,8 @@ const NAMES: Record<DoneAs, string> = {
   right: "Right side only",
 };
 
-/** The answer, and a way to save another. Undefined until it's read. */
-export function useDoneAs(exerciseId: Uuid | undefined) {
+/** The saved answer. Undefined until it's read. */
+export function useDoneAs(exerciseId: Uuid | undefined): DoneAs | undefined {
   const app = useAppStore();
   const [read, setRead] = useState<{ id: Uuid; doneAs: DoneAs }>();
   useEffect(() => {
@@ -40,21 +37,7 @@ export function useDoneAs(exerciseId: Uuid | undefined) {
       live = false;
     };
   }, [app, exerciseId]);
-  const doneAs = read && read.id === exerciseId ? read.doneAs : undefined;
-  const save = useCallback(
-    (next: DoneAs) => {
-      if (!exerciseId) return;
-      setRead({ id: exerciseId, doneAs: next });
-      writeLocal(app, (tx) =>
-        workoutEdits(app).doneAs(tx, exerciseId, next),
-      ).catch((e: unknown) => {
-        if (doneAs) setRead({ id: exerciseId, doneAs });
-        notifyFailure("Couldn't save", e, NOTHING_CHANGED);
-      });
-    },
-    [app, exerciseId, doneAs],
-  );
-  return { doneAs, save };
+  return read && read.id === exerciseId ? read.doneAs : undefined;
 }
 
 export function DoneAsRow({
@@ -91,19 +74,43 @@ export function DoneAsRow({
   );
 }
 
-/** A plan's sets for an answer: a left and a right side for "Left, then right", and even for the rest. */
-export function planFor(sets: readonly DraftSet[], doneAs: DoneAs): DraftSet[] {
-  const first = sets[0]?.key;
-  return first === undefined
-    ? []
-    : splitSets(sets, first, doneAs === "leftRight");
-}
+/** The right sides that joining took out of the plan, by their set's key. */
+export type RightSides = Map<string, DraftSet>;
 
-/** True when joining would drop a right side with numbers of its own. */
-const differs = (sets: readonly DraftSet[]) =>
-  sets.some(
-    (s) => s.split && (s.rightWeight !== s.weight || s.rightReps !== s.reps),
-  );
+/**
+ * A plan's sets for an answer: a left and a right side for "Left, then right",
+ * and even for the rest. A right side with numbers of its own goes into
+ * `taken` when it's joined, and comes back from there.
+ */
+export function planFor(
+  sets: readonly DraftSet[],
+  doneAs: DoneAs,
+  taken: RightSides,
+): DraftSet[] {
+  const first = sets[0]?.key;
+  if (first === undefined) return [];
+  if (doneAs !== "leftRight") {
+    for (const s of sets)
+      if (s.split && (s.rightWeight !== s.weight || s.rightReps !== s.reps))
+        taken.set(s.key, s);
+    return splitSets(sets, first, false);
+  }
+  return splitSets(sets, first, true).map((s, i) => {
+    const right = sets[i]?.split ? undefined : taken.get(s.key);
+    if (!right || !s.split) return s;
+    return {
+      ...s,
+      rightWeight: right.rightWeight,
+      rightReps: right.rightReps,
+      loadedRightWeight: right.loadedRightWeight,
+      fill: {
+        ...s.fill,
+        rightWeight: right.fill.rightWeight,
+        rightReps: right.fill.rightReps,
+      },
+    };
+  });
+}
 
 /** The question, over a routine you're editing. The plan behind it follows as you pick. */
 export function DoneAsSheet({
@@ -111,7 +118,7 @@ export function DoneAsSheet({
   name,
   kind,
   doneAs,
-  sets,
+  tookRight,
   onChange,
   onClose,
 }: {
@@ -119,8 +126,8 @@ export function DoneAsSheet({
   name: string;
   kind: string;
   doneAs: DoneAs;
-  /** The exercise's sets in this routine from before you picked anything here. */
-  sets: readonly DraftSet[];
+  /** Whether joining took right sides with numbers of their own out of the plan. */
+  tookRight: boolean;
   onChange: (doneAs: DoneAs) => void;
   onClose: () => void;
 }) {
@@ -133,7 +140,7 @@ export function DoneAsSheet({
         <Text role="title" accessibilityRole="header">
           {name}
         </Text>
-        <Text role="small">For every workout, not only this routine</Text>
+        <Text role="small">Changes it everywhere, once you save this routine</Text>
       </View>
       <DoneAsPicker value={value} kind={kind} onChange={onChange} />
       <Text role="small" accessibilityLiveRegion="polite">
@@ -141,8 +148,8 @@ export function DoneAsSheet({
           ? "Each set here has a left and a right side."
           : value === "left" || value === "right"
             ? `Each set here is for your ${value} side.`
-            : differs(sets)
-              ? `Each set here is for both sides, with the ${plan} you had for left.`
+            : tookRight
+              ? `Each set here now has the ${plan} from the left. Pick "Left, then right" again to get the right's back.`
               : "Each set here is for both sides."}
       </Text>
     </MenuSheet>
