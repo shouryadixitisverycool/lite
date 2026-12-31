@@ -11,6 +11,7 @@ import org.json.JSONObject
 internal class RestStore(context: Context, side: Side) {
   private val restKey = "rest" + side.keySuffix
   private val changeKey = "change" + side.keySuffix
+  private val endKey = "awaitedEnd" + side.keySuffix
   private val prefs = context.getSharedPreferences("rest_timer", Context.MODE_PRIVATE)
 
   var state: RestState
@@ -20,6 +21,13 @@ internal class RestStore(context: Context, side: Side) {
         .putString(restKey, value.rest?.let(::json))
         .putString(changeKey, value.change?.let(::json))
         .commit()
+    }
+
+  /** The end the alarm is set for. Null once something announced it. */
+  var awaitedEnd: Long?
+    get() = prefs.getLong(endKey, 0).takeIf { it > 0 }
+    set(value) {
+      if (value != awaitedEnd) prefs.edit().putLong(endKey, value ?: 0).commit()
     }
 
   /** The same for every side. */

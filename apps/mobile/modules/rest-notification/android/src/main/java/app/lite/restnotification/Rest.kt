@@ -8,6 +8,9 @@ internal const val MORE_MS = 60_000L
 /** How long a rest that ended stays on the lock screen. REST_STALE_MS in src/workout/saved-rest.ts must match. */
 internal const val STALE_MS = 30 * 60_000L
 
+/** How long after the end the app still alerts for it when it opens before the alarm. */
+internal const val MISSED_MS = 60_000L
+
 /**
  * What a rest belongs to: an even set, or one side of a split set. Each has its own notification,
  * alarm and place in [RestStore], so the two sides can rest at once.
@@ -66,6 +69,12 @@ internal data class Rest(
 
   /** The same rest, whatever its label says and whichever way its clock runs. */
   fun hasTimesOf(other: Rest?) = startedAt == other?.startedAt && endsAt == other.endsAt
+
+  /**
+   * It just ended and its alarm hasn't come yet, because that's late or JS came first. Longer ago,
+   * such as before the phone restarted, a buzz on opening the app would only surprise.
+   */
+  fun missedEnd(awaited: Long?, now: Long) = awaited == endsAt && now - endsAt in 0 until MISSED_MS
 
   /** A minute more. After the end it rests again, for a minute from now. */
   fun plusMinute(now: Long) = copy(endsAt = maxOf(endsAt, now) + MORE_MS)
@@ -233,8 +242,4 @@ internal enum class Announce { NOTHING, SILENT, ALERT }
 internal data class Posted(val rest: Rest, val phase: Rest.Phase) {
   /** Its label or clock may have changed since. That's nothing to alert for. */
   fun shows(next: Rest, now: Long) = rest.hasTimesOf(next) && phase == next.phase(now)
-
-  /** The same rest ended since, and nothing announced it: the alarm is late, or JS came first. */
-  fun missedEnd(next: Rest, now: Long) =
-    rest.hasTimesOf(next) && phase == Rest.Phase.RESTING && next.phase(now) == Rest.Phase.OVER
 }

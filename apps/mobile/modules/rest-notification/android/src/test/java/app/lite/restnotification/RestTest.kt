@@ -128,14 +128,14 @@ class RestTest {
   }
 
   @Test
-  fun `an end nobody announced is found when the app comes back before the alarm`() {
-    val resting = Posted(rest, Phase.RESTING)
-    assertFalse(resting.missedEnd(rest, 90_999))
-    assertTrue(resting.missedEnd(rest, 91_000))
-    assertFalse(Posted(rest, Phase.OVER).missedEnd(rest, 91_000))
-    assertFalse(resting.missedEnd(rest.copy(endsAt = 80_000), 91_000))
-    // Long over, so it only leaves the lock screen.
-    assertFalse(resting.missedEnd(rest, rest.goneAt))
+  fun `an end nobody announced is found when the app opens before the alarm`() {
+    assertFalse(rest.missedEnd(awaited = 91_000, now = 90_999))
+    assertTrue(rest.missedEnd(awaited = 91_000, now = 91_000))
+    // Announced already, or from another rest.
+    assertFalse(rest.missedEnd(awaited = null, now = 91_000))
+    assertFalse(rest.missedEnd(awaited = 80_000, now = 91_000))
+    // You see that it's long over.
+    assertFalse(rest.missedEnd(awaited = 91_000, now = 91_000 + MISSED_MS))
   }
 
   @Test

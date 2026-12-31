@@ -56,7 +56,7 @@ internal object RestAlerts {
       // would hardly be felt.
       if (cutsBuzz(last?.rest, rest)) Buzz.stop(context)
     }
-    if (rest != null && (ended || last?.missedEnd(rest, System.currentTimeMillis()) == true)) {
+    if (rest != null && (ended || rest.missedEnd(store.awaitedEnd, System.currentTimeMillis()))) {
       // JS is behind a press. The notification shows that already.
       if (keep(store, rest)) announce(context, side, rest)
     } else if (keep(store, rest)) update(context, side, rest, alert = false)
@@ -184,8 +184,9 @@ internal object RestAlerts {
     val pending = PendingIntent.getBroadcast(
       context, side.ordinal, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
-    if (rest?.phase(now) == Rest.Phase.RESTING) alarms.setExactOrLate(rest.endsAt, pending)
-    else alarms.cancel(pending)
+    val end = rest?.takeIf { it.phase(now) == Rest.Phase.RESTING }?.endsAt
+    if (end != null) alarms.setExactOrLate(end, pending) else alarms.cancel(pending)
+    RestStore(context, side).awaitedEnd = end
   }
 
   private fun notify(context: Context, side: Side, rest: Rest, now: Long, alert: Boolean) {
