@@ -387,6 +387,7 @@ export function WorkoutScreen({
     changeRest,
     clearRests,
     turnRestTo,
+    showRestSides,
     endRestOf,
     passRestOn,
     restDirection,
@@ -552,6 +553,18 @@ export function WorkoutScreen({
   useEffect(() => {
     if (targetEntryId && targetSide) turnRestTo(targetEntryId, targetSide);
   }, [targetEntryId, targetSide, turnRestTo]);
+  // With all of its sets done it has no side, but it can still be split.
+  const targetSplit =
+    targetSide !== null ||
+    (target.setId === null &&
+      (view.entries
+        .find((e) => e.id === targetEntryId)
+        ?.sets.some((s) => s.side !== null) ??
+        false));
+  // Also after a set you log elsewhere in the list, which leaves the deck where it is.
+  useEffect(() => {
+    if (targetEntryId && (rest || otherRest)) showRestSides(targetSplit);
+  }, [targetEntryId, targetSplit, rest, otherRest, showRestSides]);
   // One without sets makes way for the exercise you add.
   const newEntry = view.entries.find(added.isNew);
   if (newEntry && newEntry.id !== seenNew) {
