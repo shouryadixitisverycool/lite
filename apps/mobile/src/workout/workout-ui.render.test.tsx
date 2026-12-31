@@ -3580,6 +3580,18 @@ describe("active workout", () => {
     });
   });
 
+  // On the web a bottom, also an undefined one over it, centres the chevron over all the sets.
+  it("puts the open exercise's chevron beside its name", async () => {
+    await open();
+    const place = (id: string) =>
+      StyleSheet.flatten(
+        screen.getByTestId(`drawer-${id}`, { includeHiddenElements: true })
+          .parent?.props.style,
+      );
+    expect(place(BENCH_ENTRY)).toMatchObject({ top: 8 });
+    expect(place(BENCH_ENTRY)).not.toHaveProperty("bottom");
+  });
+
   it("keeps a drop's row in view when the deck opens", async () => {
     await open();
     const { scrollTo } = (

@@ -324,7 +324,8 @@ export function EntryDrawer({
         pointerEvents="box-none"
         style={[
           styles.chevronPlace,
-          isOpen && { top: openTop, bottom: undefined },
+          // `bottom: undefined` wouldn't undo a bottom on the web.
+          isOpen ? { top: openTop } : styles.chevronClosed,
           { transform: [{ translateY: fades?.shift ?? 0 }] },
         ]}
       >
@@ -388,13 +389,8 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.line,
   },
   end: { height: 0 },
-  chevronPlace: {
-    position: "absolute",
-    top: 0,
-    bottom: 1,
-    right: 4,
-    justifyContent: "center",
-  },
+  chevronPlace: { position: "absolute", right: 4, justifyContent: "center" },
+  chevronClosed: { top: 0, bottom: 1 },
   chevron: {
     width: CHEVRON,
     height: TOUCH,
