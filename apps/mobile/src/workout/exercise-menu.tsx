@@ -5,18 +5,15 @@ import {
   useState,
 } from "react";
 import { type ScrollView, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAppearance } from "@/ui/appearance";
-import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
 import { announce } from "./announce";
 import { NotesInput } from "./components";
-import { RestDial } from "./rest-dial";
+import { MenuSheet } from "./menu-sheet";
+import { DefaultLine, RestWell } from "./rest-menu";
 import { RestSheet } from "./rest-sheet";
-import { spokenTime, timeLabel } from "./stopwatch";
 
 type Note = Pick<
   ComponentProps<typeof NotesInput>,
@@ -55,9 +52,7 @@ export function ExerciseMenu({
   onClose: () => void;
 }) {
   const styles = useStyles();
-  const { bottom } = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
-  const floats = useAppearance().nav === "one-ui";
   const [typing, setTyping] = useState(false);
   const [writing, setWriting] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -103,121 +98,94 @@ export function ExerciseMenu({
       />
     );
   return (
-    <BottomSheet
-      avoidsKeyboard
+    <MenuSheet
       testID="exercise-menu"
-      onClose={onClose}
-      style={{
-        ...styles.sheet,
-        ...(floats && { ...styles.floating, marginBottom: 8 + bottom }),
+      scrollRef={scroll}
+      // The keyboard leaves less room, and on a small phone the note is below it.
+      onLayout={() => {
+        if (writing) scroll.current?.scrollTo({ y: noteY.current });
       }}
+      onClose={onClose}
     >
-      <SheetScroll
-        ref={scroll}
-        // The keyboard leaves less room, and on a small phone the note is below it.
-        onLayout={() => {
-          if (writing) scroll.current?.scrollTo({ y: noteY.current });
-        }}
-        style={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
+      <Pressable
+        feedback="dim"
+        onPress={go(onDetails)}
+        accessibilityRole="link"
+        accessibilityLabel={name}
+        accessibilityHint="Opens the exercise"
+        style={styles.title}
       >
-        <Pressable
-          feedback="dim"
-          onPress={go(onDetails)}
-          accessibilityRole="link"
-          accessibilityLabel={name}
-          accessibilityHint="Opens the exercise"
-          style={styles.title}
-        >
-          <View style={styles.titleText}>
-            <Text role="title">{name}</Text>
-            <Text role="small">Records, charts, muscles</Text>
-          </View>
-          <Icon name="chevron_right" color="muted" />
-        </Pressable>
-        <View style={styles.well}>
-          <Text style={styles.wellTitle}>Rest after each set</Text>
-          <RestDial
-            seconds={seconds}
-            now={now}
-            onChange={pick}
-            onType={() => {
-              // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
-              setWriting(false);
-              setTyping(true);
-            }}
+        <View style={styles.titleText}>
+          <Text role="title">{name}</Text>
+          <Text role="small">Records, charts, muscles</Text>
+        </View>
+        <Icon name="chevron_right" color="muted" />
+      </Pressable>
+      <RestWell
+        title="Rest after each set"
+        seconds={seconds}
+        now={now}
+        onChange={pick}
+        onType={() => {
+          // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
+          setWriting(false);
+          setTyping(true);
+        }}
+        under={
+          <DefaultLine
+            own={own !== null}
+            defaultSeconds={defaultRest}
+            onDefault={() => pick(null)}
           />
-          {own === null ? (
-            <View style={styles.under}>
-              <Text role="small">Your default rest</Text>
-            </View>
-          ) : (
-            <Pressable
-              haptic="tick"
-              onPress={() => {
-                pick(null);
-                announce(
-                  `Default, ${defaultRest === 0 ? "off" : spokenTime(defaultRest)}`,
-                );
-              }}
-              accessibilityRole="button"
-              style={styles.under}
-            >
-              <Text style={styles.link}>
-                Back to default, {timeLabel(defaultRest)}
-              </Text>
-            </Pressable>
-          )}
+        }
+      />
+      {writing ? (
+        <View
+          onLayout={(e) => {
+            noteY.current = e.nativeEvent.layout.y;
+          }}
+        >
+          <NoteBox notes={notes} />
         </View>
-        {writing ? (
-          <View
-            onLayout={(e) => {
-              noteY.current = e.nativeEvent.layout.y;
-            }}
+      ) : (
+        <Pressable
+          haptic="tap"
+          onPress={() => setWriting(true)}
+          accessibilityRole="button"
+          accessibilityLabel={note ? `Note, ${note}` : "Add note"}
+          style={styles.note}
+        >
+          {!note && <Icon name="add" size="small" />}
+          <Text
+            style={note ? styles.noteText : styles.strong}
+            numberOfLines={2}
           >
-            <NoteBox notes={notes} />
-          </View>
-        ) : (
-          <Pressable
-            haptic="tap"
-            onPress={() => setWriting(true)}
-            accessibilityRole="button"
-            accessibilityLabel={note ? `Note, ${note}` : "Add note"}
-            style={styles.note}
-          >
-            {!note && <Icon name="add" size="small" />}
-            <Text
-              style={note ? styles.noteText : styles.strong}
-              numberOfLines={2}
-            >
-              {note || "Note"}
+            {note || "Note"}
+          </Text>
+        </Pressable>
+      )}
+      <View style={styles.foot}>
+        <View style={[styles.move, { minWidth: 104 + 70 * fontScale }]}>
+          <Arrow by={-1} off={index <= 0} name={name} onMove={step} />
+          <View style={styles.place}>
+            <Text style={styles.moveText}>Move exercise</Text>
+            <Text role="small" accessibilityLiveRegion="polite">
+              {index + 1} of {count}
             </Text>
-          </Pressable>
-        )}
-        <View style={styles.foot}>
-          <View style={[styles.move, { minWidth: 104 + 70 * fontScale }]}>
-            <Arrow by={-1} off={index <= 0} name={name} onMove={step} />
-            <View style={styles.place}>
-              <Text style={styles.moveText}>Move exercise</Text>
-              <Text role="small" accessibilityLiveRegion="polite">
-                {index + 1} of {count}
-              </Text>
-            </View>
-            <Arrow by={1} off={index >= count - 1} name={name} onMove={step} />
           </View>
-          <Pressable
-            haptic="tap"
-            onPress={go(onRemove)}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${name}`}
-            style={styles.bin}
-          >
-            <Icon name="delete" />
-          </Pressable>
+          <Arrow by={1} off={index >= count - 1} name={name} onMove={step} />
         </View>
-      </SheetScroll>
-    </BottomSheet>
+        <Pressable
+          haptic="tap"
+          onPress={go(onRemove)}
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${name}`}
+          style={styles.bin}
+        >
+          <Icon name="delete" />
+        </Pressable>
+      </View>
+    </MenuSheet>
   );
 }
 
@@ -294,15 +262,6 @@ function NoteBox({ notes }: { notes: Notes }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  sheet: {
-    maxHeight: "88%",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingTop: 20,
-  },
-  floating: { marginHorizontal: 8, borderRadius: 28, paddingBottom: 16 },
-  scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { gap: 16 },
   title: {
     minHeight: 48,
     flexDirection: "row",
@@ -310,15 +269,6 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
   },
   titleText: { flex: 1, gap: 2 },
-  well: {
-    borderRadius: 24,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    backgroundColor: c.background,
-  },
-  wellTitle: { fontSize: 14, color: c.muted, textAlign: "center" },
-  under: { minHeight: 48, alignItems: "center", justifyContent: "center" },
-  link: { fontSize: 14, fontWeight: "600", textAlign: "center" },
   note: {
     minHeight: 56,
     borderRadius: 24,

@@ -8,23 +8,23 @@ import { ScreenTitle } from "@/ui/screen-title";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
-import { ActionSheet } from "@/workout/components";
-import { RestSheet, restActions } from "@/workout/rest-sheet";
+import { ExerciseRestSheet } from "@/workout/rest-menu";
 
-/** The rests remembered per exercise, to change, or to remove by picking Default. */
+/** The rests remembered per exercise, to change, or to put back to the default. */
 export default function RestsScreen() {
   const styles = useStyles();
   const end = useListEnd(40);
   const catalog = useExerciseCatalog();
   const { restSettings, setExerciseRest } = useActiveWorkout();
   const { exercises, defaultSeconds } = restSettings;
-  const [open, setOpen] = useState<{ id: Uuid; typing: boolean } | null>(null);
+  // The name stays while the sheet slides away.
+  const [id, setId] = useState<Uuid | null>(null);
+  const [open, setOpen] = useState(false);
   const nameOf = (id: Uuid) =>
     resolveExercise(id, catalog.customById)?.name ?? "Unknown exercise";
   const rows = Object.entries(exercises)
     .map(([id, seconds]) => ({ id, seconds, name: nameOf(id) }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const seconds = (open && exercises[open.id]) ?? null;
   return (
     <ScrollView
       style={styles.flex}
@@ -44,38 +44,23 @@ export default function RestsScreen() {
                 accessibilityLabel={`${r.name}, ${restLabel(r.seconds)}`}
                 right={<Text style={styles.value}>{restLabel(r.seconds)}</Text>}
                 chevron
-                onPress={() => setOpen({ id: r.id, typing: false })}
+                onPress={() => {
+                  setId(r.id);
+                  setOpen(true);
+                }}
               />
             </Fragment>
           ))}
         </Section>
       )}
-      <ActionSheet
-        visible={open?.typing === false}
-        title={open ? nameOf(open.id) : ""}
-        actions={
-          open
-            ? restActions({
-                seconds,
-                defaultSeconds,
-                onPick: (s) => setExerciseRest(open.id, s),
-                onOther: () => setOpen({ id: open.id, typing: true }),
-              })
-            : []
-        }
-        onClose={() => setOpen(null)}
+      <ExerciseRestSheet
+        visible={open}
+        name={id ? nameOf(id) : ""}
+        own={id ? (exercises[id] ?? null) : null}
+        defaultSeconds={defaultSeconds}
+        onChange={(s) => id && setExerciseRest(id, s)}
+        onClose={() => setOpen(false)}
       />
-      {open?.typing && (
-        <RestSheet
-          title={nameOf(open.id)}
-          seconds={seconds || defaultSeconds}
-          onDone={(s) => {
-            setOpen(null);
-            setExerciseRest(open.id, s);
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
     </ScrollView>
   );
 }
