@@ -5,7 +5,7 @@ import {
   type SideName,
   startRest,
 } from "@lite/core";
-import { type ReactNode, useEffect, useReducer, useState } from "react";
+import { type ReactNode, useEffect, useReducer } from "react";
 import { Animated, View } from "react-native";
 import { Button } from "@/ui/button";
 import { Icon, type IconName } from "@/ui/icon";

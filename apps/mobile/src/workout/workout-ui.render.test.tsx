@@ -4043,7 +4043,7 @@ describe("active workout", () => {
     await act(async () => forgetGlFailure());
   });
 
-  it("leaves the rest presets closed on the next rest after a countdown ends", async () => {
+  it("leaves the rest's dial closed on the next rest after a countdown ends", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await fireEvent.press(
@@ -4059,7 +4059,7 @@ describe("active workout", () => {
     expect(screen.queryByText("Rest")).toBeNull();
   });
 
-  it("keeps the rest presets open on a tap inside their sheet", async () => {
+  it("keeps the rest's dial open on a tap inside their sheet", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await fireEvent.press(
@@ -4221,12 +4221,17 @@ describe("active workout", () => {
     expect(
       screen.getByRole("button", { name: "Rest, 1 minute 15 seconds" }),
     ).toBeTruthy();
+    // It stands still while the rest goes on.
+    await tick(3_000);
+    expect(
+      screen.getByRole("button", { name: "Rest, 1 minute 15 seconds" }),
+    ).toBeTruthy();
     // The strip under the sheet has one too.
     const more = () =>
       screen.getAllByRole("button", { name: "15 seconds more" })[1] as never;
     for (let i = 0; i < 3; i++) await fireEvent.press(more());
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
-    await tick(110_000);
+    await tick(107_000);
     expect(restTime(/^Resting for 2:1[01]$/)).toBeTruthy();
     await tick(15_000);
     expect(screen.getByLabelText(/^Ready, rested for 2:2[567]$/)).toBeTruthy();
@@ -4242,6 +4247,7 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Rest, 1 minute 30 seconds" }),
     );
+    expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     await tick(95_000);
     expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
@@ -4254,6 +4260,25 @@ describe("active workout", () => {
     expect(
       screen.getByRole("button", { name: "Rest, 3 minutes" }),
     ).toBeTruthy();
+  });
+
+  it("never leaves less than 15 seconds from the dial or the pad", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: /^Resting 1:/ });
+    await tick(80_000);
+    await fireEvent.press(restTime(/^Resting 0:(10|9)$/));
+    const time = () => screen.getByRole("button", { name: "Rest, 15 seconds" });
+    // The strip under the sheet has one too.
+    await fireEvent.press(
+      screen.getAllByRole("button", { name: "15 seconds less" })[1] as never,
+    );
+    await fireEvent.press(time());
+    const done = () => screen.getByRole("button", { name: "Done" });
+    await fireEvent.press(screen.getByRole("button", { name: "5" }));
+    expect(done()).toBeDisabled();
+    await fireEvent.press(screen.getByRole("button", { name: "0" }));
+    expect(done()).toBeEnabled();
   });
 
   describe("rest alerts", () => {
@@ -5508,6 +5533,20 @@ describe("active workout", () => {
       await press("Skip rest");
       await press(/^Left, resting /);
       await waitFor(() => expect(rowOf("Skip rest")).toBeTruthy());
+    });
+
+    it("closes the rest's dial when the other side is next", async () => {
+      await start();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(20_000);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await press(/^Left, resting 1:/);
+      expect(screen.getByText("From now")).toBeTruthy();
+      await press(/^Right, resting /);
+      await waitFor(() => expect(screen.queryByText("From now")).toBeNull());
+      expect(rowOf(/^Right, resting /)).toBeTruthy();
     });
 
     it("draws every part of a split set in the theme's colours", async () => {

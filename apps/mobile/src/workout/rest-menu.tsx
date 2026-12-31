@@ -81,6 +81,7 @@ function DialSheet({
   onChange,
   onClose,
   about,
+  min = 0,
   ...well
 }: {
   visible: boolean;
@@ -104,6 +105,7 @@ function DialSheet({
       <RestSheet
         title={title}
         seconds={padSeconds}
+        min={Math.max(1, min)}
         onDone={(s) => {
           onChange(s);
           setTyping(false);
@@ -118,6 +120,7 @@ function DialSheet({
       </Text>
       <RestWell
         {...well}
+        min={min}
         title={about}
         seconds={seconds}
         now={now}

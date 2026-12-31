@@ -14,6 +14,8 @@ import {
 export function RestSheet(props: {
   title: string;
   seconds: number;
+  /** The least it takes, if more than a second. */
+  min?: number;
   onDone(seconds: number): void;
   onClose(): void;
 }) {
@@ -29,7 +31,7 @@ export function RestSheet(props: {
       readoutLabel={spokenTime(seconds)}
       typed={!pad.fresh}
       decimals={false}
-      doneDisabled={seconds === 0 || seconds > MAX_REST_S}
+      doneDisabled={seconds < (props.min ?? 1) || seconds > MAX_REST_S}
       onKey={(key) => setPad((p) => pressTimeKey(p, key))}
       onDone={() => props.onDone(seconds)}
       onClose={props.onClose}

@@ -85,11 +85,6 @@
       "2": 1
     }
   },
-  "workout/menu-sheet.tsx": {
-    "corner-radius": {
-      "28": 3
-    }
-  },
   "workout/floating-bar.tsx": {
     "corner-radius": {
       "18": 1
