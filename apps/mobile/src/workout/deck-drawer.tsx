@@ -418,6 +418,7 @@ export function DeckFrame({
     const down = slide.panel - slide.card / scale;
     const corner = to(0, CARD_RADIUS / scale);
     const taller = slide.rest?.taller ?? 0;
+    const short = Math.max(0, -taller);
     const frameDown = (slide.panel * (1 - scale)) / 2 - BELOW - bottom;
     const scaleAt = (t: number) => 1 + t * (scale - 1);
     /** Where the upper edge of the deck's rest strip is on the screen, this part of the way down. */
@@ -441,8 +442,10 @@ export function DeckFrame({
         transform: [{ translateY: to(0, down) }],
       },
       // Both strips keep their height until the slide is over, also when the rest ends on the way.
+      // On a wide window the deck shrinks so much that its strip has to go on further down.
       rest: {
-        height: slide.rest?.full,
+        height: slide.rest ? slide.rest.full + short : undefined,
+        marginBottom: -short,
         transform: [{ translateY: to(0, bottom - down + taller) }],
       },
       // One after the other, so you never see two times through each other.
