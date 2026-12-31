@@ -248,26 +248,35 @@ export function useRoutineMenus({
   actions: ReturnType<typeof useRoutineActions>;
   onEdit: (id: Uuid) => void;
 }) {
-  // `seq` remounts what's in the card each time it opens. It keeps its content while it fades away.
-  const [menu, setMenu] = useState<(Menu & { seq: number }) | null>(null);
+  // `seq` remounts what's in the card each time it opens.
+  const [opened, setOpened] = useState<(Menu & { seq: number }) | null>(null);
   const seq = useRef(0);
   const { spot, open: openBeside, close } = useBeside();
   const textScale = useTextScale();
   const busy = actions.busy !== null;
-  const routine =
-    menu?.kind === "routine" && routines.find((r) => r.id === menu.id);
-  const folder =
-    menu?.kind === "folder" && folders.find((f) => f.id === menu.id);
+  const now = {
+    menu: opened,
+    routine:
+      opened?.kind === "routine" && routines.find((r) => r.id === opened.id),
+    folder:
+      opened?.kind === "folder" && folders.find((f) => f.id === opened.id),
+  };
   const gone =
-    (menu?.kind === "routine" && !routine) ||
-    (menu?.kind === "folder" && !folder);
+    (opened?.kind === "routine" && !now.routine) ||
+    (opened?.kind === "folder" && !now.folder);
   // Another phone deleted it.
   useEffect(() => {
-    if (gone) close();
+    if (!gone) return;
+    close();
+    setOpened(null);
   }, [gone, close]);
+  // The card keeps what it showed while it fades away, also when that's gone.
+  const last = useRef(now);
+  if (spot && !gone) last.current = now;
+  const { menu, routine, folder } = last.current;
   const open = (m: Menu, button: ViewInstance | null) => {
     seq.current += 1;
-    setMenu({ ...m, seq: seq.current });
+    setOpened({ ...m, seq: seq.current });
     openBeside(button);
   };
   /** Closes, or answers what's wrong with the name. You may have opened another menu while it saved. */
@@ -342,7 +351,7 @@ export function useRoutineMenus({
             name={folder.name}
             naming={menu.naming}
             busy={busy}
-            onNaming={() => setMenu({ ...menu, naming: true })}
+            onNaming={() => setOpened({ ...menu, naming: true })}
             onRename={(name) =>
               saved(menu.seq, actions.renameFolder(folder.id, name))
             }
