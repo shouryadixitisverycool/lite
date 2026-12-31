@@ -20,7 +20,7 @@ The web preview uses sample data and never talks to the server. To try the app a
 
 ## Find your way around
 
-The [README](README.md#working-on-the-code) lists the folders and the rules for shared code. [docs/UI.md](docs/UI.md) says how each screen should behave, [docs/sync-protocol.md](docs/sync-protocol.md) covers sync, and [server/README.md](server/README.md) covers the server.
+The [README](README.md#working-on-the-code) lists the folders and the rules for shared code. [docs/LOOK.md](docs/LOOK.md) is one page on how every screen should look, [docs/UI.md](docs/UI.md) says how each one should behave, [docs/sync-protocol.md](docs/sync-protocol.md) covers sync, and [server/README.md](server/README.md) covers the server.
 
 ## Run the checks
 
@@ -41,7 +41,7 @@ The render tests take about five minutes. To run one file while you work, name i
 pnpm --filter @lite/mobile exec jest routines-ui
 ```
 
-`pnpm format` fixes most lint errors.
+`pnpm lint` also runs `pnpm look`, which checks the app against [docs/LOOK.md](docs/LOOK.md). `pnpm format` fixes most lint errors, but not those. After you change the check itself, run `node --test scripts/look/*.test.mjs`.
 
 The server tests, and the sync tests that run the app's code against a real server, need Go 1.27 and a Postgres. Without `LITE_TEST_DATABASE_URL` they skip and still pass, so set it first:
 
@@ -71,6 +71,7 @@ CI also builds the Android app and the server image, tests against older servers
 
 - Fix one thing. Two small pull requests are easier to review than one big one.
 - Add a test that fails without your change.
+- Follow [docs/LOOK.md](docs/LOOK.md) when you change a screen.
 - If a screen behaves differently, update [docs/UI.md](docs/UI.md) in the same pull request. If it looks different, add before and after screenshots. The web preview is fine for those.
 - Read the [migration rules](server/internal/db/migrations/README.md) before you change the database. Phones and servers update at different times, so a sync change has to work with older versions of both.
 - Fill in the template, and say what you didn't test.

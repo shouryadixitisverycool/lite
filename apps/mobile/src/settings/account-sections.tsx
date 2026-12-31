@@ -67,7 +67,7 @@ export function AccountRow({
       style={styles.me}
     >
       <View style={styles.avatar}>
-        <Text allowFontScaling={false} style={styles.letter}>
+        <Text role="value" allowFontScaling={false} style={styles.letter}>
           {[...name.trim()][0]?.toUpperCase() ?? "?"}
         </Text>
       </View>
@@ -286,7 +286,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.accent,
   },
-  letter: { fontSize: 22, fontWeight: "700", color: c.onAccent },
+  letter: { color: c.onAccent },
   grow: { flex: 1, minWidth: 0 },
   wrong: { color: c.error },
 }));

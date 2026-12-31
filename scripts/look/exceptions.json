@@ -1,0 +1,117 @@
+{
+  "achievements/components.tsx": {
+    "text-size": {
+      "34": 1
+    }
+  },
+  "app/add-friend.tsx": {
+    "text-size": {
+      "15": 2
+    }
+  },
+  "app/compare/[userId].tsx": {
+    "corner-radius": {
+      "3": 1
+    }
+  },
+  "app/friend/[userId].tsx": {
+    "corner-radius": {
+      "3": 1
+    }
+  },
+  "app/history/[id].tsx": {
+    "corner-radius": {
+      "1": 1
+    },
+    "text-size": {
+      "36": 1,
+      "44": 1
+    }
+  },
+  "demo/shell.web.tsx": {
+    "corner-radius": {
+      "28": 1
+    }
+  },
+  "exercises/own-weight.tsx": {
+    "corner-radius": {
+      "20": 1
+    }
+  },
+  "friends/components.tsx": {
+    "text-size": {
+      "26": 1
+    }
+  },
+  "friends/friends-floor.tsx": {
+    "text-size": {
+      "15": 1
+    }
+  },
+  "routines/drag-list.tsx": {
+    "corner-radius": {
+      "12": 1
+    }
+  },
+  "settings/appearance-sections.tsx": {
+    "corner-radius": {
+      "6": 1,
+      "100": 1
+    }
+  },
+  "ui/floating-card.ts": {
+    "corner-radius": {
+      "18": 1
+    }
+  },
+  "ui/pill-button.tsx": {
+    "corner-radius": {
+      "20": 1
+    }
+  },
+  "ui/segmented.tsx": {
+    "corner-radius": {
+      "17": 2,
+      "20": 1
+    }
+  },
+  "workout/barbell.tsx": {
+    "corner-radius": {
+      "3": 1
+    }
+  },
+  "workout/done-as.tsx": {
+    "corner-radius": {
+      "2": 1
+    }
+  },
+  "workout/exercise-menu.tsx": {
+    "corner-radius": {
+      "28": 3
+    }
+  },
+  "workout/floating-bar.tsx": {
+    "corner-radius": {
+      "18": 1
+    }
+  },
+  "workout/pr-mark.tsx": {
+    "corner-radius": {
+      "6": 1
+    }
+  },
+  "workout/rest-bar.tsx": {
+    "text-size": {
+      "28": 1
+    }
+  },
+  "workout/workout-screen.tsx": {
+    "corner-radius": {
+      "14": 1
+    },
+    "text-size": {
+      "28": 1,
+      "44": 1
+    }
+  }
+}
