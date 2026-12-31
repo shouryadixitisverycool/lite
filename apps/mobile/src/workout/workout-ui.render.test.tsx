@@ -795,7 +795,7 @@ describe("active workout", () => {
       await openMenu();
       expect(
         await screen.findByRole("button", {
-          name: "Note, Seat 4 · Left shoulder sore",
+          name: "Note, Seat 4, Left shoulder sore",
         }),
       ).toBeTruthy();
       await close();
