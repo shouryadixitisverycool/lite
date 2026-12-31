@@ -19,7 +19,6 @@ export function WorkoutPage({
   liftMenuRef,
   top,
   underName,
-  end,
   children,
 }: {
   onMenu: () => void;
@@ -31,7 +30,6 @@ export function WorkoutPage({
   /** Between the open exercise's name and its sets. */
   underName?: (lift: Lift) => ReactNode;
   /** After the last exercise. */
-  end?: ReactNode;
   /** The menus. */
   children?: ReactNode;
 }) {
@@ -117,7 +115,6 @@ export function WorkoutPage({
             <Closed key={lift.id} lift={lift} />
           ),
         )}
-        {end}
       </ScrollView>
       {children}
     </View>

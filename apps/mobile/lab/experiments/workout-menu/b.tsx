@@ -10,7 +10,7 @@ import { addLift, discard } from "../../menus/store";
 import { FriendsTraining } from "./friends-training";
 import { WhoSees, WorkoutNotes } from "./parts";
 
-/** Add and notes are part of the workout, so they're at the end of it. The menu is what's left. */
+/** Everything is in the menu, so the page is only your exercises. Notes sit high, clear of the keyboard. */
 export default function WorkoutMenuB() {
   const styles = useStyles();
   const router = useRouter();
@@ -26,28 +26,23 @@ export default function WorkoutMenuB() {
     router.push("/friends");
   };
   return (
-    <WorkoutPage
-      onMenu={menu.open}
-      menuRef={menu.button}
-      onLiftMenu={() => {}}
-      end={
-        <View style={styles.end}>
+    <WorkoutPage onMenu={menu.open} menuRef={menu.button} onLiftMenu={() => {}}>
+      <Popover spot={menu.spot} onClose={menu.close}>
+        <View style={styles.top}>
           <Pressable
-            onPress={addLift}
+            onPress={() => {
+              menu.close();
+              addLift();
+            }}
             accessibilityRole="button"
             accessibilityLabel="Add exercise"
             style={styles.add}
           >
             <Icon name="add" />
-            <Text role="heading" style={styles.addText}>
-              Add exercise
-            </Text>
+            <Text style={styles.addText}>Add exercise</Text>
           </Pressable>
           <WorkoutNotes />
         </View>
-      }
-    >
-      <Popover spot={menu.spot} onClose={menu.close}>
         <View style={styles.friends}>
           <FriendsTraining onAll={toFriends} onFriend={toFriends} />
         </View>
@@ -68,10 +63,17 @@ export default function WorkoutMenuB() {
 }
 
 const useStyles = themedStyles((c) => ({
-  end: { padding: 16, gap: 12 },
+  top: {
+    width: 288,
+    maxWidth: "100%",
+    paddingHorizontal: 12,
+    paddingTop: 4,
+    paddingBottom: 4,
+    gap: 8,
+  },
   add: {
-    minHeight: 64,
-    borderRadius: 24,
+    minHeight: 56,
+    borderRadius: 20,
     padding: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -79,7 +81,7 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     backgroundColor: c.secondary,
   },
-  addText: { flexShrink: 1 },
+  addText: { flexShrink: 1, fontWeight: "600" },
   friends: { width: 288, maxWidth: "100%" },
   who: {
     width: 288,
