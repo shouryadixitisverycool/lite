@@ -173,8 +173,8 @@ function Panel({
 const LEAVE_MS = 500;
 let leftAt = 0;
 
-/** iOS drops a modal that opens while another one leaves, so there it waits. */
-function useTurn(wanted: boolean): boolean {
+/** iOS drops a modal that opens while another one leaves, so there it waits. Every modal that can follow another uses it. */
+export function useTurn(wanted: boolean): boolean {
   const waits = Platform.OS === "ios";
   const [ready, setReady] = useState(false);
   useEffect(() => {
