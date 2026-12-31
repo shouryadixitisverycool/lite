@@ -16,31 +16,33 @@ import io.github.expo.modules.v2.react.reactContext
 class RestNotificationModule : Module() {
   /**
    * Shows this rest and sets its alarms, in place of the rest this side had before. Times are epoch ms:
-   * ready at `endsAt`, over at `overAt`, and off the lock screen [STALE_MS] later. `label` names the set.
-   * `began` says a phase just began with the app in front. True when the notification vibrates for it.
-   * `side` is "left", "right" or "" for an even set. Only a rest that's `upNext` alerts when it's over.
+   * over at `endsAt`, and off the lock screen [STALE_MS] later. `label` names the set. `ended` says
+   * it ended just now with the app in front. True when that's handled here, so JS plays nothing.
+   * `side` is "left", "right" or "" for an even set.
    */
   @JS
   fun show(
     startedAt: Double,
     endsAt: Double,
-    overAt: Double,
     countUp: Boolean,
     label: String,
-    began: Boolean,
-    side: String,
-    upNext: Boolean
+    ended: Boolean,
+    side: String
   ): Boolean = RestAlerts.set(
     reactContext,
     Side.of(side),
-    Rest.of(startedAt.toLong(), endsAt.toLong(), overAt.toLong(), countUp, label, upNext),
-    began
+    Rest(startedAt.toLong(), endsAt.toLong(), countUp, label),
+    ended
   )
 
   @JS
   fun hide(side: String) {
-    RestAlerts.set(reactContext, Side.of(side), null, began = false)
+    RestAlerts.set(reactContext, Side.of(side), null, ended = false)
   }
+
+  /** Ends a buzz or a ring on every side. The rests go on. */
+  @JS
+  fun endAlerts() = RestAlerts.endAlerts(reactContext)
 
   /** How the next alert sounds and feels. Kept for when the app isn't running. */
   @JS

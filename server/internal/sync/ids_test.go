@@ -26,3 +26,13 @@ func TestExerciseSettingID(t *testing.T) {
 		t.Fatalf("ExerciseSettingID = %s, want %s", got, want)
 	}
 }
+
+func TestInboxMarkID(t *testing.T) {
+	got := InboxMarkID(
+		uuid.MustParse("0193c8a1-0000-7000-8000-000000000001"),
+		"cheer:0193c8a1-0000-7000-8000-0000000000aa",
+	).String()
+	if want := "92dc679f-1963-5524-bf3e-9ae3b43df2a7"; got != want {
+		t.Fatalf("InboxMarkID = %s, want %s", got, want)
+	}
+}

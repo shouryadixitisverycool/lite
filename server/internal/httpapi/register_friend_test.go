@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -132,6 +133,11 @@ func TestRegisterWithUserInviteBefriendsCreator(t *testing.T) {
 	// The live hub nudges Sam, the same as a friend invite accept.
 	if m := readLive(t, samC, 3*time.Second); m == nil || m["t"] != "changed" || m["owner"] != riaID.String() {
 		t.Fatalf("sam nudge after ria registered = %v", m)
+	}
+
+	// Sam's phone hears of it too, once.
+	if got, want := e.sink.joined(), [][2]uuid.UUID{{riaID, samID}}; !slices.Equal(got, want) {
+		t.Fatalf("joined = %v, want %v", got, want)
 	}
 
 	// Both users see the other in owners, with friendsSince set.

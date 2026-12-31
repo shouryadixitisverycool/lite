@@ -47,6 +47,14 @@ type user struct {
 	token      string
 }
 
+// allKinds is what the newest app says it knows.
+var allKinds = func() (out []string) {
+	for _, c := range Categories {
+		out = append(out, string(c))
+	}
+	return out
+}()
+
 type world struct {
 	t                 *testing.T
 	pool              *pgxpool.Pool
@@ -79,6 +87,7 @@ func newWorld(t *testing.T) *world {
 	w.alice, w.bob, w.carol = w.user("alice"), w.user("bob"), w.user("carol")
 	w.befriend(w.alice, w.bob)
 	w.befriend(w.alice, w.carol)
+	w.restart() // forgets the alerts about the invites
 	return w
 }
 
@@ -104,7 +113,7 @@ func (w *world) user(name string) user {
 	s, _, err := w.acc.Register(ctx, code, name, "correct horse battery", accounts.DeviceInfo{Name: "Phone", Platform: "android"})
 	w.check(err)
 	u := user{id: s.User.ID, device: s.DeviceID, token: "token-" + name}
-	w.check(w.push.SetToken(ctx, u.device, u.token))
+	w.check(w.push.SetToken(ctx, u.device, u.token, allKinds))
 	return u
 }
 
@@ -521,11 +530,13 @@ func TestComments(t *testing.T) {
 	w.do(w.bob, comment(uuid.New()))
 	w.want("a later comment", w.after(time.Minute), "alice comment")
 	w.do(w.bob, comment(uuid.New()), comment(uuid.New()))
+	w.now = w.now.Add(time.Millisecond)
 	w.do(w.carol, comment(uuid.New()))
-	w.want("each comment is its own alert", w.after(time.Minute), "alice comment", "alice comment", "alice comment")
+	w.want("each comment is its own alert", w.after(time.Minute), "alice comment", "alice comment", "alice comment", "bob answer")
 
 	w.do(w.alice, comment(uuid.New()))
-	w.want("the owner's own comment", w.after(time.Minute))
+	w.want("the owner's own comment", w.after(time.Minute), "bob answer", "carol answer")
+	w.check(w.push.SetCategories(ctx, w.carol.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityAnswer: false}))
 
 	// The author and the workout's owner can both delete one.
 	for _, by := range []user{w.bob, w.alice} {
@@ -561,6 +572,201 @@ func TestComments(t *testing.T) {
 	w.want("workout deleted while held", w.after(time.Minute))
 }
 
+// TestAnswers comments on a workout that others already commented on.
+func TestAnswers(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	dave, eve := w.user("dave"), w.user("eve")
+	w.befriend(w.alice, dave)
+	w.befriend(w.alice, eve) // never comments
+	x, ops := w.start(nil)
+	w.do(w.alice, ops...)
+	w.after(2 * time.Minute)
+	say := func(by user) uuid.UUID {
+		id := uuid.New()
+		w.now = w.now.Add(time.Second)
+		w.do(by, op("comment", id, fields{"workoutId": x.id, "text": "Nice one"}))
+		return id
+	}
+
+	bobs := say(w.bob)
+	say(w.carol)
+	// Bob was first, so Bob's comment isn't an answer to Carol's.
+	w.want("bob, then carol", w.after(time.Minute), "alice comment", "alice comment", "bob answer")
+
+	// In the same millisecond, the ID decides who was first, like in the app.
+	y, ops := w.start(nil)
+	w.do(w.alice, ops...)
+	w.after(2 * time.Minute)
+	low, high := uuid.MustParse("00000000-0000-4000-8000-000000000001"), uuid.MustParse("00000000-0000-4000-8000-000000000002")
+	w.do(w.bob, op("comment", low, fields{"workoutId": y.id, "text": "Nice one"}))
+	w.do(w.carol, op("comment", high, fields{"workoutId": y.id, "text": "Nice one"}))
+	w.want("both at once", w.after(time.Minute), "alice comment", "alice comment", "bob answer")
+
+	// Bob and Carol aren't friends, but both can see the workout.
+	davesID := say(dave)
+	w.push.saveInbox()
+	w.now = w.now.Add(time.Minute)
+	w.push.sendDue(ctx)
+	var seen []string
+	for _, m := range w.sender.sent {
+		if m.Data["k"] != "answer" {
+			continue
+		}
+		dev := map[string]user{w.bob.token: w.bob, w.carol.token: w.carol}[m.Token].device
+		want := map[string]string{"k": "answer", "a": dave.id.String(), "w": x.id.String(), "d": dev.String()}
+		if !maps.Equal(m.Data, want) || m.TTL != 24*time.Hour {
+			t.Errorf("message %+v, want %v", m, want)
+		}
+		seen = append(seen, m.Token)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("answer sent to %q, want bob and carol", seen)
+	}
+	w.sender.sent = nil
+
+	w.do(w.bob, op("comment", bobs, nil))
+	w.do(dave, op("comment", davesID, nil))
+	say(w.alice)
+	w.want("those who took theirs back", w.after(time.Minute), "carol answer")
+
+	gone := say(w.alice)
+	w.push.saveInbox()
+	w.do(w.alice, op("comment", gone, nil))
+	w.want("answer deleted while held", w.after(time.Minute))
+	// It can also go between the first look at the alert and sending it.
+	devices, err := w.push.recipients(ctx, event{ID: uuid.New(), Kind: syncsvc.ActivityAnswer, ActorID: w.alice.id, WorkoutID: x.id, SubjectID: gone})
+	if err != nil || len(devices) != 0 {
+		t.Errorf("deleted answer: %v, %v", devices, err)
+	}
+
+	// Ending the friendship deletes what Eve wrote.
+	say(eve)
+	w.push.saveInbox()
+	w.check(w.sync.Unfriend(ctx, eve.id, w.alice.id))
+	w.want("author unfriended alice while held", w.after(time.Minute))
+
+	say(w.bob)
+	w.push.saveInbox()
+	w.check(w.sync.Unfriend(ctx, w.carol.id, w.alice.id))
+	w.want("carol unfriended alice while held", w.after(time.Minute), "alice comment")
+
+	say(w.alice)
+	w.push.saveInbox()
+	w.do(w.alice, op("workout", x.id, fields{"private": true}))
+	w.want("private while held", w.after(time.Minute))
+}
+
+func TestJoined(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.befriend(w.bob, w.carol)
+	w.push.saveInbox()
+	w.push.sendDue(ctx)
+	if len(w.sender.sent) != 1 {
+		t.Fatalf("sent %d messages, want one to bob", len(w.sender.sent))
+	}
+	want := map[string]string{"k": "joined", "a": w.carol.id.String(), "d": w.bob.device.String()}
+	if m := w.sender.sent[0]; m.Token != w.bob.token || !maps.Equal(m.Data, want) || m.TTL != 24*time.Hour {
+		t.Errorf("message %+v, want %v to bob", m, want)
+	}
+	w.sender.sent = nil
+
+	dave := w.user("dave")
+	w.check(w.push.SetCategories(ctx, dave.id, map[syncsvc.ActivityKind]bool{syncsvc.ActivityJoined: false}))
+	w.befriend(dave, w.bob)
+	w.want("switched off", w.after(0))
+
+	w.befriend(w.alice, dave)
+	w.push.saveInbox()
+	w.check(w.sync.Unfriend(ctx, dave.id, w.alice.id))
+	w.want("unfriended before it went out", w.after(0))
+	w.befriend(w.alice, dave)
+	w.want("accepted again after an alert nobody got", w.after(0), "alice joined")
+
+	w.check(w.sync.Unfriend(ctx, dave.id, w.alice.id))
+	eve := w.user("eve")
+	w.befriend(w.alice, eve)
+	w.push.saveInbox()
+	w.check(w.sync.Unfriend(ctx, eve.id, w.alice.id))
+	w.befriend(eve, w.alice)
+	w.want("invited the other way while held", w.after(0), "eve joined")
+
+	w.befriend(w.carol, dave)
+	w.want("the other way round", w.after(0), "carol joined")
+
+	// Bob got this one at the start of the test, so it isn't news again.
+	w.check(w.sync.Unfriend(ctx, w.bob.id, w.carol.id))
+	w.befriend(w.bob, w.carol)
+	w.want("accepted again", w.after(0))
+
+	// The friendship can end between the first look at the alert and sending it.
+	w.check(w.sync.Unfriend(ctx, w.bob.id, w.carol.id))
+	devices, err := w.push.recipients(ctx, event{ID: uuid.New(), Kind: syncsvc.ActivityJoined, ActorID: w.carol.id, SubjectID: w.bob.id})
+	if err != nil || len(devices) != 0 {
+		t.Errorf("no longer friends: %v, %v", devices, err)
+	}
+	w.befriend(w.carol, w.bob)
+	devices, err = w.push.recipients(ctx, event{ID: uuid.New(), Kind: syncsvc.ActivityJoined, ActorID: w.carol.id, SubjectID: w.bob.id})
+	if err != nil || len(devices) != 0 {
+		t.Errorf("friends again, but carol did the inviting: %v, %v", devices, err)
+	}
+}
+
+// TestKinds sends a phone only the alerts its app can show.
+func TestKinds(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	x, ops := w.start(nil)
+	w.do(w.alice, ops...)
+	w.after(2 * time.Minute)
+	say := func(by user) {
+		w.now = w.now.Add(time.Second)
+		w.do(by, op("comment", uuid.New(), fields{"workoutId": x.id, "text": "Nice one"}))
+	}
+	say(w.bob)
+	w.after(time.Minute)
+
+	// An app that doesn't say knows the first five.
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token, nil))
+	w.check(w.push.SetToken(ctx, w.alice.device, w.alice.token, nil))
+	w.befriend(w.bob, w.carol)
+	say(w.carol)
+	w.want("an older app", w.after(time.Minute), "alice comment")
+	_, ops = w.start(nil)
+	w.do(w.alice, ops...)
+	w.want("an older app still hears the rest", w.after(time.Minute), "bob friendStarted", "carol friendStarted")
+
+	// Updating sends the token again, with the kinds. One from the future is fine.
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token, append([]string{"someday"}, allKinds...)))
+	say(w.carol)
+	w.want("updated", w.after(time.Minute), "alice comment", "bob answer")
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token, nil))
+	say(w.carol)
+	w.want("back on the older app", w.after(time.Minute), "alice comment")
+
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token, []string{}))
+	_, ops = w.start(nil)
+	w.do(w.alice, ops...)
+	w.want("an app that shows none", w.after(time.Minute), "carol friendStarted")
+
+	// A finish that takes over a PR gives each phone the part it can show.
+	x, ops = w.start(nil)
+	w.do(w.alice, ops...)
+	w.after(10 * time.Minute)
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token, []string{"friendFinished"}))
+	w.check(w.push.SetToken(ctx, w.carol.device, w.carol.token, []string{"friendPr"}))
+	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
+	w.do(w.alice, op("workout", x.id, fields{"finishedAt": w.ago(0)}))
+	w.want("each knows one of the two", w.after(0), "bob friendFinished", "carol friendPr")
+
+	for _, bad := range [][]string{{""}, {"a b"}, {"\x00"}, {strings.Repeat("x", 65)}, make([]string, 65)} {
+		if err := w.push.SetToken(ctx, w.bob.device, w.bob.token, bad); !errors.Is(err, ErrBadKinds) {
+			t.Errorf("kinds %.10q: %v", bad, err)
+		}
+	}
+}
+
 func TestVisibilityAndSessions(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -581,6 +787,7 @@ func TestVisibilityAndSessions(t *testing.T) {
 	w.check(w.sync.Unfriend(ctx, w.bob.id, w.alice.id))
 	w.want("no friends left", w.after(6*time.Minute))
 	w.befriend(w.alice, w.bob)
+	w.want("friends again", w.after(0), "alice joined")
 
 	// Between a failed attempt and its retry counts too.
 	w.sender.fail[w.bob.token] = &RetryError{Err: errors.New("503")}
@@ -591,19 +798,19 @@ func TestVisibilityAndSessions(t *testing.T) {
 	w.want("deleted before the retry", w.after(time.Minute))
 
 	// A phone passed to another account moves its token.
-	w.check(w.push.SetToken(ctx, w.carol.device, w.bob.token))
+	w.check(w.push.SetToken(ctx, w.carol.device, w.bob.token, allKinds))
 	begin()
 	w.want("token now on a stranger's session", w.after(2*time.Minute))
-	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token))
+	w.check(w.push.SetToken(ctx, w.bob.device, w.bob.token, allKinds))
 
 	begin()
 	w.check(w.acc.RevokeDevice(ctx, w.bob.id, w.bob.device))
 	w.want("signed out while held", w.after(2*time.Minute))
-	if err := w.push.SetToken(ctx, w.bob.device, w.bob.token); !errors.Is(err, ErrDeviceGone) {
+	if err := w.push.SetToken(ctx, w.bob.device, w.bob.token, allKinds); !errors.Is(err, ErrDeviceGone) {
 		t.Errorf("token for a revoked device: %v", err)
 	}
 	for _, bad := range []string{"", "a b", "é", strings.Repeat("x", 5000)} {
-		if err := w.push.SetToken(ctx, w.alice.device, bad); !errors.Is(err, ErrBadToken) {
+		if err := w.push.SetToken(ctx, w.alice.device, bad, allKinds); !errors.Is(err, ErrBadToken) {
 			t.Errorf("token %.10q: %v", bad, err)
 		}
 	}
@@ -888,6 +1095,8 @@ func TestIdleRunAndEmptyQueue(t *testing.T) {
 	w.alice, w.bob, w.carol = w.user("alice"), w.user("bob"), w.user("carol")
 	w.befriend(w.alice, w.bob)
 	w.befriend(w.alice, w.carol)
+
+	w.want("the invites", w.after(0), "alice joined", "alice joined")
 
 	// Empty queue: sendDue signals idle with no poll timer.
 	if wait, hasWait := svc.sendDue(ctx); hasWait || wait != 0 {

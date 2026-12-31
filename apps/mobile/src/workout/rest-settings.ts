@@ -6,7 +6,7 @@ import { makeQueue } from "./saved-rest";
 export interface RestSettings extends RestPreferences {
   sound: boolean;
   vibration: boolean;
-  /** Three one-second pulses in place of two short ones. */
+  /** Three one-second pulses in place of three half-second ones. */
   longVibration: boolean;
   /** Repeats the notification's alert until someone reacts to it. */
   keepRinging: boolean;
