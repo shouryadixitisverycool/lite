@@ -480,7 +480,8 @@ describe("exercise picker and custom exercises", () => {
     expect(customRows()[0]).toMatchObject({ sides: 2 });
     expect(settingRow()).toBe("leftRight");
 
-    await fireEvent.press(button("Suitcase row"));
+    await fireEvent.press(button("Suitcase row options"));
+    await fireEvent.press(await findButton("Exercise details"));
     await fireEvent.press(await findButton("Edit"));
     await screen.findByLabelText("Exercise name");
     expect(radio(LEFT_RIGHT).props.accessibilityState).toMatchObject({
@@ -506,7 +507,8 @@ describe("exercise picker and custom exercises", () => {
     expect(screen.queryByRole("radio", { name: "Left side" })).toBeNull();
     expect(screen.queryByText("×1")).toBeNull();
 
-    await fireEvent.press(button(BENCH.name));
+    await fireEvent.press(button(`${BENCH.name} options`));
+    await fireEvent.press(await findButton("Exercise details"));
     await fireEvent.press(await findButton("Edit"));
     await fireEvent.press(
       await screen.findByRole("radio", { name: LEFT_RIGHT }),
@@ -558,8 +560,9 @@ describe("exercise picker and custom exercises", () => {
     await act(() => jest.advanceTimersByTimeAsync(2_000));
     expect(net.pushed.map((op) => op.entity)).toContain("customExercise");
 
-    // Tapping the name in the workout opens its details.
-    await fireEvent.press(button("Nordic curl"));
+    // Its menu in the workout has its details.
+    await fireEvent.press(button("Nordic curl options"));
+    await fireEvent.press(await findButton("Exercise details"));
     expect(await screen.findByText("Custom")).toBeTruthy();
     await fireEvent.press(button("Edit"));
     expect(await screen.findByLabelText("Exercise name")).toBeTruthy();

@@ -37,7 +37,8 @@ Every app in the research shows the same row: last time's values greyed out, and
   - With drops, now or last time, last time's values go on a line of their own under the row.
 - Beside the values, last time's set at that position with its day ("Sat 77.5 × 7"). Warm-ups compare with warm-ups, and working sets with working sets (`lastFor`). A planned row leaves it out when its hint is that same set.
 - The set open in the deck below the list has an `ink` outline (Alpha Progression's current-row tint, restyled in UI v1). The outline sits over the row, 4 clear of the set number's box and the check box, so selecting a set moves nothing. The check box is 40 and its touch area 48.
-- After a set, the deck goes to the first unlogged set of the same exercise. After an exercise's last set, it goes to the next exercise below with unlogged sets, and from the bottom back up to the first one you skipped. Reopening the workout goes on from the set you logged last. Tapping an exercise or a set opens that one, and a tap on a set holds until you log it. An open exercise stays open when you move it, untick or delete a logged set in it, or another phone logs a set elsewhere. With every set logged, the deck stays where it is (`deckTarget`).
+- After a set, the deck goes to the first unlogged set of the same exercise. After an exercise's last set, it goes to the next exercise below with unlogged sets, and from the bottom back up to the first one you skipped. Reopening the workout goes on from the set you logged last. Tapping a closed exercise or a set opens that one, and a tap on a set holds until you log it. An open exercise stays open when you move it, untick or delete a logged set in it, or another phone logs a set elsewhere. With every set logged, the deck stays where it is (`deckTarget`).
+- One exercise is open at a time, and it opens and closes like a drawer. Opening another one closes the first in the same movement. A second tap on the open one's name closes it, so every exercise can be closed. The deck keeps its set then, and logging goes on as before. The chevron points up while an exercise is open, and turns with the drawer. An exercise's details are the first line of its menu.
 - A logged set's check is the accent colour. See "Accent and ink" for what else is.
 - A logged set that set a record shows a PR mark: a small accent square with an up arrow. Only a logged set can carry it.
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
@@ -106,7 +107,7 @@ A tab screen ends its list with `useTabRoom()`, which is how much the floating b
 
 The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`). It has one line, so on Android it stops growing where it would be cut off. Give a screen its title with `ScreenTitle` in `apps/mobile/src/ui/screen-title.tsx`.
 
-Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's deck and the accent in Zen. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
+Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's open deck and the accent in Zen. Under the closed deck, which floats, it's the background. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
 ## How you do it
 
@@ -198,14 +199,16 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - The shelf follows the finger and comes to rest on a weight. A flick carries on for up to eight places. The number changes as a weight comes to the front.
 - Nothing on the stage moves when you pick reps.
 - The deck shrinks while you rest, so the list gets most of the screen (`src/workout/stage-view.ts`):
-  - The 3D area and the rep counts close. One row stays above the rest strip, with the next set's numbers and the check. The flat deck shrinks the same way, and so does any rest, also one you start with a preset.
-  - The arrow in the row opens the whole deck to load the next set, and an arrow above the check closes it again. What you pick holds for that rest, also in another exercise or after you leave the workout and come back.
-  - Tapping a number in the row opens the pad under it. The row stays until the pad closes.
+  - Closed, it's a card that floats over the list, with the look of One UI's floating bar in both navigation styles (`floatingCard`). The next set's numbers and the check are in it, and the rest clock below them. The list goes on behind it, and its last row scrolls clear of it. The flat deck closes the same way, and so does any rest, also one you start with a preset.
+  - You can close and open it by hand at any time, also without a rest. The arrow is in its upper right corner, open or closed. Tapping the grabber does the same, and so does dragging. The open deck drags by the strip at its top only, because a finger on the 3D moves plates. The closed one drags anywhere. Let go halfway and it goes to the nearer end. A flick goes on by itself.
+  - What you pick holds for that rest, also in another exercise or after you leave the workout and come back. A deck you close without a rest stays closed in every exercise, until you open it, the next rest starts or you leave the workout. With a screen reader on, it stays closed through that rest too, and opens when the rest is over.
+  - The open deck slides down into the card's place (`deck-drawer.tsx`). The 3D keeps its size, because a view that changes size on every frame drops them. The check works on the way too. The open deck stays where it is when the keyboard comes up for a note, and the list gets shorter. Moving the deck there would close the keyboard.
+  - Tapping a number in the card opens the pad under it. The card stays until the pad closes. With the pad open, on either deck, there is no arrow, grabber or drag, because a slip would lose the number you typed.
   - It closes 1.4 seconds after the tick, so you see the bar in its rack first. If you touch the weight, the rep counts or the pad, it waits until 4 seconds after that. When the rest is over it opens by itself, once no finger has touched the screen for 0.8 seconds. Neither happens under a finger, also one on the list, or with the pad or the keyboard open. The deck's set stays in view in the list, unless you had scrolled away from it.
   - With a screen reader on, only your tap closes it. You still make way for the weight when a rest starts.
-  - With large text on a phone too short for the sets and the open deck, it's closed outside a rest too. The arrow opens it, until you close it or go to another exercise. With a screen reader on, it starts closed as well, and only your tap opens or closes it. There is no button for the muscles then. Where the rest strip doesn't fit under the open deck, such as at 2x on a phone 320 wide, it's hidden until the deck closes.
-  - After one side of a split set, it closes only if the side you do next is resting too. The row then has one letter, the side in the deck, and a tap on it switches sides. On a phone narrower than 350 the letter, the arrow and the check go under the numbers.
-  - Timed sets have no 3D, so their deck stays as it is. After the workout's last set there's no next set, so the weight stays too.
+  - With large text on a phone too short for the sets and the open deck, it's closed outside a rest too. The arrow opens it, until you close it or go to another exercise. With a screen reader on, it starts closed as well, and only your tap opens or closes it. There is no button for the muscles then. An open deck taller than the room under the header covers the lower part of the header until you close it. Where the rest strip doesn't fit under the open deck, such as at 2x on a phone 320 wide, it's hidden until the deck closes.
+  - After one side of a split set, it closes only if the side you do next is resting too. The card then has one letter, the side in the deck, and a tap on it switches sides. On a phone narrower than 370 the letter and the check go under the numbers.
+  - Timed sets have no 3D, so their deck stays open until you close it. After the workout's last set there's no next set, so the weight stays too.
   - The labels beside the rest time don't grow with the system font, or they'd cut the time off.
 - For lifts with equipment, the 3D area shows the weight or you, never both:
   - "Muscles", above the check, shows you outside a rest, and then says "Weight". What you pick holds until a rest starts, or you open another exercise.
@@ -215,6 +218,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - The shelf has what a gym has. Dumbbells go up by 1 kg to 10 kg, then by 2 kg to 50 kg. In pounds it's 2.5 lb to 15 lb, then 5 lb to 120 lb. Any other weight you've logged or typed for the exercise gets its own place.
 - Squats, bench presses and presses overhead rest in a rack between sets. When you tick the exercise's last set, you see its bar go back in the rack before the next exercise's equipment comes. A touch skips that. After the workout's last set, the weight you used stays in view, back in its rack if it has one, with nothing to load.
 - A dumbbell or kettlebell has no number until it has a weight.
+- The unit comes right after the number, at 5 as at 102.5. A short number's touch area is wider than what you see, so its box never is.
 - Tapping either number opens lite's own number pad, never the system keyboard. The rep counts are under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-weight.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
 - The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
@@ -254,7 +258,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
-- Neither takes any space until it has text. The exercise's menu in a workout has "Add exercise note" and "Add note for this workout", or "Edit" once there is one. Clearing the text removes it.
+- Neither takes any space until it has text. The exercise's menu in a workout has "Add note for this workout" under "This workout" and "Add exercise note" under "Exercise", or "Edit" once there is one. Clearing the text removes it.
 - The exercise's page always has the field for the lasting note, under the name. You don't need Edit for it.
 - Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
@@ -284,7 +288,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Button that does something, icon button, opening a menu or sheet | Tap |
 | Number pad key | Tap |
 | One stepper step | Tick |
-| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests | Tick |
+| Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests, opening or closing an exercise or the deck | Tick |
 | A routine's day on or off | Tick |
 | Another lift or another routine on Home | Tick |
 | Unticking a set | Tick |
@@ -333,7 +337,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no. A question too tall for the screen scrolls, and drags from its top.
 - An open sheet steps aside while a question is up, then comes back. State it must keep lives outside it.
 - The check pops when you tick a set. A set another device logged fills in without it.
-- With the system's reduced motion setting on, nothing shrinks or pops. It only dims.
+- With the system's reduced motion setting on, nothing shrinks or pops. It only dims. Exercises and the workout's deck open and close at once.
 
 ## 3D
 
@@ -370,7 +374,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
-- "Rest timer" in the exercise's menu picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
+- "Rest timer" in the exercise's menu, under "This workout", picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
 - Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out, or in to another account, forgets them all.
 - The remembered rests and the default stay on this phone, so other phones don't sync them. The watch gets them in the workout state the phone builds, and updates when you change a pick or the default during a workout.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest, and the watch gets no rest while it is off.
@@ -420,7 +424,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys), and under it which number to draw, such as Estimated max, Weight or Volume. Both are the kit's `Segmented`. Nothing more.
-- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Edit and Archive.
+- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Archive. Edit is at the top.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
