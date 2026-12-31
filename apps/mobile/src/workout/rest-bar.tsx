@@ -136,7 +136,12 @@ export function RestBar(props: {
         <Text
           role="timer"
           numberOfLines={1}
-          style={[small && styles.timeSmall, styles.invertedText]}
+          adjustsFontSizeToFit
+          style={[
+            styles.shrinks,
+            small && styles.timeSmall,
+            styles.invertedText,
+          ]}
           accessibilityLabel={`${spokenSide}${side ? "rest" : "Rest"} over ${state.label}`}
         >
           {side && (
@@ -147,10 +152,10 @@ export function RestBar(props: {
           {state.label}
         </Text>
         <Text
-          maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : undefined}
+          maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : BESIDE_TIME}
           style={[
             // Against the button, so a longer time doesn't move it.
-            !small && !large && !other && styles.toButton,
+            !small && !other && styles.toButton,
             styles.invertedText,
           ]}
         >
@@ -173,7 +178,9 @@ export function RestBar(props: {
         accessibilityRole="button"
         accessibilityLabel="Done resting"
       >
-        <Text style={styles.doneText}>Done</Text>
+        <Text style={styles.doneText} maxFontSizeMultiplier={BESIDE_TIME}>
+          Done
+        </Text>
       </Pressable>
     );
     return strip(
@@ -187,18 +194,7 @@ export function RestBar(props: {
         </View>
       ) : (
         <View style={row}>
-          {small || large ? (
-            <View
-              style={[
-                large ? styles.overLarge : styles.over,
-                small && styles.overSmall,
-              ]}
-            >
-              {label}
-            </View>
-          ) : (
-            label
-          )}
+          {small ? <View style={styles.overSmall}>{label}</View> : label}
           {done}
         </View>
       ),
@@ -509,10 +505,13 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
   },
   buttonsSmall: { marginLeft: "auto", flexDirection: "row" },
-  over: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
-  // Always under the time, or the words would jump there once it's longer.
-  overLarge: { flex: 1, justifyContent: "center" },
-  overSmall: { minHeight: 48 },
+  overSmall: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   // Well under the 44 of the set's own numbers above it.
   timeSmall: { fontSize: 28, lineHeight: 34 },
   timeButtonSmall: {
@@ -533,7 +532,9 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   otherText: { fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
-  toButton: { flex: 1, textAlign: "right" },
+  // Wide enough for "over", so a long time on a narrow phone shrinks before the word breaks.
+  toButton: { flex: 1, minWidth: 40, textAlign: "right" },
+  shrinks: { flexShrink: 1 },
   toEnd: { marginLeft: "auto" },
   buttonSmall: {
     minHeight: 48,
