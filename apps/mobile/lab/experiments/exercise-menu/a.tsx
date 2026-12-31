@@ -38,6 +38,7 @@ export default function ExerciseMenuA() {
           <View style={styles.well}>
             <Text style={styles.wellTitle}>Rest after each set</Text>
             <RestDial
+              compact
               seconds={lift.rest ?? DEFAULT_REST}
               onChange={setRest}
               onType={() => setUp("pad")}
@@ -100,7 +101,7 @@ const useStyles = themedStyles((c) => ({
   well: {
     borderRadius: 24,
     paddingHorizontal: 12,
-    paddingTop: 14,
+    paddingTop: 10,
     backgroundColor: c.background,
   },
   wellTitle: { fontSize: 14, color: c.muted, textAlign: "center" },

@@ -38,6 +38,7 @@ export function RestDial({
   onType,
   min = 0,
   small = false,
+  compact = false,
 }: {
   seconds: number;
   onChange: (seconds: number) => void;
@@ -46,6 +47,8 @@ export function RestDial({
   /** 15 where there's no Off on the dial. */
   min?: number;
   small?: boolean;
+  /** Small, with smaller buttons and less space between the rows. */
+  compact?: boolean;
 }) {
   const styles = useStyles();
   const { width } = useWindowDimensions();
@@ -59,11 +62,16 @@ export function RestDial({
     Haptic.tick();
     onChange(next);
   };
-  const role = small || width < 360 ? "timer" : "readout";
+  const role = small || compact || width < 360 ? "timer" : "readout";
   return (
-    <View style={styles.dial}>
+    <View style={[styles.dial, compact && styles.dialCompact]}>
       <View style={styles.numbers}>
-        <Round icon="remove" label="15 seconds less" onPress={() => step(-1)} />
+        <Round
+          icon="remove"
+          label="15 seconds less"
+          compact={compact}
+          onPress={() => step(-1)}
+        />
         <Pressable
           haptic="tap"
           onPress={onType}
@@ -81,7 +89,12 @@ export function RestDial({
             {restText(seconds)}
           </Text>
         </Pressable>
-        <Round icon="add" label="15 seconds more" onPress={() => step(1)} />
+        <Round
+          icon="add"
+          label="15 seconds more"
+          compact={compact}
+          onPress={() => step(1)}
+        />
       </View>
       <Ruler seconds={seconds} min={min} onChange={onChange} />
     </View>
@@ -91,6 +104,7 @@ export function RestDial({
 function Round(props: {
   icon: "add" | "remove";
   label: string;
+  compact: boolean;
   onPress: () => void;
 }) {
   const styles = useStyles();
@@ -99,7 +113,7 @@ function Round(props: {
       onPress={props.onPress}
       accessibilityRole="button"
       accessibilityLabel={props.label}
-      style={styles.round}
+      style={[styles.round, props.compact && styles.roundCompact]}
     >
       <Icon name={props.icon} />
     </Pressable>
@@ -280,6 +294,7 @@ export function DefaultLine({
 
 const useStyles = themedStyles((c) => ({
   dial: { gap: 4 },
+  dialCompact: { gap: 0 },
   numbers: { flexDirection: "row", alignItems: "center", gap: 8 },
   number: { flex: 1, minWidth: 0, alignItems: "center" },
   off: { color: c.faint },
@@ -291,6 +306,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
+  roundCompact: { width: 48, height: 48 },
   ruler: { height: 56, overflow: "hidden" },
   ticks: { position: "absolute", top: 8, left: "50%" },
   tick: {
