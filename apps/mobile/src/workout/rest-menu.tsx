@@ -40,17 +40,23 @@ export function RestWell({
 export function DefaultLine({
   own,
   defaultSeconds,
+  usual = false,
   onDefault,
 }: {
   own: boolean;
+  /** What it goes back to. */
   defaultSeconds: number;
+  /** That's the rest you picked for this exercise in a workout, not the one for all of them. */
+  usual?: boolean;
   onDefault: () => void;
 }) {
   const styles = useStyles();
   if (!own)
     return (
       <View style={styles.under}>
-        <Text role="small">Your default rest</Text>
+        <Text role="small">
+          {usual ? "Your rest for this exercise" : "Your default rest"}
+        </Text>
       </View>
     );
   return (
@@ -59,14 +65,14 @@ export function DefaultLine({
       onPress={() => {
         onDefault();
         announce(
-          `Default, ${defaultSeconds === 0 ? "off" : spokenTime(defaultSeconds)}`,
+          `${usual ? "Your rest for this exercise" : "Default"}, ${defaultSeconds === 0 ? "off" : spokenTime(defaultSeconds)}`,
         );
       }}
       accessibilityRole="button"
       style={styles.under}
     >
       <Text style={styles.link}>
-        Back to default, {timeLabel(defaultSeconds)}
+        Back to {usual ? "yours" : "default"}, {timeLabel(defaultSeconds)}
       </Text>
     </Pressable>
   );

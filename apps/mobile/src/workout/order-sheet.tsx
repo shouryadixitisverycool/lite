@@ -5,8 +5,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "@/ui/appearance";
 import { BackTitle } from "@/ui/back-title";
 import { BottomSheet } from "@/ui/bottom-sheet";
+import { useLargeText } from "@/ui/large-text";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-import { unitsOf } from "./order-logic";
+import { keepOrder, unitsOf } from "./order-logic";
 import { Grip, type Row, Sortable, SortableScroll, useShown } from "./sortable";
 
 /** Around the exercises in a superset. */
@@ -52,16 +53,29 @@ export function OrderSheet({
       .map((i) => names.current.get(i.key))
       // Another phone can have pulled a superset apart, and then only one part keeps it.
       .find((n) => n !== undefined && !named.has(n));
-    const name =
+    let name =
       unit.length === 1 ? first.key : (known ?? `superset-${first.key}`);
+    while (named.has(name)) name += "+";
     if (unit.length > 1) for (const i of unit) names.current.set(i.key, name);
     named.set(name, unit);
   }
   const order = [...named.keys()];
-  const flat = (keys: readonly string[], inside?: [string, string[]]) =>
-    keys.flatMap((k) =>
-      inside?.[0] === k ? inside[1] : (named.get(k) ?? []).map((i) => i.key),
+  /** Every exercise, also when another phone changed some while you held one. */
+  const flat = (keys: readonly string[], inside?: [string, string[]]) => {
+    const all = keys.flatMap((k) =>
+      inside?.[0] === k
+        ? inside[1]
+        : (named.get(k)?.map((i) => i.key) ??
+          // It was a superset, and it's in parts now.
+          items
+            .filter((i) => names.current.get(i.key) === k)
+            .map((i) => i.key)),
     );
+    return keepOrder(
+      [...new Set(all)],
+      items.map((i) => i.key),
+    );
+  };
   return (
     <BottomSheet
       visible={visible}
@@ -89,7 +103,9 @@ export function OrderSheet({
           {(key, row) => {
             const unit = named.get(key) ?? [];
             const [only] = unit;
-            if (unit.length === 1 && only)
+            // Another phone took it out while you held one.
+            if (!only) return null;
+            if (unit.length === 1)
               return (
                 <ItemRow item={only} row={row} marked={marked === only.key} />
               );
@@ -124,6 +140,8 @@ export function OrderSheet({
   );
 }
 
+const placeOf = ({ index, count }: Row) => `${index + 1} of ${count}`;
+
 function ItemRow({
   item,
   row,
@@ -137,6 +155,7 @@ function ItemRow({
 }) {
   const styles = useStyles();
   const c = useColors();
+  const large = useLargeText();
   const ref = useShown(marked);
   const ink = marked && styles.onMarked;
   return (
@@ -153,15 +172,17 @@ function ItemRow({
       <View
         style={styles.words}
         accessible
-        accessibilityLabel={[item.name, item.about].filter(Boolean).join(", ")}
+        accessibilityLabel={[item.name, item.about, placeOf(row)]
+          .filter(Boolean)
+          .join(", ")}
         accessibilityState={{ selected: marked }}
         {...row.actions}
       >
-        <Text style={[styles.name, ink]} numberOfLines={2}>
+        <Text style={[styles.name, ink]} numberOfLines={large ? undefined : 2}>
           {item.name}
         </Text>
         {item.about ? (
-          <Text role="small" style={ink} numberOfLines={1}>
+          <Text role="small" style={ink} numberOfLines={large ? undefined : 1}>
             {item.about}
           </Text>
         ) : null}
@@ -194,7 +215,7 @@ function Superset({
         <View
           style={styles.words}
           accessible
-          accessibilityLabel={`Superset, ${unit.map((i) => i.name).join(" and ")}`}
+          accessibilityLabel={`Superset, ${unit.map((i) => i.name).join(" and ")}, ${placeOf(row)}`}
           {...row.actions}
         >
           <Text style={styles.name}>Superset</Text>

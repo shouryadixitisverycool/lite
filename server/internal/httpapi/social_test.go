@@ -982,8 +982,13 @@ func TestPrivateByDefaultIsOnlyForItsOwner(t *testing.T) {
 			t.Fatalf("protocol %d: the default is in the pull %d times, want 1: %s", v, n, r.raw)
 		}
 		for _, o := range r.body["owners"].([]any) {
-			if o := o.(map[string]any); len(o) != 4 {
-				t.Fatalf("protocol %d: owner = %v, want 4 fields", v, o)
+			o := o.(map[string]any)
+			want := 4
+			if v >= syncsvc.ProtocolInbox && o["self"] == false {
+				want = 5 // invited
+			}
+			if len(o) != want {
+				t.Fatalf("protocol %d: owner = %v, want %d fields", v, o, want)
 			}
 		}
 	}

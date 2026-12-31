@@ -160,12 +160,26 @@ CREATE TABLE exercise_settings (
 );
 CREATE INDEX exercise_settings_owner_rev ON exercise_settings (owner_id, rev);
 
+-- 0013. How far a user has read their notifications. Only its owner may read it.
+CREATE TABLE inbox_marks (
+  id         uuid PRIMARY KEY,           -- made from owner_id and key
+  owner_id   uuid NOT NULL REFERENCES users (id),
+  rev        bigint NOT NULL,
+  updated_at timestamptz NOT NULL,
+  key        text NOT NULL,
+  seen_at    timestamptz,
+  cleared_at timestamptz,
+  UNIQUE (owner_id, key)
+);
+CREATE INDEX inbox_marks_owner_rev ON inbox_marks (owner_id, rev);
+
 -- Two rows per friendship.
 CREATE TABLE friendships (
   user_id    uuid NOT NULL REFERENCES users (id),
   friend_id  uuid NOT NULL REFERENCES users (id),
   created_at timestamptz NOT NULL,
   since_rev  bigint,             -- the friend's friend_rev when it began, NULL before version 3
+  invited    boolean NOT NULL DEFAULT false, -- 0013. friend_id accepted user_id's invite
   PRIMARY KEY (user_id, friend_id)
 );
 
@@ -222,7 +236,7 @@ One `REPEATABLE READ` read-only transaction. The algorithm is in [push-pull.md](
 SELECT epoch FROM server_meta WHERE id = 1;
 -- owners: self first (friendsSince null), then friends
 SELECT display_name FROM profiles WHERE user_id = $me;
-SELECT f.friend_id, f.created_at, f.since_rev, p.display_name
+SELECT f.friend_id, f.created_at, f.since_rev, f.invited, p.display_name
 FROM friendships f JOIN profiles p ON p.user_id = f.friend_id
 WHERE f.user_id = $me
 ORDER BY f.friend_id;
@@ -248,6 +262,7 @@ SELECT * FROM routine_folders  WHERE owner_id = $x AND rev > $c ORDER BY rev LIM
 SELECT * FROM body_weights     WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM exercise_notes   WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201; -- self only, version 5
 SELECT * FROM exercise_settings WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201; -- self only, version 7
+SELECT * FROM inbox_marks      WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201; -- self only, version 8
 -- self, versions 1 and 2 only, without those on private workouts:
 SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c
   AND (SELECT NOT private FROM workouts w WHERE w.id = workout_id) ORDER BY rev LIMIT 201;
@@ -320,5 +335,6 @@ These follow `server/internal/db/migrations/README.md`.
 - `0009_exercise_notes.sql` only adds a table. The previous release never reads it, and phones keep their notes and hold new edits until the server is updated again.
 - `0010_split_sets.sql` only adds nullable and defaulted columns. After a rollback the previous release answers with the first side and rejects the new fields, so the app holds them until the server is updated again.
 - `0012_exercise_settings.sql` only adds a table. The previous release never reads it, and phones keep their settings and hold new edits until the server is updated again.
+- `0013_inbox.sql` only adds a table and a defaulted column. The previous release never reads them. A friendship made after a rollback counts as not `invited`, so the inviter doesn't hear about it.
 - Never rename a column that a wire field maps to. Add the new one, write both, and drop the old one a release later.
 - The foreign keys from `sets` and `exercise_entries` to `workouts` work because the parent is created first, in the same push or an earlier one. The outbox order guarantees that. Tombstones are rows, so nothing is ever physically deleted out from under a foreign key.

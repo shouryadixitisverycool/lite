@@ -35,10 +35,10 @@ export function orderAt(
 }
 
 /** `next`, keeping the order the user made of what's still there. */
-export function keepOrder(
-  mine: readonly string[],
-  next: readonly string[],
-): string[] {
+export function keepOrder<T extends string>(
+  mine: readonly T[],
+  next: readonly T[],
+): T[] {
   const has = new Set(next);
   const kept = mine.filter((k) => has.has(k));
   return [...kept, ...next.filter((k) => !kept.includes(k))];

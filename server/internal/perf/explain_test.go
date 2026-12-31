@@ -23,6 +23,7 @@ import (
 var noSeqScanTables = []string{
 	"workouts", "exercise_entries", "sets", "reactions", "workout_reactions", "comments", "applied_ops",
 	"custom_exercises", "routines", "routine_folders", "body_weights", "exercise_notes", "exercise_settings",
+	"inbox_marks",
 }
 
 type tracedQuery struct {
@@ -192,7 +193,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 			t.Fatal(err)
 		}
 	}
-	for _, protocol := range []int{1, syncsvc.ProtocolSocial} {
+	for _, protocol := range []int{1, syncsvc.ProtocolSocial, syncsvc.ProtocolInbox} {
 		if _, err := svc.Pull(ctx, me.ID, protocol, "", DefaultFirstSyncLimit); err != nil {
 			t.Fatal(err)
 		}
@@ -253,6 +254,8 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 	noteExercise := mustV7()
 	newNote := syncsvc.ExerciseNoteID(me.ID, noteExercise)
 	newSetting := syncsvc.ExerciseSettingID(me.ID, noteExercise)
+	markKey := "cheer:" + noteExercise.String()
+	newMark := syncsvc.InboxMarkID(me.ID, markKey)
 
 	wid, eid, sid := mustV7(), mustV7(), mustV7()
 	now := formatWireTime(fx.ds.Config.ReferenceTime)
@@ -271,6 +274,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "bodyWeight", ID: newBodyWeight, Kind: "upsert", Fields: map[string]any{"measuredAt": now, "weightG": 80000}},
 		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"exerciseId": noteExercise, "text": "Seat 4"}},
 		{Entity: "exerciseSetting", ID: newSetting, Kind: "upsert", Fields: map[string]any{"exerciseId": noteExercise, "doneAs": "left"}},
+		{Entity: "inboxMark", ID: newMark, Kind: "upsert", Fields: map[string]any{"key": markKey, "seenAt": now}},
 		newFolder, newRoutine,
 	}
 	push(append(created, updates...), "applied")
@@ -282,6 +286,7 @@ func exerciseQueries(t *testing.T, ctx context.Context, svc *syncsvc.Service, es
 		{Entity: "workout", ID: wid, Kind: "upsert", Fields: map[string]any{"title": "Plan check 2"}},
 		{Entity: "exerciseNote", ID: newNote, Kind: "upsert", Fields: map[string]any{"text": nil}},
 		{Entity: "exerciseSetting", ID: newSetting, Kind: "upsert", Fields: map[string]any{"doneAs": "right"}},
+		{Entity: "inboxMark", ID: newMark, Kind: "upsert", Fields: map[string]any{"clearedAt": now}},
 	}, "applied")
 	push([]PushOp{
 		{Entity: "set", ID: sid, Kind: "delete"},
@@ -413,7 +418,8 @@ func seqScans(node map[string]any) []string {
 
 // minRowsForPlannerCheck is where the default-planner pass starts to apply.
 // Every history table in the seeded dataset is above it except
-// custom_exercises, routines, routine_folders, exercise_notes and exercise_settings.
+// custom_exercises, routines, routine_folders, exercise_notes, exercise_settings
+// and inbox_marks.
 const minRowsForPlannerCheck = 1000
 
 // tableRows reads planner row estimates (accurate right after ANALYZE).

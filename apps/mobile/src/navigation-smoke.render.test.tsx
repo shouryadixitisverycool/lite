@@ -40,6 +40,7 @@ const mockRestNotification = {
   pendingChange: jest.fn(() => ""),
   acknowledge: jest.fn(),
   setAlerts: jest.fn(),
+  endAlerts: jest.fn(),
   exactAlarmsOff: jest.fn(() => false),
   setQuiet: jest.fn(),
   quietSupported: jest.fn(() => false),

@@ -12,14 +12,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, type ScrollView, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Animated,
+  type ScrollView,
+  View,
+} from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { clampScroll, edgeScrollSpeed } from "@/routines/drag";
 import { SheetScroll } from "@/ui/bottom-sheet";
 import { Haptic } from "@/ui/haptic";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles } from "@/ui/theme";
-import { announce } from "./announce";
 import { keepOrder, orderAt, topsOf } from "./order-logic";
 
 type ViewNode = ComponentRef<typeof View>;
@@ -47,6 +51,8 @@ export function SortableScroll({ children }: { children: ReactNode }) {
   const content = useRef<ViewNode>(null);
   const edges = useMemo<Edges>(() => {
     let raf: number | null = null;
+    /** Goes up with every start and stop, so a measure that answers late starts nothing. */
+    let turn = 0;
     let at = 0;
     /** The frame and the content as they are when a row is picked up. Only this scrolls from then on. */
     const measure = (
@@ -58,6 +64,7 @@ export function SortableScroll({ children }: { children: ReactNode }) {
         ),
       );
     const stop = () => {
+      turn += 1;
       if (raf !== null) cancelAnimationFrame(raf);
       raf = null;
     };
@@ -66,7 +73,9 @@ export function SortableScroll({ children }: { children: ReactNode }) {
       start: (onScroll) => {
         stop();
         y = null;
+        const mine = turn;
         measure((m) => {
+          if (turn !== mine) return;
           at = m.at;
           let before = 0;
           const tick = (now: number) => {
@@ -131,6 +140,7 @@ export interface Row {
   handle: (children: ReactNode) => ReactNode;
   /** From 0, and it changes while you drag. */
   index: number;
+  count: number;
   held: boolean;
   /** For a screen reader, which can't drag. Spread on the row's `accessible` view. */
   actions: {
@@ -196,8 +206,12 @@ export function Sortable({
           const next = order.filter((k) => k !== key);
           next.splice(index + by, 0, key);
           if (place(next)) {
+            // Laid out anew, so a screen reader swipes through them in this order.
+            setLaid(next);
             onOrder(next);
-            announce(`${index + by + 1} of ${order.length}`);
+            AccessibilityInfo.announceForAccessibility(
+              `${index + by + 1} of ${order.length}`,
+            );
           }
         };
         return (
@@ -211,6 +225,7 @@ export function Sortable({
             onHeight={(h) => measured(key, h)}
             onHold={() => {
               if (now.current.held !== null) return false;
+              now.current.held = key;
               setHeld(key);
               return true;
             }}
@@ -234,6 +249,7 @@ export function Sortable({
               children(key, {
                 handle,
                 index,
+                count: order.length,
                 held: held === key,
                 actions: {
                   accessibilityActions: [
@@ -294,15 +310,9 @@ function SortableRow({
   } | null>(null);
   const latest = useRef({ by, onHold, onDrag, onDrop, orderNow });
   latest.current = { by, onHold, onDrag, onDrop, orderNow };
-  const wasHeld = useRef(false);
 
   useLayoutEffect(() => {
-    if (held) {
-      wasHeld.current = true;
-      return;
-    }
-    const landing = wasHeld.current;
-    wasHeld.current = false;
+    if (held) return;
     if (reduce) {
       y.setValue(by);
       setAbove(false);
@@ -314,7 +324,7 @@ function SortableRow({
       damping: 36,
       mass: 1,
       useNativeDriver: true,
-    }).start(({ finished }) => finished && landing && setAbove(false));
+    }).start(({ finished }) => finished && setAbove(false));
   }, [by, held, reduce, y]);
   useEffect(() => {
     if (reduce) lift.setValue(held ? 1 : 0);
@@ -376,6 +386,7 @@ function SortableRow({
   });
   const hold = usePanGesture({
     ...config,
+    testID: `hold-${id}`,
     activateAfterLongPress: HOLD_MS,
     minDistance: 10_000,
   });

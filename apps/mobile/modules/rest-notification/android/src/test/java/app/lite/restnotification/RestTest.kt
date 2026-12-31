@@ -8,47 +8,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestTest {
-  private val rest = Rest(1_000, 91_000, 181_000, 1_981_000, countUp = false, label = "Bench press, set 2")
+  private val rest = Rest(1_000, 91_000, countUp = false, label = "Bench press, set 2")
 
   @Test
-  fun `each phase starts on its own time`() {
-    val at = { now: Long -> rest.phase(now) }
-    assertEquals(Phase.RESTING, at(90_999))
-    assertEquals(Phase.READY, at(91_000))
-    assertEquals(Phase.OVER, at(181_000))
-    assertEquals(Phase.GONE, at(1_981_000))
-  }
-
-  @Test
-  fun `a rest leaves the lock screen 30 minutes after it's over`() {
-    assertEquals(rest, Rest.of(1_000, 91_000, 181_000, countUp = false, label = "Bench press, set 2", upNext = true))
-    assertEquals(30 * 60_000L, rest.goneAt - rest.overAt)
-  }
-
-  @Test
-  fun `the notification changes at ready and over, then never`() {
-    assertEquals(91_000L, rest.nextChangeAt(1_000))
-    assertEquals(181_000L, rest.nextChangeAt(91_000))
-    assertNull(rest.nextChangeAt(181_000))
+  fun `each phase starts on its own time, and it leaves the lock screen after 30 minutes`() {
+    assertEquals(Phase.RESTING, rest.phase(90_999))
+    assertEquals(Phase.OVER, rest.phase(91_000))
+    assertEquals(Phase.OVER, rest.phase(91_000 + 30 * 60_000L - 1))
+    assertEquals(Phase.GONE, rest.phase(91_000 + 30 * 60_000L))
   }
 
   @Test
   fun `a minute more while resting moves the end and keeps the rest`() {
-    assertEquals(
-      rest.copy(endsAt = 151_000, overAt = 241_000, goneAt = 2_041_000),
-      rest.plusMinute(50_000)
-    )
+    assertEquals(rest.copy(endsAt = 151_000), rest.plusMinute(50_000))
   }
 
   @Test
   fun `a minute more after the end rests for a minute from now`() {
     for (now in listOf(91_000L, 100_000L, 200_000L)) {
       val next = rest.plusMinute(now)
-      assertEquals(now + MORE_MS, next.endsAt)
+      assertEquals(rest.copy(endsAt = now + MORE_MS), next)
       assertEquals(Phase.RESTING, next.phase(now))
-      assertEquals(rest.startedAt, next.startedAt)
-      assertEquals(rest.overAt - rest.endsAt, next.overAt - next.endsAt)
-      assertEquals(rest.goneAt - rest.overAt, next.goneAt - next.overAt)
     }
   }
 
@@ -123,27 +103,86 @@ class RestTest {
   }
 
   @Test
-  fun `each mix of sound and vibration has its own channel, with the short one by default`() {
-    assertEquals(6, AlertSettings.ALL.map { it.channelId }.toSet().size)
-    assertEquals(6, AlertSettings.ALL.map { it.channelName }.toSet().size)
-    // A new ID here loses what people changed in Android's settings.
-    assertEquals("rest_timer_2_short", AlertSettings().channelId)
-    assertEquals(AlertSettings().channelId, AlertSettings(keepRinging = true).channelId)
-    assertEquals(
-      AlertSettings(vibration = false).channelId,
-      AlertSettings(vibration = false, longVibration = true).channelId
-    )
+  fun `once the rest is over the clock counts up from its end, whichever way it ran`() {
+    val up = rest.copy(countUp = true)
+    assertEquals(Clock(91_000, down = true), rest.clock(90_999))
+    assertEquals(Clock(1_000, down = false), up.clock(90_999))
+    for (now in listOf(91_000L, 181_000L, 1_800_000L))
+      assertEquals(List(2) { Clock(91_000, down = false) }, listOf(rest, up).map { it.clock(now) })
   }
 
   @Test
-  fun `it vibrates in two short pulses, or three long ones when picked`() {
+  fun `a new label or clock is nothing to alert for, and more time is another rest`() {
+    val over = Posted(rest, Phase.OVER)
+    assertTrue(over.shows(rest.copy(label = "", countUp = true), 91_000))
+    assertFalse(over.shows(rest.plusMinute(91_000), 151_000))
+  }
+
+  @Test
+  fun `skip, more time and the next set end the buzz, and the app coming back doesn't`() {
+    for (next in listOf(null, rest.plusMinute(91_000), rest.copy(endsAt = 76_000), Rest(95_000, 185_000, countUp = false)))
+      assertTrue(cutsBuzz(rest, next))
+    assertFalse(cutsBuzz(rest, rest.copy(label = "", countUp = true)))
+    // Nothing rested on this side, so the buzz is another one's.
+    assertFalse(cutsBuzz(null, null))
+  }
+
+  @Test
+  fun `an end nobody announced is found when the app opens before the alarm`() {
+    assertFalse(rest.missedEnd(awaited = 91_000, now = 90_999))
+    assertTrue(rest.missedEnd(awaited = 91_000, now = 91_000))
+    // Announced already, or from another rest.
+    assertFalse(rest.missedEnd(awaited = null, now = 91_000))
+    assertFalse(rest.missedEnd(awaited = 80_000, now = 91_000))
+    // You see that it's long over.
+    assertFalse(rest.missedEnd(awaited = 91_000, now = 91_000 + MISSED_MS))
+  }
+
+  @Test
+  fun `each mix that a channel plays has its own, and one that repeats keeps the ID it had`() {
+    assertEquals(6, AlertSettings.ALL.map { it.channelId }.toSet().size)
+    assertEquals(6, AlertSettings.ALL.map { it.channelName }.toSet().size)
+    // A new ID here loses what people changed in Android's settings.
+    assertEquals("rest_timer_2", AlertSettings().channelId)
+    assertEquals("rest_timer_2_sound", AlertSettings(sound = true).channelId)
+    assertEquals("rest_timer_2_short", AlertSettings(keepRinging = true).channelId)
+    assertEquals("rest_timer_2_sound_long", AlertSettings(sound = true, longVibration = true, keepRinging = true).channelId)
+    // 1.12.0 used this one for the default.
+    assertEquals("rest_timer_2_short", AlertSettings().vibratingChannelId)
+  }
+
+  @Test
+  fun `the phone buzzes once, from lite unless the channel can repeat it`() {
+    for (alerts in AlertSettings.ALL) {
+      // The channel is muted, such as on silent or in battery saver.
+      assertEquals(alerts.vibration, alerts.buzzes(channelHeard = false))
+      assertEquals(alerts.vibration && !alerts.keepRinging, alerts.buzzes(channelHeard = true))
+    }
+  }
+
+  @Test
+  fun `on vibrate, the sound's channel is left out so Android doesn't buzz for it too`() {
+    val both = AlertSettings(sound = true)
+    assertEquals(both, both.forRinger(playsSounds = true))
+    assertEquals(AlertSettings(), both.forRinger(playsSounds = false))
+    val sound = AlertSettings(sound = true, vibration = false)
+    assertEquals(sound, sound.forRinger(playsSounds = false))
+    val ringing = both.copy(keepRinging = true)
+    assertEquals(ringing, ringing.forRinger(playsSounds = false))
+    // Once it doesn't repeat, it's like the first.
+    assertEquals(both, ringing.forRinger(playsSounds = true, repeats = false))
+    assertEquals(AlertSettings(), ringing.forRinger(playsSounds = false, repeats = false))
+  }
+
+  @Test
+  fun `it buzzes for a second and a half, or three when long is picked`() {
     fun pulses(alerts: AlertSettings) = alerts.pattern.filterIndexed { i, _ -> i % 2 == 1 }
-    assertEquals(listOf(300L, 300L), pulses(AlertSettings()))
+    assertEquals(listOf(500L, 500L, 500L), pulses(AlertSettings()))
     assertEquals(listOf(1000L, 1000L, 1000L), pulses(AlertSettings(longVibration = true)))
   }
 
   @Test
-  fun `the notification alerts with the app in front only when a haptic is not enough`() {
+  fun `the notification alerts with the app in front only when a buzz is not enough`() {
     assertFalse(AlertSettings().alertsInFront)
     assertTrue(AlertSettings(sound = true, vibration = false).alertsInFront)
     assertTrue(AlertSettings(keepRinging = true).alertsInFront)
@@ -159,16 +198,16 @@ class RestTest {
   }
 
   @Test
-  fun `a phase alerts once, whichever of JS and the alarm sees it first`() {
+  fun `the end alerts once, whichever of JS and the alarm sees it first`() {
     val loud = AlertSettings(sound = true)
     assertEquals(Announce.ALERT, loud.announce(inFront = true, posted = false))
     assertEquals(Announce.NOTHING, loud.announce(inFront = true, posted = true))
-    // The haptic is enough.
+    // The buzz is enough.
     assertEquals(Announce.SILENT, AlertSettings().announce(inFront = true, posted = false))
   }
 
   @Test
-  fun `the alarm alerts with the app away, unless the phase was announced before you left`() {
+  fun `the alarm alerts with the app away, unless the end was announced before you left`() {
     for (alerts in AlertSettings.ALL) {
       assertEquals(Announce.ALERT, alerts.announce(inFront = false, posted = false))
       assertEquals(Announce.NOTHING, alerts.announce(inFront = false, posted = true))
@@ -176,22 +215,11 @@ class RestTest {
   }
 
   @Test
-  fun `the side that is not up next alerts when it is ready, and changes to over without a sound`() {
-    val other = rest.copy(upNext = false)
-    assertEquals(listOf(false, true, true, false), listOf(1_000L, 91_000L, 181_000L, 1_981_000L).map(rest::alerts))
-    assertEquals(listOf(false, true, false, false), listOf(1_000L, 91_000L, 181_000L, 1_981_000L).map(other::alerts))
-    assertEquals(181_000L, other.nextChangeAt(91_000))
-    val loud = AlertSettings(sound = true)
-    assertEquals(Announce.SILENT, loud.announce(inFront = false, posted = false, wanted = false))
-    assertEquals(Announce.NOTHING, loud.announce(inFront = false, posted = true, wanted = false))
-  }
-
-  @Test
   fun `the title names the side, and an even set's stays as it was`() {
     val titles = { side: Side -> Phase.entries.map(side::title) }
-    assertEquals(listOf("Resting", "Ready", "Rest over", null), titles(Side.EVEN))
-    assertEquals(listOf("Left resting", "Left ready", "Left rest over", null), titles(Side.LEFT))
-    assertEquals("Right ready", Side.RIGHT.title(Phase.READY))
+    assertEquals(listOf("Resting", "Rest over", null), titles(Side.EVEN))
+    assertEquals(listOf("Left resting", "Left rest over", null), titles(Side.LEFT))
+    assertEquals("Right rest over", Side.RIGHT.title(Phase.OVER))
   }
 
   @Test
@@ -204,15 +232,6 @@ class RestTest {
   @Test
   fun `an alarm or button without a side is for an even set`() {
     assertEquals(listOf(Side.EVEN, Side.EVEN, Side.LEFT, Side.RIGHT), listOf(null, "", "left", "right").map(Side::of))
-  }
-
-  @Test
-  fun `a press on one side keeps whether it is up next`() {
-    val pressed = RestState(rest.copy(upNext = false), null).press(false, 50_000)
-    assertEquals(false, pressed.rest?.upNext)
-    // Picking the other side moves it, and the press still waits for JS.
-    val moved = pressed.set(pressed.rest?.copy(upNext = true))
-    assertEquals(listOf(true, pressed.change), listOf(moved.rest?.upNext, moved.change))
   }
 
   @Test
