@@ -197,7 +197,7 @@ const useStyles = themedStyles((c, dark) => ({
     flexDirection: "row",
     flexWrap: "wrap",
     padding: 3,
-    borderRadius: 20,
+    borderRadius: 16,
     backgroundColor: c.secondary,
   },
   type: {
@@ -205,7 +205,7 @@ const useStyles = themedStyles((c, dark) => ({
     flexBasis: 0,
     minHeight: 60,
     paddingVertical: 6,
-    borderRadius: 17,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     gap: 2,

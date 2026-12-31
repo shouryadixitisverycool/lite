@@ -46,13 +46,13 @@ export function MenuSheet({
 const useStyles = themedStyles(() => ({
   sheet: {
     maxHeight: "88%",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
     paddingTop: 20,
   },
   floating: {
     marginHorizontal: 8,
-    borderRadius: 28,
+    borderRadius: 16,
     paddingBottom: 16,
   },
   scroll: { flexGrow: 0, flexShrink: 1 },
