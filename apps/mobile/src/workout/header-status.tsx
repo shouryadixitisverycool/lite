@@ -11,8 +11,8 @@ import { spokenTime } from "./stopwatch";
 const RING = 14;
 const STROKE = 3;
 const FILL_MS = 250;
-/** How wide Archivo's tabular digits are at 14. */
-const DIGIT = 0.568 * 14;
+/** How wide "59 min" is at 14, the widest time under 10 hours. */
+const TIME = 42;
 
 /** How far a workout is: a clock and the time, a ring and the sets, and a lock while it's private. A screen reader hears it as one sentence. */
 export function HeaderStatus({
@@ -50,8 +50,8 @@ export function HeaderStatus({
         <Icon name="schedule" size="caret" color="muted" scale={scale} />
         <Text
           role="small"
-          // Keeps a second digit's place, so the sets don't move at 10 minutes.
-          style={minutes < 10 && { marginRight: DIGIT * scale }}
+          // As wide for every time, so the sets don't move at 10 minutes or an hour.
+          style={{ minWidth: TIME * scale }}
         >
           {h === 0
             ? `${minutes} min`

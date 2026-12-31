@@ -189,7 +189,7 @@ const now = () => new Date().toISOString();
 
 /** The header's arrows, padding and gaps, and what its buttons and the widest usual status ("1 h 05", "12/24" and a lock) need at normal text size. */
 const HEADER_ROOM = 176;
-const HEADER_TEXT_ROOM = 224;
+const HEADER_TEXT_ROOM = 230;
 
 /** How long the PR banner stays before it tucks itself away. */
 const PR_BANNER_MS = 6000;
@@ -3540,6 +3540,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "flex-end",
     columnGap: 8,
+    rowGap: 4,
     paddingLeft: 12,
     paddingRight: 12,
   },

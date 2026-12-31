@@ -41,7 +41,7 @@ Every app in the research shows the same row: last time's values greyed out, and
 - A logged set's check is the accent colour. See "Accent and ink" for what else is.
 - A logged set that set a record shows a PR mark: a small accent square with an up arrow. Only a logged set can carry it.
 - The line under the workout's name (`header-status.tsx`) has a clock and the time, a small ring and the sets ("5/10"), and a lock while the workout is private. The ring fills with the accent on a `line` track, and the icons and text are `muted`. Everything on it grows with the text. A screen reader hears one sentence: "24 minutes, 5 of 10 sets done, private".
-  - From an hour the time is "1 h 05". It always has two digits for the minutes, and under 10 minutes it keeps a second digit's place, so the sets don't move as it counts.
+  - From an hour the time is "1 h 05", with two digits for the minutes. Every time under 10 hours takes the width of "59 min", so the sets don't move as it counts.
   - Without sets there is no ring and no count, and the sentence says "no sets yet".
   - Where the line doesn't fit beside Zen and Finish, such as on a phone 320 or 360 wide, it goes under them, across the screen.
   - The ring turns to its new place in 250 ms. With "Remove animations" on it's there at once.
