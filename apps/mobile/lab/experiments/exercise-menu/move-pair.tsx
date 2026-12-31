@@ -6,9 +6,15 @@ import { Text, themedStyles } from "@/ui/theme";
 import { type Lift, moveLift } from "../../menus/store";
 
 /** Up, its place, down. It stays open, so three places is three taps and not three menus. */
-export function MovePair(props: { lift: Lift; index: number; count: number }) {
+export function MovePair(props: {
+  lift: Lift;
+  index: number;
+  count: number;
+  /** Fills the row and says what the arrows do. */
+  named?: boolean;
+}) {
   const styles = useStyles();
-  const { lift, index, count } = props;
+  const { lift, index, count, named = false } = props;
   const arrow = (by: -1 | 1) => {
     const off = index + by < 0 || index + by >= count;
     return (
@@ -28,11 +34,18 @@ export function MovePair(props: { lift: Lift; index: number; count: number }) {
     );
   };
   return (
-    <View style={styles.pair}>
+    <View style={[styles.pair, named && styles.pairNamed]}>
       {arrow(-1)}
-      <Text style={styles.place} accessibilityLiveRegion="polite">
-        {index + 1} of {count}
-      </Text>
+      <View style={named && styles.middle}>
+        {named && <Text style={styles.name}>Move exercise</Text>}
+        <Text
+          role={named ? "small" : "body"}
+          style={!named && styles.place}
+          accessibilityLiveRegion="polite"
+        >
+          {index + 1} of {count}
+        </Text>
+      </View>
       {arrow(1)}
     </View>
   );
@@ -45,6 +58,9 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 24,
     backgroundColor: c.secondary,
   },
+  pairNamed: { flex: 1, minHeight: 56, borderRadius: 28, paddingHorizontal: 4 },
+  middle: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 6 },
+  name: { fontWeight: "600", textAlign: "center" },
   arrow: {
     width: 48,
     height: 48,
