@@ -27,18 +27,13 @@ import {
   waitFor,
   within,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  AppState,
-  Dimensions,
-  StyleSheet,
-} from "react-native";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import * as profile from "./profile";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -262,6 +257,7 @@ function installFakeServer() {
       status: 200,
       enabled: true,
       failPatch: false,
+      signedOut: false,
       categories: {
         friendStarted: true,
         friendFinished: true,
@@ -376,6 +372,8 @@ function installFakeServer() {
       }
       const device = /^\/v1\/devices\/([^/]+)$/.exec(url.pathname);
       if (device && method === "DELETE") {
+        if (server.hold) await server.hold;
+        if (server.offline) throw new Error("network down");
         server.devices = server.devices.filter((d) => d.id !== device[1]);
         return json(204, null);
       }
@@ -405,6 +403,8 @@ function installFakeServer() {
         return json(204, null);
       }
       if (url.pathname === "/v1/push/categories" && method === "PATCH") {
+        if (server.hold) await server.hold;
+        if (server.push.signedOut) return json(401, { error: "unauthorized" });
         if (server.push.failPatch) return json(503, { error: "unavailable" });
         Object.assign(server.push.categories, JSON.parse(init?.body ?? "{}"));
         return json(200, {});
@@ -567,8 +567,8 @@ describe("settings and Hevy import", () => {
   });
 
   describe("settings", () => {
-    it("saves the display name and switches kg and lb", async () => {
-      await open("/settings");
+    it("saves the display name", async () => {
+      await open("/settings/account");
       const field = await screen.findByLabelText("Display name");
       expect(field.props.value).toBe("alex");
 
@@ -583,7 +583,7 @@ describe("settings and Hevy import", () => {
           USER_ID,
         )[0]?.display_name,
       ).toBe("Alex B");
-      expect(screen.getByText("Alex B")).toBeTruthy();
+      await waitFor(() => expect(net.pushedEntities).toContain("profile"));
 
       // An empty name doesn't save.
       await fireEvent.changeText(screen.getByLabelText("Display name"), "  ");
@@ -592,15 +592,23 @@ describe("settings and Hevy import", () => {
         await screen.findByText("Enter a name your friends see."),
       ).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByDisplayValue("Alex B")).toBeTruthy();
 
-      expect(screen.getByText("Weight unit")).toBeTruthy();
+      await act(async () => router.push("/settings"));
+      expect(
+        await screen.findByRole("button", { name: "Account, Alex B. Synced" }),
+      ).toBeTruthy();
+    });
+
+    it("switches kg and lb", async () => {
+      await open("/settings/weights");
+      const pounds = await screen.findByRole("tab", { name: "Pounds" });
       expect(
         screen.getByText("Logged sets keep the same weight."),
       ).toBeTruthy();
-      const pounds = screen.getByRole("button", { name: "Pounds" });
       expect(pounds.props.accessibilityState.selected).toBe(false);
       await fireEvent.press(pounds);
-      // The chip stays on lb after the write lands, so app.weightUnit followed it.
+      // The pill stays on lb after the write lands, so app.weightUnit followed it.
       await waitFor(() =>
         expect(
           sql<{ weight_unit: string }>(
@@ -611,24 +619,23 @@ describe("settings and Hevy import", () => {
       );
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Pounds" }).props
-            .accessibilityState.selected,
+          screen.getByRole("tab", { name: "Pounds" }).props.accessibilityState
+            .selected,
         ).toBe(true),
       );
       await waitFor(() => expect(net.pushedEntities).toContain("profile"));
     });
 
     it("sets who can see new workouts, and syncs it", async () => {
-      await open("/settings");
-      // The tab bar has a Friends too.
-      await screen.findByLabelText("Who can see your workouts");
+      await open("/settings/friends");
+      await screen.findByLabelText("Who sees new workouts");
       const tab = (name: string) =>
-        within(screen.getByLabelText("Who can see your workouts")).getByRole(
+        within(screen.getByLabelText("Who sees new workouts")).getByRole(
           "tab",
           { name },
         );
       expect(tab("Friends").props.accessibilityState.selected).toBe(true);
-      expect(screen.getByText("Who can see your workouts")).toBeTruthy();
+      expect(screen.getByText("Who sees new workouts")).toBeTruthy();
       for (const [name, saved] of [
         ["Only me", 1],
         ["Friends", 0],
@@ -651,8 +658,8 @@ describe("settings and Hevy import", () => {
 
     it("keeps the username as the name when a choice comes before the first sync", async () => {
       net.server.failPulls = true;
-      await open("/settings");
-      const choice = await screen.findByLabelText("Who can see your workouts");
+      await open("/settings/friends");
+      const choice = await screen.findByLabelText("Who sees new workouts");
       expect(sql("SELECT first_sync_done FROM sync_meta")).toEqual([
         { first_sync_done: 0 },
       ]);
@@ -667,18 +674,18 @@ describe("settings and Hevy import", () => {
       );
       await waitFor(() =>
         expect(
-          within(screen.getByLabelText("Who can see your workouts")).getByRole(
+          within(screen.getByLabelText("Who sees new workouts")).getByRole(
             "tab",
             { name: "Only me" },
           ).props.accessibilityState.selected,
         ).toBe(true),
       );
-      expect(screen.getByText("alex")).toBeTruthy();
-      expect(screen.getByDisplayValue("alex")).toBeTruthy();
+      await act(async () => router.push("/settings/account"));
+      expect(await screen.findByDisplayValue("alex")).toBeTruthy();
     });
 
     it("shows sync status, and dismisses and clears sync errors", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
 
       const insert = mockSqliteDb?.prepare(
@@ -718,14 +725,10 @@ describe("settings and Hevy import", () => {
         .run(JSON.stringify(["a", "b", "c"]));
 
       await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
-      const header = await screen.findByRole("button", {
-        name: "3 changes couldn't sync",
-      });
       expect(
-        screen.getByText("3 workouts skipped because you deleted them"),
+        await screen.findByText("The server refused 3 changes"),
       ).toBeTruthy();
-
-      await fireEvent.press(header);
+      expect(screen.getByText("They're still on this phone.")).toBeTruthy();
       expect(screen.getByText("reps must be between 0 and 1000")).toBeTruthy();
       expect(screen.getByText("The workout was deleted")).toBeTruthy();
       // The code shows only when there is no message.
@@ -739,9 +742,20 @@ describe("settings and Hevy import", () => {
         }),
       );
       expect(
-        await screen.findByRole("button", { name: "2 changes couldn't sync" }),
+        await screen.findByText("The server refused 2 changes"),
       ).toBeTruthy();
       expect(screen.queryByText("reps must be between 0 and 1000")).toBeNull();
+
+      await act(async () => router.push("/settings"));
+      expect(
+        await screen.findByRole("button", {
+          name: "Account, alex. 2 changes didn't sync",
+        }),
+      ).toBeTruthy();
+      expect(
+        screen.getByText("3 workouts skipped because you deleted them"),
+      ).toBeTruthy();
+      await act(async () => router.back());
 
       await fireEvent.press(screen.getByRole("button", { name: "Clear all" }));
       expect(askedOnSheet()?.message).toBe(
@@ -749,70 +763,38 @@ describe("settings and Hevy import", () => {
       );
       await answer("Clear all these messages?", "Clear all");
       await waitFor(() =>
-        expect(screen.queryByText(/couldn't sync/)).toBeNull(),
+        expect(screen.queryByText(/^The server refused/)).toBeNull(),
       );
       expect(sql("SELECT id FROM sync_errors")).toHaveLength(0);
     });
 
-    it.each([
-      [1, "row"],
-      [1.15, "row"],
-      // What Android reports for 1.3x.
-      [1.2999999523162842, "column"],
-      [1.5, "column"],
-      [2, "column"],
-    ])(
-      "at %sx text, lays a sync error and Dismiss out in a %s",
-      async (fontScale, direction) => {
-        const real = Dimensions.get;
-        const get = jest.spyOn(Dimensions, "get").mockImplementation((of) => ({
-          ...real.call(Dimensions, of),
-          fontScale,
-        }));
-        try {
-          await open("/settings");
-          await screen.findByText("Synced");
-          mockSqliteDb
-            ?.prepare(
-              "INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            )
-            .run(
-              "0193c8a1-0000-7000-8000-0000000000e1",
-              "0193c8a1-0000-7000-8000-0000000000f1",
-              "set",
-              "0193c8a1-0000-7000-8000-0000000000c1",
-              "invalid_field",
-              "reps must be between 0 and 1000",
-              NOW,
-            );
-          await fireEvent.press(
-            screen.getByRole("button", { name: "Sync now" }),
-          );
-          await fireEvent.press(
-            await screen.findByRole("button", {
-              name: "1 change couldn't sync",
-            }),
-          );
-          const item = screen.getByRole("button", {
-            name: /^Dismiss Set/,
-          }).parent;
-          expect(StyleSheet.flatten(item?.props.style).flexDirection).toBe(
-            direction,
-          );
-        } finally {
-          get.mockRestore();
-        }
-      },
-    );
+    it("shows five refused changes, and the others when you ask", async () => {
+      await open("/settings/account");
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      const insert = mockSqliteDb?.prepare(
+        "INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      );
+      for (let i = 1; i <= 7; i++)
+        insert?.run(
+          `0193c8a1-0000-7000-8000-0000000000e${i}`,
+          `0193c8a1-0000-7000-8000-0000000000f${i}`,
+          "set",
+          `0193c8a1-0000-7000-8000-0000000000c${i}`,
+          "invalid_field",
+          `Reason ${i}`,
+          NOW,
+        );
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      await screen.findByText("The server refused 7 changes");
+      expect(screen.getAllByText(/^Reason /)).toHaveLength(5);
+      await fireEvent.press(screen.getByRole("button", { name: "Show more" }));
+      expect(screen.getAllByText(/^Reason /)).toHaveLength(7);
+      expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+    });
 
     it("invites someone new through the add-friend sheet", async () => {
-      const router = await open("/settings");
-      expect(await screen.findByText(SERVER_URL)).toBeTruthy();
-      // Under your name and in the Server section, and only the section names the server.
-      expect(screen.getAllByText("@alex")).toHaveLength(2);
-      expect(screen.queryByText(/lite\.example\.test$/)?.props.children).toBe(
-        SERVER_URL,
-      );
+      const router = await open("/settings/friends");
+      await screen.findByRole("button", { name: "Invite someone new" });
       // The button says it all.
       expect(screen.queryByText(/^Invite someone to/)).toBeNull();
       expect(screen.queryByText(/need an invite/)).toBeNull();
@@ -832,12 +814,14 @@ describe("settings and Hevy import", () => {
       );
       expect(await screen.findByText("7KQ2M-XW9PD-0F3RT-HB8NC")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Done" }));
-      await waitFor(() => expect(router.getPathname()).toBe("/settings"));
+      await waitFor(() =>
+        expect(router.getPathname()).toBe("/settings/friends"),
+      );
     });
 
     it("lists devices, retries when offline, and revokes another device", async () => {
       net.server.offline = true;
-      await open("/settings");
+      await open("/settings/account");
       expect(
         await screen.findByText(
           "Couldn't reach the server. Check your connection and try again.",
@@ -848,6 +832,8 @@ describe("settings and Hevy import", () => {
 
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
       expect(screen.getByText("This device")).toBeTruthy();
+      expect(screen.getByText(SERVER_URL)).toBeTruthy();
+      expect(screen.getByText("@alex")).toBeTruthy();
       expect(screen.getByText("iOS, 3 days ago")).toBeTruthy();
       expect(screen.queryByText(/devices signed in/)).toBeNull();
       // No revoke button on this device.
@@ -865,11 +851,11 @@ describe("settings and Hevy import", () => {
 
     it("holds one device row's place while the list loads", async () => {
       const release = holdServer();
-      await open("/settings");
+      await open("/settings/account");
       const loading = await screen.findByLabelText("Loading devices…");
       expect(loading.props.accessibilityState).toEqual({ busy: true });
       // Jest has no layout, so this checks the texts that give the row its height.
-      const held = [thisDevice.name, "Android, active now", "This device"];
+      const held = [thisDevice.name, "This device"];
       for (const text of held) {
         expect(
           within(loading).getByText(text, { includeHiddenElements: true }),
@@ -887,7 +873,7 @@ describe("settings and Hevy import", () => {
         "restSettings",
         JSON.stringify({ sound: true, exercises: { [LITE_WORKOUT]: 60 } }),
       );
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answer("Sign out?", "Sign out");
@@ -944,9 +930,10 @@ describe("settings and Hevy import", () => {
       });
       try {
         await open("/settings");
-        expect(await screen.findByText("Synced")).toBeTruthy();
-        await fireEvent.press(screen.getByRole("switch", { name: "Sound" }));
+        await fireEvent.press(await screen.findByRole("tab", { name: "Both" }));
         await waitFor(() => expect(saves).toBe(1));
+        await act(async () => router.push("/settings/account"));
+        await screen.findByRole("button", { name: "Sign out" });
         await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
         await answer("Sign out?", "Sign out");
         await screen.findByRole("header", { name: "Sign in" });
@@ -972,8 +959,7 @@ describe("settings and Hevy import", () => {
       fireEvent.press(await screen.findByRole("button", { name }));
 
     it("turns bars and plates on and off, and adds a size", async () => {
-      await open("/settings");
-      expect(await screen.findByText("Synced")).toBeTruthy();
+      await open("/settings/weights");
       await tap("Bars and plates");
       await tap("15 kg plate");
       await waitFor(() =>
@@ -1012,7 +998,7 @@ describe("settings and Hevy import", () => {
         "exerciseBars",
         JSON.stringify({ kg: { [LITE_WORKOUT]: 10 }, lb: {} }),
       );
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answer("Sign out?", "Sign out");
@@ -1022,7 +1008,7 @@ describe("settings and Hevy import", () => {
     });
 
     it("signs out on this phone anyway when the server can't be reached", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.offline = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
@@ -1034,7 +1020,7 @@ describe("settings and Hevy import", () => {
 
     it("says when the server can't be reached, then synced once it answers", async () => {
       net.server.failPulls = true;
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Can't reach your server")).toBeTruthy();
       expect(screen.getByText(/^Retrying in \d+s\.$/)).toBeTruthy();
       net.server.failPulls = false;
@@ -1042,8 +1028,8 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
     });
 
-    it("opens with the refused changes shown when the workout header links here", async () => {
-      await open("/settings?errors=1");
+    it("shows a refused change without a tap", async () => {
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       mockSqliteDb
         ?.prepare(
@@ -1065,7 +1051,7 @@ describe("settings and Hevy import", () => {
     });
 
     it("signs out without asking when the server already forgot the token", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.logoutStatus = 401;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
@@ -1076,7 +1062,7 @@ describe("settings and Hevy import", () => {
     });
 
     it("takes the question away when the server ends the sign-in while it's open", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       expect(askedOnSheet()?.title).toBe("Sign out?");
@@ -1089,7 +1075,7 @@ describe("settings and Hevy import", () => {
     });
 
     it("takes the question away when a link opens another screen", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       expect(askedOnSheet()?.title).toBe("Sign out?");
@@ -1099,7 +1085,7 @@ describe("settings and Hevy import", () => {
     });
 
     it("asks to sign in again when you cancel after the server already revoked the token", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       const rests = JSON.stringify({ exercises: { [LITE_WORKOUT]: 60 } });
       mockKvStore.set("restSettings", rests);
@@ -1131,7 +1117,7 @@ describe("settings and Hevy import", () => {
           JSON.stringify({ sound: true, exercises: { [LITE_WORKOUT]: 60 } }),
         );
         net.server.userId = userId;
-        await open("/settings");
+        await open("/settings/account");
         // An older app saved the server and no username.
         await screen.findByRole("header", { name: "Sign in" });
         expect(screen.getByLabelText("Server URL").props.value).toBe(
@@ -1152,7 +1138,7 @@ describe("settings and Hevy import", () => {
     );
 
     it("still asks about an offline sign-out over a Revoke opened meanwhile", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       const [revoke] = await screen.findAllByRole("button", {
         name: /^Revoke /,
@@ -1170,7 +1156,7 @@ describe("settings and Hevy import", () => {
     });
 
     it("stays signed in when you cancel an offline sign-out", async () => {
-      await open("/settings");
+      await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
       net.server.offline = true;
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
@@ -1186,7 +1172,7 @@ describe("settings and Hevy import", () => {
 
     it("drops the last account's alerts when launch finds no session", async () => {
       mockSecureStore.delete("session");
-      await open("/settings");
+      await open("/settings/friends");
       expect(await screen.findByText("Create your account")).toBeTruthy();
       await waitFor(() =>
         expect(mockPush.unregisterSaved).toHaveBeenCalledTimes(1),
@@ -1196,8 +1182,8 @@ describe("settings and Hevy import", () => {
     });
 
     it("registers this phone and signs it out of push", async () => {
-      await open("/settings");
-      expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
+      await open("/settings/friends");
+      expect(await screen.findByText("Hits a PR")).toBeTruthy();
       expect(mockPush.register).toHaveBeenCalledWith(
         "lite-demo",
         "1:1:android:a",
@@ -1210,7 +1196,10 @@ describe("settings and Hevy import", () => {
       expect(mockPush.unregister).not.toHaveBeenCalled();
       expect(mockPush.unregisterSaved).not.toHaveBeenCalled();
 
-      await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Sign out" }),
+      );
       await answer("Sign out?", "Sign out");
       await screen.findByRole("header", { name: "Sign in" });
       expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
@@ -1218,21 +1207,21 @@ describe("settings and Hevy import", () => {
 
     it("shows the rows while loading, with nothing to switch and no state", async () => {
       const titles = [
-        "A friend starts training",
-        "A friend finishes a workout",
-        "A friend hits a PR",
-        "Someone reacts to your workout",
-        "Someone comments on your workout",
+        "Starts training",
+        "Finishes a workout",
+        "Hits a PR",
+        "Reacts to you",
+        "Comments on you",
       ];
       net.server.push.categories.friendPr = false;
       const release = holdServer();
-      await open("/settings");
-      expect(
-        await screen.findByRole("header", { name: "Notifications" }),
-      ).toBeTruthy();
+      await open("/settings/friends");
+      expect(await screen.findByText("Tell me when a friend")).toBeTruthy();
       const haptic = jest.spyOn(Haptic, "toggle");
       for (const title of titles) {
-        const row = screen.getByLabelText(title);
+        const row = screen.getByLabelText(
+          `A friend ${title[0]?.toLowerCase()}${title.slice(1)}`,
+        );
         // Android reads a switch without a state as off, so it isn't one yet.
         expect(row.props.accessibilityRole).toBeUndefined();
         expect(row.props.accessibilityState).toMatchObject({
@@ -1259,7 +1248,7 @@ describe("settings and Hevy import", () => {
     it("keeps the place of Turn on while loading", async () => {
       mockPush.allowed = false;
       const release = holdServer();
-      await open("/settings");
+      await open("/settings/friends");
       const name = "Turn on notifications";
       expect(await screen.findByRole("button", { name })).toBeDisabled();
       await release();
@@ -1269,9 +1258,9 @@ describe("settings and Hevy import", () => {
     });
 
     it("flips a switch once from a tap on its text", async () => {
-      await open("/settings");
+      await open("/settings/friends");
       const haptic = jest.spyOn(Haptic, "toggle");
-      await fireEvent.press(await screen.findByText("A friend hits a PR"));
+      await fireEvent.press(await screen.findByText("Hits a PR"));
       await waitFor(() =>
         expect(net.server.push.categories.friendPr).toBe(false),
       );
@@ -1279,25 +1268,18 @@ describe("settings and Hevy import", () => {
       expect(haptic.mock.calls).toEqual([[false]]);
 
       haptic.mockClear();
-      const sound = toggle("Sound").props.accessibilityState.checked;
-      await fireEvent.press(screen.getByText("Sound"));
-      expect(toggle("Sound").props.accessibilityState.checked).toBe(!sound);
-      expect(haptic.mock.calls).toEqual([[!sound]]);
-
-      haptic.mockClear();
-      const zen = toggle("Every workout in Zen");
-      expect(zen.props.accessibilityHint).toBe("Open workouts in Zen.");
-      const every = zen.props.accessibilityState.checked;
-      await fireEvent.press(screen.getByText("Open workouts in Zen."));
-      expect(
-        toggle("Every workout in Zen").props.accessibilityState.checked,
-      ).toBe(!every);
-      expect(haptic.mock.calls).toEqual([[!every]]);
+      await act(async () => router.push("/settings/zen"));
+      const name = "Open every workout in Zen";
+      const was = (await screen.findByRole("switch", { name })).props
+        .accessibilityState.checked;
+      await fireEvent.press(screen.getByText(name));
+      expect(toggle(name).props.accessibilityState.checked).toBe(!was);
+      expect(haptic.mock.calls).toEqual([[!was]]);
     });
 
     it("switches a category, and back when the server refuses", async () => {
-      await open("/settings");
-      expect(await screen.findByText("A friend hits a PR")).toBeTruthy();
+      await open("/settings/friends");
+      expect(await screen.findByText("Hits a PR")).toBeTruthy();
       const haptic = jest.spyOn(Haptic, "toggle");
       await fireEvent.press(toggle("A friend hits a PR"));
       await waitFor(() =>
@@ -1317,28 +1299,153 @@ describe("settings and Hevy import", () => {
     });
 
     it("switches comment alerts, and hides them on a server without them", async () => {
-      await open("/settings");
-      expect(
-        await screen.findByText("Someone comments on your workout"),
-      ).toBeTruthy();
-      await fireEvent.press(toggle("Someone comments on your workout"));
+      await open("/settings/friends");
+      expect(await screen.findByText("Comments on you")).toBeTruthy();
+      await fireEvent.press(toggle("A friend comments on you"));
       await waitFor(() =>
         expect(net.server.push.categories.comment).toBe(false),
       );
-      expect(toggle("Someone comments on your workout")).not.toBeChecked();
+      expect(toggle("A friend comments on you")).not.toBeChecked();
       await cleanup();
 
       delete net.server.push.categories.comment;
+      await open("/settings/friends");
+      expect(await screen.findByText("Reacts to you")).toBeTruthy();
+      expect(screen.queryByText("Comments on you")).toBeNull();
+    });
+
+    it("says a switch or a revoke failed, also after you leave its page", async () => {
       await open("/settings");
-      expect(
-        await screen.findByText("Someone reacts to your workout"),
-      ).toBeTruthy();
-      expect(screen.queryByText("Someone comments on your workout")).toBeNull();
+      const friends = "Friends. They see new workouts, 5 alerts";
+      await fireEvent.press(
+        await screen.findByRole("button", { name: friends }),
+      );
+      const pr = await screen.findByRole("switch", {
+        name: "A friend hits a PR",
+      });
+      let release = holdServer();
+      net.server.push.failPatch = true;
+      await fireEvent.press(pr);
+      await act(async () => router.back());
+      net.server.hold = null;
+      await release();
+      await waitFor(() =>
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't change notifications",
+        ),
+      );
+      expect(await screen.findByRole("button", { name: friends })).toBeTruthy();
+
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Revoke iPad Air" }),
+      );
+      release = holdServer();
+      await answer("Revoke iPad Air?", "Revoke");
+      await act(async () => router.back());
+      net.server.offline = true;
+      await release();
+      await waitFor(() =>
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't revoke iPad Air",
+        ),
+      );
+    });
+
+    it("says nothing about a switch that fails because you signed out", async () => {
+      await open("/settings/friends");
+      const pr = await screen.findByRole("switch", {
+        name: "A friend hits a PR",
+      });
+      const release = holdServer();
+      net.server.push.signedOut = true;
+      await fireEvent.press(pr);
+      await waitFor(() =>
+        expect(net.calls).toContain("PATCH /v1/push/categories"),
+      );
+      net.server.hold = null;
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Sign out" }),
+      );
+      await answer("Sign out?", "Sign out");
+      await waitFor(() => expect(mockSecureStore.has("session")).toBe(false));
+      await release();
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it("says a profile change failed after you leave its page", async () => {
+      await open("/settings");
+      let fail = () => {};
+      jest.spyOn(profile, "saveProfile").mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            fail = () => resolve({ ok: false, message: "Couldn't save." });
+          }),
+      );
+      await act(async () => router.push("/settings/friends"));
+      await fireEvent.press(
+        await screen.findByRole("tab", { name: "Only me" }),
+      );
+      await act(async () => router.back());
+      await act(async () => fail());
+      expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+        "Couldn't save that setting",
+      );
+
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.changeText(
+        await screen.findByLabelText("Display name"),
+        "Sam",
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
+      await act(async () => router.back());
+      await act(async () => fail());
+      expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Couldn't save your name");
+    });
+
+    it("keeps the newest answer when an older one comes last", async () => {
+      const release = holdServer();
+      await open("/settings");
+      const loads = () => net.calls.filter((c) => c === "GET /v1/push").length;
+      await waitFor(() => expect(loads()).toBeGreaterThan(0));
+      const before = loads();
+      net.server.hold = null;
+      await act(async () => router.push("/settings/zen"));
+      await act(async () => router.back());
+      const row = "Friends. They see new workouts, 5 alerts";
+      expect(await screen.findByRole("button", { name: row })).toBeTruthy();
+      expect(loads()).toBeGreaterThan(before);
+      // What the held answer says when it comes at last.
+      net.server.push.categories.friendPr = false;
+      await release();
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(screen.getByRole("button", { name: row })).toBeTruthy();
+    });
+
+    it("says on Settings what the Friends page has set, also after a change there", async () => {
+      await open("/settings");
+      const row = (about: string) =>
+        screen.findByRole("button", { name: `Friends. ${about}` });
+      await fireEvent.press(await row("They see new workouts, 5 alerts"));
+      await fireEvent.press(
+        await screen.findByRole("switch", { name: "A friend hits a PR" }),
+      );
+      await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
+      // Back at once, before the server has the switch.
+      await act(async () => router.back());
+      await row("Only you see new workouts, 4 alerts");
+
+      mockPush.allowed = false;
+      await cleanup();
+      await open("/settings");
+      await row("Only you see new workouts, notifications are off");
     });
 
     it("asks for the permission from settings, and gets no token before", async () => {
       mockPush.allowed = false;
-      await open("/settings");
+      await open("/settings/friends");
       const button = await screen.findByRole("button", {
         name: "Turn on notifications",
       });
@@ -1359,7 +1466,7 @@ describe("settings and Hevy import", () => {
       ["is from before push", { status: 404 }],
     ])("says so when the server %s", async (_, push) => {
       Object.assign(net.server.push, push);
-      await open("/settings");
+      await open("/settings/friends");
       expect(
         await screen.findByText(/This server doesn't send notifications/),
       ).toBeTruthy();
@@ -1406,7 +1513,7 @@ describe("settings and Hevy import", () => {
       const router = await open("/settings");
       await fireEvent.press(
         await screen.findByRole("button", {
-          name: "Import from Hevy (CSV). Workouts, sets and PRs",
+          name: "Import from Hevy",
         }),
       );
       await waitFor(() =>

@@ -112,6 +112,7 @@ import {
   HEAD_TOP,
   useEntryDrawers,
 } from "./entry-drawers";
+import { ExerciseMenu } from "./exercise-menu";
 import { ABOVE, BELOW } from "./floating-bar";
 import { HeaderStatus } from "./header-status";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
@@ -159,7 +160,6 @@ import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepStrip } from "./rep-strip";
 import { RestBar, RestPresets } from "./rest-bar";
-import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
@@ -269,8 +269,6 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
-  | { kind: "rest"; entryId: Uuid }
-  | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
@@ -355,23 +353,23 @@ export function WorkoutScreen({
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
   const menu = usePopover(largeText ? 0 : undefined);
-  // The entry whose note field is open, which of its two notes, and a counter that focuses it.
-  const [noteFor, setNoteFor] = useState<{
-    entryId: Uuid;
-    kind: NoteKind;
-    n: number;
-  } | null>(null);
   const drafts = useDrafts();
   // Lasting notes aren't part of the workout, so discarding it still saves them.
   const lastingDrafts = useDrafts();
-  const noteFocus = (entryId: Uuid, kind: NoteKind) =>
-    noteFor?.entryId === entryId && noteFor.kind === kind ? noteFor.n : 0;
   const added = useRevealAdded();
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const addingDrop = useRef(false);
+  // The routine's rest that a pick is saving, for this workout.
+  const savingRest = useRef<{
+    entryId: Uuid;
+    seconds: number | null;
+    done: Promise<unknown>;
+  } | null>(null);
+  // The order a move is saving.
+  const order = useRef<Uuid[] | null>(null);
   const pad = useRef<PadHandle>(null);
   const cardPad = useRef<PadHandle>(null);
   const {
@@ -476,14 +474,34 @@ export function WorkoutScreen({
   const restOf = (entry: EntryView) =>
     restForEntry(entry, restSettings.exercises);
   /** A rest from the routine changes for this workout only. Default drops both. */
-  const pickRest = (entry: EntryView, seconds: number | null) => {
-    if (seconds === null || entry.restSeconds === null)
+  const pickRest = async (entry: EntryView, seconds: number | null) => {
+    // A second pick can come before the first one is read back.
+    const last = savingRest.current;
+    const saving = last?.entryId === entry.id ? last : null;
+    const routine = saving ? saving.seconds : entry.restSeconds;
+    if (seconds === null || routine === null)
       setExerciseRest(entry.exerciseId, seconds);
-    if (entry.restSeconds !== null)
-      void write((tx) =>
-        edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
-      );
+    if (routine === null) {
+      // The routine's rest shows until it's gone.
+      await saving?.done;
+      return;
+    }
+    const done = write((tx) =>
+      edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
+    );
+    const now = { entryId: entry.id, seconds, done };
+    savingRest.current = now;
+    await done;
+    if (savingRest.current === now) savingRest.current = null;
   };
+  const saveLastingNote = (entry: EntryView, text: string) =>
+    write((tx) => edits.lastingNote(tx, entry.exerciseId, text));
+  const saveNote = (entry: EntryView, text: string) =>
+    write(async (tx) => {
+      // Removed while its note was still being typed: nothing to save.
+      if (!(await tx.getEntry(entry.id))) return;
+      await edits.entryMeta(tx, entry.id, { notes: cleanNotes(text) });
+    });
   // The set being timed. Its set can go or get logged from another device, and that ends the stopwatch.
   const timingEntry = stopwatch
     ? view.entries.find((e) =>
@@ -520,9 +538,6 @@ export function WorkoutScreen({
     listHeight: added.contentHeight,
     onSlide: added.contentWillBe,
   });
-  // Its exercise closed, so opening it again doesn't bring the keyboard up.
-  if (noteFor && noteFor.entryId !== openId && drawers.flow === openId)
-    if (!drawers.slide) setNoteFor(null);
   // The side in the deck is the one whose rest you wait for.
   const { entryId: targetEntryId, side: targetSide } = target;
   useEffect(() => {
@@ -712,13 +727,21 @@ export function WorkoutScreen({
     setConfirming(true);
   };
 
+  /** Returns its new place, from 1. Null when it can't move. */
   const move = (entryId: Uuid, direction: -1 | 1) => {
-    const next = moveEntry(
-      view.entries.map((e) => e.id),
-      entryId,
-      direction,
-    );
-    if (next) void write((tx) => edits.reorder(tx, workoutId, next));
+    // A second tap can come before the first one is read back.
+    const ids = view.entries.map((e) => e.id);
+    const saving = order.current;
+    // Unless another phone added or removed one meanwhile.
+    const same =
+      saving?.length === ids.length && ids.every((id) => saving.includes(id));
+    const next = moveEntry(same ? saving : ids, entryId, direction);
+    if (!next) return null;
+    order.current = next;
+    void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {
+      if (order.current === next) order.current = null;
+    });
+    return next.indexOf(entryId) + 1;
   };
 
   const addExercise = async () => {
@@ -1143,39 +1166,6 @@ export function WorkoutScreen({
   const content: SheetContent | null = (() => {
     if (!sheetEntry) return null;
     const name = nameOf(sheetEntry.exerciseId);
-    if (sheet?.kind === "entry")
-      return {
-        title: name,
-        subtitle: `Rest ${restLabel(restOf(sheetEntry), restSettings.defaultSeconds).toLowerCase()}`,
-        actions: entryActions({
-          entry: sheetEntry,
-          index: sheetIndex,
-          count: view.entries.length,
-          name,
-          rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
-          onDetails: () => void openExercise(sheetEntry.exerciseId),
-          onMove: (d) => move(sheetEntry.id, d),
-          onNote: (kind) =>
-            setNoteFor((f) => ({
-              entryId: sheetEntry.id,
-              kind,
-              n: (f?.n ?? 0) + 1,
-            })),
-          onRest: () => setSheet({ kind: "rest", entryId: sheetEntry.id }),
-          onRemove: () => removeEntry(sheetEntry),
-        }),
-      };
-    if (sheet?.kind === "rest")
-      return {
-        title: "Rest timer",
-        subtitle: `After each set of ${name}`,
-        actions: restActions({
-          seconds: restOf(sheetEntry),
-          defaultSeconds: restSettings.defaultSeconds,
-          onPick: (seconds) => pickRest(sheetEntry, seconds),
-          onOther: () => setSheet({ kind: "restTime", entryId: sheetEntry.id }),
-        }),
-      };
     if (sheet?.kind === "set")
       return setSheetContent({
         entry: sheetEntry,
@@ -1357,17 +1347,15 @@ export function WorkoutScreen({
       {showTrouble && trouble === "rejected" && (
         <Pressable
           feedback="dim"
-          onPress={() =>
-            router.push({ pathname: "/settings", params: { errors: "1" } })
-          }
+          onPress={() => router.push("/settings/account")}
           hitSlop={4}
           accessibilityRole="link"
-          accessibilityLabel="Your server refused to sync. Check Sync in Settings"
-          accessibilityHint="Opens Settings"
+          accessibilityLabel="Your server refused to sync. Check your account"
+          accessibilityHint="Opens your account in Settings"
           style={styles.syncLink}
         >
           <Text role="small" style={styles.syncTrouble}>
-            Your server refused to sync. Check Sync in Settings
+            Your server refused to sync. Check your account
           </Text>
           <Icon name="chevron_right" size="small" color="error" />
         </Pressable>
@@ -1590,7 +1578,12 @@ export function WorkoutScreen({
                 dropOn={dropOn?.id ?? null}
                 onAddDrop={(set) => void addDrop(entry, set)}
                 onClose={toggleOpen}
-                onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
+                onMenu={() => {
+                  // The menu has the notes too.
+                  drafts.flush();
+                  lastingDrafts.flush();
+                  setSheet({ kind: "entry", entryId: entry.id });
+                }}
                 onSetMenu={(setId) =>
                   setSheet({ kind: "set", entryId: entry.id, setId })
                 }
@@ -1603,29 +1596,10 @@ export function WorkoutScreen({
                   if (next === "drop") next = nextSetType(next);
                   void write((tx) => edits.setType(tx, set.id, next));
                 }}
-                noteFocus={noteFocus(entry.id, "workout")}
-                lastingNoteFocus={noteFocus(entry.id, "lasting")}
                 drafts={drafts}
                 lastingDrafts={lastingDrafts}
-                onLastingNoteCommit={(text) =>
-                  write((tx) => edits.lastingNote(tx, entry.exerciseId, text))
-                }
-                onNoteCommit={(text) =>
-                  write(async (tx) => {
-                    // Removed while its note was still being typed: nothing to save.
-                    if (!(await tx.getEntry(entry.id))) return;
-                    await edits.entryMeta(tx, entry.id, {
-                      notes: cleanNotes(text),
-                    });
-                  })
-                }
-                onNoteBlur={(kind, draft) => {
-                  // Stays open while a new note saves; only a blank one closes.
-                  if (draft.trim() === "")
-                    setNoteFor((f) =>
-                      f?.entryId === entry.id && f.kind === kind ? null : f,
-                    );
-                }}
+                onLastingNoteCommit={(text) => saveLastingNote(entry, text)}
+                onNoteCommit={(text) => saveNote(entry, text)}
                 onPick={(part) => void pick({ entryId: entry.id, ...part })}
                 onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
@@ -1813,9 +1787,6 @@ export function WorkoutScreen({
         onDiscard={discard}
         onClose={menu.close}
       />
-      {/* One sheet for an exercise's menus, so going from the exercise menu to its
-          rest picker swaps content instead of stacking a second Modal, which
-          iOS refuses mid-dismissal. */}
       <ActionSheet
         visible={content !== null}
         title={content?.title ?? ""}
@@ -1823,14 +1794,30 @@ export function WorkoutScreen({
         actions={content?.actions ?? []}
         onClose={() => setSheet(null)}
       />
-      {sheet?.kind === "restTime" && sheetEntry && (
-        <RestSheet
-          title={nameOf(sheetEntry.exerciseId)}
-          seconds={restOf(sheetEntry) || restSettings.defaultSeconds}
-          onDone={(seconds) => {
-            setSheet(null);
-            pickRest(sheetEntry, seconds);
+      {sheet?.kind === "entry" && sheetEntry && (
+        <ExerciseMenu
+          key={sheetEntry.id}
+          name={nameOf(sheetEntry.exerciseId)}
+          index={sheetIndex}
+          count={view.entries.length}
+          rest={restOf(sheetEntry)}
+          defaultRest={restSettings.defaultSeconds}
+          onRest={(seconds) => pickRest(sheetEntry, seconds)}
+          notes={{
+            always: {
+              value: sheetEntry.lastingNote ?? "",
+              drafts: lastingDrafts,
+              onCommit: (text) => saveLastingNote(sheetEntry, text),
+            },
+            today: {
+              value: sheetEntry.notes ?? "",
+              drafts,
+              onCommit: (text) => saveNote(sheetEntry, text),
+            },
           }}
+          onDetails={() => void openExercise(sheetEntry.exerciseId)}
+          onMove={(direction) => move(sheetEntry.id, direction)}
+          onRemove={() => removeEntry(sheetEntry)}
           onClose={() => setSheet(null)}
         />
       )}
@@ -1961,68 +1948,6 @@ function FinishSheet(props: {
       </SheetScroll>
     </BottomSheet>
   );
-}
-
-/** The note that stays with the exercise, or the one for this workout only. */
-type NoteKind = "lasting" | "workout";
-
-/** What you do with it in this workout, apart from what changes the exercise. */
-function entryActions(o: {
-  entry: EntryView;
-  index: number;
-  count: number;
-  name: string;
-  rest: string;
-  onMove: (direction: -1 | 1) => void;
-  onDetails: () => void;
-  onNote: (kind: NoteKind) => void;
-  onRest: () => void;
-  onRemove: () => void;
-}): SheetAction[] {
-  const now = "This workout";
-  const always = "Exercise";
-  return [
-    { label: "Exercise details", haptic: "none", onPress: o.onDetails },
-    {
-      section: now,
-      label: o.entry.notes
-        ? "Edit note for this workout"
-        : "Add note for this workout",
-      onPress: () => o.onNote("workout"),
-    },
-    {
-      section: now,
-      label: "Rest timer",
-      hint: o.rest,
-      onPress: o.onRest,
-    },
-    {
-      section: always,
-      label: o.entry.lastingNote ? "Edit exercise note" : "Add exercise note",
-      onPress: () => o.onNote("lasting"),
-    },
-    {
-      section: always,
-      label: "Move up",
-      disabled: o.index <= 0,
-      accessibilityLabel: `Move ${o.name} up`,
-      onPress: () => o.onMove(-1),
-    },
-    {
-      section: always,
-      label: "Move down",
-      disabled: o.index < 0 || o.index >= o.count - 1,
-      accessibilityLabel: `Move ${o.name} down`,
-      onPress: () => o.onMove(1),
-    },
-    {
-      section: always,
-      label: "Remove exercise",
-      danger: true,
-      accessibilityLabel: `Remove ${o.name}`,
-      onPress: o.onRemove,
-    },
-  ];
 }
 
 interface SheetContent {
@@ -2278,15 +2203,10 @@ function OpenEntry(props: {
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
   onCycleType(set: SetRow): void;
-  /** Non-zero while this workout's note field is open; a new value focuses it. */
-  noteFocus: number;
-  /** The same for the lasting note. */
-  lastingNoteFocus: number;
   drafts: Drafts;
   lastingDrafts: Drafts;
   onNoteCommit(text: string): Promise<boolean>;
   onLastingNoteCommit(text: string): Promise<boolean>;
-  onNoteBlur(kind: NoteKind, draft: string): void;
   onPick(part: Part): void;
   onToggle(set: SetRow, side: SideName | null): void;
   onAddSet(): void;
@@ -2346,30 +2266,26 @@ function OpenEntry(props: {
           <Icon name="more_horiz" color="muted" />
         </Pressable>
       </Animated.View>
-      {(entry.lastingNote !== null || props.lastingNoteFocus > 0) && (
+      {entry.lastingNote !== null && (
         <View style={styles.notes}>
           <NotesInput
-            value={entry.lastingNote ?? ""}
+            value={entry.lastingNote}
             placeholder="Shows every time, like seat height"
             label={`${name} note`}
-            focusRequest={props.lastingNoteFocus}
             drafts={props.lastingDrafts}
             onCommit={props.onLastingNoteCommit}
-            onBlur={(draft) => props.onNoteBlur("lasting", draft)}
           />
         </View>
       )}
-      {(entry.notes !== null || props.noteFocus > 0) && (
+      {entry.notes !== null && (
         <View style={styles.notes}>
           <Text role="small">This workout only</Text>
           <NotesInput
-            value={entry.notes ?? ""}
+            value={entry.notes}
             placeholder="How did it go?"
             label={`${name} note for this workout`}
-            focusRequest={props.noteFocus}
             drafts={props.drafts}
             onCommit={props.onNoteCommit}
-            onBlur={(draft) => props.onNoteBlur("workout", draft)}
           />
         </View>
       )}
