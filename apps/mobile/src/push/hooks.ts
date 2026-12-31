@@ -148,9 +148,10 @@ export function usePushSettings() {
     // One at a time, so the last tap is also the last one saved.
     saving = saving.then(async () => {
       const r = await accountApi(app.session).setPushCategory(category, on);
-      if (r.ok || !mounted.current) return;
+      if (r.ok) return;
       // It waits for the saves after this one.
-      load();
+      if (mounted.current) load();
+      // Also after you leave the page, or the switch would be back without a word.
       notify("Couldn't change notifications", r.message);
     });
     return saving;

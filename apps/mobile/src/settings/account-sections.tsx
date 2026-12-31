@@ -109,10 +109,13 @@ export function DevicesSection() {
     if (!ok || !mounted.current) return;
     setRevoking(device.id);
     const r = await accountApi(app.session).revokeDevice(device.id);
-    if (!mounted.current) return;
-    setRevoking(null);
-    if (r.ok || r.kind === "not_found") return remove(device.id);
-    notify(`Couldn't revoke ${name}`, r.message);
+    const gone = r.ok || r.kind === "not_found";
+    if (mounted.current) {
+      setRevoking(null);
+      if (gone) remove(device.id);
+    }
+    // Also after you leave the page: that phone is still signed in.
+    if (!gone) notify(`Couldn't revoke ${name}`, r.message);
   };
 
   const { serverUrl, user } = app.session;

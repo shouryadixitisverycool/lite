@@ -1,5 +1,6 @@
+import { useHeaderHeight } from "expo-router/react-navigation";
 import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { Button } from "@/ui/button";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useListEnd, useTabRoom } from "@/ui/tab-room";
@@ -16,18 +17,26 @@ export function Page({
   const styles = useStyles();
   const room = useTabRoom();
   const end = useListEnd(48);
+  // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
+  const headerHeight = useHeaderHeight();
   return (
-    <ScrollView
+    <KeyboardAvoidingView
       style={styles.flex}
-      contentContainerStyle={[
-        styles.screen,
-        room > 0 ? { paddingBottom: room } : end,
-      ]}
-      keyboardShouldPersistTaps="handled"
+      behavior="padding"
+      keyboardVerticalOffset={headerHeight}
     >
-      <ScreenTitle title={title} />
-      {children}
-    </ScrollView>
+      <ScrollView
+        style={styles.flex}
+        contentContainerStyle={[
+          styles.screen,
+          room > 0 ? { paddingBottom: room } : end,
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <ScreenTitle title={title} />
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 

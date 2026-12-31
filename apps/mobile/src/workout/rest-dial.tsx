@@ -168,8 +168,9 @@ function Ruler({
     return {
       testID: "rest-drag",
       maxPointers: 1,
-      activeOffsetX: [-4, 4] as [number, number],
-      failOffsetY: [-14, 14] as [number, number],
+      // Whichever way it goes first. A scroll that starts here, even a slanted one, stays a scroll.
+      activeOffsetX: [-6, 6] as [number, number],
+      failOffsetY: [-6, 6] as [number, number],
       onActivate: () => {
         x.stopAnimation();
         const from = latest.current.seconds;

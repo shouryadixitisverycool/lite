@@ -4742,6 +4742,19 @@ describe("active workout", () => {
           ).toBeTruthy();
         });
 
+        it("drags the default in Settings no lower than 15 seconds", async () => {
+          await open();
+          await openSettings();
+          await dragRest(400);
+          await screen.findByRole("button", { name: "Rest, 15 seconds" });
+          await waitFor(() =>
+            expect(
+              JSON.parse(mockKvStore.get("restSettings") ?? "{}")
+                .defaultSeconds,
+            ).toBe(15),
+          );
+        });
+
         it("lists them in Settings, to change or remove", async () => {
           set({ sound: true, exercises: { [BENCH]: 135, [ROW]: 0 } });
           await open();
@@ -4904,6 +4917,8 @@ describe("active workout", () => {
         mockRestNotification.exactAlarmsOff.mockReturnValue(true);
         await open();
         await openSettings();
+        // The buzz before a timed set can be late too, and that one has no Silent.
+        await fireEvent.press(screen.getByRole("tab", { name: "Silent" }));
         await press("Allow exact alarms");
         expect(mockRestNotification.openExactAlarmSettings).toHaveBeenCalled();
         mockRestNotification.exactAlarmsOff.mockReturnValue(false);

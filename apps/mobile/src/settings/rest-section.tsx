@@ -117,7 +117,7 @@ function AlertChoice() {
         onChange={(next) => setRestSettings(alertSettings(next))}
         options={REST_ALERTS}
       />
-      {late && alert !== "silent" && (
+      {late && (
         <Problem
           text="Alerts can be late"
           action="Allow"

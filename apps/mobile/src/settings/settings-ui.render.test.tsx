@@ -376,6 +376,8 @@ function installFakeServer() {
       }
       const device = /^\/v1\/devices\/([^/]+)$/.exec(url.pathname);
       if (device && method === "DELETE") {
+        if (server.hold) await server.hold;
+        if (server.offline) throw new Error("network down");
         server.devices = server.devices.filter((d) => d.id !== device[1]);
         return json(204, null);
       }
@@ -405,6 +407,7 @@ function installFakeServer() {
         return json(204, null);
       }
       if (url.pathname === "/v1/push/categories" && method === "PATCH") {
+        if (server.hold) await server.hold;
         if (server.push.failPatch) return json(503, { error: "unavailable" });
         Object.assign(server.push.categories, JSON.parse(init?.body ?? "{}"));
         return json(200, {});
@@ -1312,6 +1315,44 @@ describe("settings and Hevy import", () => {
       await open("/settings/friends");
       expect(await screen.findByText("Reacts to you")).toBeTruthy();
       expect(screen.queryByText("Comments on you")).toBeNull();
+    });
+
+    it("says a switch or a revoke failed, also after you leave its page", async () => {
+      await open("/settings");
+      const friends = "Friends. They see new workouts, 5 alerts";
+      await fireEvent.press(
+        await screen.findByRole("button", { name: friends }),
+      );
+      const pr = await screen.findByRole("switch", {
+        name: "A friend hits a PR",
+      });
+      let release = holdServer();
+      net.server.push.failPatch = true;
+      await fireEvent.press(pr);
+      await act(async () => router.back());
+      net.server.hold = null;
+      await release();
+      await waitFor(() =>
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't change notifications",
+        ),
+      );
+      expect(await screen.findByRole("button", { name: friends })).toBeTruthy();
+
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Revoke iPad Air" }),
+      );
+      release = holdServer();
+      await answer("Revoke iPad Air?", "Revoke");
+      await act(async () => router.back());
+      net.server.offline = true;
+      await release();
+      await waitFor(() =>
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't revoke iPad Air",
+        ),
+      );
     });
 
     it("says on Settings what the Friends page has set, also after a change there", async () => {
