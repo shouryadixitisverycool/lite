@@ -55,6 +55,7 @@ import {
   restsAfterLog,
   type SavedRests,
   saveRests,
+  showSides,
   splitRests,
   staleAt,
   turnTo,
@@ -121,6 +122,8 @@ interface ActiveWorkoutState {
   clearRests(): void;
   /** You turned to this side of an exercise, so its rest is the one you wait for. */
   turnRestTo(entryId: Uuid, side: SideName): void;
+  /** The deck has a split set, or one that isn't. Then two rests show as one, the one that ends last. */
+  showRestSides(split: boolean): void;
   /** Ends the rests this set started, or only the one of a side. */
   endRestOf(setId: Uuid, side?: SideName | null): void;
   /** The rests this set started now belong to another one, for when it's deleted. */
@@ -301,6 +304,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       updateRests((now) => turnTo(now, entryId, side)),
     [updateRests],
   );
+  const showRestSides = useCallback(
+    (split: boolean) => updateRests((now) => showSides(now, split, Date.now())),
+    [updateRests],
+  );
   // Skip, Done and "+1 min" on a notification, also from while the app was closed.
   useEffect(() => {
     if (!restLoaded) return;
@@ -458,7 +465,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const { main, other } = useMemo(() => splitRests(rests), [rests]);
   const rest = main?.timer ?? null;
   const restSetId = main?.setId ?? null;
-  const restSide = main?.side ?? null;
+  // Alone it needs no letter.
+  const restSide = rests.single ? null : (main?.side ?? null);
   const otherRest = useMemo(
     () =>
       other?.side
@@ -489,6 +497,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       changeRest,
       clearRests,
       turnRestTo,
+      showRestSides,
       endRestOf,
       passRestOn,
       stopwatch,
@@ -511,6 +520,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       changeRest,
       clearRests,
       turnRestTo,
+      showRestSides,
       endRestOf,
       passRestOn,
       stopwatch,
@@ -531,7 +541,12 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       {restLoaded &&
         workout !== undefined &&
         REST_SIDES.map((side) => {
-          const mine = rests.rests.find((r) => r.side === side);
+          // The hidden rest has no notification and no alarm, so it can't alert while lite is closed either.
+          const mine = rests.single
+            ? side === null
+              ? main
+              : null
+            : rests.rests.find((r) => r.side === side);
           return (
             <RestAlerts
               key={side ?? "even"}

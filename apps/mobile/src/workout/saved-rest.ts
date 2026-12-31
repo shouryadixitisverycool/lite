@@ -20,6 +20,8 @@ export interface SavedRests {
   rests: readonly SavedRest[];
   /** The side you do next, saved because the alarm can go off while the app is closed. Null when that's neither. */
   upNext: SideName | null;
+  /** The set in the deck isn't split, so of two rests only the one that ends last shows and alerts. */
+  single?: boolean | undefined;
 }
 
 export const NO_RESTS: SavedRests = { rests: [], upNext: null };
@@ -27,12 +29,21 @@ export const NO_RESTS: SavedRests = { rests: [], upNext: null };
 /**
  * The rest you wait for, which the strip shows large, and the other one. That's the rest of the
  * side you do next. It has none after your first left set: only the left rests, so `main` is null.
- * With neither side next, it's the one that started last.
+ * With neither side next, it's the one that started last. On a set that isn't split you wait for
+ * one rest, the one that ends last.
  */
-export function splitRests({ rests, upNext }: SavedRests): {
+export function splitRests({ rests, upNext, single }: SavedRests): {
   main: SavedRest | null;
   other: SavedRest | null;
 } {
+  if (single)
+    return {
+      main: rests.reduce<SavedRest | null>(
+        (a, b) => (a && a.timer.endsAt >= b.timer.endsAt ? a : b),
+        null,
+      ),
+      other: null,
+    };
   const newest = rests.reduce<SavedRest | null>(
     (a, b) => (a && a.timer.startedAt >= b.timer.startedAt ? a : b),
     null,
@@ -49,7 +60,7 @@ export function splitRests({ rests, upNext }: SavedRests): {
  * an even one's. An even set, or one of another exercise, ends them all.
  */
 export function restsAfterLog(
-  { rests }: SavedRests,
+  { rests, single }: SavedRests,
   logged: Omit<SavedRest, "timer"> & { timer: RestTimer | null },
   upNext: SideName | null,
 ): SavedRests {
@@ -67,22 +78,35 @@ export function restsAfterLog(
   return {
     rests: timer ? [...kept, { ...logged, timer }] : kept,
     upNext: logged.side === null ? null : upNext,
+    single: kept.length > 0 ? single : undefined,
   };
 }
 
-/** The rests after a change to the main one, or its end (null). With no rest at all, it starts one. */
+/**
+ * The rests after a change to the main one, or its end (null). With no rest at all, it starts one.
+ * While only one shows, its end is the end of both, and the hidden one never outlasts it: it would
+ * take its place, and −15 would seem to take off less.
+ */
 export function changeMain(
   saved: SavedRests,
   workoutId: Uuid,
   timer: RestTimer | null,
 ): SavedRests {
   const { main } = splitRests(saved);
-  if (main)
+  if (main && !timer)
     return {
       ...saved,
-      rests: timer
-        ? saved.rests.map((r) => (r === main ? { ...r, timer } : r))
-        : saved.rests.filter((r) => r !== main),
+      rests: saved.single ? [] : saved.rests.filter((r) => r !== main),
+    };
+  if (main && timer)
+    return {
+      ...saved,
+      rests: saved.rests.map((r) => {
+        if (r === main) return { ...r, timer };
+        if (!saved.single || r.timer.endsAt < timer.endsAt) return r;
+        // A ms earlier, so the one that shows stays the last.
+        return { ...r, timer: { ...r.timer, endsAt: timer.endsAt - 1 } };
+      }),
     };
   if (!timer || saved.rests.length > 0) return saved;
   return {
@@ -131,6 +155,24 @@ export function turnTo(
     saved.rests.some((r) => r.side !== null && r.entryId === entryId)
     ? { ...saved, upNext: side }
     : saved;
+}
+
+/**
+ * The rests once the deck has a split set, or one that isn't. A split one, of any exercise, brings
+ * back the hidden rest, unless that ended in the meantime.
+ */
+export function showSides(
+  saved: SavedRests,
+  split: boolean,
+  nowMs: number,
+): SavedRests {
+  if (split === !saved.single || saved.rests.length === 0) return saved;
+  if (!split) return { ...saved, single: true };
+  const { main } = splitRests(saved);
+  return {
+    rests: saved.rests.filter((r) => r === main || nowMs < r.timer.endsAt),
+    upNext: saved.upNext,
+  };
 }
 
 /** A rest is forgotten this long after it ended, in the app and on the lock screen. STALE_MS in Rest.kt must match. */
@@ -198,6 +240,7 @@ function parseRests(json: string | null): SavedRests {
   return {
     rests: list.map(parseRest).filter((r) => r !== null),
     upNext: parseSide(value?.upNext),
+    single: value?.single === true || undefined,
   };
 }
 
@@ -229,7 +272,8 @@ export function applyRestChange(
   { side, startedAt, knownEnds, endsAt }: RestEdit,
 ): SavedRests {
   const about = (r: SavedRest) =>
-    r.side === side &&
+    // The one that shows alone has the notification of an even set, whatever its side.
+    (r.side === side || (saved.single && side === null)) &&
     r.timer.startedAt === startedAt &&
     knownEnds.includes(r.timer.endsAt);
   if (!saved.rests.some(about)) return saved;
@@ -237,7 +281,7 @@ export function applyRestChange(
     ...saved,
     rests:
       endsAt === null
-        ? saved.rests.filter((r) => !about(r))
+        ? saved.rests.filter((r) => !saved.single && !about(r))
         : saved.rests.map((r) =>
             about(r) ? { ...r, timer: { ...r.timer, endsAt } } : r,
           ),

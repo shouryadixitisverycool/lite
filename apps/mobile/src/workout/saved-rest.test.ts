@@ -11,6 +11,7 @@ import {
   type SavedRest,
   type SavedRests,
   saveRests,
+  showSides,
   splitRests,
   turnTo,
 } from "./saved-rest";
@@ -219,6 +220,62 @@ describe("the rests of two sides", () => {
     expect(turnTo(both, "e1", "left")).toBe(both);
     expect(turnTo(both, "e2", "right")).toBe(both);
     expect(turnTo(only(rest), "e1", "right").upNext).toBeNull();
+  });
+});
+
+describe("two rests on a set that isn't split", () => {
+  // The right one ends last, although the left is next.
+  const single = showSides(both, false, T0 + MIN);
+  const end = right.timer.endsAt;
+
+  it("shows the one that ends last, and both again on a split set", () => {
+    expect(splitRests(single)).toEqual({ main: right, other: null });
+    expect(showSides(single, false, T0 + MIN)).toBe(single);
+    expect(showSides(single, true, T0 + MIN)).toEqual(both);
+    expect(showSides(both, true, T0 + MIN)).toBe(both);
+    expect(showSides(NO_RESTS, false, T0)).toBe(NO_RESTS);
+  });
+
+  it("doesn't bring back a hidden one that ended", () => {
+    const later = left.timer.endsAt;
+    expect(showSides(single, true, later).rests).toEqual([right]);
+    // The one you saw end stays.
+    expect(showSides(single, true, end).rests).toEqual([right]);
+  });
+
+  it("ends both with Skip, in the app and on the notification", () => {
+    expect(changeMain(single, "w1", null).rests).toEqual([]);
+    const { startedAt } = right.timer;
+    const press = { side: null, startedAt, knownEnds: [end] };
+    expect(applyRestChange(single, { ...press, endsAt: null }).rests).toEqual(
+      [],
+    );
+    const more = applyRestChange(single, { ...press, endsAt: end + MIN });
+    expect(splitRests(more).main?.timer.endsAt).toBe(end + MIN);
+    expect(more.rests[0]).toBe(left);
+  });
+
+  it("keeps showing the same one after −15, and the hidden one ends no later", () => {
+    const shorter = { ...right.timer, endsAt: left.timer.endsAt - 15_000 };
+    const next = changeMain(single, "w1", shorter);
+    expect(splitRests(next).main).toEqual({ ...right, timer: shorter });
+    expect(next.rests[0]?.timer.endsAt).toBe(shorter.endsAt - 1);
+    const longer = { ...right.timer, endsAt: end + 15_000 };
+    expect(changeMain(single, "w1", longer).rests[0]).toBe(left);
+  });
+
+  it("is still one after a restart", async () => {
+    await saveRests(single);
+    expect(await loadRests(T0 + MIN)).toEqual(single);
+  });
+
+  it("stays one when you log a side elsewhere, and starts afresh without a rest", () => {
+    const again = { ...left, setId: "s2", timer: startRest(T0 + MIN, 90) };
+    expect(restsAfterLog(single, again, "right").single).toBe(true);
+    expect(
+      restsAfterLog({ rests: [], upNext: null, single: true }, left, "right")
+        .single,
+    ).toBeUndefined();
   });
 });
 
