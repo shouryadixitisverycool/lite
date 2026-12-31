@@ -10,6 +10,7 @@ export {
 } from "./planned-sides.ts";
 export * from "./pr-detection.ts";
 export * from "./previous-performance.ts";
+export { recountAfterSplit } from "./recount.ts";
 export * from "./routines.ts";
 export * from "./set-actions.ts";
 export * from "./split-sets.ts";

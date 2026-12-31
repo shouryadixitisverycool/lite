@@ -5703,6 +5703,19 @@ describe("active workout", () => {
       expect(rowOf(/^Left, resting /)).toBeTruthy();
     });
 
+    it("brings the right side's own numbers back when you try Drop and pick another type", async () => {
+      await start();
+      await press("Set 2, Normal");
+      // Changed after the screen drew the set, like a number still saving.
+      row("UPDATE sets SET other_reps = 5 WHERE id = ? RETURNING id", CURL_2);
+      await fireEvent.press(screen.getByRole("tab", { name: "Drop set" }));
+      await waitFor(() => expect(stored(CURL_2)).toMatchObject({ side: null }));
+      await fireEvent.press(screen.getByRole("tab", { name: "Failure" }));
+      await waitFor(() =>
+        expect(stored(CURL_2)).toMatchObject({ side: "left", otherReps: 5 }),
+      );
+    });
+
     it("keeps a side's rest when you untick a drop of its set", async () => {
       await start();
       await press("Set 2, Normal");

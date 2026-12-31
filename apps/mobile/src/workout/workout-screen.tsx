@@ -17,6 +17,7 @@ import {
   SideMissingError,
   type SideName,
   SideNotFoundError,
+  type StoredWorkoutSet,
   type SyncStoreTx,
   setReps as setRepsOf,
   startRest,
@@ -276,7 +277,7 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
   // The set as it was then, to go back to.
-  | { kind: "set"; entryId: Uuid; setId: Uuid; before: SetRow | undefined }
+  | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
 
@@ -361,6 +362,8 @@ export function WorkoutScreen({
   const [sheet, setSheet] = useState<SheetState>(null);
   const menu = usePopover(largeText ? 0 : undefined);
   const setMenu = useBeside();
+  // The set whose menu is open, as it was before you tried Drop.
+  const beforeDrop = useRef<StoredWorkoutSet | null>(null);
   const closeSetMenu = () => {
     setMenu.close();
     setSheet(null);
@@ -1128,13 +1131,20 @@ export function WorkoutScreen({
     }
   };
 
-  const changeType = async (
-    entry: EntryView,
-    setId: Uuid,
-    type: SetType,
-    before: SetRow | undefined,
-  ) => {
-    if (!(await write((tx) => edits.setType(tx, setId, type, before)))) return;
+  const changeType = async (entry: EntryView, setId: Uuid, type: SetType) => {
+    const saved = await write(async (tx) => {
+      // Read here, as the last pick may still be saving.
+      const before = beforeDrop.current;
+      const was = await edits.setType(
+        tx,
+        setId,
+        type,
+        before?.id === setId ? before : undefined,
+      );
+      if (was && was.type !== "drop" && type === "drop")
+        beforeDrop.current = was;
+    });
+    if (!saved) return;
     if (type !== "drop") return;
     // It joins the set above. With anything open in the two, that set isn't over.
     const groups = groupSets(entry.sets);
@@ -1194,8 +1204,7 @@ export function WorkoutScreen({
         setId: sheet.setId,
         name,
         timed: isTimed(exerciseOf(sheetEntry.exerciseId)),
-        onType: (setId, type) =>
-          void changeType(sheetEntry, setId, type, sheet.before),
+        onType: (setId, type) => void changeType(sheetEntry, setId, type),
         onAddDrop: (set) => void addDrop(sheetEntry, set),
         onDelete: deleteSet,
       });
@@ -1609,12 +1618,8 @@ export function WorkoutScreen({
                   setSheet({ kind: "entry", entryId: entry.id });
                 }}
                 onSetMenu={(setId, button) => {
-                  setSheet({
-                    kind: "set",
-                    entryId: entry.id,
-                    setId,
-                    before: entry.sets.find((s) => s.id === setId),
-                  });
+                  beforeDrop.current = null;
+                  setSheet({ kind: "set", entryId: entry.id, setId });
                   setMenu.open(button);
                 }}
                 onCycleType={(set) => {
