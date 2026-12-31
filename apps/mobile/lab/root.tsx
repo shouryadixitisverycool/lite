@@ -64,24 +64,36 @@ function LabScreen() {
 
   const loading = workout === undefined;
   const own = v === "current" || v === "before";
-  const opens = experimentNamed(exp)?.opens;
+  const experiment = experimentNamed(exp);
+  const opens = own || experiment?.opensAll ? experiment?.opens : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new version starts over.
   useEffect(() => {
-    if (!own || !opens || waiting || loading) return;
+    if (!opens || waiting || loading) return;
+    const steps = typeof opens === "string" ? [opens] : opens;
+    let next = 0;
     // The page draws its exercises a moment later, so look until the button is there.
     const timer = setInterval(() => {
-      const button = document.querySelector<HTMLElement>(
-        `[aria-label=${JSON.stringify(opens)}]`,
-      );
-      if (!button) return;
-      clearInterval(timer);
-      button.click();
+      // A later one that's there already, like a rest that runs, makes the ones before it needless.
+      for (let i = steps.length - 1; i >= next; i--) {
+        const label = JSON.stringify(steps[i]);
+        const button =
+          document.querySelector<HTMLElement>(`[aria-label=${label}]`) ??
+          document.querySelector<HTMLElement>(`[aria-label^=${label}]`);
+        if (!button) continue;
+        button.scrollIntoView({ block: "nearest" }); // Large text can push it off the screen.
+        button.click();
+        next = i + 1;
+        break;
+      }
+      if (next === steps.length) clearInterval(timer);
     }, 100);
     return () => clearInterval(timer);
-  }, [own, opens, waiting, loading]);
+  }, [v, opens, waiting, loading]);
 
   const file = `./${exp}/${v.toLowerCase()}.tsx`;
+  // The app's workout page, and a copy of it, leaves when there's no workout.
+  if (NEEDS_WORKOUT && !workout && (own || experiment?.opensAll)) return null;
   if (own) {
-    if (NEEDS_WORKOUT && !workout) return null;
     const Current = screenIn(routeFile);
     return <Current />;
   }

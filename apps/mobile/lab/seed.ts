@@ -9,6 +9,7 @@ import {
   type Weekday,
 } from "@lite/core";
 import { FAKE_FRIENDS, seedFakeFriends } from "@/friends/dev-seed";
+import { REST_SETTINGS, saveRestSettings } from "@/workout/rest-settings";
 
 const id = (n: number): Uuid =>
   `00000000-0000-7000-8000-0a${n.toString(16).padStart(10, "0")}`;
@@ -165,6 +166,14 @@ async function addRoutines(
     position: 0,
     syncError: false,
   });
+  await tx.upsertRoutineFolder({
+    id: id(0xfe0001),
+    ownerId,
+    updatedAt,
+    name: "Short days",
+    position: 1,
+    syncError: false,
+  });
   for (const [position, plan] of PLANS.entries())
     await tx.upsertRoutine({
       id: routineId(position),
@@ -266,6 +275,14 @@ export async function seedCase(
     [CORE, data === "two" ? [day(0), day(2)] : [day(2)]],
   ]);
   await addRoutines(tx, ownerId, nowMs, days);
+  await saveRestSettings({
+    ...REST_SETTINGS,
+    exercises: {
+      [exerciseId("Barbell Squat")]: 180,
+      [exerciseId("Barbell Deadlift")]: 240,
+      [exerciseId("Side Lateral Raise")]: 60,
+    },
+  }).catch(() => {}); // Only one tab at a time can write them.
 
   const daysBack = data === "lots" ? 540 : 154;
   const workouts: Uuid[] = [];

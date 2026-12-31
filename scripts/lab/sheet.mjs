@@ -41,11 +41,9 @@ export async function takeSheet({ experiment, port, out }) {
   }
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch();
-  // One for all, so only the first page has to fetch the app.
-  const context = await browser.newContext({ isMobile: true, hasTouch: true });
   const problems = [];
 
-  async function shoot({ change: { w, ...change }, v, name, folder }) {
+  async function shoot(context, { change: { w, ...change }, v, name, folder }) {
     const page = await context.newPage();
     await page.setViewportSize({ width: Number(w ?? 412), height: 892 });
     page.on("pageerror", (e) => problems.push(`${name}: ${e.message}`));
@@ -88,7 +86,13 @@ export async function takeSheet({ experiment, port, out }) {
   const queue = [...jobs];
   await Promise.all(
     [1, 2, 3, 4].map(async () => {
-      for (let job = queue.shift(); job; job = queue.shift()) await shoot(job);
+      // One each, because only one tab of a browser profile can have the phone's saved settings open.
+      const context = await browser.newContext({
+        isMobile: true,
+        hasTouch: true,
+      });
+      for (let job = queue.shift(); job; job = queue.shift())
+        await shoot(context, job);
     }),
   );
   await browser.close();
