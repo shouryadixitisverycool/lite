@@ -5716,6 +5716,21 @@ describe("active workout", () => {
       );
     });
 
+    it("saves a number still on the pad before a set's menu can join its sides", async () => {
+      await start();
+      await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press(/Reps \d/);
+      await press("5");
+      await press("Set 1, Normal");
+      await fireEvent.press(
+        await screen.findByRole("tab", { name: "Failure" }),
+      );
+      await waitFor(() =>
+        expect(stored(CURL_1)).toMatchObject({ side: "left", otherReps: 5 }),
+      );
+    });
+
     it("keeps a side's rest when you untick a drop of its set", async () => {
       await start();
       await press("Set 2, Normal");

@@ -276,7 +276,6 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
-  // The set as it was then, to go back to.
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
@@ -1617,7 +1616,9 @@ export function WorkoutScreen({
                   lastingDrafts.flush();
                   setSheet({ kind: "entry", entryId: entry.id });
                 }}
-                onSetMenu={(setId, button) => {
+                onSetMenu={async (setId, button) => {
+                  // Drop joins a set's sides, and the deck then forgets what you typed.
+                  if (!(await savePad())) return;
                   beforeDrop.current = null;
                   setSheet({ kind: "set", entryId: entry.id, setId });
                   setMenu.open(button);
