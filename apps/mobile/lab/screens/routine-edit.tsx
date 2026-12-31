@@ -1,6 +1,7 @@
 // A copy of src/app/routines/edit.tsx with other menus. Only for trying them out: change the app's own file for anything else.
 import {
   createRoutine,
+  type DoneAs,
   MAX_ROUTINE_EXERCISES,
   MAX_TITLE_LENGTH,
   RoutineFolderNotFoundError,
@@ -57,7 +58,6 @@ import {
   type DraftProblem,
   draftFromRoutine,
   EMPTY_DRAFT,
-  move,
   newExercise,
   plural,
   type RoutineDraft,
@@ -87,8 +87,10 @@ import { useActiveWorkout } from "@/workout/active-workout";
 import { setNumber } from "@/workout/logic";
 import { typeActions } from "@/workout/set-type";
 import { hasDoneAs } from "@/workout/sides-logic";
-import { MoveFoot } from "../menus/editor-exercise";
+import { DoneAsRow, DoneAsSheet, planFor, useDoneAs } from "../menus/done-as";
 import { FolderPicker } from "../menus/folders";
+import { OrderFoot } from "../menus/link-row";
+import { OrderSheet } from "../menus/order/sheet";
 import { Pop } from "../menus/pop";
 import { ExerciseRestSheet } from "../menus/rest-menus";
 import { Slots } from "../menus/slots";
@@ -111,6 +113,8 @@ type EditorSheet =
   | { kind: "setType"; exerciseKey: string; setKey: string }
   | { kind: "addSet"; exerciseKey: string }
   | { kind: "exercise"; exerciseKey: string }
+  | { kind: "doneAs"; exerciseKey: string }
+  | { kind: "order"; exerciseKey: string }
   | { kind: "folder" };
 
 /**
@@ -159,6 +163,8 @@ export default function RoutineEditorScreen() {
   );
   const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
   const lastTarget = useRef<DraftExercise | undefined>(undefined);
+  // The sets from before you picked how you do it, so going back to "Left, then right" has both sides' numbers again.
+  const plannedBefore = useRef(new Map<string, DraftExercise["sets"]>());
   const sheetSeq = useRef(0);
   const openSheet = useCallback((s: EditorSheet) => {
     // A keyboard that's already up would cover the sheet's lower buttons.
@@ -167,6 +173,12 @@ export default function RoutineEditorScreen() {
     setSheet({ ...s, seq: sheetSeq.current });
   }, []);
   if (sheet) lastSheet.current = sheet;
+  const askedId = useRef<Uuid | undefined>(undefined);
+  if (sheet && "exerciseKey" in sheet)
+    askedId.current = draft.exercises.find(
+      (e) => e.key === sheet.exerciseKey,
+    )?.exerciseId;
+  const doneAs = useDoneAs(askedId.current);
   const scroll = useRef<ScrollViewInstance>(null);
   const keyboard = useKeyboardRoom(scroll, sheet !== null);
   // Where each exercise's card starts in the list, by its key.
@@ -264,16 +276,12 @@ export default function RoutineEditorScreen() {
       })),
     [change],
   );
-  const moveExercise = useCallback(
-    (key: string, by: -1 | 1) =>
-      change((d) => ({
-        ...d,
-        exercises: move(
-          d.exercises,
-          d.exercises.findIndex((e) => e.key === key),
-          by,
-        ),
-      })),
+  const orderExercises = useCallback(
+    (keys: readonly string[]) =>
+      change((d) => {
+        const byKey = new Map(d.exercises.map((e) => [e.key, e]));
+        return { ...d, exercises: keys.flatMap((k) => byKey.get(k) ?? []) };
+      }),
     [change],
   );
   const removeExercise = useCallback(
@@ -570,6 +578,24 @@ export default function RoutineEditorScreen() {
       : undefined;
   if (sheet) lastTarget.current = target;
 
+  const targetKind = target && (items.get(target.exerciseId)?.kind ?? "");
+  const pickDoneAs = (next: DoneAs) => {
+    if (!target) return;
+    doneAs.save(next);
+    // It's a setting of the exercise, so it counts for each time it's in here.
+    change((d) => ({
+      ...d,
+      exercises: d.exercises.map((e) =>
+        e.exerciseId === target.exerciseId
+          ? {
+              ...e,
+              sets: planFor(plannedBefore.current.get(e.key) ?? e.sets, next),
+            }
+          : e,
+      ),
+    }));
+  };
+
   const setMenu = (on: EditorSheet, e: DraftExercise) => {
     const types = e.sets.map((s) => s.type);
     const setSets = (sets: DraftExercise["sets"]) =>
@@ -799,11 +825,25 @@ export default function RoutineEditorScreen() {
           onChange={(restSeconds) => changeExercise({ ...target, restSeconds })}
           onClose={closeSheet}
         >
-          <MoveFoot
+          {hasDoneAs(targetKind) && targetKind && (
+            <DoneAsRow
+              doneAs={doneAs.doneAs}
+              kind={targetKind}
+              onPress={() => {
+                plannedBefore.current = new Map(
+                  draft.exercises.map((e) => [e.key, e.sets]),
+                );
+                openSheet({ kind: "doneAs", exerciseKey: target.key });
+              }}
+            />
+          )}
+          <OrderFoot
             name={exerciseName(target.exerciseId)}
             index={draft.exercises.findIndex((e) => e.key === target.key)}
             count={draft.exercises.length}
-            onMove={(by) => moveExercise(target.key, by)}
+            onOrder={() =>
+              openSheet({ kind: "order", exerciseKey: target.key })
+            }
             onRemove={() => {
               closeSheet();
               removeExercise(target.key);
@@ -811,6 +851,32 @@ export default function RoutineEditorScreen() {
           />
         </ExerciseRestSheet>
       )}
+      {target && targetKind && doneAs.doneAs && (
+        <DoneAsSheet
+          visible={sheet?.kind === "doneAs"}
+          name={exerciseName(target.exerciseId)}
+          kind={targetKind}
+          doneAs={doneAs.doneAs}
+          sets={plannedBefore.current.get(target.key) ?? target.sets}
+          onChange={pickDoneAs}
+          onClose={closeSheet}
+        />
+      )}
+      <OrderSheet
+        key={shownSheet?.kind === "order" ? shownSheet.seq : 0}
+        visible={sheet?.kind === "order"}
+        items={draft.exercises.map((e) => ({
+          key: e.key,
+          name: exerciseName(e.exerciseId),
+          about: [plural(e.sets.length, "set"), e.notes.trim()]
+            .filter(Boolean)
+            .join(", "),
+          superset: e.supersetGroup,
+        }))}
+        marked={shownSheet?.kind === "order" ? shownSheet.exerciseKey : null}
+        onOrder={orderExercises}
+        onClose={closeSheet}
+      />
       <SetMenu
         {...(shownSheet && target
           ? setMenu(shownSheet, target)

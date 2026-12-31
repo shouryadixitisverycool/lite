@@ -1,0 +1,293 @@
+// A copy of src/workout/exercise-menu.tsx with ways to the order and to how you do it. Only for trying them out.
+import {
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
+import { type ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAppearance } from "@/ui/appearance";
+import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
+import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
+import { Segmented } from "@/ui/segmented";
+import { Text, themedStyles } from "@/ui/theme";
+import { announce } from "@/workout/announce";
+import { NotesInput } from "@/workout/components";
+import { RestDial } from "@/workout/rest-dial";
+import { RestSheet } from "@/workout/rest-sheet";
+import { spokenTime, timeLabel } from "@/workout/stopwatch";
+import { OrderFoot } from "./link-row";
+
+type Note = Pick<
+  ComponentProps<typeof NotesInput>,
+  "value" | "onCommit" | "drafts"
+>;
+/** The one that stays with the exercise, and the one for this workout. */
+type Notes = Record<"always" | "today", Note>;
+
+/** An exercise's menu in a running workout. Mount it to open it. */
+export function ExerciseMenu({
+  name,
+  index,
+  count,
+  rest,
+  defaultRest,
+  onRest,
+  notes,
+  onDetails,
+  doneAs,
+  onOrder,
+  onRemove,
+  onClose,
+}: {
+  name: string;
+  index: number;
+  count: number;
+  /** Null: the default. */
+  rest: number | null;
+  defaultRest: number;
+  /** Resolves once `rest` has it, or it couldn't save. */
+  onRest: (seconds: number | null) => Promise<unknown>;
+  notes: Notes;
+  onDetails: () => void;
+  /** The way to how you do it, for an exercise that has the question. */
+  doneAs: ReactNode;
+  onOrder: () => void;
+  onRemove: () => void;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  const { bottom } = useSafeAreaInsets();
+  const floats = useAppearance().nav === "one-ui";
+  const [typing, setTyping] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const noteY = useRef(0);
+  // What you picked here, which `rest` can be behind while it saves.
+  const [picked, setPicked] = useState<{ rest: number | null } | null>(null);
+  const own = picked ? picked.rest : rest;
+  const seconds = own ?? defaultRest;
+  const now = useRef(seconds);
+  now.current = seconds;
+  const pick = (next: number | null) => {
+    const mine = { rest: next };
+    now.current = next ?? defaultRest;
+    setPicked(mine);
+    // From then on `rest` has it, and what another phone changes after it.
+    void onRest(next).then(() => setPicked((p) => (p === mine ? null : p)));
+  };
+  /** Closes first, so what it does can ask something or open a screen. */
+  const go = (then: () => void) => () => {
+    onClose();
+    then();
+  };
+  const note = [notes.always.value, notes.today.value]
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .join(", ");
+
+  if (typing)
+    return (
+      <RestSheet
+        title={name}
+        seconds={seconds || defaultRest}
+        onDone={(s) => {
+          pick(s);
+          setTyping(false);
+        }}
+        onClose={() => setTyping(false)}
+      />
+    );
+  return (
+    <BottomSheet
+      avoidsKeyboard
+      testID="exercise-menu"
+      onClose={onClose}
+      style={{
+        ...styles.sheet,
+        ...(floats && { ...styles.floating, marginBottom: 8 + bottom }),
+      }}
+    >
+      <SheetScroll
+        ref={scroll}
+        // The keyboard leaves less room, and on a small phone the note is below it.
+        onLayout={() => {
+          if (writing) scroll.current?.scrollTo({ y: noteY.current });
+        }}
+        style={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+      >
+        <Pressable
+          feedback="dim"
+          onPress={go(onDetails)}
+          accessibilityRole="link"
+          accessibilityLabel={name}
+          accessibilityHint="Opens the exercise"
+          style={styles.title}
+        >
+          <View style={styles.titleText}>
+            <Text role="title">{name}</Text>
+            <Text role="small">Records, charts, muscles</Text>
+          </View>
+          <Icon name="chevron_right" color="muted" />
+        </Pressable>
+        <View style={styles.well}>
+          <Text style={styles.wellTitle}>Rest after each set</Text>
+          <RestDial
+            seconds={seconds}
+            now={now}
+            onChange={pick}
+            onType={() => {
+              // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
+              setWriting(false);
+              setTyping(true);
+            }}
+          />
+          {own === null ? (
+            <View style={styles.under}>
+              <Text role="small">Your default rest</Text>
+            </View>
+          ) : (
+            <Pressable
+              haptic="tick"
+              onPress={() => {
+                pick(null);
+                announce(
+                  `Default, ${defaultRest === 0 ? "off" : spokenTime(defaultRest)}`,
+                );
+              }}
+              accessibilityRole="button"
+              style={styles.under}
+            >
+              <Text style={styles.link}>
+                Back to default, {timeLabel(defaultRest)}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        {doneAs}
+        {writing ? (
+          <View
+            onLayout={(e) => {
+              noteY.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <NoteBox notes={notes} />
+          </View>
+        ) : (
+          <Pressable
+            haptic="tap"
+            onPress={() => setWriting(true)}
+            accessibilityRole="button"
+            accessibilityLabel={note ? `Note, ${note}` : "Add note"}
+            style={styles.note}
+          >
+            {!note && <Icon name="add" size="small" />}
+            <Text
+              style={note ? styles.noteText : styles.strong}
+              numberOfLines={2}
+            >
+              {note || "Note"}
+            </Text>
+          </Pressable>
+        )}
+        <OrderFoot
+          name={name}
+          index={index}
+          count={count}
+          onOrder={onOrder}
+          onRemove={go(onRemove)}
+        />
+      </SheetScroll>
+    </BottomSheet>
+  );
+}
+
+/** Both notes in one box. The picker under it says how long the one you write stays. */
+function NoteBox({ notes }: { notes: Notes }) {
+  const styles = useStyles();
+  const [kind, setKind] = useState<keyof Notes>(
+    notes.today.value && !notes.always.value ? "today" : "always",
+  );
+  const always = kind === "always";
+  const has = (k: keyof Notes) => notes[k].value.trim() !== "";
+  return (
+    <View style={styles.box}>
+      <NotesInput
+        // A field of its own for each, so changing over saves the one you leave.
+        key={kind}
+        {...notes[kind]}
+        placeholder={always ? "Seat height, grip" : "How did it go?"}
+        label={always ? "Note for every time" : "Note for today"}
+        autoFocus
+      />
+      <Segmented
+        label="How long the note stays"
+        value={kind}
+        onChange={setKind}
+        options={[
+          {
+            value: "always",
+            label: "Every time",
+            ...(has("always") && { icon: "check" as const }),
+          },
+          {
+            value: "today",
+            label: "Today only",
+            ...(has("today") && { icon: "check" as const }),
+          },
+        ]}
+      />
+      <Text role="small">
+        {always
+          ? "Shows every time you do it. Only you see it."
+          : "Stays with this workout. Friends see it."}
+      </Text>
+    </View>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  sheet: {
+    maxHeight: "88%",
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingTop: 20,
+  },
+  floating: { marginHorizontal: 8, borderRadius: 16, paddingBottom: 16 },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { gap: 16 },
+  title: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  titleText: { flex: 1, gap: 2 },
+  well: {
+    borderRadius: 24,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    backgroundColor: c.background,
+  },
+  wellTitle: { fontSize: 14, color: c.muted, textAlign: "center" },
+  under: { minHeight: 48, alignItems: "center", justifyContent: "center" },
+  link: { fontSize: 14, fontWeight: "600", textAlign: "center" },
+  note: {
+    minHeight: 56,
+    borderRadius: 24,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: c.background,
+  },
+  strong: { fontWeight: "600" },
+  noteText: { flex: 1 },
+  box: { gap: 12 },
+}));

@@ -57,7 +57,6 @@ import { setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
   type KnownSetType,
-  moveEntry,
   nextSetType,
   prBannerTitle,
   restLabel,
@@ -113,7 +112,6 @@ import {
   HEAD_TOP,
   useEntryDrawers,
 } from "@/workout/entry-drawers";
-import { ExerciseMenu } from "@/workout/exercise-menu";
 import { ABOVE, BELOW } from "@/workout/floating-bar";
 import { HeaderStatus } from "@/workout/header-status";
 import {
@@ -176,6 +174,7 @@ import { RestBar } from "@/workout/rest-bar";
 import { WorkoutFinishedError } from "@/workout/set-actions";
 import { SetMark, typeActions } from "@/workout/set-type";
 import { SideSwitch } from "@/workout/side-switch";
+import { hasDoneAs } from "@/workout/sides-logic";
 import { type StageView, useStageView } from "@/workout/stage-view";
 import { StillGoing } from "@/workout/still-going-sheet";
 import {
@@ -198,7 +197,10 @@ import { openFocus } from "@/workout/zen-logic";
 import { ZenScreen } from "@/workout/zen-screen";
 import { ZenSheet } from "@/workout/zen-sheet";
 import { setZen, useQuietIsNew, useZen, useZenOn } from "@/workout/zen-store";
+import { DoneAsRow, useDoneAs } from "../menus/done-as";
+import { OrderSheet, useSupersets } from "../menus/order/sheet";
 import { Slots } from "../menus/slots";
+import { ExerciseMenu } from "../menus/workout-exercise";
 
 const now = () => new Date().toISOString();
 
@@ -283,6 +285,7 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
+  | { kind: "order"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
@@ -367,6 +370,7 @@ export function WorkoutScreen({
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
+  const supersets = useSupersets(view.id);
   const menu = usePopover(largeText ? 0 : undefined);
   const drafts = useDrafts();
   // Lasting notes aren't part of the workout, so discarding it still saves them.
@@ -383,8 +387,6 @@ export function WorkoutScreen({
     seconds: number | null;
     done: Promise<unknown>;
   } | null>(null);
-  // The order a move is saving.
-  const order = useRef<Uuid[] | null>(null);
   const pad = useRef<PadHandle>(null);
   const cardPad = useRef<PadHandle>(null);
   const {
@@ -683,6 +685,13 @@ export function WorkoutScreen({
     router.push({ pathname: "/exercises/[id]", params: { id } });
   };
 
+  /** The question itself, and not a switch in here (docs/UI.md, "How you do it"). */
+  const openDoneAs = async (id: Uuid) => {
+    if (!(await savePad()) || !navigation.isFocused()) return;
+    lastingDrafts.flush();
+    router.push({ pathname: "/exercises/edit", params: { id } });
+  };
+
   const openZen = async () => {
     // What you typed or loaded on this screen saves first. A running stopwatch runs on.
     if (!(await savePad())) return;
@@ -747,22 +756,8 @@ export function WorkoutScreen({
     setConfirming(true);
   };
 
-  /** Returns its new place, from 1. Null when it can't move. */
-  const move = (entryId: Uuid, direction: -1 | 1) => {
-    // A second tap can come before the first one is read back.
-    const ids = view.entries.map((e) => e.id);
-    const saving = order.current;
-    // Unless another phone added or removed one meanwhile.
-    const same =
-      saving?.length === ids.length && ids.every((id) => saving.includes(id));
-    const next = moveEntry(same ? saving : ids, entryId, direction);
-    if (!next) return null;
-    order.current = next;
-    void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {
-      if (order.current === next) order.current = null;
-    });
-    return next.indexOf(entryId) + 1;
-  };
+  const reorder = (next: Uuid[]) =>
+    void write((tx) => edits.reorder(tx, workoutId, next));
 
   const addExercise = async () => {
     // The picker leads to the exercises' pages too, so this saves first like openExercise.
@@ -931,6 +926,10 @@ export function WorkoutScreen({
     sheet !== null
       ? view.entries.find((e) => e.id === sheet.entryId)
       : undefined;
+  const sheetKind = sheetEntry && exerciseOf(sheetEntry.exerciseId)?.kind;
+  const sheetDoneAs = useDoneAs(
+    sheet?.kind === "entry" ? sheetEntry?.exerciseId : undefined,
+  );
   const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
 
   const deckEntry = view.entries.find((e) => e.id === target.entryId);
@@ -1836,8 +1835,41 @@ export function WorkoutScreen({
             },
           }}
           onDetails={() => void openExercise(sheetEntry.exerciseId)}
-          onMove={(direction) => move(sheetEntry.id, direction)}
+          doneAs={
+            hasDoneAs(sheetKind) &&
+            sheetKind && (
+              <DoneAsRow
+                doneAs={sheetDoneAs.doneAs}
+                kind={sheetKind}
+                onPress={() => {
+                  setSheet(null);
+                  void openDoneAs(sheetEntry.exerciseId);
+                }}
+              />
+            )
+          }
+          onOrder={() => setSheet({ kind: "order", entryId: sheetEntry.id })}
           onRemove={() => removeEntry(sheetEntry)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.kind === "order" && (
+        <OrderSheet
+          visible
+          items={view.entries.map((e) => ({
+            key: e.id,
+            name: nameOf(e.exerciseId),
+            about: [
+              `${countLogged(groupSets(e.sets))} of ${countLabel(groupSets(e.sets).length, "set")}`,
+              e.lastingNote?.trim(),
+              e.notes?.trim(),
+            ]
+              .filter(Boolean)
+              .join(", "),
+            superset: supersets.get(e.id) ?? null,
+          }))}
+          marked={sheet.entryId}
+          onOrder={reorder}
           onClose={() => setSheet(null)}
         />
       )}

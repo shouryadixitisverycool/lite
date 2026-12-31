@@ -22,7 +22,13 @@ const exerciseId = (name: string): Uuid => {
 };
 
 /** An exercise with the kg you lift now, the kg you add in a month, and the reps of each set. A plank has seconds for reps. */
-type Lift = [name: string, kg: number, perMonth: number, reps: number[]];
+type Lift = [
+  name: string,
+  kg: number,
+  perMonth: number,
+  reps: number[],
+  more?: { superset?: number; note?: string },
+];
 
 interface Plan {
   name: string;
@@ -68,7 +74,23 @@ const CORE: Plan = {
   minutes: 14,
   lifts: [["Plank", 0, 0, [75, 60, 60]]],
 };
-const PLANS = [PUSH, PULL, LEGS, CORE];
+/** A long one, with a superset and an exercise that's in there twice. */
+const ARMS: Plan = {
+  name: "Arms",
+  minutes: 55,
+  lifts: [
+    ["Close-Grip Barbell Bench Press", 60, 0.9, [10, 10, 8]],
+    ["Barbell Curl", 35, 0.7, [10, 9, 8], { superset: 1 }],
+    ["Triceps Pushdown", 32.5, 0.8, [12, 12, 10], { superset: 1 }],
+    ["Concentration Curls", 14, 0.3, [10, 10, 10]],
+    ["Concentration Curls", 14, 0.3, [10, 10, 10], { note: "Left" }],
+    ["Cable Rope Overhead Triceps Extension", 20, 0.5, [12, 12]],
+    ["Hammer Curls", 16, 0.4, [12, 10]],
+    ["Reverse Barbell Curl", 20, 0.3, [15, 15]],
+    ["Cable Wrist Curl", 25, 0.3, [20, 20]],
+  ],
+};
+const PLANS = [PUSH, PULL, LEGS, CORE, ARMS];
 
 const DAY = 24 * 60 * 60_000;
 const at = (dayMs: number, hour: number, minute: number) =>
@@ -101,12 +123,15 @@ async function addWorkout(
     notes: null,
     startedAt: iso(startedMs),
     finishedAt: finishedMs === null ? null : iso(finishedMs),
-    routineId: routineId(PLANS.indexOf(plan)),
+    routineId: routineId(PLANS.findIndex((p) => p.name === plan.name)),
     source: "app",
     private: false,
   });
   let logged = 0;
-  for (const [position, [name, kg, perMonth, reps]] of plan.lifts.entries()) {
+  for (const [
+    position,
+    [name, kg, perMonth, reps, more],
+  ] of plan.lifts.entries()) {
     const entryId = id(next++);
     await tx.upsertEntry({
       ...own,
@@ -114,9 +139,9 @@ async function addWorkout(
       workoutId,
       exerciseId: exerciseId(name),
       position,
-      supersetGroup: null,
+      supersetGroup: more?.superset ?? null,
       restSeconds: 120,
-      notes: null,
+      notes: more?.note ?? null,
       sides: null,
     });
     // An easier week every fourth one, so not every workout is a record.
@@ -180,16 +205,16 @@ async function addRoutines(
       ownerId,
       updatedAt,
       name: plan.name,
-      folderId: plan === CORE ? null : folderId,
+      folderId: plan === CORE || plan === ARMS ? null : folderId,
       position,
       weekdays: [...(days.get(plan) ?? [])].sort((a, b) => a - b),
       rightSides: [],
       notes: null,
-      exercises: plan.lifts.map(([name, kg, , reps]) => ({
+      exercises: plan.lifts.map(([name, kg, , reps, more]) => ({
         exerciseId: exerciseId(name),
-        supersetGroup: null,
+        supersetGroup: more?.superset ?? null,
         restSeconds: null,
-        notes: null,
+        notes: more?.note ?? null,
         sets: reps.map((count) => ({
           type: "normal" as const,
           weightG: kg ? kg * 1000 : null,
@@ -328,11 +353,26 @@ export async function seedCase(
   await addCheers(tx, ownerId, nowMs, workouts);
 }
 
+/** Legs with a superset, and an exercise that's in there twice. */
+const LEGS_TODAY: Plan = {
+  ...LEGS,
+  lifts: [
+    ...LEGS.lifts.map(
+      (lift): Lift =>
+        lift[0] === "Leg Press" || lift[0] === "Lying Leg Curls"
+          ? [lift[0], lift[1], lift[2], lift[3], { superset: 1 }]
+          : lift,
+    ),
+    ["Single-Leg Leg Extension", 25, 0.4, [12, 12]],
+    ["Single-Leg Leg Extension", 25, 0.4, [12, 12], { note: "Left" }],
+  ],
+};
+
 /** The workout of the `running` case, 24 minutes in. */
 export async function seedRunningWorkout(
   tx: SyncStoreTx,
   ownerId: Uuid,
   nowMs: number,
 ): Promise<void> {
-  await addWorkout(tx, ownerId, LEGS, nowMs - 24 * 60_000, null, 0, 5);
+  await addWorkout(tx, ownerId, LEGS_TODAY, nowMs - 24 * 60_000, null, 0, 5);
 }
