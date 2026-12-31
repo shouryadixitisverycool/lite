@@ -34,10 +34,20 @@ index 4681669a6cf8eb55189c2ade09c7415a7d658009..4425970430669fdb8c36b49a5f904696
      override fun didDispatchMountItems(uiManager: UIManager) = Unit
  
 diff --git a/android/src/main/cpp/NativeProxy.cpp b/android/src/main/cpp/NativeProxy.cpp
-index 3e32c09248d95f2675b6fe0a560374f946a63cad..0528f285c4227a517701991e6851235b121cb02e 100644
+index 3e32c09248d95f2675b6fe0a560374f946a63cad..cf9f5fbef0628fca516766253c2f25ed3332a6d8 100644
 --- a/android/src/main/cpp/NativeProxy.cpp
 +++ b/android/src/main/cpp/NativeProxy.cpp
-@@ -52,6 +52,10 @@ void NativeProxy::nativeAddMutationsListener(
+@@ -43,8 +43,7 @@ void NativeProxy::registerNatives() {
+ void NativeProxy::nativeAddMutationsListener(
+     jni::alias_ref<facebook::react::JFabricUIManager::javaobject>
+         fabricUIManager) {
+-  auto uiManager =
+-      fabricUIManager->getBinding()->getScheduler()->getUIManager();
++  std::shared_ptr<facebook::react::UIManager> uiManager;
+ 
+   {
+     // Capture a copy of the global ref, never `this`: the listener outlives
+@@ -52,6 +51,13 @@ void NativeProxy::nativeAddMutationsListener(
      // invalidateNative(). installMutex_ keeps the copy from racing the
      // invalidation write and keeps the stored token matching the last install.
      std::lock_guard<std::mutex> lock(installMutex_);
@@ -45,6 +55,9 @@ index 3e32c09248d95f2675b6fe0a560374f946a63cad..0528f285c4227a517701991e6851235b
 +      // Already invalidated: a last mount can still call this during teardown.
 +      return;
 +    }
++    // Under the lock, because the UI manager goes away only after
++    // invalidateNative().
++    uiManager = fabricUIManager->getBinding()->getScheduler()->getUIManager();
      removalListenerToken_ =
          removalListener()->setListener([javaPart = javaPart_](int tag) {
            static const auto method =
