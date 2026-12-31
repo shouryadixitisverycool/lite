@@ -24,7 +24,7 @@ import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useHiddenFriends } from "@/friends/actions";
-import { Avatar, Card, SectionTitle, Segmented } from "@/friends/components";
+import { Avatar, Card, SectionTitle } from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -41,6 +41,8 @@ import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { Segmented } from "@/ui/segmented";
+import { useListEnd } from "@/ui/tab-room";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -70,6 +72,7 @@ const SEARCH_RESULTS = 12;
 /** Friendly rankings across you and your friends (readGroup*Leaderboard). */
 export default function LeaderboardsScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const c = useColors();
   const app = useAppStore();
   const [board, setBoard] = useState<Board>("activity");
@@ -96,7 +99,7 @@ export default function LeaderboardsScreen() {
 
   return (
     <ScrollView
-      contentContainerStyle={styles.screen}
+      contentContainerStyle={[styles.screen, end]}
       keyboardShouldPersistTaps="handled"
       refreshControl={
         <RefreshControl
@@ -461,7 +464,7 @@ function RankRow({
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   caption: { marginTop: -4 },
   pickRow: {
     minHeight: 48,

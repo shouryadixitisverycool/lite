@@ -48,7 +48,6 @@ import { justFinished } from "@/achievements/use-moment";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { Segmented } from "@/friends/components";
 import { durationLabel, setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
@@ -76,6 +75,7 @@ import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
 import { Pop, Pressable } from "@/ui/pressable";
+import { Segmented } from "@/ui/segmented";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
 import { type PadState, padPress } from "@/ui/stepper-logic";
 import { tabForPath } from "@/ui/tab-paths";
@@ -2097,7 +2097,7 @@ function OpenEntry(props: {
           onPress={props.onOpenExercise}
           accessibilityRole="button"
           accessibilityLabel={name}
-          accessibilityHint="Shows the exercise's progress, muscles and instructions"
+          accessibilityHint="Shows the exercise's progress and muscles"
           style={styles.grow}
         >
           <Text role="heading">{name}</Text>

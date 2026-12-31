@@ -2339,10 +2339,16 @@ describe("active workout", () => {
     expect(
       await screen.findByLabelText("Works Lats. Biceps, Middle Back help"),
     ).toBeTruthy();
-    const side = () => people.sideOf("me");
-    const before = side();
-    await press("Turn your figure around");
-    expect(side()).not.toBe(before);
+    const angle = () => people.angleOf("me") ?? 0;
+    const before = angle();
+    const figure = screen.getByRole("adjustable", { name: "Your figure" });
+    await fireEvent(figure, "accessibilityAction", {
+      nativeEvent: { actionName: "increment" },
+    });
+    expect(angle()).toBeCloseTo(before + Math.PI / 4);
+    // A tap doesn't turn it any more.
+    await fireEvent.press(figure, { nativeEvent: { pageX: 9, pageY: 9 } });
+    expect(angle()).toBeCloseTo(before + Math.PI / 4);
     // No plates and no shelf.
     expect(screen.queryByLabelText("Weight")).toBeNull();
     expect(screen.queryByRole("button", { name: /plate/ })).toBeNull();
@@ -2350,7 +2356,7 @@ describe("active workout", () => {
     await press("Weight 90 kg");
     // A touch on the figure closes the pad, so it can't turn it too.
     expect(
-      screen.queryByRole("button", { name: "Turn your figure around" }),
+      screen.queryByRole("adjustable", { name: "Your figure" }),
     ).toBeNull();
     for (const key of ["1", "5", "Done"]) await press(key);
     expect(
@@ -2980,7 +2986,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     await press("5 reps");
-    await screen.findByRole("button", { name: "Turn your figure around" });
+    await screen.findByRole("adjustable", { name: "Your figure" });
     await press("Rest 2 minutes");
     await later(6000);
     expect(inView()).toBe("one row");
@@ -3075,7 +3081,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     await press("5 reps");
-    await screen.findByRole("button", { name: "Turn your figure around" });
+    await screen.findByRole("adjustable", { name: "Your figure" });
     expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
   });
 
@@ -3085,7 +3091,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     await press("5 reps");
-    await screen.findByRole("button", { name: "Turn your figure around" });
+    await screen.findByRole("adjustable", { name: "Your figure" });
     const wake = jest.spyOn(people, "wake");
     await press("6 reps");
     await screen.findByRole("button", { name: /^Set 2, 90 × 6/ });
@@ -3116,17 +3122,17 @@ describe("active workout", () => {
       const touches = {
         touchActive: true,
         startPageX: 200,
-        startPageY: 150,
+        startPageY: 60,
         startTimeStamp: 0,
         previousPageX: from,
-        previousPageY: 150,
+        previousPageY: 60,
         previousTimeStamp: at - 16,
         currentPageX: x,
-        currentPageY: 150,
+        currentPageY: 60,
         currentTimeStamp: at,
       };
       return {
-        nativeEvent: { pageX: x, pageY: 150, touches: [{}] },
+        nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
         touchHistory: {
           touchBank: [touches],
           numberActiveTouches: 1,
@@ -5613,7 +5619,7 @@ describe("active workout", () => {
       await press("Workout options");
       await press("Discard workout");
       await answerSheet("Discard");
-      await screen.findByRole("button", { name: "Start empty workout" });
+      await screen.findByRole("button", { name: "Choose a workout" });
       expect(mockKvStore.has("stopwatch")).toBe(false);
     });
 
@@ -6310,7 +6316,7 @@ describe("active workout", () => {
     );
     // The bar takes Start's place, and nothing ended.
     expect(
-      screen.queryByRole("button", { name: "Start empty workout" }),
+      screen.queryByRole("button", { name: "Choose a workout" }),
     ).toBeNull();
     expect(
       row("SELECT finished_at FROM workouts WHERE id = ?", ACTIVE),
@@ -7729,7 +7735,7 @@ describe("active workout", () => {
     });
     await answerSheet("Discard");
     expect(
-      await screen.findByRole("button", { name: "Start empty workout" }),
+      await screen.findByRole("button", { name: "Choose a workout" }),
     ).toBeTruthy();
     expect(screen.queryByTestId("workout-bar")).toBeNull();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();

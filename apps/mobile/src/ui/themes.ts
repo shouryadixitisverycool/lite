@@ -1,4 +1,5 @@
 // What the Appearance screen can choose, and which colours a choice means. Pure, so vitest runs it in Node.
+import { blend } from "./color-math";
 import { type MaterialColors, materialPalette } from "./material-you";
 import { PALETTES, type Palette, type Scheme } from "./palettes";
 
@@ -68,6 +69,15 @@ export const systemPalettes = (
     light: materialPalette(colors.light, "light"),
     dark: materialPalette(colors.dark, "dark"),
   };
+
+/**
+ * The pill of a segmented control, on a `secondary` track. Dark mode has no
+ * lighter grey that text reads on, so it's a step from the track toward ink.
+ */
+export const pillColor = (
+  c: Pick<Palette, "surface" | "secondary" | "text">,
+  dark: boolean,
+): string => (dark ? blend(c.secondary, c.text, 0.2) : c.surface);
 
 const oneOf = <T extends string>(
   value: unknown,

@@ -10,13 +10,7 @@ import { useCallback, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { useHiddenFriends } from "@/friends/actions";
-import {
-  Avatar,
-  Button,
-  Card,
-  SectionTitle,
-  Segmented,
-} from "@/friends/components";
+import { Avatar, Button, Card, SectionTitle } from "@/friends/components";
 import { setValueLabel } from "@/friends/logic";
 import {
   COMPARE_RANGES,
@@ -35,6 +29,8 @@ import { useFocusedRead } from "@/friends/use-focused-read";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { ScreenTitle } from "@/ui/screen-title";
+import { Segmented } from "@/ui/segmented";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 // Shared exercises past this many sit behind "Show all".
@@ -43,6 +39,7 @@ const SHARED_SHOWN = 6;
 /** Head to head with one friend over a time range (readFriendCompare). */
 export default function CompareScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const large = useLargeText();
   const c = useColors();
   const app = useAppStore();
@@ -116,7 +113,7 @@ export default function CompareScreen() {
 
   return (
     <ScrollView
-      contentContainerStyle={styles.screen}
+      contentContainerStyle={[styles.screen, end]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -443,7 +440,7 @@ function LifterBest({
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   faceoff: {
     flexDirection: "row",
     alignItems: "center",

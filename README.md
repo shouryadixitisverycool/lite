@@ -121,4 +121,4 @@ MIT License. See [LICENSE](LICENSE).
 
 ## Credits
 
-The Grove, Ocean, Ember and Iris themes start from the palettes of the same names in [T3 Code](https://github.com/pingdotgg/t3code), and the Appearance screen follows its layout. T3 Code is MIT licensed, Copyright (c) 2026 T3 Tools Inc. The full notice is in [palettes.ts](apps/mobile/src/ui/palettes.ts).
+The Grove, Ocean, Ember and Iris themes start from the palettes of the same names in [T3 Code](https://github.com/pingdotgg/t3code), and the Appearance screen follows its layout. The segmented controls follow the one on its usage tab. T3 Code is MIT licensed, Copyright (c) 2026 T3 Tools Inc. The full notice is in [palettes.ts](apps/mobile/src/ui/palettes.ts).

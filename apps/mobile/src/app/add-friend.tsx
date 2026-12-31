@@ -18,7 +18,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
 import { acceptInvite, serverHost, useInviter } from "@/friends/actions";
 import { createFriendInvite, createServerInvite } from "@/friends/client";
-import { Segmented } from "@/friends/components";
 import {
   parseFriendInviteInput,
   signupInviteMessage,
@@ -28,6 +27,7 @@ import { PairStage } from "@/friends/pair-stage";
 import { Toggle } from "@/settings/components";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
+import { Segmented } from "@/ui/segmented";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -113,6 +113,7 @@ export default function AddFriendSheet() {
           met={friend !== null}
           ground={c.surface}
           height={190}
+          scrolls
         />
         {friend && <Text style={styles.success}>{nowFriends(friend)}</Text>}
         <View style={styles.who}>

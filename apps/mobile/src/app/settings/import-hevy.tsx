@@ -37,6 +37,7 @@ import { type ImportStep, useHevyImport } from "@/settings/use-hevy-import";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 /**
@@ -45,6 +46,7 @@ import { Text, themedStyles, useColors } from "@/ui/theme";
  */
 export default function ImportHevyScreen() {
   const styles = useStyles();
+  const end = useListEnd(48);
   const app = useAppStore();
   const { step, setStep, preview, run, reset } = useHevyImport();
   const running = step.kind === "running";
@@ -83,7 +85,7 @@ export default function ImportHevyScreen() {
   return (
     <ScrollView
       style={styles.flex}
-      contentContainerStyle={styles.screen}
+      contentContainerStyle={[styles.screen, end]}
       keyboardShouldPersistTaps="handled"
     >
       <ScreenTitle
@@ -666,7 +668,7 @@ function Done({ result }: { result: HevyImportResult }) {
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
-  screen: { padding: 16, paddingBottom: 48, gap: 20 },
+  screen: { padding: 16, gap: 20 },
   intro: { gap: 6 },
   h1: { fontSize: 24, fontWeight: "700" },
   h2: { fontSize: 18, fontWeight: "600" },

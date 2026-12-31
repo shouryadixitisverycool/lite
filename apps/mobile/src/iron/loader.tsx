@@ -337,11 +337,13 @@ export function useLoader(p: LoaderProps) {
   const layout = place(rig, box, loaded, unit, p.racked);
   // The shelf moves by its slider, so another weight in front changes nothing here.
   const onShelf = shape ? null : loaded;
+  // A turn by hand is for this exercise and its equipment.
+  const subject = `${p.exerciseId} ${shape ?? rig.kind}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `layout`, `total` and `loaded` follow from the rest
   const nodes = useMemo(
     () =>
       shape
-        ? shelfNodes({ shape, box, unit, layout, ...shelf, dark })
+        ? shelfNodes({ shape, box, unit, layout, ...shelf, dark, subject })
         : buildNodes({
             rig,
             box,
@@ -354,8 +356,21 @@ export function useLoader(p: LoaderProps) {
             dark,
             tray,
             onSeat,
+            subject,
           }),
-    [shape, shelf, p.racked, dark, rig, box, onShelf, unit, flying, tray],
+    [
+      subject,
+      shape,
+      shelf,
+      p.racked,
+      dark,
+      rig,
+      box,
+      onShelf,
+      unit,
+      flying,
+      tray,
+    ],
   );
 
   return {

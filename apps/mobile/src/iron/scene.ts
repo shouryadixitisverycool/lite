@@ -14,6 +14,7 @@ import { EZ_SHAFT, HOOK, type Model, SHAFT, SLEEVE } from "./models";
 import { plateSpec } from "./plates";
 import type { Slider } from "./slider";
 import { EYE, type NodeSpec, type Track } from "./stage";
+import { plain, type Turntable, type View } from "./turntable";
 
 /** The right end comes at you, so every plate shows its face or its rim. */
 export const BAR_ROT: V3 = [0.06, -0.95, 0.05];
@@ -28,6 +29,8 @@ export const SHELF_Y = 60;
 const SHELF_Z = -130;
 /** Halfway between two weights both are off the shelf, and this much farther apart than there, so they swap without touching. */
 const SWING = 40;
+/** Kept clear above the bar's name once a bar is turned, since its plates can come anywhere then. */
+const NAME = 24;
 /** Where a rack's hooks hold the bar, in from its sleeves. */
 const HOOK_AT = 1.25;
 /** Room around a bar, so nothing touches the edges. */
@@ -68,20 +71,39 @@ const axisOf = (rot: V3): V3 => {
   return [m[0], m[1], m[2]] as unknown as V3;
 };
 
-/**
- * The biggest a whole bar can be in the box, both loaded ends in view. It
- * leaves room for the biggest plate, so putting one on moves nothing. Only a
- * load that reaches the end of the sleeve makes it smaller.
- */
-function fitBar(
-  rot: V3,
-  shaft: number,
-  end: number,
-  racked: boolean,
-  box: LoaderBox,
-) {
-  // A rack's feet reach across the middle, so they stay above the bar's name.
-  const room = box.height - TRAY - (racked ? 10 : 0);
+const axesOf = (rot: V3): [V3, V3, V3] => {
+  const m = compose([0, 0, 0], rot, 1);
+  return [0, 4, 8].map((c) => [m[c], m[c + 1], m[c + 2]]) as unknown as [
+    V3,
+    V3,
+    V3,
+  ];
+};
+
+/** Where you look from, in the space the scene is laid out in. */
+const eyeOf = (box: LoaderBox, view: View): V3 =>
+  view.unturned([box.width / 2, box.height / 2, EYE]);
+
+/** A box around the middle, turned by `rot`. */
+export function corners(rot: V3, x: number, y: number, z: number): V3[] {
+  const m = compose([0, 0, 0], rot, 1);
+  const out: V3[] = [];
+  for (const a of [-x, x])
+    for (const b of [-y, y])
+      for (const c of [-z, z])
+        out.push(
+          [0, 1, 2].map(
+            (i) =>
+              (m[i] as number) * a +
+              (m[4 + i] as number) * b +
+              (m[8 + i] as number) * c,
+          ) as unknown as V3,
+        );
+  return out;
+}
+
+/** The outside of a loaded bar in model units, turned by `rot`. */
+function barEnds(rot: V3, shaft: number, end: number, racked: boolean): V3[] {
   const turn = compose([0, 0, 0], rot, 1);
   const points: V3[] = [];
   const add = (x: number, y: number, z: number) =>
@@ -108,6 +130,24 @@ function fitBar(
       for (const x of [-HOOK.x, HOOK.x])
         for (const y of [HOOK.top, HOOK.bottom])
           for (const z of [HOOK.back, HOOK.front]) add(at + x, y, z);
+  return points;
+}
+
+/**
+ * The biggest a whole bar can be in the box, both loaded ends in view. It
+ * leaves room for the biggest plate, so putting one on moves nothing. Only a
+ * load that reaches the end of the sleeve makes it smaller.
+ */
+function fitBar(
+  rot: V3,
+  shaft: number,
+  end: number,
+  racked: boolean,
+  box: LoaderBox,
+) {
+  // A rack's feet reach across the middle, so they stay above the bar's name.
+  const room = box.height - TRAY - (racked ? 10 : 0);
+  const points = barEnds(rot, shaft, end, racked);
   let [cx, cy, size] = [box.width / 2, room / 2, 50];
   // Perspective makes the near end bigger, so this closes in on the answer.
   for (let i = 0; i < 12; i++) {
@@ -175,6 +215,48 @@ export function place(
   };
 }
 
+/** What a finger turns, for everything but the tray and the shelf. */
+export function turntable(
+  rig: Rig,
+  box: LoaderBox,
+  l: Layout,
+  racked: boolean,
+  subject: string,
+): Turntable {
+  const frame = {
+    left: MARGIN,
+    right: box.width - MARGIN,
+    top: MARGIN,
+    bottom: box.height - TRAY,
+  };
+  if (rig.kind !== "bar")
+    return {
+      subject,
+      box,
+      frame,
+      pivot: [l.cx, l.cy, 0],
+      points: corners(
+        SLAB_ROT,
+        1.31 * l.size,
+        ((ROWS + 0.6) / 2) * 0.31 * l.size,
+        0.45 * l.size,
+      ),
+    };
+  const middle = shaftOf(rig) / 2;
+  return {
+    subject,
+    box,
+    frame: { ...frame, bottom: frame.bottom - NAME },
+    pivot: along(l, -middle),
+    points: barEnds(l.rot, shaftOf(rig), l.end, racked).map(
+      (p) =>
+        p.map(
+          (v, i) => (v + (l.axis[i] as number) * middle) * l.size,
+        ) as unknown as V3,
+    ),
+  };
+}
+
 export const along = (l: Layout, at: number, lift = 0): V3 => [
   l.cx + l.axis[0] * at * l.size,
   l.cy + l.axis[1] * at * l.size + lift,
@@ -193,6 +275,7 @@ export function buildNodes({
   dark,
   tray,
   onSeat,
+  subject = "",
 }: {
   rig: Rig;
   box: LoaderBox;
@@ -207,6 +290,8 @@ export function buildNodes({
   tray: Slider;
   /** A plate landed. */
   onSeat: () => void;
+  /** What it's for. Another subject starts at its own angle. */
+  subject?: string;
 }): NodeSpec[] {
   const ez = isEz(rig);
   const mass = heft(toGrams(total, unit));
@@ -316,6 +401,12 @@ export function buildNodes({
   } else if (rig.kind === "stack")
     nodes.push(...stackNodes(l, unit, total, away, dark, onSeat));
 
+  // The tray stays where it is.
+  if (nodes.length > 0) {
+    const table = turntable(rig, box, l, racked, subject);
+    for (const n of nodes) n.turntable = table;
+  }
+
   sizes.forEach((value, i) => {
     const spec = plateSpec(value, unit);
     const pos: V3 = [16 + step * (i + 0.42), rowY, 0];
@@ -364,7 +455,63 @@ const farSeat = (rig: Rig, l: Layout, i: number, t: number) =>
 /** How far from a plate a finger still gets it. */
 const NEAR_PX = 14;
 
-/** Which plate is under a finger, on either end: the one you see there, or else the nearest. */
+/** How far a finger is from the line between two places on the screen. */
+function offLine(
+  x: number,
+  y: number,
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+) {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const long = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / long));
+  return Math.hypot(x - a.x - dx * t, y - a.y - dy * t);
+}
+
+const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/**
+ * How far along a line from the eye it meets a disc, or null when it misses.
+ * The disc runs from `from` to `to` along `axis`, measured from `o`.
+ */
+function meets(
+  eye: V3,
+  way: V3,
+  o: V3,
+  axis: V3,
+  from: number,
+  to: number,
+  r: number,
+): number | null {
+  const e: V3 = [eye[0] - o[0], eye[1] - o[1], eye[2] - o[2]];
+  const [ea, wa] = [dot(e, axis), dot(way, axis)];
+  const off = (v: V3, a: number): V3 => [
+    v[0] - axis[0] * a,
+    v[1] - axis[1] * a,
+    v[2] - axis[2] * a,
+  ];
+  const [eo, wo] = [off(e, ea), off(way, wa)];
+  const hits: number[] = [];
+  if (Math.abs(wa) > 1e-9)
+    for (const face of [from, to]) {
+      const t = (face - ea) / wa;
+      const p: V3 = [eo[0] + wo[0] * t, eo[1] + wo[1] * t, eo[2] + wo[2] * t];
+      if (dot(p, p) <= r * r) hits.push(t);
+    }
+  const [a, b, c] = [dot(wo, wo), dot(eo, wo), dot(eo, eo) - r * r];
+  const d = b * b - a * c;
+  if (a > 1e-9 && d >= 0) {
+    const t = (-b - Math.sqrt(d)) / a;
+    const at = ea + wa * t;
+    if (at >= from && at <= to) hits.push(t);
+  }
+  return hits.length > 0 ? Math.min(...hits) : null;
+}
+
+/**
+ * Which plate is under a finger, on either end: the one you see there, or else
+ * the nearest. `view` is how the bar is turned. `seat` is its place before that.
+ */
 export function plateUnder(
   rig: Rig,
   l: Layout,
@@ -373,37 +520,72 @@ export function plateUnder(
   box: LoaderBox,
   x: number,
   y: number,
-): { index: number; far: boolean; seat: V3 } | null {
+  view: View = plain,
+): { index: number; far: boolean; seat: V3; hit: boolean } | null {
   if (rig.kind !== "bar") return null;
   const all = loaded.load.plates.flatMap((v, index) => {
     const { r, t } = plateSpec(v, unit);
     const near = l.seats[index] as number;
     const other = farSeat(rig, l, index, t);
-    // The face you see is the one toward the right end.
     return [
-      { index, far: false, r, seat: near, face: near + t },
-      { index, far: true, r, seat: other, face: other + t },
+      { index, far: false, r, t, at: near },
+      { index, far: true, r, t, at: other },
     ];
   });
-  // What's nearer to you covers the rest.
-  all.sort((a, b) => b.face - a.face);
+  const found = (p: (typeof all)[number], hit: boolean) => ({
+    index: p.index,
+    far: p.far,
+    seat: along(l, p.at),
+    hit,
+  });
+  // The line through the finger, in the bar's own space.
+  const eye = eyeOf(box, view);
+  const to = view.unturned([x, y, 0]);
+  const way: V3 = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]];
   let best: (typeof all)[number] | null = null;
-  let gap = NEAR_PX;
+  let first = Number.POSITIVE_INFINITY;
   for (const p of all) {
-    const at = along(l, p.face);
-    const c = toScreen(at, box.width, box.height, EYE);
-    const r = (p.r * l.size * EYE) / (EYE - at[2]);
-    const [dx, dy] = [x - c.x, y - c.y];
-    const e = Math.hypot(dx / (r * Math.abs(Math.sin(l.rot[1]))), dy / r);
-    const off = e <= 1 ? 0 : (1 - 1 / e) * Math.hypot(dx, dy);
-    if (off < gap) {
-      gap = off;
+    const at = meets(
+      eye,
+      way,
+      [l.cx, l.cy, 0],
+      l.axis,
+      p.at * l.size,
+      (p.at + p.t) * l.size,
+      p.r * l.size,
+    );
+    if (at !== null && at < first) {
+      first = at;
       best = p;
     }
   }
-  return (
-    best && { index: best.index, far: best.far, seat: along(l, best.seat) }
-  );
+  if (best) return found(best, true);
+  let gap = NEAR_PX;
+  for (const p of all)
+    for (const face of [p.at, p.at + p.t]) {
+      const c = along(l, face);
+      const turn = compose(c, l.rot, l.size * p.r);
+      const rim = Array.from({ length: 25 }, (_, i) => {
+        const a = (i * Math.PI) / 12;
+        const at = [0, 1, 2].map(
+          (k) =>
+            (c[k] as number) +
+            (turn[4 + k] as number) * Math.cos(a) +
+            (turn[8 + k] as number) * Math.sin(a),
+        ) as unknown as V3;
+        return toScreen(view.turned(at), box.width, box.height, EYE);
+      });
+      for (let i = 1; i < rim.length; i++) {
+        const [a, b] = [rim[i - 1], rim[i]];
+        if (!a || !b) continue;
+        const off = offLine(x, y, a, b);
+        if (off < gap) {
+          gap = off;
+          best = p;
+        }
+      }
+    }
+  return best && found(best, false);
 }
 
 /** Where the bar's name goes: the gap between the biggest plates, so its button never covers one. */
@@ -458,6 +640,7 @@ export function shelfNodes({
   sizes,
   slider,
   dark,
+  subject = "",
 }: {
   shape: PickShape;
   box: LoaderBox;
@@ -466,6 +649,8 @@ export function shelfNodes({
   sizes: readonly number[];
   slider: Slider;
   dark: boolean;
+  /** What it's for. Another subject starts at its own angle. */
+  subject?: string;
 }): NodeSpec[] {
   const reach = Math.ceil(box.width / 2 / SLOT) + 0.5;
   // Farther back is also nearer the middle of the view, so this undoes that.
@@ -513,6 +698,7 @@ export function shelfNodes({
         size: mix(small * k, big, f),
         fade: 1,
         shadow: f,
+        turn: f,
       };
     };
     return {
@@ -520,6 +706,24 @@ export function shelfNodes({
       model,
       track: { slider, index, at },
       pos: [0, 0, 0],
+      // In front it turns around its own middle, and back on the shelf it lies as before.
+      turntable: {
+        subject,
+        box,
+        pivot: [l.cx, l.cy, 0],
+        points: corners(
+          frontRot,
+          lying ? wideOf(model) * big : r * big,
+          (lying ? r : r * 1.15) * big,
+          (shape === "band" ? 0.3 : r) * big,
+        ),
+        frame: {
+          left: MARGIN,
+          right: box.width - MARGIN,
+          top: SHELF_Y - 24,
+          bottom: box.height - TRAY + 6,
+        },
+      },
       // Black rubber on a black screen needs some light.
       tint: dark && lying ? PALE : null,
       tintAmount: 0.05,
@@ -575,10 +779,11 @@ export function trayFit(count: number, box: LoaderBox) {
 function plateTravel(
   { x, size, y }: { x: number; size: number; y: number },
   tip: V3,
-): Pick<NodeSpec, "from" | "exit"> {
+): Pick<NodeSpec, "from" | "exit" | "exitsOff"> {
   return {
     from: { pos: tip, size: size * 1.6 },
     exit: { pos: [x, y, 0], size, rot: [0, -0.72, 0], fade: 0 },
+    exitsOff: true,
   };
 }
 
@@ -599,6 +804,10 @@ function reachOf(m: Model): { r: number; foot: number } {
   return { r: 0.8, foot: 1.05 };
 }
 
+/** Half a dumbbell from end to end, in model units. */
+const wideOf = (m: Model) =>
+  m.kind === "dumbbell" ? 0.46 + 0.34 + m.heavy * 0.62 : 1;
+
 function pickModel(shape: PickShape, w: number, unit: WeightUnit): Model {
   const kg = unit === "kg" ? w : w * 0.4536;
   const heavy = Math.min(1, Math.round((kg / 60) * 40) / 40);
@@ -608,6 +817,13 @@ function pickModel(shape: PickShape, w: number, unit: WeightUnit): Model {
   if (shape === "band") return { kind: "band", heavy };
   return { kind: "ball", weight: w, heavy };
 }
+
+/** The slabs come forward a little at the bottom, and to the left. */
+const SLAB_ROT: V3 = [-0.16, -0.42, 0];
+/** How near the pin a finger gets it, in layout pixels. */
+const PIN_PX = 34;
+/** From above, slabs are close together on the screen. A step of the pin takes at least this far. */
+const PIN_STEP = 14;
 
 export function stackView(l: Layout, unit: WeightUnit, total: number) {
   const { slab } = STACK[unit];
@@ -621,7 +837,123 @@ export function stackView(l: Layout, unit: WeightUnit, total: number) {
   const top = l.cy - ((ROWS - 1.7) / 2 - (ROWS - rows)) * gap;
   const lift = -gap * 0.7;
   const y = (n: number) => top + (n - first) * gap + (n <= count ? lift : 0);
-  return { slab, count, extra, rows, first, s, gap, top, y };
+  // Each slab lies square on the one below it, and that shows from the side.
+  const lean = Math.tan(SLAB_ROT[0]);
+  const at = (n: number): V3 => [l.cx, y(n), (y(n) - l.cy) * lean];
+  return { slab, count, extra, rows, first, s, gap, top, y, at };
+}
+
+/** The hole is at a slab's front face, off to the right by the turn. */
+const pinIn = ([x, y, z]: V3, s: number): V3 => [
+  x - s * 0.17,
+  y + 2,
+  z + s * 0.42,
+];
+
+/** A finger is on the pin, or where it goes in when there's no weight on. */
+export function onPin(
+  l: Layout,
+  unit: WeightUnit,
+  total: number,
+  box: LoaderBox,
+  x: number,
+  y: number,
+  view: View = plain,
+): boolean {
+  const v = stackView(l, unit, total);
+  const hole = pinIn(v.at(v.count), v.s);
+  // From behind, the slabs are in front of it.
+  const [eye, out] = [eyeOf(box, view), axesOf(SLAB_ROT)[2]];
+  if (dot([eye[0] - hole[0], eye[1] - hole[1], eye[2] - hole[2]], out) <= 0)
+    return false;
+  const at = toScreen(view.turned(hole), box.width, box.height, EYE);
+  return Math.hypot(x - at.x, y - at.y) < PIN_PX;
+}
+
+/** How far down the screen a finger takes the pin to the next slab. */
+export function pinStep(l: Layout, box: LoaderBox, view: View = plain): number {
+  const lean = Math.tan(SLAB_ROT[0]);
+  const gap = l.size * 0.31;
+  const down = (n: number) =>
+    toScreen(
+      view.turned([l.cx, l.cy + n * gap, n * gap * lean]),
+      box.width,
+      box.height,
+      EYE,
+    ).y;
+  return Math.max(PIN_STEP, down(0.5) - down(-0.5));
+}
+
+/** How far along a line from the eye it meets a box around `o`, or null when it misses. */
+function meetsBox(
+  eye: V3,
+  way: V3,
+  o: V3,
+  axes: readonly V3[],
+  half: V3,
+): number | null {
+  const e: V3 = [eye[0] - o[0], eye[1] - o[1], eye[2] - o[2]];
+  let [near, far] = [Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY];
+  axes.forEach((axis, i) => {
+    const [at, by, h] = [dot(e, axis), dot(way, axis), half[i] as number];
+    // Nudged off zero, a line along a side still gives two ends.
+    const k = 1 / (by || 1e-12);
+    const ends = [(-h - at) * k, (h - at) * k];
+    near = Math.max(near, Math.min(...ends));
+    far = Math.min(far, Math.max(...ends));
+  });
+  return near <= far ? near : null;
+}
+
+/** The slab under a finger: the one you see there, or else one right beside it. Null away from the stack. */
+export function slabUnder(
+  l: Layout,
+  unit: WeightUnit,
+  total: number,
+  box: LoaderBox,
+  x: number,
+  y: number,
+  view: View = plain,
+): number | null {
+  const v = stackView(l, unit, total);
+  const eye = eyeOf(box, view);
+  const to = view.unturned([x, y, 0]);
+  const way: V3 = [to[0] - eye[0], to[1] - eye[1], to[2] - eye[2]];
+  const axes = axesOf(SLAB_ROT);
+  const half: V3 = [1.31 * v.s, v.gap / 2, 0.41 * v.s];
+  let best: number | null = null;
+  let first = Number.POSITIVE_INFINITY;
+  for (let n = v.first; n < v.first + v.rows; n++) {
+    const at = meetsBox(eye, way, v.at(n), axes, half);
+    if (at !== null && at < first) {
+      first = at;
+      best = n;
+    }
+  }
+  if (best !== null) return best;
+  let gap = Number.POSITIVE_INFINITY;
+  for (let n = v.first; n < v.first + v.rows; n++) {
+    const outline = corners(SLAB_ROT, ...half).map((p) => {
+      const c = v.at(n);
+      return toScreen(
+        view.turned([c[0] + p[0], c[1] + p[1], c[2] + p[2]]),
+        box.width,
+        box.height,
+        EYE,
+      );
+    });
+    const xs = outline.map((p) => p.x);
+    const ys = outline.map((p) => p.y);
+    if (x < Math.min(...xs) - 10 || x > Math.max(...xs) + 10) continue;
+    if (y < Math.min(...ys) - 10 || y > Math.max(...ys) + 10) continue;
+    const c = toScreen(view.turned(v.at(n)), box.width, box.height, EYE);
+    const off = Math.abs(c.y - y);
+    if (off < gap) {
+      gap = off;
+      best = n;
+    }
+  }
+  return best;
 }
 
 function stackNodes(
@@ -633,11 +965,18 @@ function stackNodes(
   onSeat: () => void,
 ): NodeSpec[] {
   const v = stackView(l, unit, total);
-  const rot: V3 = [-0.16, -0.42, 0];
-  const nodes: NodeSpec[] = [-0.62, 0.62].map((dx, i) => ({
+  const rot = SLAB_ROT;
+  // Through the slabs, so they show in the gap above the pin.
+  const across = compose([0, 0, 0], rot, v.s * 0.62);
+  const nodes: NodeSpec[] = [-1, 1].map((d, i) => ({
     id: `rod-${i}`,
     model: { kind: "rod" as const, length: ROWS * 0.17 },
-    pos: [l.cx + dx * v.s * 0.9, l.cy, -30],
+    pos: [
+      l.cx + d * (across[0] as number),
+      l.cy + d * (across[1] as number),
+      d * (across[2] as number),
+    ],
+    rot,
     size: v.s,
     from: { pos: away },
     exit: { pos: away, fade: 0 },
@@ -651,7 +990,7 @@ function stackNodes(
         on: n <= v.count,
         dark,
       },
-      pos: [l.cx, v.y(n), 0],
+      pos: v.at(n),
       rot,
       size: v.s,
       heft: 0.35,
@@ -663,7 +1002,7 @@ function stackNodes(
     nodes.push({
       id: "add-on",
       model: { kind: "slab", label: String(v.extra), on: true, dark },
-      pos: [l.cx, v.y(v.first) - v.gap * 0.8, 0],
+      pos: [l.cx, v.y(v.first) - v.gap * 0.8, v.at(v.first)[2]],
       rot,
       size: v.s * 0.72,
       from: { pos: [l.cx + 260, v.y(v.first) - 60, 0] },
@@ -674,8 +1013,7 @@ function stackNodes(
     nodes.push({
       id: "pin",
       model: { kind: "pin" },
-      // The hole is at the slab's front face, off to the right by the turn.
-      pos: [l.cx - v.s * 0.17, v.y(v.count) + 2, v.s * 0.42],
+      pos: pinIn(v.at(v.count), v.s),
       rot,
       size: v.s * 0.62,
       heft: 0.1,

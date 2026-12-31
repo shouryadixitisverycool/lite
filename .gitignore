@@ -49,5 +49,8 @@ build/
 *.out
 coverage.*
 
+# The app's code from before a change, for the UI lab
+/apps/mobile/lab/before/
+
 # Local spatial review board & captured media
 /.review-board/

@@ -344,7 +344,8 @@ describe("exercise picker and custom exercises", () => {
   async function startWorkout() {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await fireEvent.press(await findButton("Start empty workout"));
+    await fireEvent.press(await findButton("Choose a workout"));
+    await fireEvent.press(button("Empty workout"));
     expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
     return router;
   }
@@ -376,11 +377,11 @@ describe("exercise picker and custom exercises", () => {
     expect(router.getPathname()).toBe("/exercises");
     await fireEvent.changeText(search, "barbell squat");
     await fireEvent.press(await findButton(row("Barbell Squat")));
-    expect(await screen.findByText("How to do it")).toBeTruthy();
+    expect(await screen.findByText("No sessions yet")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add to workout" })).toBeNull();
   });
 
-  it("searches, filters, shows instructions, adds a library exercise and remembers it as recent", async () => {
+  it("searches, filters, shows details, adds a library exercise and remembers it as recent", async () => {
     const router = await startWorkout();
     const search = await openPicker();
     expect(router.getPathname()).toBe("/exercises");
@@ -415,11 +416,10 @@ describe("exercise picker and custom exercises", () => {
 
     // ⓘ opens details without adding anything.
     await fireEvent.press(button(`Details for ${BENCH.name}`));
-    expect(await screen.findByText("How to do it")).toBeTruthy();
-    expect(screen.getByText(BENCH.instructions[0] ?? "")).toBeTruthy();
     expect(
-      screen.getByText(BENCH.primaryMuscles.map(muscleLabel).join(", ")),
+      await screen.findByText(BENCH.primaryMuscles.map(muscleLabel).join(", ")),
     ).toBeTruthy();
+    expect(screen.queryByText("How to do it")).toBeNull();
     expect(screen.getByText("Weight & Reps")).toBeTruthy();
     expect(button("Edit")).toBeTruthy();
 
@@ -748,7 +748,7 @@ describe("exercise picker and custom exercises", () => {
       "It was finished on another device, so nothing was added.",
     );
     expect(entryRows()).toHaveLength(0);
-    expect(await findButton("Start empty workout")).toBeTruthy();
+    expect(await findButton("Choose a workout")).toBeTruthy();
   });
 
   it("keeps the exercise but skips the add when Save and add meets a finished workout", async () => {

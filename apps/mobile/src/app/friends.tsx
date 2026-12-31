@@ -44,7 +44,6 @@ import {
   ReactionChip,
   ReactionPicker,
   SectionTitle,
-  Segmented,
   TagRow,
 } from "@/friends/components";
 import { seedFakeFriends } from "@/friends/dev-seed";
@@ -80,6 +79,7 @@ import { Icon } from "@/ui/icon";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { Segmented } from "@/ui/segmented";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -473,7 +473,7 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
   const styles = useStyles();
   return (
     <View style={styles.empty}>
-      <PairStage them={null} height={280} />
+      <PairStage them={null} height={280} scrolls />
       <Text role="heading">No friends yet</Text>
       <Text role="small">
         Invite a friend to see when they train, follow their sets live and react

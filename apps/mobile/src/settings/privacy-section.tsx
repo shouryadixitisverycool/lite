@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
-import { Segmented } from "@/friends/components";
+import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
 import { Block, Section } from "./components";
 import { useMounted } from "./hooks";

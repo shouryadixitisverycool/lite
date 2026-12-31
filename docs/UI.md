@@ -48,7 +48,8 @@ Every app in the research shows the same row: last time's values greyed out, and
 The theme's `accent` (`palettes.ts`) means training: work you did, how far along you are, and the button that moves you on. In Lite, the default theme, it's orange. `ink`, near black in light mode and near white in dark, means a choice or a control. Each theme changes the colours and none of the jobs.
 
 - Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the docked bar's selected tab. The floating bar's button is accent too.
-- `ink`: selected chips and segments, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
+- `ink`: selected chips, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
+- The pill of a segmented control is neither. It's `surface` on a `secondary` track in light mode and a lighter grey in dark (`pillColor`), so a row of choices stays quieter than the chart or list it changes. The chosen label is `text` and the others are `muted`.
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - Errors stay red.
@@ -79,9 +80,29 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
 
 - **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
-- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. The button starts an empty workout, or goes back to the running one, so Home has no pinned Start. The in-progress bar floats above the pill as a card. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, as with Material.
+- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. That one is the start button, below, so Home has none of its own. The in-progress bar floats above the pill as a card. On a screen with no tabs the same card floats alone at the bottom. It has an up arrow there, but not above the pill, where the button already goes back to the workout. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, behind the keyboard, so the field you type in gets the room.
 
-A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Dragging a routine treats the bar's top as the end of the list.
+### The start button
+
+With One UI it sits beside the pill on all four screens. With Material it's pinned at the bottom of Home, with words in place of an icon ("Start Push day", "Choose a workout"). Both use `useStartButton` in `apps/mobile/src/workout/start-button.tsx`.
+
+| When | A tap | Icon |
+|---|---|---|
+| A workout runs | Goes back to it | A return arrow |
+| One routine planned today is still to do | Starts it | Play |
+| Several are still to do | Opens the drawer | Play |
+| None planned, or all of them done | Opens the drawer | Plus |
+
+- Holding it opens the drawer too, except while a workout runs. Then a hold does what a tap does.
+- A routine is done once you finish a workout from it today. "Today" is the phone's own day, as in "A routine's days".
+- The drawer has the routines still to do today, then the others, then "Empty workout". The others start with the one finished longest ago. The ones you never did come after that, then the ones you haven't done in the three weeks before your latest routine, and at the end the ones you did today (`planStart` in `apps/mobile/src/workout/start-plan.ts`).
+- The top one of the others says "Up next" when nothing is left for today and you've finished a routine before.
+- With no routines, the drawer has "New routine" and "Empty workout".
+- The button has no icon and takes no tap until the first read lands. It never changes under a finger: it does what it showed when the finger landed.
+- The icons shrink and grow into each other. With reduced motion they swap at once.
+- A screen reader hears what a tap does, like "Start Push day" or "Choose a workout, 2 planned today", and has the drawer as an action when a tap would start a routine.
+
+A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Any other screen ends its list with `useListEnd(padding)`, which adds what the card covers. What's pinned to the bottom of such a screen only needs its bottom inset, which already has the card in it. Dragging a routine treats the bar's top as the end of the list.
 
 The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`). It has one line, so on Android it stops growing where it would be cut off. Give a screen its title with `ScreenTitle` in `apps/mobile/src/ui/screen-title.tsx`.
 
@@ -162,10 +183,11 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 | Equipment | What you see | By hand | With a tap |
 |---|---|---|---|
 | Barbell, EZ bar, unknown | The whole bar with both loaded ends, and a tray of plates under it | Drag a plate on, or pull one off either end | A plate in the tray goes on. A plate on the bar comes off. The bar's label swaps the bar |
-| Bodyweight, dips, pull-ups | You, doing the exercise | Turn yourself around | A tap turns you around. Added weight is typed: tap the number |
+| Bodyweight, dips, pull-ups | You, doing the exercise | Turn yourself | Added weight is typed: tap the number |
 | Dumbbell, kettlebell, ball, band | One in front, the rest on a shelf | Slide the shelf | Minus and plus, or one on the shelf |
 | Machine, cable | A weight stack with a pin | Drag the pin | Minus, plus and the small add-on weight |
 
+- A drag that starts on a plate, the shelf or the pin moves that. One that starts anywhere else turns the equipment (see "3D"). The plate or slab you see under your finger is the one you get, however it's turned. The tray and the shelf stay where they are.
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
 - The bars and the plates in the tray are the ones picked in Settings under "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
 - Seven plates fit in the tray side by side, or more on a wide screen. With more than fit, the tray slides sideways with the last one cut off, so you can see there's more. Dragging a plate up picks it up.
@@ -264,6 +286,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | One stepper step | Tick |
 | Chip, segmented choice, rep count, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests | Tick |
 | A routine's day on or off | Tick |
+| Another lift or another routine on Home | Tick |
 | Unticking a set | Tick |
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
 | Pull to refresh, when it triggers | Tick |
@@ -276,6 +299,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Reaching last time's weight | Confirm |
 | Set done, something saved or added, workout finished | Confirm |
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
+| Holding the start button to open its drawer | Tap |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
 | Stopwatch reaches the set's planned time | The same 300 ms vibration. None with "Vibration" off |
 | Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
@@ -297,6 +321,9 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
 - Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
 - A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
+- One choice out of a few that changes what's below it uses the kit's `Segmented` (`src/ui/segmented.tsx`): a rounded track, 40 tall in a 48 touch area, with a pill on the choice. The look follows T3 Code's usage tab. The pill slides there in 220 ms, on the native driver. With "Remove animations" on it's there at once.
+  - The choices share the width evenly. When a label needs more than its share, such as "Estimated max" on a narrow phone, each choice gets what its label needs.
+  - Labels that don't fit in one row, as with large text, stack in the same track. They never shrink or lose words.
 - Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back, a tap outside or dragging it down closes it. All three do the same thing, on a sheet that drags.
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
@@ -312,11 +339,18 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 - Anything 3D goes in a `StageBox` (`src/stage/stage-box.tsx`). It draws with `expo-gl`, and only the screen in front has a GL view, so there is never more than one.
 - `expo-gl` is patched (`patches/`) so closing a GL view can't freeze the app on phones that use ANGLE. Android builds it from source for that. Drop both once Expo fixes `deinitEGL`.
-- Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does.
+- Labels and controls are ordinary views on top. A screen reader never lands on the 3D, so everything a gesture does also has a button that says what it does, or an action on the label where turning is concerned.
 - People are in `src/stage`. `engine.ts` poses and draws them, `moves.ts` has the exercises, and `body/` has the mesh and skeleton behind one `index.ts`. `pnpm figure` rebuilds the mesh with Blender. A person's look comes only from their `Person` value (`people.ts`).
 - The loader and the people share [Blender equipment](../apps/mobile/scripts/iron/README.md). Simple shapes stand in while the file loads or if it fails. Swapping meshes does not move the weights.
 - When 3D fails, `useGlWorks()` turns false until the app restarts, and the screen shows its flat controls. Nothing may need 3D to work.
-- With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it.
+- With "Remove animations" on, things appear in place. Following your finger still works, because you're the one moving it. A turn has no glide then, and a double tap goes back at once.
+- Every model turns by hand, all the way around and up and down (`src/stage/turn.ts`). It stays where you leave it, with a short glide after a flick. A finger that lands stops the glide, so a tap gets the plate it lands on. It never goes to a front, back or side view by itself.
+  - Down stops where you look up at it from a little below the floor, which fades out. Up stops just short of straight above.
+  - All of a turned model stays in view, through the whole rep. The eye goes back as far as that takes, or the equipment gets smaller.
+  - A new exercise starts at its best angle. Yours stays through reps, sets, rests and another weight, and until then nothing else turns the model. Another exercise or a double tap eases it back. On a turned bar or stack that works on the plates and slabs too, and the weight stays what it was before the two taps. One tap does nothing to the angle.
+  - On a page that scrolls, a drag has to start sideways to turn the model, and then up and down tilts it too. In the workout's deck any direction turns it.
+  - On the friends floor a sideways drag turns the one person under your finger, only round and not up or down. The others still turn by themselves to face a new lift. Someone with a weight in their hands steps forward to clear the others. A tap opens them.
+  - A screen reader gets "Turn left", "Turn right", "Look from higher", "Look from lower" and "Back to the start angle" as actions, and hears which side is in view. The friends floor leaves out higher and lower.
 - It draws only while something moves. A still screen costs nothing.
 - Don't animate the box's size. Android can't resize a GL view's drawing, so each new size makes a new GL view.
 - `/dev/stage` shows all the equipment, to check it on a phone.
@@ -371,12 +405,12 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
 - The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
-- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Recent it has a lock.
+- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
 
 ## A finished workout
 
-- You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag to turn yourself, or tap for the other side. Without 3D only the names are there.
+- You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag sideways to turn yourself. Without 3D only the names are there.
 - A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
 - You edit the title in place, here and while the workout runs. A title too long for its line shows its start until you tap it, and again when you leave it.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
@@ -385,7 +419,8 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 ## Progress
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
-- One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys). Nothing more.
+- One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys), and under it which number to draw, such as Estimated max, Weight or Volume. Both are the kit's `Segmented`. Nothing more.
+- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Edit and Archive.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
@@ -396,7 +431,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - That screen shows once. Opening the workout again, an import, a sync or the app being killed never brings it back. The plates stay on the workout, under "Reached today" right after Finish and "Reached here" later.
 - Finishing never depends on it. The workout is saved first, and the summary waits at most 0.6 seconds for the answer. If the read is slower, the summary shows and the plates join it when they arrive. If it fails, the summary is as it was.
 - With "Remove animations" on, the plate is in place from the start, still with the buzz.
-- "Achievements" on Home opens the collection: the closest one, the ones you reached, then the rest. "Welcome back" is only there once you have it, because nobody should aim for a month off.
+- The achievement on Home opens the collection: the closest one, the ones you reached, then the rest. "Welcome back" is only there once you have it, because nobody should aim for a month off.
 - One achievement's page lists its steps with the day you reached each. A reached step opens its workout.
 - A friend's page opens theirs, without the three social ones.
 - A lift's goal is in the unit of your plates and a total's goal is in tonnes, whatever the app is set to. In lb, a total's page adds the pounds.
@@ -406,7 +441,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 `core` has the rules ([achievements.md](achievements.md)).
 
-- "December so far" on Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. The row shows once you have a finished workout.
+- The month's name at the top of Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. It shows once you have a finished workout.
 - The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
 - Under your month are the year, and the group's month once you have a friend. Friends has a row for the group's month too, under Leaderboards. The year has a tile per month that opens it.
 - The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Your bar is accent and your friends' are the grey Compare uses (`muted`). Private workouts don't count there, your own included. They do count in your own recap.
@@ -427,12 +462,21 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 
 ## Home
 
-- A "This week" card with a streak pill (Ischys), and a week strip showing which days you trained (GymMane).
+`src/home/` draws it, and `readHome` reads all of it at once, so nothing on it jumps.
+
+- The week is the first line: a tick on a day you trained, a dot where a routine is planned, and a filled circle for today. A trained day opens its workout. Its heading is the streak from two weeks on, otherwise the day's name, with the month beside it.
 - Streaks count weeks, not days, so a rest day never breaks one (Strava, Ladder).
-- The routines planned for today sit at the top, each with Start. They go away while a workout runs, and take no room on a day without one.
-- One line under the streak says something true about your training, like "One more workout makes 50". `readBoosts` picks it ([achievements.md](achievements.md#boosts)) and `boosts.ts` in the app has the words. One about an achievement has a small arrow and opens it.
-- That line is read half a second after Home has drawn, because it goes through your whole history. Its row is always there, so nothing moves when the words arrive. It is empty when there's nothing to say, when the read fails and before the first sync is done, and gone while a workout runs.
-- Then your totals, and a list of links: Exercises, the month so far and Achievements. Before your first finished workout only Exercises shows. Routines and Friends are tabs, so Home has no button for them.
+- Under it is what you train today: the routine's name as large as it goes, and its lifts on a 3D bar. One lift shows at a time, with its weight, its sets and what comes next.
+- A sideways swipe changes the lift, and only the plates that differ come and go. The row of lines under it does the same with a tap. Because of that swipe the bar on Home doesn't turn, unlike every other 3D model (`lift-box.tsx` has no `TurnArea`).
+- A tap on the lift opens its progress. While a workout runs it opens that workout.
+- A lift that needs no equipment shows you doing it. A lift without a weight has its sets in the big spot. Without 3D a bar is drawn flat, and other equipment is only in the words.
+- What it opens on, in this order: the workout that runs, on the lift you're on; what's planned today and not done; what you did today; and otherwise the routine that comes next, with its day. When no routine has a day, that's the one on top of the start button's drawer, so both name the same one.
+- With several for today, their names stand side by side and a tap shows that one's lifts. Start opens the drawer with all of them on top.
+- There is one Start. With One UI it's beside the floating bar, with Material it's pinned under the list, and while a workout runs the in-progress bar takes its place.
+- "This week" lists what you did since Monday and what's planned from today on. A done row opens the workout and a planned one opens the routine. The count says "2 of 3 complete" when routines have days, otherwise "2 complete". A planned day you missed isn't in the list or the count.
+- Each row has a small picture of you doing its first lift, with the muscles it works lit up. Each picture is drawn once, off screen, after Home shows (`src/stage/stills.ts`), so the list has no live 3D. Without 3D it's an icon.
+- Then comes the achievement you're closest to. It's read after Home has drawn, because it goes through your whole history, and its room is held until then. It opens the collection.
+- Last come what others left on your workouts and the last two workouts from before this week. With nothing to train there's a way to make a routine, look at the exercises and invite a friend, and to import from Hevy before your first finished workout. Routines and Friends are tabs, so Home has no button for them.
 
 ## A routine's days
 
@@ -446,7 +490,7 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
 - Someone training has an accent ring around their feet while the app is connected (see "Training now" below) and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
-- A profile and a live workout start with that friend alone, with a few words on the left. Drag to turn them, or tap for the other side.
+- A profile and a live workout start with that friend alone, with a few words on the left. Drag sideways to turn them.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
 - Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
@@ -480,7 +524,7 @@ ARCHITECTURE.md describes the screen. From the research:
 
 ## On your workouts
 
-- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Recent. It shows three until you tap "Show all".
+- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Earlier. It shows three until you tap "Show all".
 - A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
 - A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
 
