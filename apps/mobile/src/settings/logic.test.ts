@@ -1,14 +1,19 @@
 import { HevyCsvFormatError, type HevyImportCounts } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
+  accountStatus,
   agoLabel,
+  alertOf,
+  alertSettings,
   csvErrorMessage,
   deviceSubtitle,
   entityLabel,
+  friendsSummary,
   importCount,
   phaseLabel,
   plural,
   progressFraction,
+  REST_ALERTS,
   serverHost,
   sortDevices,
   syncSummary,
@@ -257,5 +262,46 @@ describe("sortDevices", () => {
         (x) => x.id,
       ),
     ).toEqual(["me", "new", "old"]);
+  });
+});
+
+describe("Settings' lines", () => {
+  const summary = { title: "Synced", detail: null, tone: "ok" as const };
+
+  it("puts refused changes before how sync is doing", () => {
+    expect(accountStatus({ totalErrorCount: 0 }, summary)).toEqual({
+      text: "Synced",
+      wrong: false,
+    });
+    expect(
+      accountStatus({ totalErrorCount: 0 }, { ...summary, tone: "error" })
+        .wrong,
+    ).toBe(true);
+    expect(accountStatus({ totalErrorCount: 1 }, summary)).toEqual({
+      text: "1 change didn't sync",
+      wrong: true,
+    });
+  });
+
+  it("sums up the Friends page, without the alerts while they're unknown", () => {
+    const about = { onlyMe: false, blocked: false };
+    expect(friendsSummary({ ...about, alerts: null })).toBe(
+      "They see new workouts",
+    );
+    expect(friendsSummary({ ...about, alerts: 1 })).toBe(
+      "They see new workouts, 1 alert",
+    );
+    expect(friendsSummary({ ...about, alerts: 0 })).toBe(
+      "They see new workouts, no alerts",
+    );
+    expect(friendsSummary({ onlyMe: true, blocked: true, alerts: 5 })).toBe(
+      "Only you see new workouts, notifications are off",
+    );
+  });
+
+  it("turns each rest alert into sound and vibration, and back", () => {
+    for (const { value } of REST_ALERTS)
+      expect(alertOf(alertSettings(value))).toBe(value);
+    expect(alertSettings("sound")).toEqual({ sound: true, vibration: false });
   });
 });

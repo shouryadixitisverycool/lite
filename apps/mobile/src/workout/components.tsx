@@ -1,7 +1,6 @@
 import { MAX_NOTES_LENGTH, MAX_TITLE_LENGTH } from "@lite/core";
 import {
   type ComponentRef,
-  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -20,8 +19,6 @@ import { PrMark } from "./pr-mark";
 export interface SheetAction {
   label: string;
   onPress: () => void;
-  /** The heading over this action and the ones after it with the same one. */
-  section?: string;
   /** A second line, like "A working set". */
   hint?: string;
   /** Before the label, in a column of its own. */
@@ -33,11 +30,9 @@ export interface SheetAction {
   disabled?: boolean;
   /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
   haptic?: PressHaptic;
-  /** Overrides the spoken label, e.g. to name the exercise. */
-  accessibilityLabel?: string;
 }
 
-/** The menu's switch between "Make private" and "Share with friends", for a running or finished workout. */
+/** The menu's switch between "Make private" and "Share with friends", for a finished workout. */
 export function privacyAction(
   isPrivate: boolean,
   onChange: (isPrivate: boolean) => void,
@@ -78,63 +73,49 @@ export function ActionSheet({
       </Text>
       {subtitle ? <Text role="small">{subtitle}</Text> : null}
       {children}
-      {/* Long lists, like the rest picker, scroll instead of running off a small screen. */}
+      {/* Long lists scroll instead of running off a small screen. */}
       <SheetScroll style={styles.actions}>
-        {actions.map((a, i) => (
-          <Fragment key={a.label}>
-            {a.section !== undefined &&
-              a.section !== actions[i - 1]?.section && (
+        {actions.map((a) => (
+          <Pressable
+            key={a.label}
+            haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
+            feedback="dim"
+            disabled={a.disabled}
+            onPress={() => {
+              onClose();
+              a.onPress();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={a.label}
+            accessibilityHint={a.hint}
+            accessibilityState={{
+              disabled: a.disabled === true,
+              selected: a.selected === true,
+            }}
+            style={[styles.action, a.disabled && styles.disabled]}
+          >
+            {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
+            <View style={styles.flex}>
+              <Text
+                style={[
+                  styles.actionText,
+                  a.danger && styles.danger,
+                  a.selected && styles.selectedText,
+                ]}
+              >
+                {a.label}
+              </Text>
+              {a.hint ? (
                 <Text
-                  role="small"
-                  accessibilityRole="header"
-                  style={styles.section}
+                  style={[styles.actionHint, a.selected && styles.selectedText]}
                 >
-                  {a.section}
+                  {a.hint}
                 </Text>
-              )}
-            <Pressable
-              haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
-              feedback="dim"
-              disabled={a.disabled}
-              onPress={() => {
-                onClose();
-                a.onPress();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={a.accessibilityLabel ?? a.label}
-              accessibilityHint={a.hint}
-              accessibilityState={{
-                disabled: a.disabled === true,
-                selected: a.selected === true,
-              }}
-              style={[styles.action, a.disabled && styles.disabled]}
-            >
-              {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
-              <View style={styles.flex}>
-                <Text
-                  style={[
-                    styles.actionText,
-                    a.danger && styles.danger,
-                    a.selected && styles.selectedText,
-                  ]}
-                >
-                  {a.label}
-                </Text>
-                {a.hint ? (
-                  <Text
-                    style={[
-                      styles.actionHint,
-                      a.selected && styles.selectedText,
-                    ]}
-                  >
-                    {a.hint}
-                  </Text>
-                ) : null}
-              </View>
-              {a.icon && <Icon name={a.icon} size="small" />}
-              {a.selected && <Icon name="check" />}
-            </Pressable>
-          </Fragment>
+              ) : null}
+            </View>
+            {a.icon && <Icon name={a.icon} size="small" />}
+            {a.selected && <Icon name="check" />}
+          </Pressable>
         ))}
       </SheetScroll>
       <Pressable
@@ -439,35 +420,24 @@ export function NotesInput({
   value,
   placeholder,
   label,
-  focusRequest = 0,
+  autoFocus = false,
   onCommit,
-  onBlur,
   drafts,
 }: {
   value: string;
   placeholder: string;
   label: string;
-  /** Bump it to put the cursor in the field, e.g. from an "Edit notes" menu item. */
-  focusRequest?: number;
+  /** For one that only appears when you ask to write. */
+  autoFocus?: boolean;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
-  /** After the field saved (or had nothing to save) on losing focus, with the text it holds. */
-  onBlur?: (draft: string) => void;
   drafts?: Drafts;
 }) {
   const styles = useStyles();
   const c = useColors();
-  const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
   const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (focusRequest === 0) return;
-    // After the sheet that asked has finished closing, or focus goes nowhere.
-    const t = setTimeout(() => ref.current?.focus(), 350);
-    return () => clearTimeout(t);
-  }, [focusRequest]);
   return (
     <TextInput
-      ref={ref}
       value={field.draft}
       onChangeText={field.setDraft}
       onFocus={() => {
@@ -477,8 +447,8 @@ export function NotesInput({
       onBlur={() => {
         setFocused(false);
         field.onBlur();
-        onBlur?.(field.draft);
       }}
+      autoFocus={autoFocus}
       multiline
       maxLength={MAX_NOTES_LENGTH}
       accessibilityLabel={label}
@@ -505,7 +475,6 @@ const useStyles = themedStyles((c, dark) => ({
     borderBottomWidth: 1,
     borderBottomColor: c.line,
   },
-  section: { marginTop: 12 },
   actionMark: { minWidth: 28, alignItems: "center" },
   actionText: { fontSize: 16, fontWeight: "600" },
   actionHint: { fontSize: 14, color: c.muted, marginTop: 1 },

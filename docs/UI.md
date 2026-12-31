@@ -43,6 +43,15 @@ Every app in the research shows the same row: last time's values greyed out, and
 - The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
+## The running workout's menu
+
+The button at the header's right end opens it as a popover, from the top:
+
+- Exercise and Note, side by side. An empty workout has its own Add exercise button in the list, so there the menu has only Note.
+- Note opens a text box under the two, and saves when you leave the box or the menu closes. After that the button shows the note's first line. The note isn't on the page.
+- Friends, with how many train now ("2 training"). It says nothing when nobody does, or while that may be out of date.
+- Who can see the workout, and a bin that discards it after asking.
+
 ## Accent and ink
 
 The theme's `accent` (`palettes.ts`) means training: work you did, how far along you are, and the button that moves you on. In Lite, the default theme, it's orange. `ink`, near black in light mode and near white in dark, means a choice or a control. Each theme changes the colours and none of the jobs.
@@ -73,12 +82,12 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 - Let content wrap, stack or scroll. `useLargeText()` in `apps/mobile/src/ui/large-text.ts` says when to change a layout. Don't compare with 1.3 yourself, because Android reports slightly less than that for its 1.3x setting.
 - A box with text in it gets a `minHeight`, not a `height`. When a size has to follow the text, multiply it by `useTextScale()`.
 - Drop `flex: 1` in the large style and use `flexGrow` and `flexShrink`. Adding `flexBasis: "auto"` after `flex: 1` doesn't undo its equal widths.
-- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The time and the two totals on a finished workout stop at 1.5x, and the tab bar's labels at what fits a quarter of the width. The closed deck's buttons stop at 1.3x, or they'd push the check off the card.
+- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The time and the two totals on a finished workout stop at 1.5x, and the tab bar's labels at what fits a quarter of the width. The closed deck's buttons stop at 1.3x, or they'd push the check off the card. So do the minutes on the rest ruler, which have a fixed space between them.
 - Changing the text or display size restarts Android's activity. `react-native-screens` is patched (`patches/`) so it still notices closing screens after that. Without it, closing a screen that has both a back arrow and a header button can crash. Drop the patch once a stable release attaches its listener to the new surface.
 
 ## Navigation bar
 
-Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. Settings offers two:
+Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. "Themes and bottom bar" in Settings offers two:
 
 - **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
 - **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. That one is the start button, below, so Home has none of its own. The in-progress bar floats above the pill as a card. On a screen with no tabs the same card floats alone at the bottom. It has an up arrow there, but not above the pill, where the button already goes back to the workout. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, behind the keyboard, so the field you type in gets the room.
@@ -190,7 +199,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 
 - A drag that starts on a plate, the shelf or the pin moves that. One that starts anywhere else turns the equipment (see "3D"). The plate or slab you see under your finger is the one you get, however it's turned. The tray and the shelf stay where they are.
 - A plate goes on both ends of a bar. The number is always the total with the bar, with no "per side" caption.
-- The bars and the plates in the tray are the ones picked in Settings under "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
+- The bars and the plates in the tray are the ones picked in Settings under Weights, "Bars and plates". Until you change them, that's 20, 15 and 10 kg barbells, 10 and 7.5 kg EZ bars, and plates from 25 to 1.25 kg, or the usual sizes in pounds.
 - Seven plates fit in the tray side by side, or more on a wide screen. With more than fit, the tray slides sideways with the last one cut off, so you can see there's more. Dragging a plate up picks it up.
 - Fractional plates also show their number below the plate, inside the same tap target. Dumbbells have hex heads and black bands have a lighter edge.
 - The set saves only its total, so the phone remembers which bar you picked for each exercise. Plates you load on a lighter bar without picking it, like in a warm-up, come back on that bar for that weight only, until you swap the bar. Without a picked bar, or when that one is too heavy, you get the heaviest bar that makes the weight exactly with your plates. If none does, it's the heaviest that fits.
@@ -263,7 +272,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
-- Neither takes any space until it has text. The exercise's menu in a workout has "Add note for this workout" under "This workout" and "Add exercise note" under "Exercise", or "Edit" once there is one. Clearing the text removes it.
+- Neither takes any space until it has text. You write both under Note in the exercise's menu, where "Every time" or "Today only" picks which one. Closing the menu saves. Once there is one, you can also edit it on the page. Clearing the text removes it.
 - The exercise's page always has the field for the lasting note, under the name. You don't need Edit for it.
 - Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
@@ -275,9 +284,9 @@ An exercise of kind `duration` logs one time per set. The kinds with a distance,
 - The deck shows the time big, with last time's set at that position beside it, then the check. There is no weight, stepper or barbell. Before you start, the time is the greyed hint, and the check logs it in one tap. With no hint it's "0:00", and the check says "Add a time first". When the set has no time, a tick on the watch logs last time's time for that set, or is refused with `time_missing` when there is none.
 - Start counts 5, 4, 3, 2, 1 to get into position, vibrates once, then counts up from 0:00. The five seconds are never part of the time. During the countdown the button is Cancel. On Android it also vibrates if the phone locks during the countdown.
 - While it runs, the time counts in the deck, in the set's row, and in the in-progress bar on other screens. A planned time shows beside it ("of 1:30"). Stop fills in the time without logging the set. The check stops and logs in one tap. During the countdown and the first second there is no time yet, so the check does nothing.
-- When the time reaches the planned one, the phone vibrates once more and the stopwatch counts on. The planned time is the set's own, from a routine or typed in, never the grey hint and never a time the stopwatch filled in. "Vibration" off in the rest timer's settings turns this one off, but not the one after the countdown. On Android it also vibrates with the phone locked, unless it locked during the countdown.
+- When the time reaches the planned one, the phone vibrates once more and the stopwatch counts on. The planned time is the set's own, from a routine or typed in, never the grey hint and never a time the stopwatch filled in. Silent or Sound in the rest timer's settings turns this one off, but not the one after the countdown. On Android it also vibrates with the phone locked, unless it locked during the countdown.
 - A stopwatch you forgot asks "Still going?" in a sheet, in the workout and in Zen. It asks at twice the longer of the planned time and last time's, and never before 10:00. A set with no match last time goes by its grey hint. "Keep going", Android's back and a tap outside close the sheet, and it asks again at twice the time shown then. Dragging it down does nothing. "Stop at 47:20" does what Stop does. "Use planned time, 1:30", or "Use last time, 1:12" without a plan, stops and fills in that time instead. With neither, that button isn't there. The time never stops by itself, and no answer logs the set.
-- It asks only with the workout on screen. After another screen, a locked phone or a closed app, it asks when you come back to the workout. The phone vibrates once if you're in the workout when it asks, not when you come back later, and not with "Vibration" off. The next time to ask is saved with the stopwatch.
+- It asks only with the workout on screen. After another screen, a locked phone or a closed app, it asks when you come back to the workout. The phone vibrates once if you're in the workout when it asks, not when you come back later, and not with Silent or Sound. The next time to ask is saved with the stopwatch.
 - After Stop the deck adds the difference from last time ("12 s longer"), and "Start again" replaces the time. A countdown you cancel keeps the old one. A time that was typed or came from a routine offers Start instead. A logged set has no Start until you untick it.
 - Tapping the time opens the number pad in place of the button. Digits fill from the right, so 1, 1, 0 is 1:10. Done, Android's back, moving on and leaving work as they do for a weight. The longest time is 24 hours.
 - There is one stopwatch. Start ends a running rest, and logging the set starts the rest as usual. Moving to another set or exercise, adding a set, logging another set, or Finish stops it and keeps the time on its set, unlogged.
@@ -310,8 +319,8 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | A refused action: "Add reps first", "Add a time first", a number the pad can't save, a form with a missing field, starting a second workout | Reject |
 | Holding the start button to open its drawer | Tap |
 | Stopwatch countdown ends | One 300 ms vibration, strong enough to feel on the floor |
-| Stopwatch reaches the set's planned time | The same 300 ms vibration. None with "Vibration" off |
-| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with "Vibration" off |
+| Stopwatch reaches the set's planned time | The same 300 ms vibration. None with Silent or Sound |
+| Rest timer phase change | One per phase, or the notification's vibration when the app isn't in front. None with Silent or Sound |
 | PR | Success |
 | An achievement's plate lands, right after Finish | One firm buzz, the same as a rest phase |
 | Routine card picked up | Firmer click |
@@ -337,6 +346,10 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
   - `drags={false}` is for a sheet where a slip would lose something typed, or that needs an answer. It has no grabber. New folder and Rename folder never drag, and neither does "Still going?". A number pad sheet doesn't drag once you've typed on it, and Add friend doesn't while there's something in its invite field, or from the tap that makes an invite link or a sign-up code. If making it fails, it drags again.
+- A small menu for a button at the top right uses the kit's `Popover` (`src/ui/popover.tsx`): a card that springs out of that button over a lightly dimmed screen. The running workout's menu is one.
+  - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button.
+  - A tap outside or Android's back closes it, and screen readers find "Close" on the dim. It doesn't drag and has no Cancel. With reduced motion it doesn't grow.
+  - Its rows are pills, `PillButton` and `RoundButton` (`src/ui/pill-button.tsx`), as tall as a `Segmented`: 40 to see in a 48 touch area, 8 apart and 12 from the card's edge. With large text, two that share a row stack.
 - Every yes or no question uses `confirmAction`, which asks in that same sheet. Never use `Alert.alert` for one. It looks like another app, and in a browser it does nothing. `Alert.alert` is only for a message with one OK button.
 - The title says what will happen, as a question. Add one short line only for a consequence the title doesn't say. Then come Cancel and a button that names the action, in red if it deletes or removes something.
 - Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no. A question too tall for the screen scrolls, and drags from its top.
@@ -378,9 +391,9 @@ The timer starts by itself when a set is done, and shows both in the workout lis
   - Logging a side replaces only that side's rest. An even set or another exercise ends both.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
-- A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
-- "Rest timer" in the exercise's menu, under "This workout", picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
-- Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out, or in to another account, forgets them all.
+- A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30. Settings changes it with the same number and ruler as the exercise's menu, from 0:15, or typed, up to an hour.
+- The exercise's menu has its rest as one big number. Minus and plus change it by 15 seconds, and the ruler under it goes from Off to 5 minutes. Tap the number to type any time up to an hour. A drag on the ruler saves once, when you let go. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. "Back to default" drops both.
+- The Rest page in Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out, or in to another account, forgets them all.
 - The remembered rests and the default stay on this phone, so other phones don't sync them. The watch gets them in the workout state the phone builds, and updates when you change a pick or the default during a workout.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest, and the watch gets no rest while it is off.
 - Presets of 1, 2 and 3 minutes, one tap away. Boostcamp users complained when it removed them. While resting, tapping the time offers them again.
@@ -389,11 +402,11 @@ The timer starts by itself when a set is done, and shows both in the workout lis
   - **In the closed deck** the strip is small, so the card covers less of the list. The time is 28, well under the set's 44, and minus, plus and skip are icons. A screen reader hears "15 seconds less", "15 seconds more" and "Skip rest" in both. The buttons look 36 high but are 48 to tap, and they alone set the strip's height. The progress line divides the set and the strip.
 - Android: a promoted ongoing notification, from LiftLog's `workout-worker` module. iOS: a Live Activity.
 - The rest runs on without the app. On Android an exact alarm moves the notification to "Ready" and then "Rest over", and alerts each time: two short vibrations, and a banner over other apps. That works with the app in the background, the screen locked or the app swiped from recents. With the app in front it plays its haptic instead.
-- Settings has "Sound" (off, the phone's notification sound), "Vibration" (on), "Long vibration" (off, three one-second pulses in place of the two short ones) and "Keep ringing" (off). Keep ringing repeats the alert until you open the notification shade, come back to the app, press a button, or log a set. With Sound or Keep ringing on, the notification also alerts with the app in front, and there Keep ringing goes on until you do one of the others.
+- Settings has Silent, Vibrate (at first), Sound (the phone's notification sound) and Both. The Rest page has Buzz, where Long is three one-second pulses in place of the two short ones, and "Alert me". Until I stop it repeats the alert until you open the notification shade, come back to the app, press a button, or log a set. With a sound or Until I stop it, the notification also alerts with the app in front, and there it goes on until you do one of the others.
 - Android fixes a channel's sound and vibration when the app makes it, so each mix has its own "Rest timer" category. The app makes one when it's first needed. The first one takes over what someone turned off for the old category: silenced, blocked, or only its vibration. Another sound can be picked in Android's own settings for the category.
 - "Keep screen on" (off) holds the screen while resting and ready, on any screen of the app. Once over, it may turn off.
 - Android 12 and 12L let people turn exact alarms off, and then alerts can be late. Only then, Settings shows "Alerts can be late" with Allow.
-- The alert follows the phone's silent mode and Do Not Disturb, except the one lite turns on itself (see "Zen"), and its "Rest timer" notification category. With the app in front and "Vibration" on, the end of a rest always buzzes: when Do Not Disturb mutes the notification, the app plays its haptic.
+- The alert follows the phone's silent mode and Do Not Disturb, except the one lite turns on itself (see "Zen"), and its "Rest timer" notification category. With the app in front and Vibrate or Both picked, the end of a rest always buzzes: when Do Not Disturb mutes the notification, the app plays its haptic.
 - The notification names the exercise and set ("Bench press, set 2") and has Stop and "+1 min", in all three phases. A tap opens the workout. "+1 min" after the end starts a minute from now. The buttons work with the app closed: the phone's native side keeps the rest, moves the alarm and hands the change to the app when it next runs.
 - No progress bar on the notification. Without a foreground service nothing could move it between alarms. The system's own timer does run.
 - Without notification permission nothing alerts in the background. The timer in the app works the same.
@@ -411,10 +424,10 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## Private workouts
 
-- Settings has "Who can see your workouts": Friends (the default) or Only me. A new workout has it from the moment it starts, whether it's empty, from a routine or copied. Changing it leaves running and past workouts alone.
+- Settings has "Who sees new workouts" on its Friends page: Friends (the default) or Only me. A new workout has it from the moment it starts, whether it's empty, from a routine or copied. Changing it leaves running and past workouts alone.
 - Tapping Finish doesn't ask who can see the workout. The sheet says "Only you can see this" when it's private.
 - Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
-- The running workout's menu and a finished workout's menu have "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
+- The running workout's menu has "Friends see it" and "Only me" side by side. A finished workout's menu has "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
 - While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
@@ -503,7 +516,7 @@ ARCHITECTURE.md describes the screen. From the research:
 - Someone training has an accent ring around their feet while the app is connected (see "Training now" below) and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag sideways to turn them.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
-- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
+- Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From the Friends page in Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
 - Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
 - The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
 - "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
@@ -547,14 +560,14 @@ The workout with everything else off the screen: one set at a time, read from th
   - Someone who saw the sheet before it had "Quiet other apps" gets it once more on Android 11 and later, with their choices as they were. A workout that opens in Zen shows it on top of Zen. There, closing it counts as seen too, and changes no setting.
 - **Every workout.** Workouts open in Zen. Turning Zen on or off in a workout wins for that workout, also after a restart. Zen can't add exercises, so a workout that opens without any stays on the normal screen until you tap the Zen button.
 - **Quiet other apps.** Android 11 and later. While Zen shows, also in the background, lite turns on its own Do Not Disturb mode, "Lite Zen". Notifications from other apps make no sound and no banner, and wait in the shade. Calls, alarms, media and lite's own rest alert get through. lite never changes the phone's own Do Not Disturb. If that's on too, it decides about the rest alert, as without Zen.
-  - Android asks for permission once, in its own settings. "Start Zen" on the sheet opens Zen and then that list. After a refusal only Settings offers "Allow", and Zen works without the quiet.
+  - Android asks for permission once, in its own settings. "Start Zen" on the sheet opens Zen and then that list. After a refusal only the Zen page in Settings offers "Allow", and Zen works without the quiet.
   - It ends when Zen closes: Finish, discard, the X or back, signing out, or a workout that ended on another device, once this phone hears about it.
   - It also ends an hour after lite was last in front, and starts again when you come back to Zen. That covers a forgotten workout, or one finished on the watch.
   - If Android ends lite, or lite crashes, an alarm ends it within 5 minutes, or about 9 while the phone sleeps. A restart of the phone ends it after the first unlock.
   - Force-stopping lite in Android's settings leaves it on, because Android then cancels the alarm. Opening lite ends it, or turning the mode off in the phone's quick settings.
 - **The screen is the rest strip.** When the accent covers the screen, it's your turn. Done clears it, and the accent rises from the bottom while you rest, up to the top when the rest is ready. A timed set with a planned time drains to empty at that time, and the clock counts on. The text is drawn in the colours of both sides and cut at the edge. The status bar's icons turn black or white, whichever reads better on what's behind them, the accent or the background.
 - **Your turn.** The exercise and its lasting note, a mark for each set, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps.
-- **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With Keep ringing on, a "Stop ringing" button shows from Ready until you tap it or log the set.
+- **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With "Alert me" on Until I stop it, a "Stop ringing" button shows from Ready until you tap it or log the set.
 - **Timed sets.** Start, the five second countdown, the time "of 1:00", and Done.
 - **All sets done.** How many sets, how many new records, and Finish, which opens the usual finish sheet. A set and its drops count as one.
 - **What waits.** The PR banner shows when you leave Zen, and achievements after Finish.
@@ -566,20 +579,20 @@ The workout with everything else off the screen: one set at a time, read from th
 
 ## Settings
 
-One scrolling screen. Your name and @username are at the top, and the server is only in its own section. Under them are grouped cards, in this order:
+What people change most works right on the screen. Everything else is a row that says what's set and opens a page of its own, so you can read your settings without opening them. From the top:
 
-- **Profile.** Display name (Save appears once it changes) and kg or lb. Both are profile patches through the outbox. A unit change shows everywhere at once.
-- **Privacy.** "Who can see your workouts": Friends or Only me, for new workouts (see "Private workouts"). It syncs to your other devices, and friends can't see it.
-- **Appearance.** "Themes and navigation" opens a screen with System, Light or Dark, the themes, and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. A new wallpaper shows the next time the app starts. On this phone only, and signing out keeps it.
-- **Rest timer.** Start after each set, Default rest, Rest by exercise (once an exercise has its own), "Counts down" (default) or "Counts up", Sound, Vibration, Long vibration, Keep ringing, and Keep screen on (see "Rest timer"). Off hides the rest. On this phone only.
-- **Zen.** "Quiet other apps" (Android only). While Android doesn't allow it, a note says which app to pick, with "Allow" under it. "Keep screen on", for all of Zen and apart from the rest timer's, and "Every workout" (see "Zen"). On this phone only.
-- **Gym.** "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
-- **Sync.** "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". Changes the server refused show as "N changes couldn't sync", which expands to each one with the server's message and Dismiss, plus Clear all. The error code shows only when the message is blank. Dismissing removes the message only; the row keeps its `sync_error` flag.
-- **Notifications.** A switch per alert: a friend starts training, finishes a workout or hits a PR, and someone reacts to or comments on your workout. They apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. Until the server answers, the rows are there without a switch position, and you can't switch them yet. See [push-notifications.md](push-notifications.md).
-- **Data.** "Import from Hevy (CSV)", and "N workouts skipped because you deleted them" when there are any.
-- **Server.** The URL, your username, and "Invite someone new", which opens Add friend on "New to lite".
-- **Devices.** Every signed-in device, this one marked. Revoke the others, after a confirm. While the list loads, a loading line takes the height of one device.
-- **Sign out.** After a confirm that says workouts stay on the phone, or how many changes haven't synced. If the server can't be reached, it asks again before signing out on this phone only.
+- **Account.** Your name and "Synced", or what's wrong in red: "3 changes didn't sync", "Can't reach your server".
+- **Rest.** The switch, the default as one big number (see "Rest timer"), and what happens at the end: Silent, Vibrate, Sound or Both (Android only). A line under them says what the Rest page has set. Off leaves only the switch.
+- **Look.** System, Light or Dark. "Themes and bottom bar" shows the themes you have now and opens a page with every theme and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. A new wallpaper shows the next time the app starts. On this phone only, and signing out keeps it.
+- **Friends, Zen, Weights** and **Import from Hevy.** The import's row says how many workouts it skipped because you deleted them, when there are any.
+
+The pages:
+
+- **Account.** Sync first: "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". The changes the server refused are under it with its message, each with Dismiss, then Clear all. Five show, and "Show more" has the others. The error code shows only when the message is blank. Dismissing removes the message only; the row keeps its `sync_error` flag. The workout's "Your server refused to sync" opens this page. Then your display name (Save appears once it changes), every signed-in device with Revoke, the server and your username. While the devices load, a loading line takes the height of one. Sign out is alone at the end. It asks first, and says that workouts stay on the phone or how many changes haven't synced. If the server can't be reached, it asks again before signing out on this phone only.
+- **Rest.** Buzz (Short or Long, while it vibrates), Alert me (Once or Until I stop it, unless it's silent), Clock (Counts down or Counts up), Keep screen on, and Rest by exercise once an exercise has its own. On this phone only.
+- **Friends.** "Who sees new workouts": Friends or Only me (see "Private workouts"). It syncs to your other devices, and friends can't see it. "Tell me when a friend" has a switch per alert, and they apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. Until the server answers, the rows are there without a switch position, and you can't switch them yet. See [push-notifications.md](push-notifications.md). "Invite someone new" opens Add friend on "New to lite".
+- **Zen.** "Open every workout in Zen", "Quiet other apps" (Android only) and "Keep screen on", for all of Zen and apart from the rest's (see "Zen"). While Android doesn't allow the quiet, a note says which app to pick, with "Allow" beside it. On this phone only.
+- **Weights.** kg or lb, which syncs and shows everywhere at once. "Bars and plates" opens a screen with your barbells, EZ bars and plates, in your unit. Each unit has its own lists. Tap a size to turn it on or off, or add one from 0.1 to 100. The last one of a kind stays on. There's no count of how many you have. On this phone only. Signing out keeps the lists and forgets the bar picked for each exercise.
 
 The Hevy import is its own screen: pick the CSV, check the counts (with a switch for workouts from after you started lite, see [import.md](sync/import.md)), say whether the weight on assisted exercises was help when there is any, watch it run, read the summary. It waits for the first sync, and you can't leave while it writes.
 

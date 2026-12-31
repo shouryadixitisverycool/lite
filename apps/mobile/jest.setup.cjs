@@ -14,6 +14,10 @@ require("react-native-gesture-handler/jestSetup");
 // The preset's TextInput mock leaves out this method of the real one.
 require("react-native").TextInput.prototype.setSelection = jest.fn();
 
+// The preset's View never answers this, and a popover opens where its button is.
+require("react-native").View.prototype.measureInWindow = (done) =>
+  done(0, 0, 0, 0);
+
 // Seed the 3D body mesh asset from disk so render tests don't need Android's AssetManager.
 const fs = require("node:fs");
 const path = require("node:path");

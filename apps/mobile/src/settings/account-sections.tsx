@@ -1,57 +1,90 @@
+import type { SyncDiagnostics } from "@lite/core";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
 import type { AccountDevice } from "@/account/client";
 import { thisDevice } from "@/account/this-device";
 import { useAppStore } from "@/data/app-store";
+import { DEMO } from "@/demo";
 import { Button } from "@/ui/button";
+import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { dropQuestion } from "@/ui/question";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { accountApi } from "./account-api";
-import { Block, Divider, Note, Row, Section } from "./components";
+import { Note, Row } from "./components";
 import { confirmAction, notify } from "./confirm";
 import { notifyFailure } from "./failure";
-import { useDevices, useMounted } from "./hooks";
-import { deviceSubtitle, plural, serverHost } from "./logic";
+import { useDevices, useEngineState, useMounted } from "./hooks";
+import {
+  accountStatus,
+  deviceSubtitle,
+  plural,
+  serverHost,
+  syncSummary,
+} from "./logic";
+import { Card } from "./page";
 
 const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
 
-/** Which server you're on, and the way to invite someone who has no account on it. */
-export function ServerSection() {
-  const styles = useStyles();
-  const app = useAppStore();
+/** The way to invite someone who has no account on your server. */
+export function InviteButton() {
   const router = useRouter();
-  const { serverUrl, user } = app.session;
   return (
-    <Section title="Server">
-      <Row title="Server" subtitle={serverUrl} />
-      <Divider />
-      <Row title="Signed in as" subtitle={`@${user.username}`} />
-      <Divider />
-      <Block>
-        <View style={styles.actions}>
-          <Button
-            label="Invite someone new"
-            kind="secondary"
-            onPress={() => router.push("/add-friend?who=new")}
-          />
-        </View>
-      </Block>
-    </Section>
+    <Button
+      label="Invite someone new"
+      kind="secondary"
+      onPress={() => router.push("/add-friend?who=new")}
+    />
   );
 }
 
-/** The mark on the row of the phone you're holding. */
-function ThisDevice() {
+/** Your name, whether everything synced, and the way to the account's page. */
+export function AccountRow({
+  name,
+  diag,
+}: {
+  name: string;
+  /** Undefined until it's read. */
+  diag: SyncDiagnostics | undefined;
+}) {
   const styles = useStyles();
+  const router = useRouter();
+  const app = useAppStore();
+  const { state, nowMs } = useEngineState();
+  const status = !diag
+    ? null
+    : // The demo has no server to sync with.
+      DEMO
+      ? { text: `@${app.session.user.username}`, wrong: false }
+      : accountStatus(diag, syncSummary(diag, state, nowMs));
   return (
-    <View style={styles.thisDevice}>
-      <Text style={styles.thisDeviceText}>This device</Text>
-    </View>
+    <Pressable
+      feedback="dim"
+      onPress={() => router.push("/settings/account")}
+      accessibilityRole="button"
+      accessibilityLabel={`Account, ${name}${status ? `. ${status.text}` : ""}`}
+      style={styles.me}
+    >
+      <View style={styles.avatar}>
+        <Text allowFontScaling={false} style={styles.letter}>
+          {[...name.trim()][0]?.toUpperCase() ?? "?"}
+        </Text>
+      </View>
+      <View style={styles.grow}>
+        <Text role="title">{name}</Text>
+        {status && (
+          <Text role="small" style={status.wrong && styles.wrong}>
+            {status.text}
+          </Text>
+        )}
+      </View>
+      <Icon name="chevron_right" color="muted" />
+    </Pressable>
   );
 }
 
-/** Every phone signed in to this account. Revoking one signs it out on the server. */
+/** Every phone signed in to this account, and to which server. Revoking one signs it out there. */
 export function DevicesSection() {
   const styles = useStyles();
   const c = useColors();
@@ -76,14 +109,20 @@ export function DevicesSection() {
     if (!ok || !mounted.current) return;
     setRevoking(device.id);
     const r = await accountApi(app.session).revokeDevice(device.id);
-    if (!mounted.current) return;
-    setRevoking(null);
-    if (r.ok || r.kind === "not_found") return remove(device.id);
-    notify(`Couldn't revoke ${name}`, r.message);
+    const gone = r.ok || r.kind === "not_found";
+    if (mounted.current) {
+      setRevoking(null);
+      if (gone) remove(device.id);
+    }
+    // Also after you leave the page: that phone is still signed in. Not after you
+    // sign out, when it's no longer about your account.
+    if (!gone && (mounted.current || r.kind !== "unauthorized"))
+      notify(`Couldn't revoke ${name}`, r.message);
   };
 
+  const { serverUrl, user } = app.session;
   return (
-    <Section title="Devices">
+    <Card tight>
       {state.kind === "loading" && (
         <View
           accessible
@@ -96,17 +135,7 @@ export function DevicesSection() {
             importantForAccessibility="no-hide-descendants"
             accessibilityElementsHidden
           >
-            <Row
-              title={thisDevice.name}
-              subtitle={deviceSubtitle(
-                {
-                  platform: thisDevice.platform,
-                  lastSeenAt: new Date().toISOString(),
-                },
-                Date.now(),
-              )}
-              right={<ThisDevice />}
-            />
+            <Row title={thisDevice.name} subtitle="This device" />
           </View>
           <View style={styles.loading}>
             <ActivityIndicator color={c.primary} />
@@ -115,41 +144,39 @@ export function DevicesSection() {
         </View>
       )}
       {state.kind === "error" && (
-        <Block>
+        <View style={styles.failed}>
           <Note text={state.message} />
           <View style={styles.actions}>
             <Button label="Try again" kind="secondary" onPress={reload} />
           </View>
-        </Block>
+        </View>
       )}
       {state.kind === "ready" &&
-        state.devices.map((d, i) => {
+        state.devices.map((d) => {
           const current = d.current || d.id === app.session.deviceId;
           return (
-            <View key={d.id}>
-              {i > 0 && <Divider />}
-              <Row
-                title={deviceName(d)}
-                subtitle={deviceSubtitle(d, Date.now())}
-                right={
-                  current ? (
-                    <ThisDevice />
-                  ) : (
-                    <Button
-                      label="Revoke"
-                      kind="danger"
-                      busy={revoking === d.id}
-                      disabled={revoking !== null && revoking !== d.id}
-                      accessibilityLabel={`Revoke ${deviceName(d)}`}
-                      onPress={() => void revoke(d)}
-                    />
-                  )
-                }
-              />
-            </View>
+            <Row
+              key={d.id}
+              title={deviceName(d)}
+              subtitle={current ? "This device" : deviceSubtitle(d, Date.now())}
+              right={
+                current ? undefined : (
+                  <Button
+                    label="Revoke"
+                    kind="plain"
+                    busy={revoking === d.id}
+                    disabled={revoking !== null && revoking !== d.id}
+                    accessibilityLabel={`Revoke ${deviceName(d)}`}
+                    onPress={() => void revoke(d)}
+                  />
+                )
+              }
+            />
           );
         })}
-    </Section>
+      <Row title="Server" subtitle={serverUrl} />
+      <Row title="Signed in as" subtitle={`@${user.username}`} />
+    </Card>
   );
 }
 
@@ -218,9 +245,6 @@ export function SignOutSection({ pending }: { pending: number }) {
         busy={busy}
         onPress={() => void signOut()}
       />
-      <Text style={styles.signOutNote}>
-        Workouts stay on this phone after you sign out.
-      </Text>
     </View>
   );
 }
@@ -245,13 +269,24 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     gap: 10,
   },
-  thisDevice: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: c.secondary,
+  failed: { paddingHorizontal: 16, paddingVertical: 8, gap: 12 },
+  signOut: { alignItems: "center", paddingTop: 8 },
+  me: {
+    minHeight: 64,
+    paddingRight: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
   },
-  thisDeviceText: { fontSize: 13, fontWeight: "600" },
-  signOut: { alignItems: "center", gap: 4, paddingTop: 4 },
-  signOutNote: { fontSize: 13, color: c.muted, textAlign: "center" },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.accent,
+  },
+  letter: { fontSize: 22, fontWeight: "700", color: c.onAccent },
+  grow: { flex: 1, minWidth: 0 },
+  wrong: { color: c.error },
 }));

@@ -1,150 +1,213 @@
 import { useRouter } from "expo-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Platform, View } from "react-native";
-import { Button } from "@/ui/button";
-import { Chip } from "@/ui/chip";
+import { Icon } from "@/ui/icon";
+import { Pressable } from "@/ui/pressable";
 import { exactAlarmsOff, openExactAlarmSettings } from "@/ui/rest-notification";
+import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
+import { RestDial } from "@/workout/rest-dial";
 import type { RestSettings } from "@/workout/rest-settings";
 import { RestSheet } from "@/workout/rest-sheet";
-import { spokenTime, timeLabel } from "@/workout/stopwatch";
-import { Block, Divider, Row, Section, SwitchRow } from "./components";
+import { Row, SwitchRow } from "./components";
+import { alertOf, alertSettings, REST_ALERTS } from "./logic";
+import { Card, Field, Problem, Rows } from "./page";
 
-/** How the rest timer counts and alerts. Kept on this phone, and a running rest follows at once. */
+/** Only Android's notification can alert. */
+const alerts = () => Platform.OS === "android";
+
+/** The rest after each set, how long it is and how it ends, with the rest of it one page down. */
 export function RestSection() {
   const styles = useStyles();
-  const { restDirection, setRestDirection, restSettings, setRestSettings } =
-    useActiveWorkout();
+  const { restDirection, restSettings, setRestSettings } = useActiveWorkout();
   const router = useRouter();
-  const [picking, setPicking] = useState(false);
-  const remembered = Object.keys(restSettings.exercises).length;
-  const { on, defaultSeconds, sound, vibration } = restSettings;
-
-  const toggle = (
-    title: string,
-    key: Exclude<keyof RestSettings, "defaultSeconds" | "exercises">,
-  ): ReactNode => (
-    <SwitchRow
-      title={title}
-      value={restSettings[key]}
-      onValueChange={(value) => setRestSettings({ [key]: value })}
-    />
-  );
-
+  const [typing, setTyping] = useState(false);
+  const { on, defaultSeconds } = restSettings;
+  const now = useRef(defaultSeconds);
+  now.current = defaultSeconds;
+  const change = (seconds: number) => {
+    now.current = seconds;
+    setRestSettings({ defaultSeconds: seconds });
+  };
+  const more = extras(restSettings, restDirection);
   return (
-    <Section title="Rest timer" footer="Kept on this phone only.">
-      {toggle("Start after each set", "on")}
+    <Card>
+      <SwitchRow
+        title="Rest"
+        accessibilityLabel="Start a rest after each set"
+        value={on}
+        onValueChange={(value) => setRestSettings({ on: value })}
+        style={styles.head}
+      >
+        <View style={styles.grow}>
+          <Text role="title">Rest</Text>
+          {!on && <Text role="small">Doesn't start after a set</Text>}
+        </View>
+      </SwitchRow>
       {on && (
         <>
-          <Divider />
-          <Row
-            title="Default rest"
-            accessibilityLabel={`Default rest, ${spokenTime(defaultSeconds)}`}
-            right={
-              <Text style={styles.value}>{timeLabel(defaultSeconds)}</Text>
-            }
-            chevron
-            onPress={() => setPicking(true)}
+          <RestDial
+            min={15}
+            seconds={defaultSeconds}
+            now={now}
+            onChange={change}
+            onType={() => setTyping(true)}
           />
-          {remembered > 0 && (
-            <>
-              <Divider />
-              <Row
-                title="Rest by exercise"
-                accessibilityLabel={`Rest by exercise, ${remembered}`}
-                right={<Text style={styles.value}>{remembered}</Text>}
-                chevron
-                onPress={() => router.push("/settings/rests")}
-              />
-            </>
-          )}
-          <Divider />
-          <Block>
-            <View
-              style={styles.chips}
-              accessibilityLabel="Rest timer direction"
-            >
-              <Chip
-                label="Counts down"
-                selected={restDirection === "down"}
-                onPress={() => setRestDirection("down")}
-              />
-              <Chip
-                label="Counts up"
-                selected={restDirection === "up"}
-                onPress={() => setRestDirection("up")}
-              />
-            </View>
-          </Block>
-          {Platform.OS === "android" && (
-            <>
-              <Divider />
-              {toggle("Sound", "sound")}
-              <Divider />
-              {toggle("Vibration", "vibration")}
-              {vibration && (
-                <>
-                  <Divider />
-                  {toggle("Long vibration", "longVibration")}
-                </>
-              )}
-              {(sound || vibration) && (
-                <>
-                  <Divider />
-                  {toggle("Keep ringing", "keepRinging")}
-                </>
-              )}
-            </>
-          )}
-          <Divider />
-          {toggle("Keep screen on", "keepScreenOn")}
-          <ExactAlarmRow />
+          {alerts() && <AlertChoice />}
+          <Pressable
+            feedback="dim"
+            onPress={() => router.push("/settings/rest")}
+            accessibilityRole="button"
+            accessibilityLabel={`More about rest. ${more}`}
+            style={styles.more}
+          >
+            <Text role="small" style={styles.grow}>
+              {more}
+            </Text>
+            <Icon name="chevron_right" color="muted" />
+          </Pressable>
         </>
       )}
-      {picking && (
+      {typing && (
         <RestSheet
           title="Default rest"
           seconds={defaultSeconds}
           onDone={(seconds) => {
-            setPicking(false);
+            setTyping(false);
             setRestSettings({ defaultSeconds: seconds });
           }}
-          onClose={() => setPicking(false)}
+          onClose={() => setTyping(false)}
         />
       )}
-    </Section>
+    </Card>
   );
 }
 
-/** Android 12 and 12L only, while the user has exact alarms off for lite. */
-function ExactAlarmRow() {
-  const [off, setOff] = useState(exactAlarmsOff);
+/** What the next page has set, in one line. */
+function extras(s: RestSettings, direction: "up" | "down"): string {
+  return [
+    direction === "down" ? "Counts down" : "Counts up",
+    alerts() &&
+      alertOf(s) !== "silent" &&
+      s.keepRinging &&
+      `${s.sound ? "rings" : "buzzes"} until you stop it`,
+    s.keepScreenOn && "screen on",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+function AlertChoice() {
+  const { restSettings, setRestSettings } = useActiveWorkout();
+  const alert = alertOf(restSettings);
+  const [late, setLate] = useState(exactAlarmsOff);
+  // Android 12 and 12L only, while the user has exact alarms off for lite.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") setOff(exactAlarmsOff());
+      if (state === "active") setLate(exactAlarmsOff());
     });
     return () => sub.remove();
   }, []);
-  if (!off) return null;
   return (
     <>
-      <Divider />
-      <Row
-        title="Alerts can be late"
-        right={
-          <Button
-            label="Allow"
-            accessibilityLabel="Allow exact alarms"
-            onPress={openExactAlarmSettings}
-          />
-        }
+      <Segmented
+        label="When the rest ends"
+        value={alert}
+        onChange={(next) => setRestSettings(alertSettings(next))}
+        options={REST_ALERTS}
       />
+      {late && (
+        <Problem
+          text="Alerts can be late"
+          action="Allow"
+          spoken="Allow exact alarms"
+          onPress={openExactAlarmSettings}
+        />
+      )}
     </>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  value: { fontSize: 16, color: c.muted, fontVariant: ["tabular-nums"] },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+/** What fewer people change. Buzz and Alert me only show once there's an alert for them. */
+export function RestExtras() {
+  const { restDirection, setRestDirection, restSettings, setRestSettings } =
+    useActiveWorkout();
+  const router = useRouter();
+  const { vibration, longVibration, keepRinging, keepScreenOn } = restSettings;
+  const remembered = Object.keys(restSettings.exercises).length;
+  return (
+    <Card>
+      {alerts() && vibration && (
+        <Field name="Buzz">
+          <Segmented
+            label="Buzz"
+            value={longVibration ? "long" : "short"}
+            onChange={(v) => setRestSettings({ longVibration: v === "long" })}
+            options={[
+              { value: "short", label: "Short" },
+              { value: "long", label: "Long" },
+            ]}
+          />
+        </Field>
+      )}
+      {alerts() && alertOf(restSettings) !== "silent" && (
+        <Field name="Alert me">
+          <Segmented
+            label="Alert me"
+            value={keepRinging ? "on" : "once"}
+            onChange={(v) => setRestSettings({ keepRinging: v === "on" })}
+            options={[
+              { value: "once", label: "Once" },
+              { value: "on", label: "Until I stop it" },
+            ]}
+          />
+        </Field>
+      )}
+      <Field name="Clock">
+        <Segmented
+          label="Clock"
+          value={restDirection}
+          onChange={setRestDirection}
+          options={[
+            { value: "down", label: "Counts down" },
+            { value: "up", label: "Counts up" },
+          ]}
+        />
+      </Field>
+      <Rows>
+        <SwitchRow
+          title="Keep screen on"
+          accessibilityLabel="Keep screen on while you rest"
+          value={keepScreenOn}
+          onValueChange={(on) => setRestSettings({ keepScreenOn: on })}
+        />
+        {remembered > 0 && (
+          <Row
+            title="Rest by exercise"
+            subtitle={`${remembered} with their own`}
+            chevron
+            onPress={() => router.push("/settings/rests")}
+          />
+        )}
+      </Rows>
+    </Card>
+  );
+}
+
+const useStyles = themedStyles(() => ({
+  head: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  grow: { flex: 1, minWidth: 0 },
+  more: {
+    minHeight: 48,
+    marginBottom: -8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
 }));

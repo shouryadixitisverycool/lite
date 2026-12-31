@@ -9,6 +9,7 @@ import { useAppStore } from "@/data/app-store";
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { accountApi } from "./account-api";
 import { sortDevices } from "./logic";
+import { seedSettingsPreview } from "./preview";
 
 /** Sync diagnostics and the profile, re-read on focus and after every sync cycle. */
 export function useSyncDiagnostics() {
@@ -17,7 +18,18 @@ export function useSyncDiagnostics() {
     (db: SqlDatabase) => readSyncDiagnostics(db, { ownerId: app.ownerId }),
     [app.ownerId],
   );
-  return useFocusedRead(read, { errorTitle: "Couldn't read sync status" });
+  const { data: diag, refresh } = useFocusedRead(read, {
+    errorTitle: "Couldn't read sync status",
+  });
+  // Dev-only: the web preview has no server, so it pretends the first sync happened.
+  useEffect(() => {
+    void seedSettingsPreview(app).then((seeded) => {
+      if (seeded) void refresh();
+    });
+  }, [app, refresh]);
+  // Empty when a setting was changed before the first sync brought the name.
+  const savedName = diag?.profile?.displayName || null;
+  return { diag, savedName, refresh };
 }
 
 /**
