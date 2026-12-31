@@ -17,6 +17,15 @@ if (isBefore !== (labState().v === "before"))
     labState() as Record<string, string>,
   ).toString();
 
+// The rep slider has a `direction`, which only phones take. Here it's a red message over the bottom of the page.
+const { create } = StyleSheet;
+Object.assign(StyleSheet, {
+  create(styles: Record<string, { direction?: string }>) {
+    for (const style of Object.values(styles)) delete style?.direction;
+    return create(styles as never);
+  },
+});
+
 const textScale = Number(labState().text) || 1;
 
 // react-native-web always says 1 here, and passes this same object to every listener. Ours is the first.
