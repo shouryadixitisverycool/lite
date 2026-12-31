@@ -136,8 +136,10 @@ export function useShown(on: boolean): RefObject<ViewNode | null> {
 
 /** What a row does with its drag. */
 export interface Row {
-  /** Around what you hold to drag, which it draws as `Grip`. */
+  /** Around the `Grip`, which picks the row up at once. */
   handle: (children: ReactNode) => ReactNode;
+  /** Around what picks the row up when you hold it. Not around another `Sortable`, whose rows have their own. */
+  hold: (children: ReactNode) => ReactNode;
   /** From 0, and it changes while you drag. */
   index: number;
   count: number;
@@ -178,7 +180,9 @@ export function Sortable({
   // Another phone can add, remove or move one while this is open.
   const given = keys.join();
   const [last, setLast] = useState(given);
-  if (last !== given && held === null) {
+  // The held one can go too, and then no finger tells us it's over.
+  if (held !== null && !keys.includes(held)) setHeld(null);
+  else if (last !== given && held === null) {
     setLast(given);
     setOrder([...keys]);
     setLaid(keepOrder(laid, keys));
@@ -219,6 +223,7 @@ export function Sortable({
             key={key}
             id={key}
             by={(tops.get(key) ?? 0) - (home.get(key) ?? 0)}
+            laid={laid.join()}
             corner={corner}
             reduce={reduce}
             held={held === key}
@@ -236,6 +241,7 @@ export function Sortable({
                 Haptic.tick();
             }}
             onDrop={(from, canceled) => {
+              if (now.current.held !== key) return;
               setHeld(null);
               if (canceled) return void place(from);
               if (from.join() !== now.current.order.join()) {
@@ -245,9 +251,10 @@ export function Sortable({
             }}
             orderNow={() => now.current.order}
           >
-            {(handle) =>
+            {(handle, hold) =>
               children(key, {
                 handle,
+                hold,
                 index,
                 count: order.length,
                 held: held === key,
@@ -273,6 +280,7 @@ export function Sortable({
 function SortableRow({
   id,
   by,
+  laid,
   corner,
   reduce,
   held,
@@ -286,6 +294,8 @@ function SortableRow({
   id: string;
   /** How far its place is from where it was laid out. */
   by: number;
+  /** The rows as they're laid out. */
+  laid: string;
   corner: number;
   reduce: boolean;
   held: boolean;
@@ -294,7 +304,7 @@ function SortableRow({
   onDrag: (by: number) => void;
   onDrop: (from: string[], canceled: boolean) => void;
   orderNow: () => string[];
-  children: (handle: Row["handle"]) => ReactNode;
+  children: (handle: Row["handle"], hold: Row["hold"]) => ReactNode;
 }) {
   const styles = useStyles();
   const edges = useContext(EdgesContext);
@@ -311,9 +321,13 @@ function SortableRow({
   const latest = useRef({ by, onHold, onDrag, onDrop, orderNow });
   latest.current = { by, onHold, onDrag, onDrop, orderNow };
 
+  const wasLaid = useRef(laid);
   useLayoutEffect(() => {
+    const anew = wasLaid.current !== laid;
+    wasLaid.current = laid;
     if (held) return;
-    if (reduce) {
+    // Laid out somewhere else, the way it has come so far says nothing.
+    if (reduce || anew) {
       y.setValue(by);
       setAbove(false);
       return;
@@ -325,7 +339,7 @@ function SortableRow({
       mass: 1,
       useNativeDriver: true,
     }).start(({ finished }) => finished && setAbove(false));
-  }, [by, held, reduce, y]);
+  }, [by, laid, held, reduce, y]);
   useEffect(() => {
     if (reduce) lift.setValue(held ? 1 : 0);
     else
@@ -335,6 +349,15 @@ function SortableRow({
         useNativeDriver: true,
       }).start();
   }, [held, reduce, lift]);
+
+  useEffect(
+    () => () => {
+      // Another phone took it out while you held it.
+      if (drag.current) edges.stop();
+      drag.current = null;
+    },
+    [edges],
+  );
 
   const move = useCallback(() => {
     const d = drag.current;
@@ -390,27 +413,26 @@ function SortableRow({
     activateAfterLongPress: HOLD_MS,
     minDistance: 10_000,
   });
-  return (
-    <GestureDetector gesture={hold}>
-      <Animated.View
-        testID={`row-${id}`}
-        collapsable={false}
-        onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
-        style={[
-          { transform: [{ translateY: y }] },
-          (held || above) && styles.above,
-        ]}
-      >
-        <Animated.View
-          style={[styles.shadow, { borderRadius: corner, opacity: lift }]}
-        />
-        {children((handle) => (
-          <GestureDetector gesture={grip}>
-            <View collapsable={false}>{handle}</View>
-          </GestureDetector>
-        ))}
-      </Animated.View>
+  const around = (gesture: typeof grip) => (inside: ReactNode) => (
+    <GestureDetector gesture={gesture}>
+      <View collapsable={false}>{inside}</View>
     </GestureDetector>
+  );
+  return (
+    <Animated.View
+      testID={`row-${id}`}
+      collapsable={false}
+      onLayout={(e) => onHeight(e.nativeEvent.layout.height)}
+      style={[
+        { transform: [{ translateY: y }] },
+        (held || above) && styles.above,
+      ]}
+    >
+      <Animated.View
+        style={[styles.shadow, { borderRadius: corner, opacity: lift }]}
+      />
+      {children(around(grip), around(hold))}
+    </Animated.View>
   );
 }
 

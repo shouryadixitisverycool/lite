@@ -88,12 +88,7 @@ import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
-import {
-  type Drafts,
-  NotesInput,
-  TitleInput,
-  useDrafts,
-} from "./components";
+import { type Drafts, NotesInput, TitleInput, useDrafts } from "./components";
 import {
   DeckArrow,
   DeckFrame,
@@ -1835,7 +1830,8 @@ export function WorkoutScreen({
         <ExerciseMenu
           key={sheetEntry.id}
           name={nameOf(sheetEntry.exerciseId)}
-          index={sheetIndex}
+          // Where you dragged it to, also before that's saved.
+          index={newOrder?.indexOf(sheetEntry.id) ?? sheetIndex}
           count={view.entries.length}
           rest={restOf(sheetEntry)}
           defaultRest={restSettings.defaultSeconds}

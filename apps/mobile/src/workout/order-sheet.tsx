@@ -158,7 +158,7 @@ function ItemRow({
   const large = useLargeText();
   const ref = useShown(marked);
   const ink = marked && styles.onMarked;
-  return (
+  return row.hold(
     <View
       ref={ref}
       collapsable={false}
@@ -193,7 +193,7 @@ function ItemRow({
           inset={inside ? EDGE : 0}
         />,
       )}
-    </View>
+    </View>,
   );
 }
 
@@ -211,17 +211,19 @@ function Superset({
   const c = useColors();
   return (
     <View style={[styles.superset, row.held && styles.held]}>
-      <View style={styles.head}>
-        <View
-          style={styles.words}
-          accessible
-          accessibilityLabel={`Superset, ${unit.map((i) => i.name).join(" and ")}, ${placeOf(row)}`}
-          {...row.actions}
-        >
-          <Text style={styles.name}>Superset</Text>
-        </View>
-        {row.handle(<Grip color={c.muted} inset={EDGE} />)}
-      </View>
+      {row.hold(
+        <View style={styles.head}>
+          <View
+            style={styles.words}
+            accessible
+            accessibilityLabel={`Superset, ${unit.map((i) => i.name).join(" and ")}, ${placeOf(row)}`}
+            {...row.actions}
+          >
+            <Text style={styles.name}>Superset</Text>
+          </View>
+          {row.handle(<Grip color={c.muted} inset={EDGE} />)}
+        </View>,
+      )}
       {children}
     </View>
   );
