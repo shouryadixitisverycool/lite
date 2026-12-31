@@ -6,20 +6,25 @@ import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { WorkoutPage } from "../../menus/page";
 import { Popover, PopoverLine, useSpot } from "../../menus/sheet";
-import { addLift, discard, workout } from "../../menus/store";
+import { addLift, discard } from "../../menus/store";
+import { FriendsTraining } from "./friends-training";
 import { WhoSees, WorkoutNotes } from "./parts";
 
 /** Add and notes are part of the workout, so they're at the end of it. The menu is what's left. */
 export default function WorkoutMenuB() {
   const styles = useStyles();
   const router = useRouter();
-  const { friends } = workout.use();
   const menu = useSpot();
   // biome-ignore lint/correctness/useExhaustiveDependencies: open once, like the other versions.
   useEffect(() => {
     const timer = setTimeout(menu.open, 250);
     return () => clearTimeout(timer);
   }, []);
+  // In the app, a friend's tile opens their workout.
+  const toFriends = () => {
+    menu.close();
+    router.push("/friends");
+  };
   return (
     <WorkoutPage
       onMenu={menu.open}
@@ -43,14 +48,9 @@ export default function WorkoutMenuB() {
       }
     >
       <Popover spot={menu.spot} onClose={menu.close}>
-        <PopoverLine
-          label="Friends"
-          value={`${friends.length} training`}
-          onPress={() => {
-            menu.close();
-            router.push("/friends");
-          }}
-        />
+        <View style={styles.friends}>
+          <FriendsTraining onAll={toFriends} onFriend={toFriends} />
+        </View>
         <View style={styles.who}>
           <WhoSees />
         </View>
@@ -80,10 +80,12 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   addText: { flexShrink: 1 },
+  friends: { width: 288, maxWidth: "100%" },
   who: {
     width: 288,
     maxWidth: "100%",
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingTop: 12,
+    paddingBottom: 4,
   },
 }));
