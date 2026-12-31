@@ -5,8 +5,6 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.os.Vibrator
 import com.facebook.react.bridge.ReactContext
 import com.facebook.react.common.LifecycleState
 import java.lang.ref.WeakReference
@@ -34,11 +32,8 @@ internal object StartAlarm {
 
   fun onAlarm(context: Context) {
     if (app?.get()?.lifecycleState == LifecycleState.RESUMED) return
-    // Android drops other vibrations from the background, so it counts as an alarm.
-    val alarm = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
-    // As long as Haptic.start. The replacement for this call needs Android 8.
-    @Suppress("DEPRECATION")
-    context.getSystemService(Vibrator::class.java).vibrate(300, alarm)
+    // As long as Haptic.start.
+    Buzz.play(context, 0, 300)
   }
 }
 

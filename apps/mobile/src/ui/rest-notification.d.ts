@@ -7,15 +7,15 @@ export type RestSide = "left" | "right" | null;
 /**
  * Puts the rest timer on the lock screen and sets the alarm for its next phase.
  * Each call replaces the one before for that side, and silences every side's alert. The alarm moves the
- * notification on by itself, and alerts when the app isn't in front. Returns true
- * when the notification vibrates for a phase that `began`, so the app needn't.
+ * notification on and alerts by itself. Returns true when the phone's side handles the alert for
+ * a phase that `began`, so the app plays nothing.
  */
 export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   /** "Bench press, set 2", or "" when no set started the rest. */
   label: string,
-  /** A phase just began with the app in front. A sound or a ring that goes on then comes from the notification. */
+  /** A phase just began with the app in front. */
   began: boolean,
   side?: RestSide,
   /** Whether this side is lifted next. The other one doesn't alert when its rest is over. */

@@ -48,7 +48,7 @@ export function showRestNotification(
   side: RestSide = null,
   upNext = true,
 ): boolean {
-  const vibrates = native?.show(
+  const handled = native?.show(
     timer.startedAt,
     timer.endsAt,
     timer.endsAt + timer.readyMs,
@@ -58,7 +58,7 @@ export function showRestNotification(
     nativeSide(side),
     upNext,
   );
-  return vibrates ?? false;
+  return handled ?? false;
 }
 
 export function setRestAlerts({

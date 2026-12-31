@@ -74,6 +74,16 @@ internal data class Rest(
     else -> null
   }
 
+  /** What the notification's clock runs from. Once the rest ends, nothing counts down again. */
+  fun clock(now: Long) = when {
+    countUp -> Clock(startedAt, down = false)
+    else -> Clock(endsAt, down = now < endsAt)
+  }
+
+  /** The same rest, whatever its label says and whichever way its clock runs. */
+  fun hasTimesOf(other: Rest?) =
+    startedAt == other?.startedAt && endsAt == other.endsAt && overAt == other.overAt
+
   /** A minute more. After the end it rests again, for a minute from now. The later phases keep their length. */
   fun plusMinute(now: Long): Rest {
     val by = maxOf(endsAt, now) + MORE_MS - endsAt
@@ -86,6 +96,9 @@ internal data class Rest(
       Rest(startedAt, endsAt, overAt, goneAt = overAt + STALE_MS, countUp, label, upNext)
   }
 }
+
+/** Counts from or, when `down`, to this time in epoch ms. */
+internal data class Clock(val at: Long, val down: Boolean)
 
 /**
  * What the notification's buttons did to a rest that JS set, kept until JS has saved it.
@@ -137,30 +150,40 @@ internal data class RestState(val rest: Rest?, val change: RestChange?) {
     if (saved == change) copy(change = null) else this
 }
 
-/** Two short pulses. The gap at the end keeps a repeat from running into them. */
-private val SHORT_VIBRATION = longArrayOf(0, 300, 200, 300, 700)
-/** Three of a second each, with the gap at the start. */
+/** Three half-second pulses, to notice in a pocket. The gap at the end keeps a repeat from running into them. */
+private val SHORT_VIBRATION = longArrayOf(0, 500, 250, 500, 250, 500, 700)
+/** Three of a second each, as long as Flex's, with the gap at the start. */
 private val LONG_VIBRATION = longArrayOf(300, 1000, 300, 1000, 300, 1000)
 
 /** How a phase alerts, from the app's Settings. The defaults match src/workout/rest-settings.ts. */
 internal data class AlertSettings(
   val sound: Boolean = false,
   val vibration: Boolean = true,
-  /** Three long pulses in place of two short ones. Only counts with `vibration`. */
+  /** Three long pulses in place of three short ones. Only counts with `vibration`. */
   val longVibration: Boolean = false,
   /** Repeats the alert until someone reacts to it. */
   val keepRinging: Boolean = false
 ) {
   /**
-   * With the app in front JS plays a haptic, which is enough unless the alert should be heard or
-   * go on.
+   * The channel vibrates only for an alert that repeats, because Android ends that one when someone
+   * opens the shade. Otherwise lite vibrates the phone itself, see [Buzz].
    */
-  val alertsInFront get() = sound || (vibration && keepRinging)
+  private val channelVibrates get() = vibration && keepRinging
+
+  /** With the app in front the phone only vibrates, unless the alert should be heard or go on. */
+  val alertsInFront get() = sound || channelVibrates
 
   /**
-   * What to do when a phase begins. JS and the alarm can both report it, and the second one finds it
-   * `posted`. Posting again would cut the alert short, or repeat it once the user left the app.
-   * Not `wanted` is a phase that only changes the text, see [Rest.alerts].
+   * On vibrate, Android vibrates for a sound it can't play, on top of [Buzz]. So there the channel
+   * without the sound is used.
+   */
+  fun forRinger(playsSounds: Boolean) =
+    if (playsSounds || !vibration || keepRinging) this else copy(sound = false)
+
+  /**
+   * What the notification does when a phase begins. JS and the alarm can both report it, and the
+   * second one finds it `posted`. Posting again would cut the alert short, or repeat it once the user
+   * left the app. Not `wanted` is a phase that only changes the text, see [Rest.alerts].
    */
   fun announce(inFront: Boolean, posted: Boolean, wanted: Boolean = true): Announce = when {
     posted -> Announce.NOTHING
@@ -169,20 +192,29 @@ internal data class AlertSettings(
     else -> Announce.SILENT
   }
 
+  /**
+   * Whether lite vibrates the phone itself for a phase that alerts. Always when vibration is picked,
+   * also on silent and in Do Not Disturb, unless the channel does it: one buzz, never two.
+   */
+  fun buzzes(channelHeard: Boolean) = vibration && !(channelVibrates && channelHeard)
+
   /** Off and on in turn, in ms. Only for `vibration`. */
   val pattern get() = if (longVibration) LONG_VIBRATION else SHORT_VIBRATION
 
   /** Android fixes a channel's sound and vibration when it is made, so each mix has its own. */
-  val channelId get() = "rest_timer_2" + (if (sound) "_sound" else "") +
-    (if (!vibration) "" else if (longVibration) "_long" else "_short")
+  val channelId get() = if (channelVibrates) vibratingChannelId else silentChannelId
+
+  /** What 1.12.0 used for this, when the channel did all vibrating. Someone may have silenced it. */
+  val vibratingChannelId get() = silentChannelId + (if (!vibration) "" else if (longVibration) "_long" else "_short")
+  private val silentChannelId get() = "rest_timer_2" + (if (sound) "_sound" else "")
 
   val channelName: String get() {
-    val pulses = if (longVibration) "long vibration" else "vibration"
-    return "Rest timer, " + when {
-      sound && vibration -> "sound and $pulses"
-      sound -> "sound"
-      vibration -> pulses
-      else -> "silent"
+    val pulses = if (longVibration) "repeating long vibration" else "repeating vibration"
+    return "Rest timer" + when {
+      sound && channelVibrates -> ", sound and $pulses"
+      sound -> ", sound"
+      channelVibrates -> ", $pulses"
+      else -> ""
     }
   }
 
@@ -191,7 +223,9 @@ internal data class AlertSettings(
       listOf(
         AlertSettings(sound, vibration = false),
         AlertSettings(sound),
-        AlertSettings(sound, longVibration = true)
+        AlertSettings(sound, longVibration = true),
+        AlertSettings(sound, keepRinging = true),
+        AlertSettings(sound, longVibration = true, keepRinging = true)
       )
     }
   }
@@ -220,4 +254,10 @@ internal fun letsThrough(byLite: Int, now: Int) = byLite and now == byLite
 internal enum class Announce { NOTHING, SILENT, ALERT }
 
 /** A phase of a rest, as last put on the lock screen. */
-internal data class Posted(val rest: Rest, val phase: Rest.Phase)
+internal data class Posted(val rest: Rest, val phase: Rest.Phase) {
+  /** Its label or clock may have changed since. That doesn't make it another phase to alert for. */
+  fun shows(next: Rest, now: Long) = rest.hasTimesOf(next) && phase == next.phase(now)
+
+  /** A phase of the same rest began since, and nothing announced it: the alarm is late, or JS came first. */
+  fun missed(next: Rest, now: Long) = rest.hasTimesOf(next) && phase < next.phase(now)
+}

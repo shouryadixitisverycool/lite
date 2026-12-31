@@ -614,10 +614,10 @@ function StopwatchAlerts({
 /**
  * One for each side, and one for an even set.
  *
- * Keeps the lock-screen notification and its alarm on this timer, on any screen,
- * and plays one haptic per phase change while the app is in front. When it isn't,
- * the alarm alerts instead. A new or adjusted timer, or a new direction, only
- * moves the notification and the alarm. Its own element, so the 250 ms tick
+ * Keeps the lock-screen notification and its alarm on this timer, on any screen.
+ * They alert once per phase change, in front or not. A platform without them plays
+ * a haptic while the app is in front. A new or adjusted timer, or a new direction,
+ * only moves the notification and the alarm. Its own element, so the 250 ms tick
  * re-renders nothing else.
  *
  * Unmounting leaves both alone, because closing the app mustn't end the rest.
@@ -684,7 +684,7 @@ function RestAlerts({
       phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;
     const began = phaseChanged && changedAt >= inFrontSince.current;
     shown.current = { timer, phase, direction, upNext };
-    const vibrates = showRestNotification(
+    const handled = showRestNotification(
       timer,
       direction,
       label,
@@ -693,7 +693,7 @@ function RestAlerts({
       upNext,
     );
     const alerts = upNext || phase === "ready";
-    if (began && haptics && !vibrates && alerts) Haptic.phase();
+    if (began && haptics && !handled && alerts) Haptic.phase();
   }, [timer, phase, direction, label, haptics, inFrontSince, side, upNext]);
   // Coming back ends an alert that still rings, and sets the alarm again in case it may be exact now.
   useEffect(() => {

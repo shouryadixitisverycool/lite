@@ -17,7 +17,7 @@ class RestNotificationModule : Module() {
   /**
    * Shows this rest and sets its alarms, in place of the rest this side had before. Times are epoch ms:
    * ready at `endsAt`, over at `overAt`, and off the lock screen [STALE_MS] later. `label` names the set.
-   * `began` says a phase just began with the app in front. True when the notification vibrates for it.
+   * `began` says a phase just began with the app in front. True when it's handled here, so JS plays nothing.
    * `side` is "left", "right" or "" for an even set. Only a rest that's `upNext` alerts when it's over.
    */
   @JS

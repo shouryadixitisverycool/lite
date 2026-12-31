@@ -6,9 +6,9 @@ import { hasTwoSides, type SplitFields } from "./workout/split-sets.ts";
 //
 // The three phases follow LiftLog (AGPL-3.0, github.com/LiamMorrow/LiftLog at 2689afe):
 // `app/src/components/workout/rest-timer.tsx` rests until `minRest`, is "ready" until `maxRest`,
-// then counts up past it as "+m:ss". Lite has one `restSeconds` per entry, not a min and max,
-// so the ready window lasts as long as the rest itself, as in LiftLog's default `Rest.medium`
-// (90 s to 180 s, `app/src/models/blueprint-models/index.ts`).
+// then is over. LiftLog counts up from there, lite from the end of the rest. Lite has one
+// `restSeconds` per entry, not a min and max, so the ready window lasts as long as the rest
+// itself, as in LiftLog's default `Rest.medium` (90 s to 180 s, `app/src/models/blueprint-models/index.ts`).
 
 export type RestPhase = "resting" | "ready" | "over";
 
@@ -53,8 +53,8 @@ export function startRest(nowMs: number, restSeconds: number): RestTimer {
 }
 
 /**
- * The phase at `nowMs` and the text to show. Counting down, that is the time left, or "+m:ss"
- * once over. Counting up, it is the time since `startedAt` in every phase.
+ * The phase at `nowMs` and the text to show. Counting down, that is the time left, then "+m:ss"
+ * since the rest ended, ready or over. Counting up, it is the time since `startedAt` in every phase.
  */
 export function restState(
   timer: RestTimer,
@@ -69,10 +69,9 @@ export function restState(
       phase,
       label: clock(Math.max(0, nowMs - timer.startedAt), Math.floor),
     };
-  if (phase === "over")
-    return { phase, label: `+${clock(nowMs - overAt, Math.floor)}` };
-  const until = phase === "resting" ? timer.endsAt : overAt;
-  return { phase, label: clock(until - nowMs, Math.ceil) };
+  if (phase === "resting")
+    return { phase, label: clock(timer.endsAt - nowMs, Math.ceil) };
+  return { phase, label: `+${clock(nowMs - timer.endsAt, Math.floor)}` };
 }
 
 // Countdowns round up so "0:00" never shows while time is left. The count-up rounds down.

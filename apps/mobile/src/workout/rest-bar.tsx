@@ -141,9 +141,7 @@ export function RestBar(props: {
             spokenSide +
             (up
               ? `${ready ? "Ready" : "Rest over"}, rested for ${state.label}`
-              : ready
-                ? "Ready"
-                : `Rest over ${state.label}`)
+              : `${ready ? "Ready" : "Rest over"} ${state.label}`)
           }
         >
           {side && (
@@ -151,7 +149,7 @@ export function RestBar(props: {
               {SIDE_LETTERS[side]}{" "}
             </Text>
           )}
-          {ready && !up ? "0:00" : state.label}
+          {state.label}
         </Text>
         <Text
           maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : undefined}

@@ -26,24 +26,24 @@ describe("restState", () => {
     });
   });
 
-  it("turns ready when the rest is up and counts down to the end of the window", () => {
-    expect(restState(timer, at(90))).toEqual({ phase: "ready", label: "1:30" });
+  it("turns ready when the rest is up and counts up from there", () => {
+    expect(restState(timer, at(90))).toEqual({ phase: "ready", label: "+0:00" });
     expect(restState(timer, at(170))).toEqual({
       phase: "ready",
-      label: "0:10",
+      label: "+1:20",
     });
   });
 
-  it("is over after the window and counts up", () => {
+  it("is over after the window and keeps counting from the end of the rest", () => {
     expect(restState(timer, at(180))).toEqual({
       phase: "over",
-      label: "+0:00",
+      label: "+1:30",
     });
     expect(restState(timer, at(192))).toEqual({
       phase: "over",
-      label: "+0:12",
+      label: "+1:42",
     });
-    expect(restState(timer, at(180 + 61 * 60))).toEqual({
+    expect(restState(timer, at(90 + 61 * 60))).toEqual({
       phase: "over",
       label: "+61:00",
     });

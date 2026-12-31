@@ -161,9 +161,7 @@ export function WorkoutBar({
       ? null
       : state.phase !== "ready"
         ? state.label
-        : up
-          ? `Ready ${state.label}`
-          : "Ready";
+        : `Ready ${state.label}`;
   const restSpoken =
     state === null
       ? ""
@@ -171,9 +169,7 @@ export function WorkoutBar({
         ? `, resting ${up ? "for " : ""}${state.label}`
         : up
           ? `, rest ${state.phase}, rested for ${state.label}`
-          : state.phase === "ready"
-            ? ", rest ready"
-            : `, rest over ${state.label}`;
+          : `, rest ${state.phase} ${state.label}`;
   // Start ends the rest, so there's one of the two at most.
   const timeText =
     timing === null

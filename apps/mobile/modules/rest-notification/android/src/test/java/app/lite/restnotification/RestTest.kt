@@ -123,27 +123,75 @@ class RestTest {
   }
 
   @Test
-  fun `each mix of sound and vibration has its own channel, with the short one by default`() {
-    assertEquals(6, AlertSettings.ALL.map { it.channelId }.toSet().size)
-    assertEquals(6, AlertSettings.ALL.map { it.channelName }.toSet().size)
-    // A new ID here loses what people changed in Android's settings.
-    assertEquals("rest_timer_2_short", AlertSettings().channelId)
-    assertEquals(AlertSettings().channelId, AlertSettings(keepRinging = true).channelId)
-    assertEquals(
-      AlertSettings(vibration = false).channelId,
-      AlertSettings(vibration = false, longVibration = true).channelId
-    )
+  fun `nothing counts down again once the rest ended`() {
+    assertEquals(Clock(91_000, down = true), rest.clock(90_999))
+    // Ready and over both count from the end.
+    for (now in listOf(91_000L, 180_999L, 181_000L, 1_900_000L))
+      assertEquals(Clock(91_000, down = false), rest.clock(now))
+    for (now in listOf(1_000L, 91_000L, 181_000L))
+      assertEquals(Clock(1_000, down = false), rest.copy(countUp = true).clock(now))
   }
 
   @Test
-  fun `it vibrates in two short pulses, or three long ones when picked`() {
+  fun `a new label or clock is not another phase, and more time is another rest`() {
+    val ready = Posted(rest, Phase.READY)
+    assertTrue(ready.shows(rest.copy(label = "", countUp = true, upNext = false), 91_000))
+    assertFalse(ready.shows(rest, 181_000))
+    assertFalse(ready.shows(rest.plusMinute(91_000), 151_000))
+  }
+
+  @Test
+  fun `a phase nobody announced is found when the app comes back before the alarm`() {
+    val resting = Posted(rest, Phase.RESTING)
+    assertFalse(resting.missed(rest, 90_999))
+    assertTrue(resting.missed(rest, 91_000))
+    assertFalse(Posted(rest, Phase.READY).missed(rest, 91_000))
+    assertTrue(Posted(rest, Phase.READY).missed(rest, 181_000))
+    assertFalse(resting.missed(rest.copy(endsAt = 80_000), 91_000))
+  }
+
+  @Test
+  fun `each mix that a channel plays has its own, and one that repeats keeps the ID it had`() {
+    assertEquals(6, AlertSettings.ALL.map { it.channelId }.toSet().size)
+    assertEquals(6, AlertSettings.ALL.map { it.channelName }.toSet().size)
+    // A new ID here loses what people changed in Android's settings.
+    assertEquals("rest_timer_2", AlertSettings().channelId)
+    assertEquals("rest_timer_2_sound", AlertSettings(sound = true).channelId)
+    assertEquals("rest_timer_2_short", AlertSettings(keepRinging = true).channelId)
+    assertEquals("rest_timer_2_sound_long", AlertSettings(sound = true, longVibration = true, keepRinging = true).channelId)
+    // 1.12.0 used this one for the default.
+    assertEquals("rest_timer_2_short", AlertSettings().vibratingChannelId)
+  }
+
+  @Test
+  fun `the phone buzzes once, from lite unless the channel can repeat it`() {
+    for (alerts in AlertSettings.ALL) {
+      // The channel is muted, such as on silent or in battery saver.
+      assertEquals(alerts.vibration, alerts.buzzes(channelHeard = false))
+      assertEquals(alerts.vibration && !alerts.keepRinging, alerts.buzzes(channelHeard = true))
+    }
+  }
+
+  @Test
+  fun `on vibrate, the sound's channel is left out so Android doesn't buzz for it too`() {
+    val both = AlertSettings(sound = true)
+    assertEquals(both, both.forRinger(playsSounds = true))
+    assertEquals(AlertSettings(), both.forRinger(playsSounds = false))
+    val sound = AlertSettings(sound = true, vibration = false)
+    assertEquals(sound, sound.forRinger(playsSounds = false))
+    val ringing = both.copy(keepRinging = true)
+    assertEquals(ringing, ringing.forRinger(playsSounds = false))
+  }
+
+  @Test
+  fun `it buzzes for a second and a half, or three when long is picked`() {
     fun pulses(alerts: AlertSettings) = alerts.pattern.filterIndexed { i, _ -> i % 2 == 1 }
-    assertEquals(listOf(300L, 300L), pulses(AlertSettings()))
+    assertEquals(listOf(500L, 500L, 500L), pulses(AlertSettings()))
     assertEquals(listOf(1000L, 1000L, 1000L), pulses(AlertSettings(longVibration = true)))
   }
 
   @Test
-  fun `the notification alerts with the app in front only when a haptic is not enough`() {
+  fun `the notification alerts with the app in front only when a buzz is not enough`() {
     assertFalse(AlertSettings().alertsInFront)
     assertTrue(AlertSettings(sound = true, vibration = false).alertsInFront)
     assertTrue(AlertSettings(keepRinging = true).alertsInFront)
@@ -163,7 +211,7 @@ class RestTest {
     val loud = AlertSettings(sound = true)
     assertEquals(Announce.ALERT, loud.announce(inFront = true, posted = false))
     assertEquals(Announce.NOTHING, loud.announce(inFront = true, posted = true))
-    // The haptic is enough.
+    // The buzz is enough.
     assertEquals(Announce.SILENT, AlertSettings().announce(inFront = true, posted = false))
   }
 
