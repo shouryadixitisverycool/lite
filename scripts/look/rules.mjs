@@ -579,11 +579,11 @@ export function findFaults(path, file, sizes) {
     if (sides.length === 1 && !/Top|Bottom/.test(sides[0][0]))
       add("side-stripe", propOf(style, sides[0][0]), sides[0].join(" "));
     // The same drawn as a slim box, in the colour of training or of text. A quiet one is a track or a divider.
-    const width = Math.max(...all("width").filter(Number.isFinite), 0);
+    const width = all("width").find((w) => w > 1 && w <= 8);
     const isLoud = /\.(accent|primary|text|error)\b/.test(
       propOf(style, "backgroundColor")?.initializer.getText(file) ?? "",
     );
-    if (!(width > 1 && width <= 8) || !isLoud) return;
+    if (!width || !isLoud) return;
     const isTall =
       all("alignSelf").includes("stretch") ||
       all("height").includes("100%") ||

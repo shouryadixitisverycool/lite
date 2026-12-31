@@ -139,6 +139,10 @@ test("no stripe down one side", () => {
     'const s = { width: 4, height: "100%", backgroundColor: c.accent };',
     "side-stripe width 4",
   );
+  fails(
+    'const s = { width: on ? 0 : 4, height: "100%", backgroundColor: c.accent };',
+    "side-stripe width 4",
+  );
   // A drawn arrow.
   clean("const s = { borderTopWidth: 2, borderRightWidth: 2 };");
   // The reason goes above the line at fault, not above the style.
