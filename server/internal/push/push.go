@@ -1,5 +1,5 @@
 // Package push tells friends' phones what happened: someone started training,
-// finished, hit a PR, reacted or commented. docs/push-notifications.md has the rules.
+// finished, hit a PR, reacted, commented or accepted an invite. docs/push-notifications.md has the rules.
 //
 // Sync hands over activities after its transaction commits and never waits.
 // One worker writes them to push_events, holds each for a moment so it can be
@@ -70,6 +70,8 @@ var rules = map[syncsvc.ActivityKind]rule{
 	syncsvc.ActivityFinished: {hold: 0, fresh: time.Hour, ttl: 12 * time.Hour},
 	syncsvc.ActivityReaction: {hold: 30 * time.Second, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
 	syncsvc.ActivityComment:  {hold: 30 * time.Second, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
+	syncsvc.ActivityAnswer:   {hold: 30 * time.Second, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
+	syncsvc.ActivityJoined:   {hold: 0, fresh: 24 * time.Hour, ttl: 24 * time.Hour},
 }
 
 // Categories are the alerts a user can turn off, in the order the app lists them.
@@ -79,7 +81,13 @@ var Categories = []syncsvc.ActivityKind{
 	syncsvc.ActivityPR,
 	syncsvc.ActivityReaction,
 	syncsvc.ActivityComment,
+	syncsvc.ActivityAnswer,
+	syncsvc.ActivityJoined,
 }
+
+// firstKinds are what an app shows that doesn't say what it knows. Never add
+// one: such an app would wake for it and show nothing.
+var firstKinds = Categories[:5]
 
 const (
 	maxClockSkew  = 10 * time.Minute // how far ahead a phone's clock may run
@@ -93,12 +101,15 @@ const (
 	keepEvents    = 90 * 24 * time.Hour
 	dbTimeout     = 10 * time.Second
 	maxTokenLen   = 4096
+	maxKinds      = 64
+	maxKindLen    = 64
 )
 
 // Errors the HTTP handlers map to responses.
 var (
 	ErrOff             = errors.New("push notifications are off on this server")
 	ErrBadToken        = errors.New("token must be 1 to 4096 printable characters")
+	ErrBadKinds        = errors.New("kinds must be up to 64 short names")
 	ErrUnknownCategory = errors.New("unknown notification category")
 	ErrDeviceGone      = errors.New("device is signed out")
 )
@@ -189,22 +200,27 @@ func (s *Service) SetCategories(ctx context.Context, userID uuid.UUID, on map[sy
 
 // SetToken points a signed-in device at a push token. A token belongs to one
 // install, so it moves here from any other device row, such as the account
-// that was signed in on this phone before.
-func (s *Service) SetToken(ctx context.Context, deviceID uuid.UUID, token string) error {
+// that was signed in on this phone before. kinds are the alerts the app can
+// show, nil if it didn't say. One this server doesn't know is kept, for after
+// its next update.
+func (s *Service) SetToken(ctx context.Context, deviceID uuid.UUID, token string, kinds []string) error {
 	if !s.Enabled() {
 		return ErrOff
 	}
-	if !validToken(token) {
+	if !printable(token, maxTokenLen) {
 		return ErrBadToken
+	}
+	if len(kinds) > maxKinds || slices.ContainsFunc(kinds, func(k string) bool { return !printable(k, maxKindLen) }) {
+		return ErrBadKinds
 	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `DELETE FROM push_tokens WHERE token = $1 AND device_id <> $2`, token, deviceID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx,
-			`INSERT INTO push_tokens (device_id, token) VALUES ($1, $2)
-			 ON CONFLICT (device_id) DO UPDATE SET token = EXCLUDED.token, updated_at = now()`,
-			deviceID, token)
+			`INSERT INTO push_tokens (device_id, token, kinds) VALUES ($1, $2, $3)
+			 ON CONFLICT (device_id) DO UPDATE SET token = EXCLUDED.token, kinds = EXCLUDED.kinds, updated_at = now()`,
+			deviceID, token, kinds)
 		return err
 	})
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {
@@ -213,8 +229,8 @@ func (s *Service) SetToken(ctx context.Context, deviceID uuid.UUID, token string
 	return err
 }
 
-func validToken(t string) bool {
-	if t == "" || len(t) > maxTokenLen {
+func printable(t string, maxLen int) bool {
+	if t == "" || len(t) > maxLen {
 		return false
 	}
 	for i := range len(t) {
@@ -313,7 +329,7 @@ func (s *Service) saveInbox() {
 }
 
 // save writes fresh activities to push_events. The unique key drops the ones
-// this workout or comment already alerted for. A newer PR keeps a held PR alert fresh.
+// this workout, comment or accepted invite already alerted for. A newer PR keeps a held PR alert fresh.
 func (s *Service) save(ctx context.Context, list []syncsvc.Activity) {
 	// Shutdown must not cut this short: the alerts exist nowhere else yet.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dbTimeout)
@@ -417,7 +433,8 @@ func (s *Service) nextDue(ctx context.Context) (event, error) {
 
 // stillTrue checks that what an alert says is still so, because the workout may
 // have been finished, reopened or corrected since. Who may hear about it is
-// recipients' job. $1 is the alert's subject: the comment, or else the workout.
+// recipients' job. $1 is the alert's subject: the comment, the user whose invite it
+// was, or else the workout.
 var stillTrue = map[syncsvc.ActivityKind]string{
 	syncsvc.ActivityStarted: `SELECT EXISTS (
 		SELECT 1 FROM workouts w
@@ -444,8 +461,47 @@ var stillTrue = map[syncsvc.ActivityKind]string{
 	) OR EXISTS (
 		SELECT 1 FROM workout_reactions r
 		WHERE r.workout_id = $1 AND r.owner_id = $2 AND NOT r.removed))`,
-	syncsvc.ActivityComment: `SELECT $3::timestamptz IS NOT NULL AND EXISTS (
-		SELECT 1 FROM comments c WHERE c.id = $1 AND c.owner_id = $2 AND NOT c.deleted)`,
+	syncsvc.ActivityComment: commentStands,
+	syncsvc.ActivityAnswer:  commentStands,
+	syncsvc.ActivityJoined: `SELECT $3::timestamptz IS NOT NULL AND EXISTS (
+		SELECT 1 FROM friendships f WHERE f.user_id = $1 AND f.friend_id = $2 AND f.invited)`,
+}
+
+const commentStands = `SELECT $3::timestamptz IS NOT NULL AND EXISTS (
+	SELECT 1 FROM comments c WHERE c.id = $1 AND c.owner_id = $2 AND NOT c.deleted)`
+
+// The users who may hear about an event, as SQL that reads e, the event.
+const (
+	toFriends = `SELECT f.friend_id
+		FROM e JOIN workouts w ON w.id = e.workout_id
+		JOIN friendships f ON f.user_id = e.actor_id
+		WHERE NOT w.deleted AND NOT w.private`
+	// toOwner sends to the workout's owner, if they're still a friend.
+	toOwner              = toFriends + ` AND f.friend_id = w.owner_id`
+	toOwnerEvenIfPrivate = `SELECT w.owner_id
+		FROM e JOIN workouts w ON w.id = e.workout_id
+		JOIN friendships f ON f.user_id = e.actor_id AND f.friend_id = w.owner_id
+		WHERE NOT w.deleted`
+	// toCommenters sends to whoever commented before, as long as they're friends
+	// with the workout's owner. The owner isn't: they get the comment alert.
+	toCommenters = `SELECT c.owner_id
+		FROM e JOIN workouts w ON w.id = e.workout_id
+		JOIN comments n ON n.id = e.subject_id AND NOT n.deleted
+		JOIN comments c ON c.workout_id = w.id AND NOT c.deleted AND (c.created_at, c.id) < (n.created_at, n.id)
+		JOIN friendships f ON f.user_id = w.owner_id AND f.friend_id = c.owner_id
+		WHERE NOT w.deleted AND NOT w.private AND c.owner_id NOT IN (e.actor_id, w.owner_id)`
+	toInviter = `SELECT f.user_id
+		FROM e JOIN friendships f ON f.user_id = e.subject_id AND f.friend_id = e.actor_id AND f.invited`
+)
+
+var audience = map[syncsvc.ActivityKind]string{
+	syncsvc.ActivityStarted:  toFriends,
+	syncsvc.ActivityFinished: toFriends,
+	syncsvc.ActivityPR:       toFriends,
+	syncsvc.ActivityReaction: toOwnerEvenIfPrivate,
+	syncsvc.ActivityComment:  toOwner,
+	syncsvc.ActivityAnswer:   toCommenters,
+	syncsvc.ActivityJoined:   toInviter,
 }
 
 func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e event) (bool, error) {
@@ -465,36 +521,41 @@ func (s *Service) isStillTrue(ctx context.Context, kind syncsvc.ActivityKind, e 
 type device struct {
 	ID    uuid.UUID
 	Token string
+	Kinds []string // nil if the app didn't say
 	Muted []string
 	// HeardPR means this device already got the workout's PR alert.
 	HeardPR bool
 }
 
-func (d device) wants(k syncsvc.ActivityKind) bool { return !slices.Contains(d.Muted, string(k)) }
+// wants reports whether the app on this device can show k and its user hasn't
+// turned k off.
+func (d device) wants(k syncsvc.ActivityKind) bool {
+	knows := slices.Contains(d.Kinds, string(k))
+	if d.Kinds == nil {
+		knows = slices.Contains(firstKinds, k)
+	}
+	return knows && !slices.Contains(d.Muted, string(k))
+}
 
 // recipients returns the devices that may hear about e and haven't yet.
-// Friend alerts go to every friend. A reaction or comment goes to the workout's
-// owner, if its author is still their friend. A private workout alerts nobody,
-// except its owner about a reaction.
-// Nobody hears about their own actions, on any of their devices.
+// audience says whose they are. Nobody hears about their own actions, on any of
+// their devices.
 //
-// This is the one place that decides whether a friend may still see the
+// This is the one place that decides whether someone may still see the
 // workout. It runs right before every attempt, so whatever changed while the
-// alert was held or waiting for a retry counts. New visibility rules go here.
+// alert was held or waiting for a retry counts. New visibility rules go in
+// audience.
 func (s *Service) recipients(ctx context.Context, e event) ([]device, error) {
-	toFriends := e.Kind != syncsvc.ActivityReaction && e.Kind != syncsvc.ActivityComment
-	evenIfPrivate := e.Kind == syncsvc.ActivityReaction
 	rows, err := s.pool.Query(ctx,
-		`SELECT t.device_id, t.token, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id),
+		`WITH e AS (SELECT $1::uuid AS id, $2::uuid AS actor_id, $3::uuid AS workout_id, $4::uuid AS subject_id)
+		 SELECT t.device_id, t.token, t.kinds, ARRAY(SELECT m.category FROM push_muted m WHERE m.user_id = d.user_id),
 		        EXISTS (SELECT 1 FROM push_sent x JOIN push_events p ON p.id = x.event_id
-		                WHERE x.device_id = d.id AND p.kind = 'friendPr' AND p.actor_id = $1 AND p.subject_id = $3)
-		 FROM workouts w
-		 JOIN friendships f ON f.user_id = $1 AND ($2 OR f.friend_id = w.owner_id)
-		 JOIN devices d ON d.user_id = f.friend_id
+		                WHERE x.device_id = d.id AND p.kind = 'friendPr' AND p.actor_id = $2 AND p.subject_id = $3)
+		 FROM devices d
 		 JOIN push_tokens t ON t.device_id = d.id
-		 WHERE w.id = $3 AND NOT w.deleted AND ($5 OR NOT w.private)
-		   AND NOT EXISTS (SELECT 1 FROM push_sent x WHERE x.event_id = $4 AND x.device_id = d.id)`,
-		e.ActorID, toFriends, e.WorkoutID, e.ID, evenIfPrivate)
+		 WHERE d.user_id IN (`+audience[e.Kind]+`)
+		   AND NOT EXISTS (SELECT 1 FROM push_sent x WHERE x.event_id = $1 AND x.device_id = d.id)`,
+		e.ID, e.ActorID, e.WorkoutID, e.SubjectID)
 	if err != nil {
 		return nil, err
 	}
@@ -616,10 +677,12 @@ func payload(e event, d device) map[string]string {
 	data := map[string]string{
 		"k": string(kind),
 		"a": e.ActorID.String(),
-		"w": e.WorkoutID.String(),
 		// The phone drops messages for a session it no longer has, such as
 		// after an offline sign-out.
 		"d": d.ID.String(),
+	}
+	if e.WorkoutID != uuid.Nil {
+		data["w"] = e.WorkoutID.String()
 	}
 	if wants && pr {
 		data["pr"] = "1"

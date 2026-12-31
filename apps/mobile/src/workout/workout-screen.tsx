@@ -92,7 +92,6 @@ import { Barbell } from "./barbell";
 import {
   type Drafts,
   NotesInput,
-  PrBanner,
   TitleInput,
   useDrafts,
 } from "./components";
@@ -162,6 +161,7 @@ import {
   partsOf,
   sideToShow,
 } from "./parts";
+import { PrBanner } from "./pr-banner";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepSlider } from "./rep-slider";
@@ -404,6 +404,8 @@ export function WorkoutScreen({
     setStopwatch,
   } = useActiveWorkout();
   const [pr, setPr] = useState<PrMoment | null>(null);
+  /** The `seq` of the PR whose banner a finger is on. */
+  const [heldPr, setHeldPr] = useState<number | null>(null);
   const prSeq = useRef(0);
   // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
   const [justTicked, setJustTicked] = useState<string | null>(null);
@@ -422,10 +424,11 @@ export function WorkoutScreen({
 
   useEffect(() => {
     // Zen has no banner. It waits until you leave.
-    if (!pr || zen) return;
+    // Under a finger it waits too, and its time starts over once you let go.
+    if (!pr || zen || heldPr === pr.seq) return;
     const t = setTimeout(() => setPr(null), PR_BANNER_MS);
     return () => clearTimeout(t);
-  }, [pr, zen]);
+  }, [pr, zen, heldPr]);
   // The moment ends for good once its set is unticked, deleted or loses the
   // PR, so a pull that re-completes it never brings the banner back.
   useEffect(() => {
@@ -1690,7 +1693,11 @@ export function WorkoutScreen({
             title={prBannerTitle(pr.kinds)}
             name={nameOf(pr.exerciseId)}
             detail={prDetail(pr, view, app)}
-            onDismiss={() => setPr(null)}
+            // Each only for its own PR: a banner on its way out may already have a next one.
+            onHold={(held) =>
+              setHeldPr((now) => (held ? pr.seq : now === pr.seq ? null : now))
+            }
+            onDismiss={() => setPr((now) => (now?.seq === pr.seq ? null : now))}
           />
         )}
       </KeyboardAvoidingView>
