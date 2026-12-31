@@ -26,6 +26,8 @@ export function setRestAlerts(
     "sound" | "vibration" | "longVibration" | "keepRinging"
   >,
 ): void;
+/** Ends the buzz or ring of a rest that's over, on every side. The rests go on. */
+export function endRestAlerts(): void;
 /** True when Android 12 or 12L has exact alarms off for lite, so alerts can be late. */
 export function exactAlarmsOff(): boolean;
 /** Opens the system screen that allows them. */

@@ -27,6 +27,7 @@ import { Haptic } from "@/ui/haptic";
 import {
   acknowledgeRestChange,
   cancelStartAlarm,
+  endRestAlerts,
   hideRestNotification,
   onRestChange,
   readRestChange,
@@ -270,10 +271,13 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       workoutId: Uuid,
       timer: RestTimer | null,
       { id: setId, upNext, ...set }: RestingSet,
-    ) =>
+    ) => {
+      // Before a drop there's no new rest to end the other side's alert.
+      endRestAlerts();
       updateRests((now) =>
         restsAfterLog(now, { ...set, workoutId, setId, timer }, upNext),
-      ),
+      );
+    },
     [updateRests],
   );
   const changeRest = useCallback(
@@ -433,15 +437,23 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   // even when the same sync brought the next one.
   const rests =
     savedRests.rests[0]?.workoutId === workout?.id ? savedRests : NO_RESTS;
-  // You walked off. Android pauses the timer in the background, so there it's late.
+  // You walked off. A sleeping phone stops the timer's clock too, so it's checked again when you come back.
   const nextStaleAt = Math.min(...rests.rests.map(staleAt));
   useEffect(() => {
     if (nextStaleAt === Number.POSITIVE_INFINITY) return;
-    const id = setTimeout(
-      () => updateRests((now) => freshRests(now, Date.now())),
-      nextStaleAt - Date.now(),
-    );
-    return () => clearTimeout(id);
+    let id: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(id);
+      const left = nextStaleAt - Date.now();
+      if (left > 0) id = setTimeout(check, left);
+      else updateRests((now) => freshRests(now, Date.now()));
+    };
+    check();
+    const sub = AppState.addEventListener("change", check);
+    return () => {
+      clearTimeout(id);
+      sub.remove();
+    };
   }, [nextStaleAt, updateRests]);
   const { main, other } = useMemo(() => splitRests(rests), [rests]);
   const rest = main?.timer ?? null;

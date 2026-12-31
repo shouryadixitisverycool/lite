@@ -20,6 +20,7 @@ const native = requireOptionalNativeModule<{
     longVibration: boolean,
     keepRinging: boolean,
   ): void;
+  endAlerts(): void;
   exactAlarmsOff(): boolean;
   openExactAlarmSettings(): void;
   hide(side: string): void;
@@ -65,6 +66,10 @@ export function setRestAlerts({
   "sound" | "vibration" | "longVibration" | "keepRinging"
 >) {
   native?.setAlerts(sound, vibration, longVibration, keepRinging);
+}
+
+export function endRestAlerts() {
+  native?.endAlerts();
 }
 
 export const exactAlarmsOff = () => native?.exactAlarmsOff() ?? false;

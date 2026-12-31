@@ -40,6 +40,10 @@ class RestNotificationModule : Module() {
     RestAlerts.set(reactContext, Side.of(side), null, ended = false)
   }
 
+  /** Ends a buzz or a ring on every side. The rests go on. */
+  @JS
+  fun endAlerts() = RestAlerts.endAlerts(reactContext)
+
   /** How the next alert sounds and feels. Kept for when the app isn't running. */
   @JS
   fun setAlerts(sound: Boolean, vibration: Boolean, longVibration: Boolean, keepRinging: Boolean) =

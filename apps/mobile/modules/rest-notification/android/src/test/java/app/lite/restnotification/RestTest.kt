@@ -119,6 +119,15 @@ class RestTest {
   }
 
   @Test
+  fun `skip, more time and the next set end the buzz, and the app coming back doesn't`() {
+    for (next in listOf(null, rest.plusMinute(91_000), rest.copy(endsAt = 76_000), Rest(95_000, 185_000, countUp = false)))
+      assertTrue(cutsBuzz(rest, next))
+    assertFalse(cutsBuzz(rest, rest.copy(label = "", countUp = true)))
+    // Nothing rested on this side, so the buzz is another one's.
+    assertFalse(cutsBuzz(null, null))
+  }
+
+  @Test
   fun `an end nobody announced is found when the app comes back before the alarm`() {
     val resting = Posted(rest, Phase.RESTING)
     assertFalse(resting.missedEnd(rest, 90_999))

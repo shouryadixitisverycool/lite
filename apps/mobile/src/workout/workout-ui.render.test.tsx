@@ -88,6 +88,7 @@ const mockRestNotification = {
         keepRinging: boolean,
       ) => void
     >(),
+  endAlerts: jest.fn(),
   exactAlarmsOff: jest.fn(() => false),
   openExactAlarmSettings: jest.fn(),
   hide: jest.fn(),
@@ -5346,6 +5347,23 @@ describe("active workout", () => {
       ).toBeTruthy();
       expect(mockRestNotification.hide).toHaveBeenCalled();
       await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+    });
+
+    it("is gone when you come back after half an hour, though the phone slept and stopped the timers", async () => {
+      await open();
+      await logSet2();
+      await tick(91_000);
+      await appState("background");
+      jest.setSystemTime(Date.now() + 31 * MIN);
+      await appState("active");
+      expect(screen.queryByLabelText(/^Rest over/)).toBeNull();
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+    });
+
+    it("ends the alert of the rest before when you log a set", async () => {
+      await open();
+      await logSet2();
+      expect(mockRestNotification.endAlerts).toHaveBeenCalled();
     });
 
     it("stays quiet when Android paused the app's timers past the end", async () => {

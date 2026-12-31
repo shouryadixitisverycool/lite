@@ -54,7 +54,7 @@ internal object RestAlerts {
       silence(context, Side.entries - side)
       // Skip, more time or the next set. Not the app coming back, or a rest that ends just then
       // would hardly be felt.
-      if (if (rest == null) last != null else !rest.hasTimesOf(last?.rest)) Buzz.stop(context)
+      if (cutsBuzz(last?.rest, rest)) Buzz.stop(context)
     }
     if (rest != null && (ended || last?.missedEnd(rest, System.currentTimeMillis()) == true)) {
       // JS is behind a press. The notification shows that already.
@@ -96,10 +96,19 @@ internal object RestAlerts {
       if (isRinging(context, side)) update(context, side, RestStore(context, side).state.rest, alert = false)
   }
 
+  /** You logged a set. It may start no rest, and leave the other side's where it was. */
+  @Synchronized
+  fun endAlerts(context: Context) {
+    Buzz.stop(context)
+    silence(context, Side.entries)
+  }
+
   /** Also ends an alert that rings by the settings before. */
   @Synchronized
   fun setAlerts(context: Context, alerts: AlertSettings) {
     RestStore(context, Side.EVEN).alerts = alerts
+    // Only then, because this also runs when the app opens.
+    if (!alerts.vibration) Buzz.stop(context)
     silence(context, Side.entries)
   }
 
