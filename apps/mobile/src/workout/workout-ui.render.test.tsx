@@ -378,6 +378,7 @@ function installFakeServer() {
     { userId: USER_ID, self: true, displayName: "alex", friendsSince: null },
   ];
   const server = {
+    owners,
     workouts: [lastWeek(), active()] as PullWorkout[],
     /** Rows the next pull after the first one brings, once. */
     next: [] as PullWorkout[],
@@ -592,9 +593,9 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
     const notes = await screen.findByLabelText("Workout notes");
-    expect(notes.props.placeholder).toBe("Notes for this workout");
+    expect(notes.props.placeholder).toBe("How's it going?");
     await fireEvent.changeText(notes, "Shoulder felt fine");
     await fireEvent(notes, "blur");
     await waitFor(() =>
@@ -6115,7 +6116,7 @@ describe("active workout", () => {
         await press("Workout options");
         await jumpTo(t0, 600);
         expect(asks()).toBe(false);
-        await press("Cancel");
+        await press("Close");
         await waitFor(() => expect(asks()).toBe(true));
         await press("Keep going");
         await jumpTo(t0, 1300);
@@ -6725,7 +6726,7 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Workout options" }),
     );
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
 
     // Rows has nothing logged, so it goes without asking.
     await fireEvent.press(
@@ -7176,7 +7177,7 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
     await fireEvent.changeText(
       await screen.findByLabelText("Workout notes"),
       "Typed then finished",
@@ -7373,12 +7374,69 @@ describe("active workout", () => {
     expect(sheet.getByRole("tab", { name: "Friends" })).toBeTruthy();
   });
 
+  it("keeps a note in the menu, and saves it when the menu closes", async () => {
+    await open();
+    const press = async (name: string) =>
+      fireEvent.press(await screen.findByRole("button", { name }));
+    await press("Workout options");
+    await press("Add note");
+    // Never blurred: a tap outside takes the field away while you type.
+    await fireEvent.changeText(
+      screen.getByLabelText("Workout notes"),
+      "Slept badly",
+    );
+    await press("Close");
+    await waitFor(() =>
+      expect(row("SELECT notes FROM workouts WHERE id = ?", ACTIVE)).toEqual({
+        notes: "Slept badly",
+      }),
+    );
+    // The page is only your exercises.
+    expect(screen.queryByDisplayValue("Slept badly")).toBeNull();
+    expect(screen.queryByText("Slept badly")).toBeNull();
+    await press("Workout options");
+    await press("Note, Slept badly");
+    expect(screen.getByLabelText("Workout notes").props.value).toBe(
+      "Slept badly",
+    );
+  });
+
+  it("counts the friends who train now in its menu", async () => {
+    const friend = "0193c8a1-0000-7000-8000-0000000000c0";
+    net.server.owners.push({
+      userId: friend,
+      self: false,
+      displayName: "Mira",
+      friendsSince: null,
+    });
+    const live = active();
+    live.id = "0193c8a1-0000-7000-8000-0000000000c1";
+    live.ownerId = friend;
+    live.entries = [];
+    net.server.workouts.push(live);
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    // Not before the live connection has caught up.
+    expect(screen.getByRole("button", { name: "Friends" })).toBeTruthy();
+    await act(async () =>
+      sockets.at(-1)?.onmessage?.({
+        data: JSON.stringify({ t: "hello", v: PROTOCOL_VERSION }),
+      }),
+    );
+    await net.changed();
+    expect(
+      await screen.findByRole("button", { name: "Friends, 1 training" }),
+    ).toBeTruthy();
+  });
+
   it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
     await open();
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
     expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
 

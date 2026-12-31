@@ -37,7 +37,7 @@ export interface SheetAction {
   accessibilityLabel?: string;
 }
 
-/** The menu's switch between "Make private" and "Share with friends", for a running or finished workout. */
+/** The menu's switch between "Make private" and "Share with friends", for a finished workout. */
 export function privacyAction(
   isPrivate: boolean,
   onChange: (isPrivate: boolean) => void,
@@ -440,6 +440,7 @@ export function NotesInput({
   placeholder,
   label,
   focusRequest = 0,
+  autoFocus = false,
   onCommit,
   onBlur,
   drafts,
@@ -449,6 +450,8 @@ export function NotesInput({
   label: string;
   /** Bump it to put the cursor in the field, e.g. from an "Edit notes" menu item. */
   focusRequest?: number;
+  /** For one that only appears when you ask to write. */
+  autoFocus?: boolean;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
   /** After the field saved (or had nothing to save) on losing focus, with the text it holds. */
   onBlur?: (draft: string) => void;
@@ -479,6 +482,7 @@ export function NotesInput({
         field.onBlur();
         onBlur?.(field.draft);
       }}
+      autoFocus={autoFocus}
       multiline
       maxLength={MAX_NOTES_LENGTH}
       accessibilityLabel={label}
