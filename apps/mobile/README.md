@@ -74,7 +74,7 @@ On web, the app always runs on an in-memory `sql.js` SQLite database (data reset
   - `http://localhost:8081/friends?preview=1` (Friends)
   - `http://localhost:8081/friend/00000000-0000-7000-8000-00000000f002?preview=1` (Friend profile)
   - `http://localhost:8081/leaderboards?preview=1` (Leaderboards)
-  - `http://localhost:8081/settings?preview=idle` (Settings; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
+  - `http://localhost:8081/settings?preview=idle` (Settings, and `/settings/account`, `rest`, `friends`, `zen` and `weights` under it; add `&settings=errors` to seed sync errors and skipped Hevy workouts)
   - `http://localhost:8081/settings/import-hevy?preview=1` (Hevy import)
   - `http://localhost:8081/settings/gym?preview=1` (Bars and plates)
   - `http://localhost:8081/settings/appearance?preview=idle` (Themes and navigation)
