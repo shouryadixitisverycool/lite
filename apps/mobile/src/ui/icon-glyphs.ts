@@ -18,6 +18,7 @@ export const glyphs = {
   chevron_right: 0xe5cc,
   close: 0xe5cd,
   dark_mode: 0xe51c,
+  delete: 0xe92e,
   fitness_center: 0xeb43,
   format_list_bulleted: 0xe241,
   group: 0xea21,

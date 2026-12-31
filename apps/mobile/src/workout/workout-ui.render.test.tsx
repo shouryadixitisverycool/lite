@@ -38,6 +38,7 @@ import {
   DeviceEventEmitter,
   Dimensions,
   Keyboard,
+  Platform,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -378,6 +379,7 @@ function installFakeServer() {
     { userId: USER_ID, self: true, displayName: "alex", friendsSince: null },
   ];
   const server = {
+    owners,
     workouts: [lastWeek(), active()] as PullWorkout[],
     /** Rows the next pull after the first one brings, once. */
     next: [] as PullWorkout[],
@@ -592,9 +594,9 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
     const notes = await screen.findByLabelText("Workout notes");
-    expect(notes.props.placeholder).toBe("Notes for this workout");
+    expect(notes.props.placeholder).toBe("How's it going?");
     await fireEvent.changeText(notes, "Shoulder felt fine");
     await fireEvent(notes, "blur");
     await waitFor(() =>
@@ -602,6 +604,7 @@ describe("active workout", () => {
         notes: "Shoulder felt fine",
       }),
     );
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
 
     // Bench is first, so it can only move down.
     await fireEvent.press(
@@ -631,23 +634,19 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME} options` }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Rest timer" }));
-    await fireEvent.press(await screen.findByRole("button", { name: "2:00" }));
+    for (let taps = 0; taps < 2; taps++)
+      await fireEvent.press(
+        screen.getByRole("button", { name: "15 seconds more" }),
+      );
     expect(await screen.findByText(/rest 2:00$/)).toBeTruthy();
     expect(JSON.parse(mockKvStore.get("restSettings") ?? "")).toMatchObject({
       exercises: { [ROW]: 120 },
     });
 
-    // A note for this workout, which the exercise doesn't keep.
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${ROW_NAME} options` }),
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Add note for this workout" }),
-    );
-    const note = await screen.findByLabelText(
-      `${ROW_NAME} note for this workout`,
-    );
+    // A note for this workout, which the exercise doesn't keep. The menu is still open.
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Today only" }));
+    const note = await screen.findByLabelText("Note for today");
     await fireEvent.changeText(note, "Strap on");
     await fireEvent(note, "blur");
     await waitFor(() =>
@@ -659,14 +658,49 @@ describe("active workout", () => {
     expect(row("SELECT count(*) AS n FROM exercise_notes")).toEqual({ n: 0 });
   });
 
+  it("moves an exercise down and back up while the menu stays open", async () => {
+    const order = () =>
+      db()
+        .prepare(
+          "SELECT id FROM exercise_entries WHERE workout_id = ? ORDER BY position",
+        )
+        .all(ACTIVE);
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: `Move ${BENCH_NAME} down` }),
+    );
+    expect(await screen.findByText("2 of 2")).toBeTruthy();
+    await waitFor(() =>
+      expect(order()).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: `Move ${BENCH_NAME} up` }),
+    );
+    expect(await screen.findByText("1 of 2")).toBeTruthy();
+    await waitFor(() =>
+      expect(order()).toEqual([{ id: BENCH_ENTRY }, { id: ROW_ENTRY }]),
+    );
+  });
+
   describe("a note that stays with the exercise", () => {
     const lasting = () =>
       row("SELECT text FROM exercise_notes WHERE exercise_id = ?", BENCH);
-    const menu = async (item: string) => {
-      await fireEvent.press(
+    const openMenu = () =>
+      fireEvent.press(
         screen.getByRole("button", { name: `${BENCH_NAME} options` }),
       );
-      await fireEvent.press(screen.getByRole("button", { name: item }));
+    const close = () =>
+      fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    /** Opens the note's box in the exercise's menu. */
+    const write = async () => {
+      await openMenu();
+      await fireEvent.press(
+        screen.getByRole("button", { name: /^(Add note|Note, .*)$/ }),
+      );
+      return screen.findByLabelText("Note for every time");
     };
 
     it("is written in a workout, shows apart from this workout's note, and clears", async () => {
@@ -675,35 +709,40 @@ describe("active workout", () => {
       expect(screen.queryByLabelText(`${BENCH_NAME} note`)).toBeNull();
       expect(screen.queryByText("This workout only")).toBeNull();
 
-      await menu("Add exercise note");
-      const field = await screen.findByLabelText(`${BENCH_NAME} note`);
-      await fireEvent.changeText(field, " Seat 4 ");
-      await fireEvent(field, "blur");
+      await fireEvent.changeText(await write(), " Seat 4 ");
+      // Changing over saves the one you leave.
+      await fireEvent.press(screen.getByRole("tab", { name: "Today only" }));
       await waitFor(() => expect(lasting()).toEqual({ text: "Seat 4" }));
       expect(
         row("SELECT notes FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toEqual({ notes: null });
       expect(screen.queryByText("This workout only")).toBeNull();
 
-      await menu("Add note for this workout");
-      const once = await screen.findByLabelText(
-        `${BENCH_NAME} note for this workout`,
+      // So does closing the menu.
+      await fireEvent.changeText(
+        screen.getByLabelText("Note for today"),
+        "Left shoulder sore",
       );
-      expect(screen.getByText("This workout only")).toBeTruthy();
-      await fireEvent.changeText(once, "Left shoulder sore");
-      await fireEvent(once, "blur");
+      await close();
       await waitFor(() =>
         expect(
           row("SELECT notes FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
         ).toEqual({ notes: "Left shoulder sore" }),
       );
       expect(lasting()).toEqual({ text: "Seat 4" });
+      expect(await screen.findByText("This workout only")).toBeTruthy();
 
-      await menu("Edit exercise note");
-      const again = screen.getByLabelText(`${BENCH_NAME} note`);
+      await openMenu();
+      expect(
+        await screen.findByRole("button", {
+          name: "Note, Seat 4 · Left shoulder sore",
+        }),
+      ).toBeTruthy();
+      await close();
+      const again = await write();
       expect(again.props.value).toBe("Seat 4");
       await fireEvent.changeText(again, "");
-      await fireEvent(again, "blur");
+      await close();
       await waitFor(() => expect(lasting()).toEqual({ text: null }));
       await waitFor(() =>
         expect(screen.queryByLabelText(`${BENCH_NAME} note`)).toBeNull(),
@@ -712,12 +751,11 @@ describe("active workout", () => {
 
     it("is edited on the exercise's page, and the workout shows it on the way back", async () => {
       await open();
-      await menu("Add exercise note");
       // Still typing when the page opens, so nothing has blurred.
-      const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
+      const typing = await write();
       await fireEvent(typing, "focus");
       await fireEvent.changeText(typing, "Seat 4");
-      await menu("Exercise details");
+      await fireEvent.press(screen.getByRole("link", { name: BENCH_NAME }));
       const field = await screen.findByPlaceholderText(
         "Add a note, like seat height",
       );
@@ -741,7 +779,9 @@ describe("active workout", () => {
       "is kept when %s comes with the keyboard still up",
       async (way) => {
         await open();
-        await menu("Add exercise note");
+        await fireEvent.changeText(await write(), "Seat 3");
+        await close();
+        // Then again on the page.
         const typing = await screen.findByLabelText(`${BENCH_NAME} note`);
         await fireEvent(typing, "focus");
         await fireEvent.changeText(typing, "Seat 4");
@@ -750,7 +790,10 @@ describe("active workout", () => {
           const sheet = within(screen.getByTestId("finish-sheet"));
           await fireEvent.press(sheet.getByRole("button", { name: way }));
         } else if (way === "Remove exercise") {
-          await menu(`Remove ${BENCH_NAME}`);
+          await openMenu();
+          await fireEvent.press(
+            screen.getByRole("button", { name: `Remove ${BENCH_NAME}` }),
+          );
           await answerSheet("Remove");
         } else {
           await fireEvent.press(
@@ -1790,14 +1833,18 @@ describe("active workout", () => {
   });
 
   it.each([
-    ["an exercise", [`${BENCH_NAME} options`, "Exercise details"], "Edit"],
+    ["an exercise", [`${BENCH_NAME} options`, BENCH_NAME], "Edit"],
     ["the picker", ["Workout options", "Add exercise"], "New exercise"],
   ])("saves a number you typed before opening %s", async (_, taps, there) => {
     await open();
     await press("Weight 90 kg");
     for (const key of ["1", "0", "0"]) await press(key);
     for (const name of taps)
-      await fireEvent.press(await screen.findByRole("button", { name }));
+      await fireEvent.press(
+        await screen.findByRole(name === BENCH_NAME ? "link" : "button", {
+          name,
+        }),
+      );
     expect(await screen.findByRole("button", { name: there })).toBeTruthy();
     expect(heavy()).toEqual({ weight_g: 100_000 });
   });
@@ -3125,25 +3172,6 @@ describe("active workout", () => {
       ).toBeExpanded();
     });
 
-    it("has the details first in the exercise's menu, then this workout, then the exercise", async () => {
-      await open();
-      await press(`${BENCH_NAME} options`);
-      const all = screen.getAllByText(
-        /^(Exercise details|This workout|Exercise|Add note for this workout|Rest timer|Add exercise note|Move up|Move down|Remove exercise)$/,
-      );
-      expect(all.map((t) => t.props.children)).toEqual([
-        "Exercise details",
-        "This workout",
-        "Add note for this workout",
-        "Rest timer",
-        "Exercise",
-        "Add exercise note",
-        "Move up",
-        "Move down",
-        "Remove exercise",
-      ]);
-    });
-
     it("closes the deck by hand with no rest running, until you open it", async () => {
       await open();
       await press("Show fewer controls");
@@ -3301,21 +3329,6 @@ describe("active workout", () => {
           .mocked(AccessibilityInfo.isScreenReaderEnabled)
           .mockResolvedValue(false);
       }
-    });
-
-    it("doesn't go back to a note when its exercise opens again", async () => {
-      await open();
-      await press(`${BENCH_NAME} options`);
-      await press("Add note for this workout");
-      const label = `${BENCH_NAME} note for this workout`;
-      const field = () => screen.queryByLabelText(label);
-      expect(field()).toBeTruthy();
-      await fireEvent.press(benchName());
-      await later(1500);
-      await press(`${BENCH_NAME}, 1 of 3 sets logged`);
-      expect(benchName()).toBeExpanded();
-      // Nothing was typed, so it's gone, and no request to focus it is left.
-      expect(field()).toBeNull();
     });
 
     it("counts a tap on the check while the deck and an exercise slide", async () => {
@@ -3997,7 +4010,7 @@ describe("active workout", () => {
     await press("Weight 90 kg");
     for (const key of ["1", "0", "Done"]) await press(key);
     await screen.findByRole("button", { name: "10 kg bar" });
-    await act(async () => expoRouter.push("/settings"));
+    await act(async () => expoRouter.push("/settings/account"));
     const signOut = await screen.findByRole("button", { name: "Sign out" });
     await fireEvent.press(signOut);
     // Still under Settings, and not saved yet when the workout goes.
@@ -4298,10 +4311,19 @@ describe("active workout", () => {
         fireEvent.press(screen.getByRole("switch", { name }));
       const press = (name: string | RegExp) =>
         fireEvent.press(screen.getByRole("button", { name }));
+      const REST = "Start a rest after each set";
+      const AWAKE = "Keep screen on while you rest";
       const openSettings = async () => {
         await act(async () => expoRouter.push("/settings"));
-        await screen.findByRole("switch", { name: "Start after each set" });
+        await screen.findByRole("switch", { name: REST });
       };
+      const openMore = async () => {
+        await openSettings();
+        await press(/^More about rest/);
+        await screen.findByRole("switch", { name: AWAKE });
+      };
+      const pick = (name: string) =>
+        fireEvent.press(screen.getByRole("tab", { name }));
       const alerts = () => mockRestNotification.setAlerts.mock.lastCall;
       beforeEach(() => {
         mockRestNotification.setAlerts.mockClear();
@@ -4312,26 +4334,38 @@ describe("active workout", () => {
         await waitFor(() =>
           expect(alerts()).toEqual([false, true, false, false]),
         );
-        await openSettings();
+        await openMore();
         // It ends a ring, so another setting mustn't call it.
         mockRestNotification.setAlerts.mockClear();
-        await flip("Keep screen on");
+        await flip(AWAKE);
         expect(alerts()).toBeUndefined();
-        await flip("Long vibration");
+        await pick("Long");
         expect(alerts()).toEqual([false, true, true, false]);
-        await flip("Long vibration");
-        await flip("Sound");
-        await flip("Keep ringing");
+        await pick("Short");
+        await pick("Until I stop it");
+        expect(alerts()).toEqual([false, true, false, true]);
+        await act(async () => expoRouter.back());
+        const more = (about: string) =>
+          screen.getByRole("button", { name: `More about rest. ${about}` });
+        more("Counts down, buzzes until you stop it, screen on");
+        mockRestNotification.setAlerts.mockClear();
+        await pick("Both");
         expect(alerts()).toEqual([true, true, false, true]);
-        await flip("Vibration");
+        more("Counts down, rings until you stop it, screen on");
+        await pick("Sound");
         expect(alerts()).toEqual([true, false, false, true]);
-        expect(
-          screen.queryByRole("switch", { name: "Long vibration" }),
-        ).toBeNull();
-        await flip("Sound");
+        await press(/^More about rest/);
+        await screen.findByRole("tab", { name: "Until I stop it" });
+        expect(screen.queryByRole("tab", { name: "Long" })).toBeNull();
+        await act(async () => expoRouter.back());
+        await pick("Silent");
+        expect(mockRestNotification.setAlerts).toHaveBeenCalledTimes(3);
         // Nothing is left to go on ringing.
+        more("Counts down, screen on");
+        await press(/^More about rest/);
+        await screen.findByRole("switch", { name: AWAKE });
         expect(
-          screen.queryByRole("switch", { name: "Keep ringing" }),
+          screen.queryByRole("tab", { name: "Until I stop it" }),
         ).toBeNull();
 
         await cleanup();
@@ -4413,8 +4447,8 @@ describe("active workout", () => {
           return mockKvStore.get(key) ?? null;
         });
         await open();
-        await openSettings();
-        await flip("Keep screen on");
+        await openMore();
+        await flip(AWAKE);
         await act(async () => land());
         if (read) storage.getItem.mockImplementation(read);
         await waitFor(() =>
@@ -4440,7 +4474,7 @@ describe("active workout", () => {
       it("rests for the typed default, but not where the exercise has its own", async () => {
         await open();
         await openSettings();
-        await press("Default rest, 1 minute 30 seconds");
+        await press("Rest, 1 minute 30 seconds");
         await press("0");
         expect(
           screen.getByRole("button", { name: "Done" }).props.accessibilityState,
@@ -4449,15 +4483,17 @@ describe("active workout", () => {
         await press("Done");
         expect(
           screen.getByRole("button", {
-            name: "Default rest, 2 minutes 15 seconds",
+            name: "Rest, 2 minutes 15 seconds",
           }),
         ).toBeTruthy();
         await act(async () => expoRouter.back());
         await logSet2();
         expect(shown().endsAt - shown().startedAt).toBe(135_000);
         await press(`${BENCH_NAME} options`);
-        await press("Rest timer");
-        await press("1:00");
+        await press(/^Rest, /);
+        for (const key of ["1", "0", "0"]) await press(key);
+        await press("Done");
+        await press("Close");
         await screen.findByText(/rest 1:00/);
         await fireEvent.press(
           screen.getByRole("checkbox", { name: "Set 3 done" }),
@@ -4476,20 +4512,17 @@ describe("active workout", () => {
             "SELECT rest_seconds FROM exercise_entries WHERE id = ?",
             BENCH_ENTRY,
           );
-        const menu = async () => {
-          await press(`${BENCH_NAME} options`);
-          await press("Rest timer");
-        };
+        const menu = () => press(`${BENCH_NAME} options`);
 
         it("remembers any typed rest, also after a restart, and forgets it on Default", async () => {
           set({ defaultSeconds: 60 });
           await open();
           await menu();
-          await press("Other");
+          await press("Rest, 1 minute");
           await dragSheet(200);
+          // Back to the menu.
           expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
-          await menu();
-          await press("Other");
+          await press("Rest, 1 minute");
           expect(sheetDrags()).toBe(true);
           for (const key of ["2", "1", "5"]) await press(key);
           // A slip would lose what's typed.
@@ -4508,11 +4541,12 @@ describe("active workout", () => {
 
           await menu();
           expect(
-            screen.getByRole("button", { name: "2:15" }).props
-              .accessibilityState,
-          ).toMatchObject({ selected: true });
-          await press("Default (1:00)");
-          expect(rests()).toEqual({});
+            screen.getByRole("button", { name: "Rest, 2 minutes 15 seconds" }),
+          ).toBeTruthy();
+          await press("Back to default, 1:00");
+          expect(screen.getByText("Your default rest")).toBeTruthy();
+          await waitFor(() => expect(rests()).toEqual({}));
+          await press("Close");
           await fireEvent.press(
             screen.getByRole("checkbox", { name: "Set 3 done" }),
           );
@@ -4536,13 +4570,85 @@ describe("active workout", () => {
             await save(key, value);
           });
           await menu();
-          await press("1:00");
-          await menu();
-          await press("2:00");
+          await press("15 seconds more");
+          await press("15 seconds more");
           await act(async () => land());
           storage.setItem.mockImplementation(save);
           await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
           expect(saves).toBe(2);
+        });
+
+        /** Drags the ruler, where 18 points are 15 seconds and left is more. */
+        const dragRest = async (dx: number, cancel = false) => {
+          const finger = createGestureController("rest-drag");
+          await act(async () => {
+            finger.begin({});
+            finger.activate({ translationX: 0, velocityX: 0 });
+            finger.update({ translationX: dx, velocityX: 0 });
+            if (cancel) finger.cancel({ translationX: dx, velocityX: 0 });
+            else finger.end({ translationX: dx, velocityX: 0 });
+          });
+        };
+
+        it("saves the time a drag on the ruler stops on, and nothing when it's cut off", async () => {
+          await open();
+          await menu();
+          await dragRest(-36);
+          await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
+          await dragRest(-36, true);
+          expect(
+            screen.getByRole("button", { name: "Rest, 2 minutes" }),
+          ).toBeTruthy();
+          expect(rests()).toEqual({ [BENCH]: 120 });
+        });
+
+        it.each([
+          ["longer than the ruler", 600, -5, "Rest, 10 minutes"],
+          [
+            "longer than the ruler, dragged for more",
+            600,
+            -90,
+            "Rest, 10 minutes",
+          ],
+          ["between two marks", 100, -5, "Rest, 1 minute 40 seconds"],
+        ])(
+          "keeps a rest %s when a drag passes no mark",
+          async (_, seconds, dx, name) => {
+            set({ exercises: { [BENCH]: seconds } });
+            await open();
+            await menu();
+            await dragRest(dx);
+            expect(screen.getByRole("button", { name })).toBeTruthy();
+            expect(rests()).toEqual({ [BENCH]: seconds });
+          },
+        );
+
+        it("closes the note's box for the pad, with what you typed saved to the right note", async () => {
+          await open();
+          await menu();
+          await press("Add note");
+          await fireEvent.press(
+            screen.getByRole("tab", { name: "Today only" }),
+          );
+          await fireEvent.changeText(
+            screen.getByLabelText("Note for today"),
+            "Strap on",
+          );
+          await press(/^Rest, /);
+          await press("2");
+          await press("0");
+          await press("0");
+          await press("Done");
+          expect(
+            await screen.findByRole("button", { name: "Note, Strap on" }),
+          ).toBeTruthy();
+          expect(screen.queryByLabelText("Note for every time")).toBeNull();
+          expect(
+            row("SELECT notes FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+          ).toEqual({ notes: "Strap on" });
+          expect(row("SELECT count(*) AS n FROM exercise_notes")).toEqual({
+            n: 0,
+          });
         });
 
         it("starts no rest after an exercise set to Off", async () => {
@@ -4566,27 +4672,98 @@ describe("active workout", () => {
           await open();
           await screen.findByText(/rest 3:00/);
           await menu();
-          await press("2:00");
+          // Faster than they save, and each one counts.
+          for (let taps = 0; taps < 4; taps++) await press("15 seconds less");
           await waitFor(() =>
             expect(entryRest()).toEqual({ rest_seconds: 120 }),
           );
+          await press("Close");
           expect(rests()).toEqual({ [BENCH]: 45 });
           await logSet2();
           expect(length()).toBe(120_000);
           // Default means the default, so it drops both.
           await menu();
-          await press("Default (1:30)");
+          await press("Back to default, 1:30");
           await waitFor(() =>
             expect(entryRest()).toEqual({ rest_seconds: null }),
           );
           expect(rests()).toEqual({});
         });
 
+        it("counts quick picks from the default while Back to default saves", async () => {
+          const today = active();
+          const entry = today.entries[0];
+          if (!entry) throw new Error("no entry");
+          entry.restSeconds = 180;
+          net.server.workouts = [lastWeek(), today];
+          await open();
+          await screen.findByText(/rest 3:00/);
+          await menu();
+          let finish = () => {};
+          mockCommitGate = new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          try {
+            await press("Back to default, 1:30");
+            await press("15 seconds more");
+            await press("15 seconds more");
+            expect(
+              screen.getByRole("button", { name: "Rest, 2 minutes" }),
+            ).toBeTruthy();
+          } finally {
+            mockCommitGate = null;
+            await act(async () => finish());
+          }
+          await waitFor(() =>
+            expect(entryRest()).toEqual({ rest_seconds: null }),
+          );
+          expect(rests()).toEqual({ [BENCH]: 120 });
+          expect(
+            await screen.findByRole("button", { name: "Rest, 2 minutes" }),
+          ).toBeTruthy();
+        });
+
+        it("counts taps that come before the menu draws again", async () => {
+          const today = active();
+          const entry = today.entries[0];
+          if (!entry) throw new Error("no entry");
+          entry.restSeconds = 180;
+          net.server.workouts = [lastWeek(), today];
+          await open();
+          await screen.findByText(/rest 3:00/);
+          await menu();
+          const back = screen.getByRole("button", {
+            name: "Back to default, 1:30",
+          });
+          const plus = screen.getByRole("button", { name: "15 seconds more" });
+          await act(async () => {
+            for (const button of [back, plus, plus])
+              button.props.onClick({ nativeEvent: {} });
+          });
+          await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
+          expect(
+            await screen.findByRole("button", { name: "Rest, 2 minutes" }),
+          ).toBeTruthy();
+        });
+
+        it("drags the default in Settings no lower than 15 seconds", async () => {
+          await open();
+          await openSettings();
+          await dragRest(400);
+          await screen.findByRole("button", { name: "Rest, 15 seconds" });
+          await waitFor(() =>
+            expect(
+              JSON.parse(mockKvStore.get("restSettings") ?? "{}")
+                .defaultSeconds,
+            ).toBe(15),
+          );
+        });
+
         it("lists them in Settings, to change or remove", async () => {
           set({ sound: true, exercises: { [BENCH]: 135, [ROW]: 0 } });
           await open();
-          await openSettings();
-          await press("Rest by exercise, 2");
+          await openMore();
+          await press("Rest by exercise. 2 with their own");
           await press(`${ROW_NAME}, Off`);
           await press("1:00");
           await screen.findByRole("button", { name: `${ROW_NAME}, 1:00` });
@@ -4599,7 +4776,7 @@ describe("active workout", () => {
           await press(`${ROW_NAME}, 1:00`);
           await press("Default (1:30)");
           await act(async () => expoRouter.back());
-          await screen.findByRole("switch", { name: "Start after each set" });
+          await screen.findByRole("switch", { name: AWAKE });
           expect(
             screen.queryByRole("button", { name: /^Rest by exercise/ }),
           ).toBeNull();
@@ -4613,7 +4790,7 @@ describe("active workout", () => {
       it("refuses a default over an hour", async () => {
         await open();
         await openSettings();
-        await press(/^Default rest, /);
+        await press(/^Rest, /);
         for (const key of ["6", "0", "0", "1"]) await press(key);
         expect(
           screen.getByRole("button", { name: "Done" }).props.accessibilityState,
@@ -4624,10 +4801,10 @@ describe("active workout", () => {
         await open();
         await logSet2();
         await openSettings();
-        await flip("Start after each set");
+        await flip(REST);
         await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
         expect(mockRestNotification.hide).toHaveBeenCalled();
-        expect(screen.queryByRole("switch", { name: "Sound" })).toBeNull();
+        expect(screen.queryByRole("tab", { name: "Sound" })).toBeNull();
         await act(async () => expoRouter.back());
         mockRestNotification.show.mockClear();
         await fireEvent.press(
@@ -4682,7 +4859,7 @@ describe("active workout", () => {
           screen.getByRole("checkbox", { name: "Set 2 done" }),
         );
         await openSettings();
-        await flip("Start after each set");
+        await flip(REST);
         await act(async () => land());
         trigger.mockRestore();
         await tick(1000);
@@ -4710,10 +4887,42 @@ describe("active workout", () => {
         expect(mockScreen.keptOn).toBe(false);
       });
 
+      it("steps the default by 15 seconds, and no lower than 15", async () => {
+        set({ defaultSeconds: 40 });
+        await open();
+        await openSettings();
+        const saved = () =>
+          JSON.parse(mockKvStore.get("restSettings") ?? "").defaultSeconds;
+        for (const seconds of [30, 15, 15]) {
+          await press("15 seconds less");
+          await waitFor(() => expect(saved()).toBe(seconds));
+        }
+        await press("15 seconds more");
+        await waitFor(() => expect(saved()).toBe(30));
+      });
+
+      it("has no alerts to pick on an iPhone, only the clock and the screen", async () => {
+        await open();
+        await openSettings();
+        const os = jest.replaceProperty(Platform, "OS", "ios");
+        try {
+          await press("15 seconds more");
+          expect(screen.queryByRole("tab", { name: "Silent" })).toBeNull();
+          await press("More about rest. Counts down");
+          await screen.findByRole("switch", { name: AWAKE });
+          expect(screen.queryByRole("tab", { name: "Once" })).toBeNull();
+          expect(screen.queryByRole("tab", { name: "Short" })).toBeNull();
+        } finally {
+          os.restore();
+        }
+      });
+
       it("offers exact alarms only while Android has them off", async () => {
         mockRestNotification.exactAlarmsOff.mockReturnValue(true);
         await open();
         await openSettings();
+        // The buzz before a timed set can be late too, and that one has no Silent.
+        await fireEvent.press(screen.getByRole("tab", { name: "Silent" }));
         await press("Allow exact alarms");
         expect(mockRestNotification.openExactAlarmSettings).toHaveBeenCalled();
         mockRestNotification.exactAlarmsOff.mockReturnValue(false);
@@ -5622,7 +5831,9 @@ describe("active workout", () => {
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("Dumbbell Bicep Curl options");
-      await press("Exercise details");
+      await fireEvent.press(
+        screen.getByRole("link", { name: "Dumbbell Bicep Curl" }),
+      );
       await fireEvent.press(
         await screen.findByRole("button", { name: "Edit" }),
       );
@@ -5649,7 +5860,7 @@ describe("active workout", () => {
       net.server.workouts = [active()];
       await open();
       await press(`${BENCH_NAME} options`);
-      await press("Exercise details");
+      await fireEvent.press(screen.getByRole("link", { name: BENCH_NAME }));
       await fireEvent.press(
         await screen.findByRole("button", { name: "Edit" }),
       );
@@ -6119,7 +6330,7 @@ describe("active workout", () => {
         await press("Workout options");
         await jumpTo(t0, 600);
         expect(asks()).toBe(false);
-        await press("Cancel");
+        await press("Close");
         await waitFor(() => expect(asks()).toBe(true));
         await press("Keep going");
         await jumpTo(t0, 1300);
@@ -6417,16 +6628,16 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: "Skip rest" });
     await tick(20_000);
-    await act(async () => expoRouter.push("/settings"));
+    await act(async () => expoRouter.push("/settings/rest"));
     const bar = () =>
       screen.getByTestId("workout-bar").props.accessibilityLabel;
-    const down = await screen.findByRole("button", { name: "Counts down" });
+    const down = await screen.findByRole("tab", { name: "Counts down" });
     expect(down.props.accessibilityState.selected).toBe(true);
     expect(bar()).toMatch(/, resting 1:(10|09)$/);
 
     mockRestNotification.show.mockClear();
     const played = recordHaptics();
-    await fireEvent.press(screen.getByRole("button", { name: "Counts up" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Counts up" }));
     expect(bar()).toMatch(/, resting for 0:2[01]$/);
     // One repost with the new direction, and only the chip's own tick for it.
     expect(mockRestNotification.show.mock.calls.map((c) => c[3])).toEqual([
@@ -6439,12 +6650,12 @@ describe("active workout", () => {
     expect(screen.getByText(/^Ready 1:3[567]$/)).toBeTruthy();
     await tick(90_000);
     expect(bar()).toMatch(/, rest over, rested for 3:0[567]$/);
-    expect(router.getPathname()).toBe("/settings");
+    expect(router.getPathname()).toBe("/settings/rest");
 
     // A fresh launch reads it back.
     await cleanup();
-    await renderRouter("./src/app", { initialUrl: "/settings" });
-    const up = await screen.findByRole("button", { name: "Counts up" });
+    await renderRouter("./src/app", { initialUrl: "/settings/rest" });
+    const up = await screen.findByRole("tab", { name: "Counts up" });
     await waitFor(() =>
       expect(up.props.accessibilityState.selected).toBe(true),
     );
@@ -6452,12 +6663,12 @@ describe("active workout", () => {
 
   it("says so when the rest direction can't be saved, and still uses it", async () => {
     await open();
-    await act(async () => expoRouter.push("/settings"));
+    await act(async () => expoRouter.push("/settings/rest"));
     const storage = require("expo-sqlite/kv-store").default as {
       setItem: jest.Mock<() => Promise<void>>;
     };
     storage.setItem.mockRejectedValueOnce(new Error("disk full"));
-    const up = await screen.findByRole("button", { name: "Counts up" });
+    const up = await screen.findByRole("tab", { name: "Counts up" });
     await fireEvent.press(up);
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
@@ -6466,7 +6677,7 @@ describe("active workout", () => {
       ),
     );
     expect(
-      screen.getByRole("button", { name: "Counts up" }).props.accessibilityState
+      screen.getByRole("tab", { name: "Counts up" }).props.accessibilityState
         .selected,
     ).toBe(true);
   });
@@ -6676,7 +6887,7 @@ describe("active workout", () => {
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
     const link = await screen.findByRole("link", {
-      name: "Your server refused to sync. Check Sync in Settings",
+      name: "Your server refused to sync. Check your account",
     });
     expect(screen.queryByText(/not synced yet/)).toBeNull();
     await fireEvent.press(link);
@@ -6694,15 +6905,11 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Add note for this workout" }),
-    );
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Today only" }));
     await fireEvent.changeText(
-      await screen.findByLabelText(`${BENCH_NAME} note for this workout`),
+      await screen.findByLabelText("Note for today"),
       "Typed, then removed",
-    );
-    await fireEvent.press(
-      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
     await fireEvent.press(
       screen.getByRole("button", { name: `Remove ${BENCH_NAME}` }),
@@ -6729,7 +6936,7 @@ describe("active workout", () => {
       screen.getByRole("button", { name: "Workout options" }),
     );
     expect(screen.getByRole("button", { name: "Add exercise" })).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
 
     // Rows has nothing logged, so it goes without asking.
     await fireEvent.press(
@@ -6900,7 +7107,7 @@ describe("active workout", () => {
       const played = recordHaptics();
       // Opening the menu taps. The item that opens a screen adds nothing.
       await button(`${BENCH_NAME} options`);
-      await button("Exercise details");
+      await fireEvent.press(screen.getByRole("link", { name: BENCH_NAME }));
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
       );
@@ -7180,11 +7387,12 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Add notes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
     await fireEvent.changeText(
       await screen.findByLabelText("Workout notes"),
       "Typed then finished",
     );
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     const sheet = within(screen.getByTestId("finish-sheet"));
     expect(
@@ -7377,18 +7585,80 @@ describe("active workout", () => {
     expect(sheet.getByRole("tab", { name: "Friends" })).toBeTruthy();
   });
 
+  it("keeps a note in the menu, and saves it when the menu closes", async () => {
+    await open();
+    const press = async (name: string) =>
+      fireEvent.press(await screen.findByRole("button", { name }));
+    await press("Workout options");
+    await press("Add note");
+    // Never blurred: a tap outside takes the field away while you type.
+    await fireEvent.changeText(
+      screen.getByLabelText("Workout notes"),
+      "Slept badly",
+    );
+    await press("Close");
+    await waitFor(() =>
+      expect(row("SELECT notes FROM workouts WHERE id = ?", ACTIVE)).toEqual({
+        notes: "Slept badly",
+      }),
+    );
+    // The page is only your exercises.
+    expect(screen.queryByDisplayValue("Slept badly")).toBeNull();
+    expect(screen.queryByText("Slept badly")).toBeNull();
+    await press("Workout options");
+    await press("Note, Slept badly");
+    expect(screen.getByLabelText("Workout notes").props.value).toBe(
+      "Slept badly",
+    );
+  });
+
+  it("counts the friends who train now in its menu", async () => {
+    const friend = "0193c8a1-0000-7000-8000-0000000000c0";
+    net.server.owners.push({
+      userId: friend,
+      self: false,
+      displayName: "Mira",
+      friendsSince: null,
+    });
+    const live = active();
+    live.id = "0193c8a1-0000-7000-8000-0000000000c1";
+    live.ownerId = friend;
+    live.entries = [];
+    net.server.workouts.push(live);
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Workout options" }),
+    );
+    // Not before the live connection has caught up.
+    expect(screen.getByRole("button", { name: "Friends" })).toBeTruthy();
+    await act(async () =>
+      sockets.at(-1)?.onmessage?.({
+        data: JSON.stringify({ t: "hello", v: PROTOCOL_VERSION }),
+      }),
+    );
+    await net.changed();
+    expect(
+      await screen.findByRole("button", { name: "Friends, 1 training" }),
+    ).toBeTruthy();
+  });
+
   it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
     await open();
     expect(screen.getByLabelText(/, 1 of 4 sets done$/)).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
     expect(
       await screen.findByLabelText(/, 1 of 4 sets done, private$/),
     ).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
+    await fireEvent.press(screen.getByRole("tab", { name: "Friends see it" }));
+    await waitFor(() => expect(isPrivate()).toEqual({ private: 0 }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
+    await waitFor(() => expect(isPrivate()).toEqual({ private: 1 }));
 
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     const sheet = within(screen.getByTestId("finish-sheet"));
     expect(sheet.getByText("Only you can see this")).toBeTruthy();
@@ -7550,22 +7820,15 @@ describe("active workout", () => {
         await button("Leave Zen");
         expect(openQuietSettings).toHaveBeenCalledTimes(1);
 
-        await act(async () => expoRouter.push("/settings"));
+        await act(async () => expoRouter.push("/settings/zen"));
         const allow = await screen.findByRole("button", {
           name: "Allow Do Not Disturb",
         });
         expect(
-          screen.getByText("Android has to allow Do Not Disturb"),
+          screen.getByText(
+            "Android has to allow Do Not Disturb. Pick Lite in the list.",
+          ),
         ).toBeTruthy();
-        // The text has the card's width, so Allow is under it and not beside it.
-        const app = "Pick Lite in the list. Zen works without it.";
-        let around = allow.parent;
-        while (around && !within(around).queryByText(app))
-          around = around.parent;
-        expect(around).toBeTruthy();
-        expect(StyleSheet.flatten(around?.props.style)).not.toMatchObject({
-          flexDirection: "row",
-        });
         await fireEvent.press(allow);
         expect(openQuietSettings).toHaveBeenCalledTimes(2);
         setQuiet.mockClear();
@@ -7668,8 +7931,10 @@ describe("active workout", () => {
         await open();
         await press("Zen mode");
         expect(screen.queryByText("Quiet other apps")).toBeNull();
-        await act(async () => expoRouter.push("/settings"));
-        await screen.findByRole("switch", { name: "Every workout in Zen" });
+        await act(async () => expoRouter.push("/settings/zen"));
+        await screen.findByRole("switch", {
+          name: "Open every workout in Zen",
+        });
         expect(screen.queryByText("Quiet other apps")).toBeNull();
       } finally {
         mockRestNotification.quietSupported.mockReturnValue(true);
@@ -8070,9 +8335,11 @@ describe("active workout", () => {
 
     it("opens every workout in Zen when Settings says so, unless you left it", async () => {
       await open();
-      await act(async () => expoRouter.push("/settings"));
+      await act(async () => expoRouter.push("/settings/zen"));
       await fireEvent.press(
-        await screen.findByRole("switch", { name: "Every workout in Zen" }),
+        await screen.findByRole("switch", {
+          name: "Open every workout in Zen",
+        }),
       );
       await fireEvent.press(
         screen.getByRole("switch", { name: "Keep screen on in Zen" }),
