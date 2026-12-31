@@ -387,31 +387,48 @@ export function TitleInput({
   // After a blur, and after a rename or a reset while nobody is typing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new title moves the cursor
   useEffect(showStart, [showStart, field.draft]);
+  // A text field cuts a long title in the middle of a letter. Until you tap it, plain text over it ends in "…" instead.
+  const covered = !editing && field.draft !== "";
   return (
-    <TextInput
-      ref={ref}
-      value={field.draft}
-      onChangeText={field.setDraft}
-      onFocus={() => {
-        setEditing(true);
-        field.onFocus();
-      }}
-      onBlur={() => {
-        setEditing(false);
-        field.onBlur();
-      }}
-      // On mount the effect can run before Android has the text. Its layout comes after.
-      onContentSizeChange={showStart}
-      onSubmitEditing={field.onBlur}
-      returnKeyType="done"
-      maxLength={MAX_TITLE_LENGTH}
-      accessibilityLabel="Workout title"
-      placeholder="Workout"
-      placeholderTextColor={c.muted}
-      selectionColor={c.selection}
-      cursorColor={c.primary}
-      style={styles.titleInput}
-    />
+    <View>
+      <TextInput
+        ref={ref}
+        value={field.draft}
+        onChangeText={field.setDraft}
+        onFocus={() => {
+          setEditing(true);
+          field.onFocus();
+        }}
+        onBlur={() => {
+          setEditing(false);
+          field.onBlur();
+        }}
+        // On mount the effect can run before Android has the text. Its layout comes after.
+        onContentSizeChange={showStart}
+        onSubmitEditing={field.onBlur}
+        returnKeyType="done"
+        maxLength={MAX_TITLE_LENGTH}
+        accessibilityLabel="Workout title"
+        placeholder="Workout"
+        placeholderTextColor={c.muted}
+        selectionColor={c.selection}
+        cursorColor={c.primary}
+        style={[styles.titleInput, covered && styles.titleCovered]}
+      />
+      {covered && (
+        <View
+          style={styles.titleCover}
+          pointerEvents="none"
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Text role="title" numberOfLines={1}>
+            {field.draft}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -516,6 +533,15 @@ const useStyles = themedStyles((c, dark) => ({
     color: c.text,
     paddingVertical: 2,
     paddingHorizontal: 0,
+  },
+  titleCovered: { color: "transparent" },
+  titleCover: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+    justifyContent: "center",
   },
   // `TextField`'s look, so an empty one still reads as a field on `background` and `surface`.
   notesInput: {

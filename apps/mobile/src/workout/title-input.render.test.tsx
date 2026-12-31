@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { TextInput } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { TitleInput } from "./components";
 
 jest.mock("expo-sqlite/kv-store", () => ({
@@ -72,6 +72,22 @@ describe("TitleInput", () => {
     isFocused.mockReturnValueOnce(true);
     await sizeChanged();
     expect(setSelection).not.toHaveBeenCalled();
+  });
+
+  it("ends a long title in an ellipsis until you tap it", async () => {
+    await render(show());
+    const cover = () =>
+      screen.queryByText(LONG, { includeHiddenElements: true });
+    const ink = () => StyleSheet.flatten(title().props.style).color;
+    expect(cover()?.props.numberOfLines).toBe(1);
+    expect(ink()).toBe("transparent");
+    // A screen reader has only the field.
+    expect(screen.queryByText(LONG)).toBeNull();
+    await fireEvent(title(), "focus");
+    expect(cover()).toBeNull();
+    expect(ink()).not.toBe("transparent");
+    await fireEvent(title(), "blur");
+    expect(cover()).toBeTruthy();
   });
 
   it("shows the start of a rename from another device", async () => {

@@ -128,6 +128,17 @@ it("shares the width evenly, until a label needs more than its share", async () 
   expect(direction()).toBe("row");
 });
 
+it("doesn't share evenly when a label only just needs more than its share", async () => {
+  await show();
+  const grow = () => StyleSheet.flatten(tab("Weight").props.style).flex;
+  // Each share is 94 with 82 for the label, and Android would cut 82.1.
+  await layOut(288, [82.1, 48, 53]);
+  expect(grow()).toBeUndefined();
+  expect(direction()).toBe("row");
+  await layOut(288, [80, 48, 53]);
+  expect(grow()).toBe(1);
+});
+
 it("measures only a label that changed, and keeps the row until then", async () => {
   const row = (label: string) => (
     <Segmented
