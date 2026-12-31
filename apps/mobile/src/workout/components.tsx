@@ -365,7 +365,7 @@ export function NotesInput({
   label: string;
   /** For one that only appears when you ask to write. */
   autoFocus?: boolean;
-  /** True once you're in it, and false when you leave it blank. For one that goes away while it's empty. */
+  /** False once it's blank and you're not in it, also after a failed save. For one that goes away then. */
   onWriting?: (writing: boolean) => void;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
   drafts?: Drafts;
@@ -373,20 +373,24 @@ export function NotesInput({
   const styles = useStyles();
   const c = useColors();
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(autoFocus);
+  const writing = focused || field.draft.trim() !== "";
+  const report = useRef(onWriting);
+  report.current = onWriting;
+  useEffect(() => {
+    report.current?.(writing);
+  }, [writing]);
   return (
     <TextInput
       value={field.draft}
       onChangeText={field.setDraft}
       onFocus={() => {
         setFocused(true);
-        onWriting?.(true);
         field.onFocus();
       }}
       onBlur={() => {
         setFocused(false);
         field.onBlur();
-        if (field.draft.trim() === "") onWriting?.(false);
       }}
       autoFocus={autoFocus}
       multiline
