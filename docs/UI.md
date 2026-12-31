@@ -168,12 +168,20 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - Folder and rest are one chip each, showing the current value. The folder chip opens a card beside it with every folder and New folder, which turns the card into a field for the name.
 - The days a routine is planned for are seven toggles in a row, Monday first, all off by default. They sit under the folder chip and not in a sheet: a sheet would cost two more taps, and the row already shows what's picked.
 - A note is a "Note" chip until it has text. Then its field shows.
-- An exercise's card has its name, the rest and note chips, and its sets. The dots and the rest chip open one sheet, laid out like the exercise menu in a workout: the rest dial, arrows that move the exercise, and a bin that removes it. The bin doesn't ask, since nothing is saved until Save.
-- The sheet stays open as you move the exercise and says its place, like "2 of 5". Moving it five places is five taps in the same spot. With one exercise there are no arrows.
+- An exercise's card has its name, the rest and note chips, and its sets. The dots and the rest chip open one sheet, laid out like the exercise menu in a workout: the rest dial, "Move exercise" with its place, like "2 of 5", and a bin that removes it. The bin doesn't ask, since nothing is saved until Save.
+- "Move exercise" opens [the list that puts them in order](#putting-exercises-in-order). With one exercise it isn't there.
 - The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set, and a caret on the number says so. The caret beside "Add set", or holding "Add set", adds a set of another type: a warm-up under the ones at the top, the rest at the end. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
 - The menu behind a set's number also has "Split left and right", or "Join left and right". A split set is two lines beside one tall number, with a small L or R in the weight field. The next key goes through the left side and then the right.
 - On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
 - A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
+
+## Putting exercises in order
+
+- The routine editor and the workout share one list (`src/workout/order-sheet.tsx`), opened from "Move exercise" in an exercise's menu. The exercise you came from is filled with ink.
+- Drag an exercise by its two lines, or hold it anywhere. It follows the finger, the others make room, and near an edge the list scrolls. Each one says its sets and its note, so an exercise that's there twice has two different rows.
+- A superset is one block with a handle of its own that moves them together. The ones in it only change places among themselves.
+- Every time you let go it counts: the workout saves it, and the routine keeps it until Save. The arrow at the top and Android's back go to the exercise's menu. A tap outside or a drag down closes it all.
+- A screen reader has "Move up" and "Move down" on each row and says the new place.
 
 ## Entering weight and reps
 

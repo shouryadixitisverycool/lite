@@ -50,6 +50,7 @@ import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
+import { movesOf, moveTo } from "@/workout/order.testing";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -1081,12 +1082,11 @@ describe("routines, folders and the tab bar", () => {
 
     // Dumbbells first, then the barbell.
     await fireEvent.press(button(`Options for ${DB_BENCH}`));
-    expect(screen.getByText("2 of 2")).toBeTruthy();
-    await fireEvent.press(await findButton(`Move ${DB_BENCH} up`));
-    expect(screen.getByText("1 of 2")).toBeTruthy();
-    expect(
-      button(`Move ${DB_BENCH} up`).props.accessibilityState?.disabled,
-    ).toBe(true);
+    await fireEvent.press(await findButton("Move exercise, 2 of 2"));
+    await moveTo(DB_BENCH, "up");
+    expect(movesOf(DB_BENCH)).toEqual(["Move down"]);
+    await fireEvent.press(await findButton("Back to the exercise's menu"));
+    expect(button("Move exercise, 1 of 2")).toBeTruthy();
     await fireEvent.press(button("Close"));
     // A new set takes the last one's numbers.
     await fireEvent.press(button(`Add set to ${DB_BENCH}`));
@@ -1162,7 +1162,8 @@ describe("routines, folders and the tab bar", () => {
     expect(router.getPathname()).toBe("/routines/edit");
 
     await fireEvent.press(button(`Options for ${BENCH}`));
-    await fireEvent.press(await findButton(`Move ${BENCH} down`));
+    await fireEvent.press(await findButton("Move exercise, 1 of 2"));
+    await moveTo(BENCH, "down");
     await fireEvent.press(button("Close"));
     await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
     await fireEvent.press(await findButton("Remove set"));

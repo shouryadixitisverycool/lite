@@ -614,17 +614,6 @@ export function newExercise(exerciseId: Uuid, split = false): DraftExercise {
   };
 }
 
-/** Moves the item at `from` by `by` places, or returns the list unchanged at an edge. */
-export function move<T>(list: readonly T[], from: number, by: -1 | 1): T[] {
-  const to = from + by;
-  if (from < 0 || from >= list.length || to < 0 || to >= list.length)
-    return [...list];
-  const next = [...list];
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item as T);
-  return next;
-}
-
 /** Where a problem is, so the editor can mark that field. */
 export type DraftField =
   | { kind: "name" }

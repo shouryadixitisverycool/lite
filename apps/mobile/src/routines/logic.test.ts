@@ -13,7 +13,6 @@ import {
   EMPTY_DRAFT,
   exercisePreview,
   groupRoutines,
-  move,
   newExercise,
   newSet,
   notePreview,
@@ -162,15 +161,6 @@ describe("groupRoutines", () => {
       ["f2", []],
     ]);
     expect(g.unfiled.map((r) => r.id)).toEqual(["r1", "r3"]);
-  });
-});
-
-describe("move", () => {
-  it("swaps neighbours and leaves the edges alone", () => {
-    expect(move(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
-    expect(move(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
-    expect(move(["a", "b"], 0, -1)).toEqual(["a", "b"]);
-    expect(move(["a", "b"], 1, 1)).toEqual(["a", "b"]);
   });
 });
 

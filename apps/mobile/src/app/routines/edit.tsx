@@ -48,7 +48,6 @@ import {
   type DraftProblem,
   draftFromRoutine,
   EMPTY_DRAFT,
-  move,
   newExercise,
   plural,
   type RoutineDraft,
@@ -75,8 +74,8 @@ import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
-import { announce } from "@/workout/announce";
 import { ExerciseFoot } from "@/workout/exercise-foot";
+import { OrderSheet } from "@/workout/order-sheet";
 import { DefaultLine, DialSheet } from "@/workout/rest-menu";
 import { SetMenu } from "@/workout/set-menu";
 import { hasDoneAs } from "@/workout/sides-logic";
@@ -135,6 +134,8 @@ export default function RoutineEditorScreen() {
   const [picking, setPicking] = useState(false);
   // The exercise whose sheet is open, by its key.
   const [sheet, setSheet] = useState<string | null>(null);
+  // The list to put the exercises in order takes that sheet's place.
+  const [ordering, setOrdering] = useState(false);
   const lastTarget = useRef<
     { exercise: DraftExercise; place: number; count: number } | undefined
   >(undefined);
@@ -256,16 +257,12 @@ export default function RoutineEditorScreen() {
       })),
     [change],
   );
-  const moveExercise = useCallback(
-    (key: string, by: -1 | 1) =>
-      change((d) => ({
-        ...d,
-        exercises: move(
-          d.exercises,
-          d.exercises.findIndex((e) => e.key === key),
-          by,
-        ),
-      })),
+  const orderExercises = useCallback(
+    (keys: readonly string[]) =>
+      change((d) => {
+        const byKey = new Map(d.exercises.map((e) => [e.key, e]));
+        return { ...d, exercises: keys.flatMap((k) => byKey.get(k) ?? []) };
+      }),
     [change],
   );
   const removeExercise = useCallback(
@@ -549,7 +546,10 @@ export default function RoutineEditorScreen() {
       ? null
       : (folders.find((f) => f.id === draft.folderId)?.name ?? "Folder");
   const empty = draft.exercises.length === 0;
-  const closeSheet = () => setSheet(null);
+  const closeSheet = () => {
+    setSheet(null);
+    setOrdering(false);
+  };
   const menuExercise = draft.exercises.find(
     (e) => e.key === menuSet?.exerciseKey,
   );
@@ -724,7 +724,7 @@ export default function RoutineEditorScreen() {
       )}
       {target && (
         <DialSheet
-          visible={sheet !== null}
+          visible={sheet !== null && !ordering}
           title={exerciseName(target.exercise.exerciseId)}
           subtitle={plural(target.exercise.sets.length, "set")}
           about="Rest after each set"
@@ -749,20 +749,30 @@ export default function RoutineEditorScreen() {
             name={exerciseName(target.exercise.exerciseId)}
             index={target.place}
             count={target.count}
-            onMove={
-              target.count > 1
-                ? (by) => {
-                    moveExercise(target.exercise.key, by);
-                    announce(`${target.place + 1 + by} of ${target.count}`);
-                  }
-                : null
-            }
+            onOrder={() => setOrdering(true)}
             onRemove={() => {
               closeSheet();
               removeExercise(target.exercise.key);
             }}
           />
         </DialSheet>
+      )}
+      {target && (
+        <OrderSheet
+          visible={sheet !== null && ordering}
+          items={draft.exercises.map((e) => ({
+            key: e.key,
+            name: exerciseName(e.exerciseId),
+            about: [plural(e.sets.length, "set"), e.notes.trim()]
+              .filter(Boolean)
+              .join(", "),
+            superset: e.supersetGroup,
+          }))}
+          marked={target.exercise.key}
+          onOrder={orderExercises}
+          onBack={() => setOrdering(false)}
+          onClose={closeSheet}
+        />
       )}
       <Popover spot={folderSpot} onClose={closeFolders}>
         <FolderPicker

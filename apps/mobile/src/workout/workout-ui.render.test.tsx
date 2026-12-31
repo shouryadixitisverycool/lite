@@ -64,6 +64,7 @@ import { confirmAction } from "@/ui/question";
 import * as sizes from "@/ui/size-of";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
+import { movesOf, moveTo } from "@/workout/order.testing";
 import * as readWorkout from "@/workout/read-workout";
 import { forgetStageView } from "@/workout/stage-view";
 
@@ -666,17 +667,13 @@ describe("active workout", () => {
     );
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
 
-    // Bench is first, so it can only move down.
     await fireEvent.press(
       screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
-    expect(
-      screen.getByRole("button", { name: `Move ${BENCH_NAME} up` }).props
-        .accessibilityState,
-    ).toMatchObject({ disabled: true });
-    await fireEvent.press(
-      screen.getByRole("button", { name: `Move ${BENCH_NAME} down` }),
-    );
+    await press("Move exercise, 1 of 2");
+    // Bench is first, so it can only move down.
+    expect(movesOf(BENCH_NAME)).toEqual(["Move down"]);
+    await moveTo(BENCH_NAME, "down");
     await waitFor(() =>
       expect(
         db()
@@ -687,6 +684,7 @@ describe("active workout", () => {
       ).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
     );
 
+    await press("Close");
     // The bench stays open where it went. A rest from the exercise's menu, remembered on the phone.
     await fireEvent.press(
       screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
@@ -718,7 +716,7 @@ describe("active workout", () => {
     expect(row("SELECT count(*) AS n FROM exercise_notes")).toEqual({ n: 0 });
   });
 
-  it("moves an exercise down and back up while the menu stays open", async () => {
+  it("moves an exercise down and back up in the list, and goes back to its menu", async () => {
     const order = () =>
       db()
         .prepare(
@@ -729,17 +727,19 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: `${BENCH_NAME} options` }),
     );
-    await fireEvent.press(
-      screen.getByRole("button", { name: `Move ${BENCH_NAME} down` }),
-    );
-    expect(await screen.findByText("2 of 2")).toBeTruthy();
+    await press("Move exercise, 1 of 2");
+    // The one you came from is marked.
+    expect(
+      screen.getByLabelText(/^Barbell Bench Press, 1 of 3 sets/).props
+        .accessibilityState,
+    ).toMatchObject({ selected: true });
+    await moveTo(BENCH_NAME, "down");
     await waitFor(() =>
       expect(order()).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
     );
-    await fireEvent.press(
-      screen.getByRole("button", { name: `Move ${BENCH_NAME} up` }),
-    );
-    expect(await screen.findByText("1 of 2")).toBeTruthy();
+    await press("Back to the exercise's menu");
+    await press("Move exercise, 2 of 2");
+    await moveTo(BENCH_NAME, "up");
     await waitFor(() =>
       expect(order()).toEqual([{ id: BENCH_ENTRY }, { id: ROW_ENTRY }]),
     );
@@ -2352,7 +2352,8 @@ describe("active workout", () => {
       await tick("This set done");
       await isOpen(CURL_NAME, "Set 1 of 2");
       await press(`${CURL_NAME} options`);
-      await press(`Move ${CURL_NAME} up`);
+      await press("Move exercise, 4 of 4");
+      await moveTo(CURL_NAME, "up");
       await act(() => jest.advanceTimersByTimeAsync(100));
       await isOpen(CURL_NAME, "Set 1 of 2");
     });

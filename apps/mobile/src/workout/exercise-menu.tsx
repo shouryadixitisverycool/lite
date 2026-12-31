@@ -9,7 +9,6 @@ import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
-import { announce } from "./announce";
 import { NotesInput } from "./components";
 import { ExerciseFoot } from "./exercise-foot";
 import { MenuSheet } from "./menu-sheet";
@@ -33,7 +32,7 @@ export function ExerciseMenu({
   onRest,
   notes,
   onDetails,
-  onMove,
+  onOrder,
   onRemove,
   onClose,
 }: {
@@ -47,8 +46,8 @@ export function ExerciseMenu({
   onRest: (seconds: number | null) => Promise<unknown>;
   notes: Notes;
   onDetails: () => void;
-  /** Returns its new place, from 1. Null when it can't move. */
-  onMove: (direction: -1 | 1) => number | null;
+  /** Opens the list you put them in order in. */
+  onOrder: () => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -69,11 +68,6 @@ export function ExerciseMenu({
     setPicked(mine);
     // From then on `rest` has it, and what another phone changes after it.
     void onRest(next).then(() => setPicked((p) => (p === mine ? null : p)));
-  };
-  const step = (by: -1 | 1) => {
-    // `index` can be behind while a move saves.
-    const place = onMove(by);
-    if (place) announce(`${place} of ${count}`);
   };
   /** Closes first, so what it does can ask something or open a screen. */
   const go = (then: () => void) => () => {
@@ -168,7 +162,7 @@ export function ExerciseMenu({
         name={name}
         index={index}
         count={count}
-        onMove={step}
+        onOrder={onOrder}
         onRemove={go(onRemove)}
       />
     </MenuSheet>

@@ -57,7 +57,6 @@ import { setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
   type KnownSetType,
-  moveEntry,
   nextSetType,
   prBannerTitle,
   restLabel,
@@ -148,6 +147,8 @@ import {
   shownWeightG,
   timeHint,
 } from "./logic";
+import { keepOrder } from "./order-logic";
+import { OrderSheet } from "./order-sheet";
 import {
   asSplit,
   bestSide,
@@ -277,6 +278,8 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
+  /** All of them, opened from that one's menu. */
+  | { kind: "order"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
@@ -383,8 +386,8 @@ export function WorkoutScreen({
     seconds: number | null;
     done: Promise<unknown>;
   } | null>(null);
-  // The order a move is saving.
-  const order = useRef<Uuid[] | null>(null);
+  // The order you dragged them into, until it's saved.
+  const [newOrder, setNewOrder] = useState<readonly string[] | null>(null);
   const pad = useRef<PadHandle>(null);
   const cardPad = useRef<PadHandle>(null);
   const {
@@ -747,21 +750,12 @@ export function WorkoutScreen({
     setConfirming(true);
   };
 
-  /** Returns its new place, from 1. Null when it can't move. */
-  const move = (entryId: Uuid, direction: -1 | 1) => {
-    // A second tap can come before the first one is read back.
-    const ids = view.entries.map((e) => e.id);
-    const saving = order.current;
-    // Unless another phone added or removed one meanwhile.
-    const same =
-      saving?.length === ids.length && ids.every((id) => saving.includes(id));
-    const next = moveEntry(same ? saving : ids, entryId, direction);
-    if (!next) return null;
-    order.current = next;
-    void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {
-      if (order.current === next) order.current = null;
-    });
-    return next.indexOf(entryId) + 1;
+  const reorder = (ids: string[]) => {
+    setNewOrder(ids);
+    void write((tx) => edits.reorder(tx, workoutId, ids as Uuid[])).then(() =>
+      // Unless you moved another one meanwhile.
+      setNewOrder((now) => (now === ids ? null : now)),
+    );
   };
 
   const addExercise = async () => {
@@ -1852,8 +1846,40 @@ export function WorkoutScreen({
             },
           }}
           onDetails={() => void openExercise(sheetEntry.exerciseId)}
-          onMove={(direction) => move(sheetEntry.id, direction)}
+          onOrder={() => setSheet({ kind: "order", entryId: sheetEntry.id })}
           onRemove={() => removeEntry(sheetEntry)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.kind === "order" && sheetEntry && (
+        <OrderSheet
+          visible
+          items={(newOrder
+            ? keepOrder(
+                newOrder,
+                view.entries.map((e) => e.id),
+              )
+            : view.entries.map((e) => e.id)
+          ).flatMap((id) => {
+            const e = view.entries.find((x) => x.id === id);
+            if (!e) return [];
+            const sets = groupSets(e.sets);
+            return {
+              key: e.id,
+              name: nameOf(e.exerciseId),
+              about: [
+                `${countLogged(sets)} of ${countLabel(sets.length, "set")}`,
+                e.lastingNote?.trim(),
+                e.notes?.trim(),
+              ]
+                .filter(Boolean)
+                .join(", "),
+              superset: e.supersetGroup,
+            };
+          })}
+          marked={sheetEntry.id}
+          onOrder={reorder}
+          onBack={() => setSheet({ kind: "entry", entryId: sheetEntry.id })}
           onClose={() => setSheet(null)}
         />
       )}

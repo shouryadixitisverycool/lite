@@ -258,21 +258,6 @@ function restClock(seconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-/** The entry ids with `id` moved one place up (-1) or down (1). Null when it can't move. */
-export function moveEntry<T>(
-  ids: readonly T[],
-  id: T,
-  direction: -1 | 1,
-): T[] | null {
-  const i = ids.indexOf(id);
-  const j = i + direction;
-  if (i < 0 || j < 0 || j >= ids.length) return null;
-  const next = [...ids];
-  next[i] = ids[j] as T;
-  next[j] = id;
-  return next;
-}
-
 /** Compact volume for stat tiles: "820 kg", "12.4k kg", "1.2M lb". */
 export function compactVolume(grams: number, unit: WeightUnit): string {
   const value = unit === "kg" ? grams / 1000 : grams / 453.59237;
