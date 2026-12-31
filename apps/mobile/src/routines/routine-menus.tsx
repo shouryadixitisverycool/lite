@@ -4,7 +4,7 @@ import {
   type RoutineSummary,
   type Uuid,
 } from "@lite/core";
-import { type ComponentProps, useRef, useState } from "react";
+import { type ComponentProps, useEffect, useRef, useState } from "react";
 import { View, type ViewInstance } from "react-native";
 import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
@@ -50,7 +50,7 @@ export function FolderList({
             accessibilityRole="button"
             accessibilityLabel={f.name}
             accessibilityState={{ disabled, selected: on }}
-            style={styles.line}
+            style={[styles.line, disabled && styles.disabled]}
           >
             <Text style={[styles.lineText, on && styles.on]}>{f.name}</Text>
             {on && <Icon name="check" size="small" />}
@@ -75,23 +75,21 @@ export function FolderName({
 }) {
   const styles = useStyles();
   const [name, setName] = useState(initial);
-  const [error, setError] = useState<string | null>(null);
+  // With the name it's about, so it's gone once you type another.
+  const [error, setError] = useState({ name: "", message: "" });
   const ready = name.trim() !== "" && !busy;
   const save = () => {
-    if (ready) void onSave(name).then(setError);
+    if (ready)
+      void onSave(name).then((message) =>
+        setError({ name, message: message ?? "" }),
+      );
   };
   return (
     <View style={styles.list}>
       <TextField
         value={name}
-        onChangeText={(text) => {
-          setName(text);
-          setError(null);
-        }}
-        onClear={() => {
-          setName("");
-          setError(null);
-        }}
+        onChangeText={setName}
+        onClear={() => setName("")}
         placeholder="Folder name"
         accessibilityLabel="Folder name"
         autoFocus
@@ -99,7 +97,9 @@ export function FolderName({
         returnKeyType="done"
         onSubmitEditing={save}
       />
-      {error !== null && <FieldError message={error} />}
+      {error.message !== "" && error.name === name && (
+        <FieldError message={error.message} />
+      )}
       <Button
         label={confirm}
         kind="primary"
@@ -252,38 +252,63 @@ function FolderMenu({
 }
 
 type Menu =
-  | { kind: "routine"; routine: RoutineSummary }
-  | { kind: "folder"; folder: RoutineFolderView; naming: boolean }
+  | { kind: "routine"; id: Uuid }
+  | { kind: "folder"; id: Uuid; naming: boolean }
   | { kind: "newFolder" };
 
 /**
  * The menus of routines and folders, and the card that names a new folder. Any
  * button can open one: give it the button, and put `card` anywhere on the page.
+ * A menu follows the lists, and closes when its routine or folder goes.
  */
 export function useRoutineMenus({
+  routines,
   folders,
   actions,
   onEdit,
 }: {
-  folders: readonly Folder[];
+  /** The page's own, read again after each change. */
+  routines: readonly RoutineSummary[];
+  folders: readonly RoutineFolderView[];
   actions: ReturnType<typeof useRoutineActions>;
   onEdit: (id: Uuid) => void;
 }) {
-  // `seq` remounts what's in the card each time it opens. It keeps its content while it fades away.
-  const [menu, setMenu] = useState<(Menu & { seq: number }) | null>(null);
+  // `seq` remounts what's in the card each time it opens.
+  const [opened, setOpened] = useState<(Menu & { seq: number }) | null>(null);
   const seq = useRef(0);
   const { spot, open: openBeside, close } = useBeside();
   const textScale = useTextScale();
   const busy = actions.busy !== null;
+  const now = {
+    menu: opened,
+    routine:
+      opened?.kind === "routine" && routines.find((r) => r.id === opened.id),
+    folder:
+      opened?.kind === "folder" && folders.find((f) => f.id === opened.id),
+  };
+  const gone =
+    (opened?.kind === "routine" && !now.routine) ||
+    (opened?.kind === "folder" && !now.folder);
+  // Another phone deleted it.
+  useEffect(() => {
+    if (!gone) return;
+    close();
+    setOpened(null);
+  }, [gone, close]);
+  // The card keeps what it showed while it fades away, also when that's gone.
+  const last = useRef(now);
+  if (spot && !gone) last.current = now;
+  const { menu, routine, folder } = last.current;
   const open = (m: Menu, button: ViewInstance | null) => {
     seq.current += 1;
-    setMenu({ ...m, seq: seq.current });
+    setOpened({ ...m, seq: seq.current });
     openBeside(button);
   };
-  /** Closes, or answers what's wrong with the name. */
-  const saved = (r: FolderResult) => {
+  /** Closes, or answers what's wrong with the name. You may have opened another menu while it saved. */
+  const saved = async (from: number, saving: Promise<FolderResult>) => {
+    const r = await saving;
     if (!r.ok) return r.message;
-    close();
+    if (seq.current === from) close();
     return null;
   };
   const deleteRoutine = async (r: RoutineSummary) => {
@@ -309,53 +334,53 @@ export function useRoutineMenus({
     if (yes) await actions.deleteFolder(f.id);
   };
   return {
-    openRoutine: (routine: RoutineSummary, button: ViewInstance | null) =>
-      open({ kind: "routine", routine }, button),
-    openFolder: (folder: RoutineFolderView, button: ViewInstance | null) =>
-      open({ kind: "folder", folder, naming: false }, button),
+    openRoutine: ({ id }: { id: Uuid }, button: ViewInstance | null) =>
+      open({ kind: "routine", id }, button),
+    openFolder: ({ id }: { id: Uuid }, button: ViewInstance | null) =>
+      open({ kind: "folder", id, naming: false }, button),
     openNewFolder: (button: ViewInstance | null) =>
       open({ kind: "newFolder" }, button),
     card: (
       <Popover
-        spot={spot}
+        spot={gone ? null : spot}
         onClose={close}
         {...(menu?.kind === "folder" &&
           !menu.naming && { width: folderMenuWidth(textScale) })}
       >
-        {menu?.kind === "routine" && (
+        {menu && routine && (
           <RoutineMenu
             key={menu.seq}
-            name={menu.routine.name}
+            name={routine.name}
             folders={folders}
-            folderId={menu.routine.folderId}
+            folderId={routine.folderId}
             busy={busy}
             onEdit={() => {
               close();
-              onEdit(menu.routine.id);
+              onEdit(routine.id);
             }}
             onDuplicate={() => {
               close();
-              void actions.duplicate(menu.routine.id);
+              void actions.duplicate(routine.id);
             }}
             onMove={(folderId) => {
               close();
-              if (folderId !== menu.routine.folderId)
-                void actions.move(menu.routine.id, folderId);
+              if (folderId !== routine.folderId)
+                void actions.move(routine.id, folderId);
             }}
-            onDelete={() => void deleteRoutine(menu.routine)}
+            onDelete={() => void deleteRoutine(routine)}
           />
         )}
-        {menu?.kind === "folder" && (
+        {menu?.kind === "folder" && folder && (
           <FolderMenu
             key={menu.seq}
-            name={menu.folder.name}
+            name={folder.name}
             naming={menu.naming}
             busy={busy}
-            onNaming={() => setMenu({ ...menu, naming: true })}
-            onRename={async (name) =>
-              saved(await actions.renameFolder(menu.folder.id, name))
+            onNaming={() => setOpened({ ...menu, naming: true })}
+            onRename={(name) =>
+              saved(menu.seq, actions.renameFolder(folder.id, name))
             }
-            onDelete={() => void deleteFolder(menu.folder)}
+            onDelete={() => void deleteFolder(folder)}
           />
         )}
         {menu?.kind === "newFolder" && (
@@ -363,7 +388,7 @@ export function useRoutineMenus({
             key={menu.seq}
             confirm="Create"
             busy={busy}
-            onSave={async (name) => saved(await actions.createFolder(name))}
+            onSave={(name) => saved(menu.seq, actions.createFolder(name))}
           />
         )}
       </Popover>
@@ -379,6 +404,7 @@ const useStyles = themedStyles(() => ({
   line: {
     minHeight: 48,
     marginVertical: -4,
+    paddingVertical: 8,
     paddingHorizontal: 16,
     flexDirection: "row",
     alignItems: "center",
@@ -386,5 +412,6 @@ const useStyles = themedStyles(() => ({
     gap: 8,
   },
   lineText: { flex: 1 },
+  disabled: { opacity: 0.35 },
   on: { fontWeight: "700" },
 }));

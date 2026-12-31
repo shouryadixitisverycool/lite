@@ -730,7 +730,7 @@ describe("active workout", () => {
     await press("Move exercise, 1 of 2");
     // The one you came from is marked.
     expect(
-      screen.getByLabelText(/^Barbell Bench Press, 1 of 3 sets/).props
+      screen.getByLabelText(new RegExp(`^${BENCH_NAME}, 1 of 3 sets`)).props
         .accessibilityState,
     ).toMatchObject({ selected: true });
     await moveTo(BENCH_NAME, "down");

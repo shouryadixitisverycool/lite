@@ -53,7 +53,11 @@ export function PillButton({
         <Text style={styles.text} numberOfLines={large ? 2 : 1}>
           {label}
         </Text>
-        {value ? <Text role="small">{value}</Text> : null}
+        {value ? (
+          <Text role="small" style={styles.value}>
+            {value}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -112,6 +116,7 @@ const useStyles = themedStyles((c) => ({
     paddingHorizontal: 16,
   },
   text: { flexShrink: 1, textAlign: "center", fontSize: 14, fontWeight: "600" },
+  value: { flexShrink: 1 },
   disabled: { opacity: 0.35 },
   roundTouch: { width: 48, height: 48, margin: -4, padding: 4 },
   round: {
