@@ -195,8 +195,8 @@ const useStyles = themedStyles((c) => ({
     height: 56,
     borderRadius: 8,
     backgroundColor: c.secondary,
-    // Up is to the right in every language, as the finger has it.
-    direction: "ltr",
+    // Up is to the right in every language, as the finger has it. The web refuses this style.
+    ...(Platform.OS !== "web" && { direction: "ltr" }),
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
