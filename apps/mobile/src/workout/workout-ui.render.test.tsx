@@ -4121,22 +4121,20 @@ describe("active workout", () => {
     expect(screen.getByLabelText(/^Rest over \+1:3[4567]$/)).toBeTruthy();
   });
 
-  it("puts Rest over under the time with large text, which has no room beside the button", async () => {
+  it("keeps Rest over beside the time with large text, so the strip doesn't grow", async () => {
     const before = Dimensions.get("window");
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await tick(95_000);
-    const over = () =>
-      StyleSheet.flatten(screen.getByText("Rest over").props.style);
     try {
-      await act(() =>
-        Dimensions.set({ window: { ...before, width: 320, fontScale: 1 } }),
-      );
-      expect(over().flex).toBe(1);
       await act(() =>
         Dimensions.set({ window: { ...before, width: 320, fontScale: 2 } }),
       );
-      expect(over().flex).toBeUndefined();
+      const over = screen.getByText("Rest over");
+      expect(StyleSheet.flatten(over.props.style).flex).toBe(1);
+      // Like the words on the buttons before it.
+      expect(over.props.maxFontSizeMultiplier).toBe(1);
+      expect(screen.getByText("Done").props.maxFontSizeMultiplier).toBe(1);
     } finally {
       await act(() => Dimensions.set({ window: before }));
     }
@@ -5480,8 +5478,11 @@ describe("active workout", () => {
       expect(screen.queryByTestId("lift-stage")).toBeTruthy();
 
       await wait(20_000);
+      mockRestNotification.endAlerts.mockClear();
       await logDeck();
       await screen.findByLabelText("Set 2 of 3, left");
+      // Also when it's the other side's rest that alerts.
+      expect(mockRestNotification.endAlerts).toHaveBeenCalled();
       expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 1 });
       // The left is next, so its rest is the large one.
       expect(rowOf(/^Left, resting 1:0/)).toBeTruthy();
