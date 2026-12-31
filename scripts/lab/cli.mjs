@@ -13,9 +13,12 @@ import { createServer } from "node:net";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { HOME, LABS, ROOT, readExperiments, readLabs } from "./labs.mjs";
+import { loadBoard } from "../review-board/store.mjs";
+import { BOARD, HOME, LABS, ROOT, readExperiments, readLabs } from "./labs.mjs";
 import {
+  askAgain,
   isOpen,
+  pickedIn,
   progressOf,
   readCards,
   resolveNote,
@@ -34,6 +37,7 @@ pnpm lab notes [--exp home] [--json]   This checkout's open notes, likes and pic
                  and --every-lab the ones that belong to other checkouts
 pnpm lab working <id> ["what you'll do"]       Say that you started on a note or a pick
 pnpm lab resolve <id> "what you changed"      Answer it. The user sees the reply and checks it
+pnpm lab again <experiment>    Put a picked one back in the list, because it changed since
 pnpm lab sheet <experiment> [--out folder]     Screenshot every version in every case`;
 
 const run = (cmd, args, options) =>
@@ -224,12 +228,27 @@ WantedBy=default.target
       (r) => r.ok,
       () => false,
     );
-    if (ready) return console.log(`${url}/lab/`);
+    if (ready) {
+      await sayHidden();
+      return console.log(`${url}/lab/`);
+    }
     await new Promise((r) => setTimeout(r, 500));
   }
   return fail(
     `The lab didn't answer. Look at: journalctl --user -u ${unitOf(name)}`,
   );
+}
+
+/** A new experiment with the name of an old one would be hidden by the old one's pick. */
+async function sayHidden() {
+  const picked = pickedIn(loadBoard(BOARD).cards);
+  const hidden = (await readExperiments(ROOT)).filter(
+    (e) => e.picked || picked.has(e.id),
+  );
+  if (hidden.length)
+    console.error(
+      `Picked, so not in the list: ${hidden.map((e) => e.id).join(", ")}. To put one back: pnpm lab again <experiment>, or take picked out of its index.ts`,
+    );
 }
 
 function down() {
@@ -296,6 +315,7 @@ function notes(...rest) {
             verdict:
               { approved: "like", rejected: "dislike" }[c.status] ?? null,
             pick: Boolean(c.pick),
+            again: Boolean(c.again),
             // A note has this in its text.
             stillOpen: stillOpen(c),
             pickMoved: !c.pick && Boolean(c.log?.at(-1).moved),
@@ -326,7 +346,7 @@ function notes(...rest) {
       );
     } else
       console.log(
-        `\n${c.id}  ${where}  ${[c.verdict, c.pick && "picked", c.pickMoved && "no longer picked"].filter(Boolean).join(", ") || "taken back"}  ${STATES[c.state]}`,
+        `\n${c.id}  ${where}  ${[c.verdict, c.pick && "picked", c.again && "back in the list since", c.pickMoved && "no longer picked"].filter(Boolean).join(", ") || "taken back"}  ${STATES[c.state]}`,
       );
     if (c.stillOpen) console.log(`  Not yet: ${c.stillOpen}`);
     if (c.reply) console.log(`  Reply: ${c.reply}`);
@@ -347,6 +367,12 @@ function resolve(id, ...words) {
   console.log(
     `Resolved. ${lab.exp} ${lab.v} now shows your reply for the user to check.`,
   );
+}
+
+function again(exp) {
+  if (!exp) fail("Usage: pnpm lab again <experiment>");
+  askAgain(exp);
+  console.log(`${exp} is back in the list until the user picks again.`);
 }
 
 async function sheet(...rest) {
@@ -375,7 +401,7 @@ async function sheet(...rest) {
 }
 
 const [command, ...args] = process.argv.slice(2);
-const commands = { up, down, links, notes, working, resolve, sheet };
+const commands = { up, down, links, notes, working, resolve, again, sheet };
 if (!commands[command]) fail(HELP);
 try {
   await commands[command](...args);

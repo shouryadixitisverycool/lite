@@ -10,7 +10,9 @@ after(() => rmSync(home, { recursive: true, force: true }));
 const {
   addNote,
   answerNote,
+  askAgain,
   isOpen,
+  pickedIn,
   progressOf,
   readCards,
   resolveNote,
@@ -120,6 +122,44 @@ test("a pick has the same steps, and an agent hears when it's taken back", () =>
   assert.equal(isOpen(stored(id)), true);
   read(id);
   assert.equal(isOpen(stored(id)), false);
+});
+
+test("an experiment with a pick is done, until the pick is taken back", () => {
+  const home = { ...from, exp: "done" };
+  const isPicked = () => pickedIn(cards()).has("done");
+  setVerdict({ ...home, status: "approved" }, "branch", 0);
+  addNote({ ...home, text: "Nice" }, "branch", 0);
+  assert.equal(isPicked(), false);
+  setVerdict({ ...home, pick: true }, "branch", 0);
+  assert.equal(isPicked(), true);
+  // Another lab may have it too, and picking another version changes nothing.
+  setVerdict({ ...home, v: "B", pick: true }, "other", 0);
+  assert.equal(isPicked(), true);
+  setVerdict({ ...home, v: "B", pick: false }, "branch", 0);
+  assert.equal(isPicked(), false);
+});
+
+test("a picked experiment comes back when an agent asks, until the next pick", () => {
+  const home = { ...from, exp: "changed" };
+  const isPicked = () => pickedIn(cards()).has("changed");
+  assert.throws(() => askAgain("changed"), /has no pick/);
+  const { id } = setVerdict({ ...home, pick: true }, "branch", 0);
+  askAgain("changed");
+  assert.equal(isPicked(), false);
+  // The agent still finds the pick, and a like doesn't count as a new one.
+  assert.equal(stored(id).pick, true);
+  assert.equal(isOpen(stored(id)), true);
+  setVerdict({ ...home, status: "approved" }, "branch", 0);
+  assert.equal(isPicked(), false);
+  assert.throws(() => askAgain("changed"), /has no pick/);
+
+  setVerdict({ ...home, pick: true }, "branch", 0);
+  assert.equal(isPicked(), true);
+  askAgain("changed");
+  setVerdict({ ...home, v: "B", pick: true }, "branch", 0);
+  assert.equal(isPicked(), true);
+  setVerdict({ ...home, v: "B", pick: false }, "branch", 0);
+  assert.equal(isPicked(), false);
 });
 
 test("changing a pick keeps why it wasn't right, and the agent hears about the old pick", () => {

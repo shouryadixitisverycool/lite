@@ -20,7 +20,13 @@ import {
   readExperiments,
   readLabs,
 } from "./labs.mjs";
-import { addNote, answerNote, progressOf, setVerdict } from "./notes.mjs";
+import {
+  addNote,
+  answerNote,
+  pickedIn,
+  progressOf,
+  setVerdict,
+} from "./notes.mjs";
 import { DEFAULT_NOW, SWITCHES } from "./switches.mjs";
 import { makeWaker } from "./wake.mjs";
 
@@ -238,6 +244,8 @@ async function answerLab(req, res, url) {
   if (req.method === "GET" && pathname === "/lab/api/state") {
     const labs = readLabs();
     const others = labs.filter((lab) => lab.name !== args.name);
+    const cards = loadBoard(BOARD).cards.filter((card) => card.lab);
+    const picked = pickedIn(cards);
     return json({
       name: args.name,
       now: DEFAULT_NOW,
@@ -245,10 +253,9 @@ async function answerLab(req, res, url) {
       experiments: (await readExperiments(ROOT)).map((e) => ({
         ...e,
         example: isExample(e),
+        picked: Boolean(e.picked) || picked.has(e.id),
       })),
-      cards: loadBoard(BOARD)
-        .cards.filter((card) => card.lab)
-        .map((card) => ({ ...card, progress: progressOf(card) })),
+      cards: cards.map((card) => ({ ...card, progress: progressOf(card) })),
       // Why new notes haven't reached the agent, if they haven't.
       held: waker.problem(),
       others: await Promise.all(
@@ -258,11 +265,12 @@ async function answerLab(req, res, url) {
           hasAgent: Boolean(agent),
           experiments: (await readExperiments(dir))
             .filter((e) => !isExample(e))
-            .map(({ id, title, whatsNew, versions }) => ({
+            .map(({ id, title, whatsNew, versions, picked: marked }) => ({
               id,
               title,
               whatsNew,
               versions,
+              picked: Boolean(marked) || picked.has(id),
             })),
         })),
       ),
