@@ -5,6 +5,7 @@ import { themedStyles } from "@/ui/theme";
 /** Drawn here because the app's icon font has no bin. The app version adds Material's `delete` to the font. */
 export function BinButton(props: {
   spoken: string;
+  /** 40 to see and 48 to touch, like `Segmented`. */
   small?: boolean;
   onPress: () => void;
 }) {
@@ -15,13 +16,15 @@ export function BinButton(props: {
       onPress={props.onPress}
       accessibilityRole="button"
       accessibilityLabel={props.spoken}
-      style={[styles.button, props.small && styles.small]}
+      style={props.small ? styles.touch : styles.button}
     >
-      <View style={styles.handle} />
-      <View style={styles.lid} />
-      <View style={styles.can}>
-        <View style={styles.rib} />
-        <View style={styles.rib} />
+      <View style={props.small ? styles.small : styles.plain}>
+        <View style={styles.handle} />
+        <View style={styles.lid} />
+        <View style={styles.can}>
+          <View style={styles.rib} />
+          <View style={styles.rib} />
+        </View>
       </View>
     </Pressable>
   );
@@ -36,7 +39,16 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
-  small: { width: 48, height: 48 },
+  plain: { alignItems: "center" },
+  touch: { width: 48, height: 48, margin: -4, padding: 4 },
+  small: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: c.secondary,
+  },
   handle: { width: 6, height: 2, backgroundColor: c.text },
   lid: { width: 16, height: 2, backgroundColor: c.text },
   can: {
