@@ -808,6 +808,21 @@ describe("active workout", () => {
       );
     });
 
+    it("is a small button on the exercise's page until you write one", async () => {
+      await open();
+      await act(() => expoRouter.push(`/exercises/${BENCH}`));
+      await fireEvent.press(
+        await screen.findByRole("button", {
+          name: `Add a note for ${BENCH_NAME}`,
+        }),
+      );
+      const field = screen.getByPlaceholderText("Add a note, like seat height");
+      await fireEvent(field, "focus");
+      await fireEvent.changeText(field, "Seat 5");
+      await fireEvent(field, "blur");
+      await waitFor(() => expect(lasting()).toEqual({ text: "Seat 5" }));
+    });
+
     it("is edited on the exercise's page, and the workout shows it on the way back", async () => {
       await open();
       // Still typing when the page opens, so nothing has blurred.

@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Keyboard, TextInput } from "react-native";
 import { Icon } from "@/ui/icon";
+import { useTextScale } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
@@ -17,13 +19,23 @@ export function ExerciseNote({
 }) {
   const styles = useStyles();
   const [writing, setWriting] = useState(false);
+  const scale = useTextScale();
+  // Android's back only hides the keyboard, and the empty field would stay.
+  useEffect(() => {
+    if (!writing) return;
+    const hidden = Keyboard.addListener("keyboardDidHide", () =>
+      TextInput.State.currentlyFocusedInput()?.blur(),
+    );
+    return () => hidden.remove();
+  }, [writing]);
   if (writing || value.trim() !== "")
     return (
       <NotesInput
         value={value}
         placeholder="Add a note, like seat height"
         label={`${name} note`}
-        autoFocus={writing}
+        // An empty one is only here because you tapped.
+        autoFocus={value.trim() === ""}
         onWriting={setWriting}
         onCommit={onCommit}
       />
@@ -36,7 +48,7 @@ export function ExerciseNote({
       accessibilityLabel={`Add a note for ${name}`}
       style={styles.add}
     >
-      <Icon name="add" size="small" color="muted" />
+      <Icon name="add" size="small" color="muted" scale={scale} />
       <Text role="small">Note</Text>
     </Pressable>
   );

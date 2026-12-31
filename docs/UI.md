@@ -265,7 +265,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
 - Neither takes any space until it has text. You write both under Note in the exercise's menu, where "Every time" or "Today only" picks which one. Closing the menu saves. Once there is one, you can also edit it on the page. Clearing the text removes it.
 - The exercise's page has the lasting note under the name, so you don't need Edit for it. Until you write one it's only a small grey "+ Note". A tap opens the field, and leaving it blank puts the button back.
-- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
+- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in. Only the exercise's page hides an empty one behind its button.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
 ## Timed sets
