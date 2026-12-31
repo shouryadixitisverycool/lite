@@ -7,7 +7,7 @@ export default {
   opens: "Workout options",
   about: {
     A: "One big button, two tiles",
-    B: "Small menu with your friends lifting",
+    B: "Everything in one small menu",
     C: "Your whole workout, drag to reorder",
   },
 } satisfies Experiment;
