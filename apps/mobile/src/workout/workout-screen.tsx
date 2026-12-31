@@ -358,9 +358,11 @@ export function WorkoutScreen({
   const toggling = useRef(new Set<Uuid>());
   const addingDrop = useRef(false);
   // The routine's rest that a pick is saving, for this workout.
-  const savingRest = useRef<{ entryId: Uuid; seconds: number | null } | null>(
-    null,
-  );
+  const savingRest = useRef<{
+    entryId: Uuid;
+    seconds: number | null;
+    done: Promise<unknown>;
+  } | null>(null);
   // The order a move is saving.
   const order = useRef<Uuid[] | null>(null);
   const pad = useRef<PadHandle>(null);
@@ -469,17 +471,22 @@ export function WorkoutScreen({
   /** A rest from the routine changes for this workout only. Default drops both. */
   const pickRest = async (entry: EntryView, seconds: number | null) => {
     // A second pick can come before the first one is read back.
-    const saving = savingRest.current;
-    const routine =
-      saving?.entryId === entry.id ? saving.seconds : entry.restSeconds;
+    const last = savingRest.current;
+    const saving = last?.entryId === entry.id ? last : null;
+    const routine = saving ? saving.seconds : entry.restSeconds;
     if (seconds === null || routine === null)
       setExerciseRest(entry.exerciseId, seconds);
-    if (routine === null) return;
-    const now = { entryId: entry.id, seconds };
-    savingRest.current = now;
-    await write((tx) =>
+    if (routine === null) {
+      // The routine's rest shows until it's gone.
+      await saving?.done;
+      return;
+    }
+    const done = write((tx) =>
       edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
     );
+    const now = { entryId: entry.id, seconds, done };
+    savingRest.current = now;
+    await done;
     if (savingRest.current === now) savingRest.current = null;
   };
   const saveLastingNote = (entry: EntryView, text: string) =>
@@ -720,6 +727,7 @@ export function WorkoutScreen({
     setConfirming(true);
   };
 
+  /** Returns its new place, from 1. Null when it can't move. */
   const move = (entryId: Uuid, direction: -1 | 1) => {
     // A second tap can come before the first one is read back.
     const ids = view.entries.map((e) => e.id);
@@ -728,11 +736,12 @@ export function WorkoutScreen({
     const same =
       saving?.length === ids.length && ids.every((id) => saving.includes(id));
     const next = moveEntry(same ? saving : ids, entryId, direction);
-    if (!next) return;
+    if (!next) return null;
     order.current = next;
     void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {
       if (order.current === next) order.current = null;
     });
+    return next.indexOf(entryId) + 1;
   };
 
   const addExercise = async () => {

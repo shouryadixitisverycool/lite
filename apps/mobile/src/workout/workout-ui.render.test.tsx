@@ -4664,6 +4664,39 @@ describe("active workout", () => {
           expect(rests()).toEqual({});
         });
 
+        it("counts quick picks from the default while Back to default saves", async () => {
+          const today = active();
+          const entry = today.entries[0];
+          if (!entry) throw new Error("no entry");
+          entry.restSeconds = 180;
+          net.server.workouts = [lastWeek(), today];
+          await open();
+          await screen.findByText(/rest 3:00/);
+          await menu();
+          let finish = () => {};
+          mockCommitGate = new Promise<void>((resolve) => {
+            finish = resolve;
+          });
+          try {
+            await press("Back to default, 1:30");
+            await press("15 seconds more");
+            await press("15 seconds more");
+            expect(
+              screen.getByRole("button", { name: "Rest, 2 minutes" }),
+            ).toBeTruthy();
+          } finally {
+            mockCommitGate = null;
+            await act(async () => finish());
+          }
+          await waitFor(() =>
+            expect(entryRest()).toEqual({ rest_seconds: null }),
+          );
+          expect(rests()).toEqual({ [BENCH]: 120 });
+          expect(
+            await screen.findByRole("button", { name: "Rest, 2 minutes" }),
+          ).toBeTruthy();
+        });
+
         it("lists them in Settings, to change or remove", async () => {
           set({ sound: true, exercises: { [BENCH]: 135, [ROW]: 0 } });
           await open();

@@ -73,7 +73,7 @@ export function ActionSheet({
       </Text>
       {subtitle ? <Text role="small">{subtitle}</Text> : null}
       {children}
-      {/* Long lists, like the rest picker, scroll instead of running off a small screen. */}
+      {/* Long lists scroll instead of running off a small screen. */}
       <SheetScroll style={styles.actions}>
         {actions.map((a) => (
           <Pressable

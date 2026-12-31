@@ -16,7 +16,7 @@ import { announce } from "./announce";
 import { NotesInput } from "./components";
 import { RestDial } from "./rest-dial";
 import { RestSheet } from "./rest-sheet";
-import { timeLabel } from "./stopwatch";
+import { spokenTime, timeLabel } from "./stopwatch";
 
 type Note = Pick<
   ComponentProps<typeof NotesInput>,
@@ -49,7 +49,8 @@ export function ExerciseMenu({
   onRest: (seconds: number | null) => Promise<unknown>;
   notes: Notes;
   onDetails: () => void;
-  onMove: (direction: -1 | 1) => void;
+  /** Returns its new place, from 1. Null when it can't move. */
+  onMove: (direction: -1 | 1) => number | null;
   onRemove: () => void;
   onClose: () => void;
 }) {
@@ -71,8 +72,9 @@ export function ExerciseMenu({
     void onRest(next).then(() => setPicked((p) => (p === now ? null : p)));
   };
   const step = (by: -1 | 1) => {
-    onMove(by);
-    announce(`${index + 1 + by} of ${count}`);
+    // `index` can be behind while a move saves.
+    const place = onMove(by);
+    if (place) announce(`${place} of ${count}`);
   };
   /** Closes first, so what it does can ask something or open a screen. */
   const go = (then: () => void) => () => {
@@ -148,7 +150,12 @@ export function ExerciseMenu({
           ) : (
             <Pressable
               haptic="tick"
-              onPress={() => pick(null)}
+              onPress={() => {
+                pick(null);
+                announce(
+                  `Default, ${defaultRest === 0 ? "off" : spokenTime(defaultRest)}`,
+                );
+              }}
               accessibilityRole="button"
               style={styles.under}
             >
