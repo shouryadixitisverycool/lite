@@ -49,6 +49,11 @@ interface Slide {
   travel: number;
   /** The card's width as a part of the deck's. */
   scale: number;
+  /**
+   * How the open deck's rest strip turns into the card's smaller one: how much taller it is
+   * than that one at the end, and how wide that one is. Null with only one of them there.
+   */
+  rest: { taller: number; width: number } | null;
 }
 
 interface DragEnd {
@@ -57,6 +62,8 @@ interface DragEnd {
   velocityY: number;
 }
 
+/** How much you see of something as the deck slides. Null while it stands still. */
+export type Fade = Animated.AnimatedInterpolation<number> | null;
 type Turn = Animated.AnimatedInterpolation<string> | string;
 
 export interface DeckDrawer {
@@ -80,6 +87,8 @@ export interface DeckDrawer {
   front: "panel" | "card";
   panelRef: RefObject<ViewInstance | null>;
   cardRef: RefObject<ViewInstance | null>;
+  restRef: RefObject<ViewInstance | null>;
+  cardRestRef: RefObject<ViewInstance | null>;
   /** 0 open, `travel` closed. */
   y: Animated.AnimatedNode;
   turn: Turn;
@@ -134,6 +143,8 @@ export function useDeckDrawer({
   }, []);
   const panelRef = useRef<ViewInstance>(null);
   const cardRef = useRef<ViewInstance>(null);
+  const restRef = useRef<ViewInstance>(null);
+  const cardRestRef = useRef<ViewInstance>(null);
 
   // Where the deck is on its own, and what the finger adds. The finger's part never goes
   // through JavaScript, so it can't be behind.
@@ -164,11 +175,21 @@ export function useDeckDrawer({
       drag.setValue(0);
     }
     hand.from = from;
+    const scale = card.width / panel.width;
+    const full = sizeOf(restRef.current);
+    const small = sizeOf(cardRestRef.current);
+    // The card's strip ends inside of its border.
+    const border = small ? (card.width - small.width) / 2 : 0;
     setSlide({
       panel: panel.height,
       card: card.height,
       travel,
-      scale: card.width / panel.width,
+      scale,
+      rest: full &&
+        small && {
+          taller: full.height - (small.height + border) / scale,
+          width: small.width,
+        },
     });
   }, [slide, moving, held, open, settled, bottom]);
 
@@ -228,6 +249,8 @@ export function useDeckDrawer({
     front,
     panelRef,
     cardRef,
+    restRef,
+    cardRestRef,
     y,
     turn,
     still,
@@ -335,6 +358,7 @@ export function DeckFrame({
   panel,
   rest,
   card,
+  cardRest,
   cardDrags,
   onPanelHeight,
   onCardHeight,
@@ -342,8 +366,13 @@ export function DeckFrame({
   deck: DeckDrawer;
   panel: ReactNode;
   /** The rest strip of the open deck. It stays in sight as the rest of it closes. */
-  rest: ReactNode;
+  rest(fade: Fade): ReactNode;
   card: ReactNode;
+  /**
+   * The card's own rest strip, at its bottom. On the way a copy of it comes up in the open
+   * deck's strip, at the size it ends with, as what's in that one goes away.
+   */
+  cardRest: ReactNode;
   /** False with the card's number pad up, where a slip would lose what you typed. */
   cardDrags: boolean;
   onPanelHeight(height: number): void;
@@ -354,12 +383,14 @@ export function DeckFrame({
   const rig = useMemo(() => {
     if (!slide) return null;
     const { travel, scale } = slide;
-    const to = (from: number, end: number) =>
+    /** From one value to another between two parts of the way down. */
+    const part = (start: number, stop: number, from: number, end: number) =>
       (y as Animated.Value).interpolate({
-        inputRange: [0, travel],
+        inputRange: [travel * start, travel * stop],
         outputRange: [from, end],
         extrapolate: "clamp",
       });
+    const to = (from: number, end: number) => part(0, 1, from, end);
     /** How far the deck's upper edge goes down inside of its frame, whose lower edge goes up. */
     const down = slide.panel - slide.card / scale;
     const corner = to(0, CARD_RADIUS / scale);
@@ -379,13 +410,20 @@ export function DeckFrame({
         borderTopRightRadius: corner,
         transform: [{ translateY: to(0, down) }],
       },
-      rest: { transform: [{ translateY: to(0, bottom - down) }] },
+      rest: {
+        transform: [
+          { translateY: to(0, bottom - down + (slide.rest?.taller ?? 0)) },
+        ],
+      },
+      // One after the other, so you never see two times through each other.
+      restFull: slide.rest && part(0, 0.4, 1, 0),
+      restSmall: slide.rest && {
+        width: slide.rest.width,
+        opacity: part(0.4, 0.75, 0, 1),
+        transform: [{ scale: 1 / scale }],
+      },
       card: {
-        opacity: (y as Animated.Value).interpolate({
-          inputRange: [travel * 0.65, travel],
-          outputRange: [0, 1],
-          extrapolate: "clamp",
-        }),
+        opacity: part(0.65, 1, 0, 1),
       },
     };
   }, [slide, y, bottom]);
@@ -420,8 +458,25 @@ export function DeckFrame({
           ]}
         >
           {panel}
-          <Animated.View collapsable={false} style={[styles.rest, rig?.rest]}>
-            {rest}
+          <Animated.View
+            ref={deck.restRef}
+            testID="deck-rest"
+            collapsable={false}
+            style={[styles.rest, rig?.rest]}
+          >
+            {rest(rig?.restFull ?? null)}
+            {rig?.restSmall && (
+              <View
+                testID="deck-rest-small"
+                pointerEvents="none"
+                {...away(true)}
+                style={styles.restSmallPlace}
+              >
+                <Animated.View style={[styles.restSmall, rig.restSmall]}>
+                  {cardRest}
+                </Animated.View>
+              </View>
+            )}
             {rig && (
               <View
                 style={[styles.under, { height: bottom, bottom: -bottom }]}
@@ -445,7 +500,18 @@ export function DeckFrame({
               {...away(open)}
               style={[styles.card, rig?.card, deck.stands && styles.unseen]}
             >
-              <View style={styles.cardClip}>{card}</View>
+              <View style={styles.cardClip}>
+                {card}
+                {cardRest && (
+                  <View
+                    ref={deck.cardRestRef}
+                    testID="card-rest"
+                    collapsable={false}
+                  >
+                    {cardRest}
+                  </View>
+                )}
+              </View>
             </Animated.View>
           </GestureDetector>
         </View>
@@ -557,6 +623,14 @@ const useStyles = themedStyles((c, dark) => ({
     : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
   // Over all it slides across, also the buttons beside the numbers.
   rest: { zIndex: 2, backgroundColor: c.surface },
+  restSmallPlace: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  restSmall: { transformOrigin: "top" },
   under: {
     position: "absolute",
     left: 0,

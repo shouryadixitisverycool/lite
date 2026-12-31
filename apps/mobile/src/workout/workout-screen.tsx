@@ -105,6 +105,7 @@ import {
   DeckArrow,
   DeckFrame,
   DeckStrip,
+  type Fade,
   Grabber,
   useDeckDrawer,
 } from "./deck-drawer";
@@ -1480,8 +1481,10 @@ export function WorkoutScreen({
     </View>
   );
 
-  const restBar = (
+  const restBar = (small: boolean, fade: Fade = null) => (
     <RestBar
+      small={small}
+      fade={fade}
       timer={rest}
       side={restSide}
       other={otherRest}
@@ -1808,7 +1811,7 @@ export function WorkoutScreen({
             {deck.panel && setDeck(false)}
           </>
         }
-        rest={
+        rest={(fade) =>
           deck.panel && (
             <View
               style={
@@ -1819,11 +1822,14 @@ export function WorkoutScreen({
                 styles.hidden
               }
             >
-              {restBar}
+              {restBar(false, fade)}
             </View>
           )
         }
         cardDrags={!cardPadOpen}
+        cardRest={
+          hasDeck && deck.card && !cardPadOpen && !noRest && restBar(true)
+        }
         card={
           hasDeck &&
           deck.card && (
@@ -1843,7 +1849,6 @@ export function WorkoutScreen({
                   <DeckArrow deck={deck} />
                 </>
               )}
-              {!cardPadOpen && !noRest && restBar}
             </>
           )
         }
@@ -2265,9 +2270,6 @@ const cellTime = (set: SetRow, hintS: number | null) => {
   const seconds = set.durationS || hintS;
   return seconds === null ? null : timeLabel(seconds);
 };
-
-/** How much of something to show. Null is all of it. */
-type Fade = Animated.AnimatedInterpolation<number> | null;
 
 /** An exercise that isn't open: one line with its weight and a cell per set. Tapping opens it. */
 function ClosedEntry(props: {

@@ -3327,6 +3327,47 @@ describe("active workout", () => {
       expect(inView()).toBe("one row");
     });
 
+    it("turns the full rest strip into the small one on the way, with one of them to tap", async () => {
+      slides();
+      await open();
+      await fireEvent.press(check());
+      await logged(SET_HEAVY);
+      await later(2000);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      const all = { includeHiddenElements: true };
+      const inCard = () => within(screen.getByTestId("card-rest", all));
+      const between = () => screen.queryByTestId("deck-rest-small", all);
+      const icon = String.fromCharCode(glyphs.skip_next);
+      expect(inCard().getByText(icon, all)).toBeTruthy();
+      expect(between()).toBeNull();
+
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      // Both decks are there, and the open one has a copy of the small strip over its own.
+      const copy = between();
+      if (!copy) throw new Error("no small strip on the way");
+      expect(copy).toHaveProp("pointerEvents", "none");
+      expect(within(copy).getByText(icon, all)).toBeTruthy();
+      expect(
+        within(screen.getByTestId("deck-rest", all)).getByText("Skip", all),
+      ).toBeTruthy();
+      expect(screen.getAllByRole("button", { name: "Skip rest" })).toHaveLength(
+        1,
+      );
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(between()).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Skip rest" }),
+      ).toHaveTextContent("Skip");
+      expect(screen.queryByText(icon, all)).toBeNull();
+    });
+
     it("comes back up with the weight, also when you were looking at the muscles", async () => {
       slides();
       await open();
@@ -3933,28 +3974,60 @@ describe("active workout", () => {
     expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
   });
 
-  it("has a skip icon until the rest is over, then Done", async () => {
+  it("puts Ready under the time with large text, which has no room beside the button", async () => {
+    const before = Dimensions.get("window");
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    const SKIP_ICON = String.fromCharCode(glyphs.skip_next);
-    const skip = () => screen.queryByRole("button", { name: "Skip rest" });
-    const done = () => screen.queryByRole("button", { name: "Done resting" });
-    await screen.findByRole("button", { name: /^Resting / });
-    expect(skip()).toHaveTextContent(SKIP_ICON);
-    expect(done()).toBeNull();
     await tick(95_000);
-    expect(screen.getByLabelText("Ready")).toBeTruthy();
-    expect(skip()).toHaveTextContent(SKIP_ICON);
-    expect(done()).toBeNull();
-    await tick(90_000);
-    expect(skip()).toBeNull();
-    const button = screen.getByRole("button", { name: "Done resting" });
-    expect(button).toHaveTextContent("Done");
-    await fireEvent.press(button);
-    expect(done()).toBeNull();
-    expect(screen.queryByText("Rest over")).toBeNull();
-    expect(mockKvStore.has("rest")).toBe(false);
+    const ready = () =>
+      StyleSheet.flatten(screen.getByText("Ready").props.style);
+    try {
+      await act(() =>
+        Dimensions.set({ window: { ...before, width: 320, fontScale: 1 } }),
+      );
+      expect(ready().flex).toBe(1);
+      await act(() =>
+        Dimensions.set({ window: { ...before, width: 320, fontScale: 2 } }),
+      );
+      expect(ready().flex).toBeUndefined();
+    } finally {
+      await act(() => Dimensions.set({ window: before }));
+    }
   });
+
+  it.each([false, true])(
+    "skips until the rest is over, then says Done (closed: %s)",
+    async (closed) => {
+      await open();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await later(2000);
+      expect(inView()).toBe("one row");
+      if (!closed) await press("Show more controls");
+      // The open deck has room for the word.
+      const SKIP = closed ? String.fromCharCode(glyphs.skip_next) : "Skip";
+      const skip = () => screen.queryByRole("button", { name: "Skip rest" });
+      const done = () => screen.queryByRole("button", { name: "Done resting" });
+      await screen.findByRole("button", { name: /^Resting / });
+      expect(skip()).toHaveTextContent(SKIP);
+      expect(done()).toBeNull();
+      await tick(95_000);
+      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      // The deck opened by itself.
+      if (closed) await press("Show fewer controls");
+      expect(skip()).toHaveTextContent(SKIP);
+      expect(done()).toBeNull();
+      await tick(90_000);
+      expect(skip()).toBeNull();
+      const button = screen.getByRole("button", { name: "Done resting" });
+      expect(button).toHaveTextContent("Done");
+      await fireEvent.press(button);
+      expect(done()).toBeNull();
+      expect(screen.queryByText("Rest over")).toBeNull();
+      expect(mockKvStore.has("rest")).toBe(false);
+    },
+  );
 
   it("counts rest up from the set through every phase, and −15 and +15 only move the end", async () => {
     mockKvStore.set("restDirection", "up");
@@ -5081,9 +5154,8 @@ describe("active workout", () => {
           expect.objectContaining({ side: "right", upNext: false }),
         ]),
       );
-      // They look smaller, but a finger still gets 48.
       for (const name of ["15 seconds less", "15 seconds more", "Skip rest"])
-        expect(rowOf(name)).toHaveStyle({ minWidth: 48, minHeight: 48 });
+        expect(rowOf(name)).toHaveStyle({ minHeight: 48 });
       await press(/^Right, resting /);
       await press("Skip rest");
       await press(/^Left, resting /);
