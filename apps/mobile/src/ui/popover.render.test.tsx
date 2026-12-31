@@ -1,7 +1,7 @@
 import { expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet, Text } from "react-native";
-import { Popover } from "./popover";
+import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
+import { Popover, usePopover } from "./popover";
 import { addQuestionHost, confirmAction, dropQuestion } from "./question";
 
 const card = () =>
@@ -21,6 +21,41 @@ it("sits under its button, and closes on a tap outside and on back", async () =>
   expect(onClose).toHaveBeenCalledTimes(1);
   await fireEvent(screen.root as never, "requestClose");
   expect(onClose).toHaveBeenCalledTimes(2);
+});
+
+function Menu() {
+  const menu = usePopover();
+  return (
+    <>
+      <Pressable ref={menu.button} onPress={menu.open}>
+        <Text>Open</Text>
+      </Pressable>
+      <Popover spot={menu.spot} onClose={menu.close}>
+        <Text>Inside</Text>
+      </Popover>
+    </>
+  );
+}
+
+it("opens under the button it measures, lined up with its right edge", async () => {
+  const { width } = Dimensions.get("window");
+  const measure = jest
+    .spyOn(
+      View.prototype as unknown as {
+        measureInWindow: (done: (...at: number[]) => void) => void;
+      },
+      "measureInWindow",
+    )
+    .mockImplementation((done) => done(width - 60, 30, 48, 48));
+  try {
+    await render(<Menu />);
+    expect(screen.queryByText("Inside")).toBeNull();
+    await fireEvent.press(screen.getByText("Open"));
+    // 4 over the button's touch area.
+    expect(card()).toMatchObject({ top: 74, right: 12 });
+  } finally {
+    measure.mockRestore();
+  }
 });
 
 it("moves up when it would run off the bottom", async () => {

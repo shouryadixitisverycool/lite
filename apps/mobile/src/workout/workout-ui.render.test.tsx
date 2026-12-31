@@ -7182,6 +7182,7 @@ describe("active workout", () => {
       await screen.findByLabelText("Workout notes"),
       "Typed then finished",
     );
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     const sheet = within(screen.getByTestId("finish-sheet"));
     expect(
@@ -7440,6 +7441,7 @@ describe("active workout", () => {
     expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
 
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     const sheet = within(screen.getByTestId("finish-sheet"));
     expect(sheet.getByText("Only you can see this")).toBeTruthy();

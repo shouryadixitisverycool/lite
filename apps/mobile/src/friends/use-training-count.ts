@@ -3,17 +3,25 @@ import { useHiddenFriends } from "./actions";
 import { useFocusedRead } from "./use-focused-read";
 import { useIsLive } from "./use-is-live";
 
-const readTraining = async (db: SqlDatabase, nowMs: number) =>
-  (await readFriendsOverview(db, { nowMs })).friends
-    .filter((f) => f.activity.kind === "training_now")
-    .map((f) => f.owner.userId);
+const FAILED = "Couldn't load friends";
+
+/** It's an extra in the middle of a workout, so a failed read shows nothing and never alerts. */
+const readTraining = async (db: SqlDatabase, nowMs: number) => {
+  try {
+    const { friends } = await readFriendsOverview(db, { nowMs });
+    return friends
+      .filter((f) => f.activity.kind === "training_now")
+      .map((f) => f.owner.userId);
+  } catch (e) {
+    console.warn(FAILED, e);
+    return null;
+  }
+};
 
 /** How many friends train now. Null until that's known, and while it may be out of date. */
 export function useTrainingCount(): number | null {
-  // It's an extra, so a failed read shows nothing and doesn't alert.
   const { data, era } = useFocusedRead(readTraining, {
-    errorTitle: "Couldn't load friends",
-    failsOnPage: true,
+    errorTitle: FAILED,
     clockMs: 30_000,
   });
   const hidden = useHiddenFriends();
