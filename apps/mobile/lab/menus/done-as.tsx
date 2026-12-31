@@ -135,7 +135,6 @@ export function DoneAsSheet({
   onBack: () => void;
   onClose: () => void;
 }) {
-  const styles = useStyles();
   const value = doneAsFor(kind, doneAs);
   const plan = countsSides(kind) ? "weight and reps" : "reps";
   return (
