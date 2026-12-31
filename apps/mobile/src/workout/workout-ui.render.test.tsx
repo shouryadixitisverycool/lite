@@ -4953,7 +4953,7 @@ describe("active workout", () => {
       it("names the exercise and set, and keeps the name when the rest moves", async () => {
         await open();
         await logSet2();
-        const label = () => mockRestNotification.show.mock.lastCall?.[4];
+        const label = () => mockRestNotification.show.mock.lastCall?.[3];
         expect(label()).toMatch(/^.+, set \d$/);
         const first = label();
         await fireEvent.press(
