@@ -1307,6 +1307,7 @@ describe("routines, folders and the tab bar", () => {
       screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
     await fireEvent.changeText(right() as never, "20");
     await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    expect(await themeFaults()).toEqual([]);
     await fireEvent.press(tab("Drop set"));
     expect(right()).toBeNull();
     await fireEvent.press(tab("Normal"));
@@ -1552,8 +1553,13 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRows()).toHaveLength(before);
   });
 
-  it("duplicates, moves and deletes routines from the card menu", async () => {
-    await openRoutines();
+  it("edits, duplicates, moves and deletes routines from the card menu", async () => {
+    const router = await openRoutines();
+
+    await fireEvent.press(button("More for Push"));
+    await fireEvent.press(button("Edit Push"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
+    await act(() => expoRouter.back());
 
     await fireEvent.press(button("More for Push"));
     await fireEvent.press(button("Duplicate Push"));

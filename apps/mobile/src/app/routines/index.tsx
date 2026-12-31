@@ -66,6 +66,7 @@ export default function RoutinesScreen() {
   const edit = (id: Uuid) =>
     router.push({ pathname: "/routines/edit", params: { id } });
   const menus = useRoutineMenus({
+    routines: data?.routines ?? [],
     folders: data?.folders ?? [],
     actions,
     onEdit: edit,

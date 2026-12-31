@@ -60,8 +60,12 @@ The button at the header's right end opens it as a popover, from the top:
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - On Lite's light background the accent's contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
 - On Routines, two routines planned for today both have an accent Start. New routine and New folder above the cards are secondary buttons, like every other Start.
-- A routine's menu opens beside its three dots, with Edit, Duplicate, Folder and a bin. The Folder pill shows the folder it's in and opens the list of folders under it in the same card. A folder's menu is only as wide as Rename and its bin. Rename turns the card into a name field, and New folder opens the same field beside its button. All three come from `useRoutineMenus` in `apps/mobile/src/routines/routine-menus.tsx`, which any page and button can use.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
+
+## Routine and folder menus
+
+- A routine's menu opens beside its three dots, with Edit, Duplicate, Folder and a bin. The Folder pill shows the folder it's in and opens the list of folders under it in the same card. A folder's menu is only as wide as Rename and its bin. Rename turns the card into a name field, and New folder opens the same field beside its button. All three come from `useRoutineMenus` in `apps/mobile/src/routines/routine-menus.tsx`, which any page and button can use.
+- The menu follows the list. When another phone moves the routine, the pill says so, and when its routine or folder is deleted, the menu closes.
 
 ## When something fails
 
@@ -618,7 +622,6 @@ Copied files keep their upstream license header and get a line in the README's c
 ## Not designed yet
 
 - Body weight entry (decision 10 in the sync spec).
-- The routines list.
 - The finish sheet's disconnected-watch warning from [live-and-watch.md](sync/live-and-watch.md#finishing-a-workout-on-the-phone). The sheet and its count of sets it will drop are built; the warning waits for the watch app.
 
 ## Open questions
