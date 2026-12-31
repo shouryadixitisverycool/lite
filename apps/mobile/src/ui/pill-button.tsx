@@ -97,6 +97,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "space-between",
     flexWrap: "wrap",
     alignContent: "center",
+    paddingVertical: 2,
     paddingHorizontal: 16,
   },
   text: { flexShrink: 1, fontSize: 14, fontWeight: "600" },

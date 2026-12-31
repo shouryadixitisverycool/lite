@@ -349,7 +349,7 @@ export function WorkoutScreen({
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
-  const menu = usePopover();
+  const menu = usePopover(largeText ? 0 : undefined);
   // The entry whose note field is open, which of its two notes, and a counter that focuses it.
   const [noteFor, setNoteFor] = useState<{
     entryId: Uuid;
@@ -1405,7 +1405,7 @@ export function WorkoutScreen({
   // Large text leaves the title no room beside the buttons, so they go under it.
   const header = largeText ? (
     <View style={styles.headerLarge}>
-      <View ref={menu.row} style={styles.headerTop}>
+      <View ref={menu.row} collapsable={false} style={styles.headerTop}>
         {leaveButton}
         <View style={styles.grow}>{titleField}</View>
         {menuButton}
@@ -1417,7 +1417,7 @@ export function WorkoutScreen({
     </View>
   ) : (
     <View style={styles.header}>
-      <View ref={menu.row} style={styles.headerTop}>
+      <View ref={menu.row} collapsable={false} style={styles.headerTop}>
         {leaveButton}
         <View style={styles.grow}>
           {titleField}

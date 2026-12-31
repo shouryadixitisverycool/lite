@@ -96,10 +96,8 @@ function Rows({
           <Segmented
             label="Who can see this workout"
             value={isPrivate ? "me" : "friends"}
-            onChange={(who) => {
-              // A tap on the one it's on already isn't a change to save.
-              if ((who === "me") !== isPrivate) onPrivate(who === "me");
-            }}
+            // Every tap saves: the one it shows can be behind the last tap, or another phone.
+            onChange={(who) => onPrivate(who === "me")}
             options={[
               { value: "friends", label: "Friends see it" },
               { value: "me", label: "Only me", icon: "lock" },

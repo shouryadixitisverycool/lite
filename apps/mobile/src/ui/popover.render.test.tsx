@@ -5,6 +5,7 @@ import {
   Animated,
   Dimensions,
   I18nManager,
+  Keyboard,
   Platform,
   StyleSheet,
   Text,
@@ -76,11 +77,14 @@ afterEach(() => {
 
 it("opens under the button it measures, lined up with its right edge", async () => {
   measures([width - 60, 30, 48, 48]);
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
   await render(<Menu />);
   expect(screen.queryByText("Inside")).toBeNull();
   await fireEvent.press(screen.getByText("Open"));
   // 4 over the button's touch area.
   expect(card()).toMatchObject({ top: 74, right: 12 });
+  // Its window wouldn't hear of a keyboard that's already up.
+  expect(dismiss).toHaveBeenCalledTimes(1);
 });
 
 it("clears a row that's taller than its button", async () => {
@@ -92,11 +96,12 @@ it("clears a row that's taller than its button", async () => {
 
 it("keeps its width right to left, where the button is at the left", async () => {
   I18nManager.isRTL = true;
-  measures([4, 30, 44, 48]);
-  await render(<Menu />);
+  measures([4, 30, 44, 48], [4, 20, width - 8, 70]);
+  await render(<Menu inRow />);
   await fireEvent.press(screen.getByText("Open"));
   // React Native turns `right` into `left` there.
   expect(card()).toMatchObject({
+    top: 94,
     right: 8,
     maxWidth: width - 16,
     transformOrigin: "top left",

@@ -35,9 +35,10 @@ export interface Spot {
 /**
  * A popover's place under the button that opens it. `button` is that button's
  * ref. Give `row` to the row it's in when something beside it is taller, so the
- * card doesn't cut through that.
+ * card doesn't cut through that. Another row right under that one needs a `gap`
+ * of 0, or its top edge shows.
  */
-export function usePopover() {
+export function usePopover(gap = GAP) {
   const button = useRef<ViewInstance>(null);
   const row = useRef<ViewInstance>(null);
   const { width } = useWindowDimensions();
@@ -54,7 +55,7 @@ export function usePopover() {
         const top = y + h - OVERLAP;
         if (!row.current) return setSpot({ top, right });
         row.current.measureInWindow((_x, rowY, _w, rowH) =>
-          setSpot({ top: Math.max(top, rowY + rowH + GAP), right }),
+          setSpot({ top: Math.max(top, rowY + rowH + gap), right }),
         );
       });
     },
