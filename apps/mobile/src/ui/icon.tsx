@@ -18,19 +18,22 @@ export type IconSize = keyof typeof sizes;
 /**
  * A Material Symbol from the bundled font, in a theme colour. Screen readers
  * skip it, so the control around it needs the label (see `IconButton`). It
- * keeps its size when the system font grows, like the box it sits in.
+ * keeps its size when the system font grows, like the box it sits in. Beside
+ * text that grows, `scale` is `useTextScale()`.
  */
 export function Icon({
   name,
   size = "medium",
   color = "text",
+  scale = 1,
 }: {
   name: IconName;
   size?: IconSize;
   color?: keyof Colors;
+  scale?: number;
 }) {
   const c = useColors();
-  const px = sizes[size];
+  const px = Math.round(sizes[size] * scale);
   return (
     <RNText
       accessible={false}
