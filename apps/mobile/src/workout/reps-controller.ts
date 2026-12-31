@@ -19,7 +19,7 @@ export interface RepsController {
   pull(by: number, end: -1 | 0 | 1): void;
   /** The finger lifted. Saves. */
   release(): void;
-  /** The system took the finger, for example to go back. The reps are as before the pull. */
+  /** The system took the finger, for example to go back. The reps are the saved ones again. */
   cancel(): void;
   /** Saves once the taps stop, or on `flush`. */
   tap(by: number): void;
@@ -27,7 +27,7 @@ export interface RepsController {
   flush(): void;
   /** One step with a screen reader, saved at once. */
   nudge(by: number): void;
-  /** Stops any repeat, and saves taps that haven't settled. Call on unmount. */
+  /** Saves taps that haven't settled, and drops a pull. Call on unmount. */
   dispose(): void;
 }
 
@@ -43,8 +43,8 @@ export function createRepsController(o: {
 }): RepsController {
   let reps = o.reps;
   let saved = o.reps;
-  /** A pull's start: the reps before it, and the count it goes by. */
-  let origin: { reps: number | null; from: number } | null = null;
+  /** A pull's start: the count it goes by, and the reps it has nothing new to save at. */
+  let origin: { from: number; kept: number | null } | null = null;
   let pulled = 0;
   /** Reps added at the edge of the screen, where the finger can't go on. */
   let extra = 0;
@@ -91,6 +91,11 @@ export function createRepsController(o: {
 
   function commit() {
     if (reps === saved || reps === null) return;
+    if (origin) {
+      // A pull that came back mustn't save over a change from elsewhere.
+      if (reps === origin.kept) return;
+      origin.kept = reps;
+    }
     saved = reps;
     o.onCommit(reps);
   }
@@ -103,9 +108,20 @@ export function createRepsController(o: {
     tapped = false;
     refused = false;
   }
-  function release() {
+  /** Ends the touch on the saved reps. */
+  function settle() {
     rest();
+    if (reps === saved) return;
+    reps = saved;
+    o.onChange(reps);
+  }
+  function release() {
     commit();
+    settle();
+  }
+  function cancel() {
+    // Taps before this touch still settle by themselves.
+    if (origin) settle();
   }
   const flush = () => (tapped ? release() : commit());
 
@@ -120,7 +136,7 @@ export function createRepsController(o: {
     pull(by, end) {
       if (!origin) {
         flush();
-        origin = { reps, from: reps ?? START_REPS };
+        origin = { from: reps ?? START_REPS, kept: reps };
       }
       const { from } = origin;
       pulled = by;
@@ -131,15 +147,7 @@ export function createRepsController(o: {
       if (turned && end !== 0) repeat(from, 0);
     },
     release,
-    cancel() {
-      const before = origin;
-      rest();
-      if (!before || before.reps === reps) return;
-      reps = before.reps;
-      o.onChange(reps);
-      // A flush in the middle of the pull has saved some of it.
-      commit();
-    },
+    cancel,
     tap(by) {
       clearTimeout(timer);
       tapped = true;
@@ -154,8 +162,8 @@ export function createRepsController(o: {
       commit();
     },
     dispose() {
-      if (tapped) commit();
-      rest();
+      if (tapped) release();
+      cancel();
     },
   };
 }

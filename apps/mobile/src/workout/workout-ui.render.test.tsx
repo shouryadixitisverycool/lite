@@ -1373,6 +1373,23 @@ describe("active workout", () => {
       expect(reps()).toBe(6);
     });
 
+    it("saves taps that haven't settled when the number pad opens", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await fireEvent.press(screen.getByRole("button", { name: "Reps 6" }));
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+      await later(50);
+      expect(reps()).toBe(6);
+    });
+
+    it("saves a tap when the system takes the next touch", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await slide(300, 300, "onResponderTerminate");
+      await later(500);
+      expect(reps()).toBe(6);
+    });
+
     it("puts the number back when the system takes the finger", async () => {
       const slide = await openSlider();
       await slide(100, 180, "onResponderTerminate");

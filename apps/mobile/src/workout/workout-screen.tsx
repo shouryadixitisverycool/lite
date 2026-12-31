@@ -584,22 +584,26 @@ export function WorkoutScreen({
 
   // The weights and reps being saved. A tick waits for them, or it would log the old number when one fails.
   const numberSaves = useRef(new Set<Promise<boolean>>());
+  const failedSaves = useRef(0);
   const trackNumber = (save: Promise<boolean>) => {
     numberSaves.current.add(save);
-    void save.then(() => numberSaves.current.delete(save));
+    void save.then((saved) => {
+      numberSaves.current.delete(save);
+      if (!saved) failedSaves.current++;
+    });
     return save;
   };
   const writeNumber: Write = (fn) => trackNumber(write(fn));
   // Saves plates still settling and a number still on the pad, and waits for numbers already being saved. False if any of them fails.
   const savePad = async () => {
-    // Read first, because one that fails during the waits below is gone from the set by the end.
-    const saves = [...numberSaves.current];
+    // Reps can settle by themselves while the weight below saves, and fail before it's done.
+    const failed = failedSaves.current;
     return (
       (!stage.current || (await stage.current.save())) &&
       (!pad.current || (await pad.current.save())) &&
       (!cardPad.current || (await cardPad.current.save())) &&
-      // Reps can also settle by themselves while the weight above saves.
-      (await Promise.all([...saves, ...numberSaves.current])).every(Boolean)
+      (await Promise.all(numberSaves.current)).every(Boolean) &&
+      failedSaves.current === failed
     );
   };
 
@@ -2907,8 +2911,10 @@ function Deck(props: {
   const lastReps = hintReps(hint, weightG);
   const storedReps = set.reps ?? lastReps;
   const reps = useLiveReps(key) ?? storedReps;
-  // Bumped to remount the slider, which keeps a dragged number of its own.
+  // Bumped to remount a slider after a failed save. Each keeps a moving number of its own.
   const [stepper, setStepper] = useState(0);
+  const [repSlider, setRepSlider] = useState(0);
+  const savingReps = useRef(0);
   const stepperRef = useRef<StepperHandle>(null);
   const stepSave = useRef<Promise<boolean> | null>(null);
   const done = set.completedAt !== null;
@@ -2981,10 +2987,12 @@ function Deck(props: {
     return saved;
   }
   async function setReps(n: number) {
+    savingReps.current++;
     const saved = await write((tx) =>
       app.actions.setReps(tx, set.id, n, part.side),
     );
-    if (!saved) setStepper((k) => k + 1);
+    savingReps.current--;
+    if (!saved) setRepSlider((k) => k + 1);
     return saved;
   }
 
@@ -3212,12 +3220,18 @@ function Deck(props: {
             />
           ) : (
             <RepSlider
-              key={stepper}
+              key={repSlider}
               ref={stepperRef}
               reps={reps}
               saved={storedReps}
               lastTime={lastReps}
-              onChange={(n) => showLiveReps(key, n === storedReps ? null : n)}
+              onChange={(n) =>
+                showLiveReps(
+                  key,
+                  // The stored reps are about to change while a save runs.
+                  n === storedReps && savingReps.current === 0 ? null : n,
+                )
+              }
               onOpenPad={() => press("reps")}
               onCommit={(n) => {
                 stepSave.current = setReps(n).then((saved) => {

@@ -120,7 +120,56 @@ describe("a pull", () => {
   });
 });
 
+describe("a pull that's cut short", () => {
+  it.each([8, null])(
+    "keeps what a tick saved when the system then takes the finger, from %s",
+    (start) => {
+      const { ctl, commits, changes } = setup(start);
+      ctl.pull(2, 0);
+      ctl.flush();
+      ctl.pull(3, 0);
+      ctl.cancel();
+      expect(commits).toEqual([10]);
+      expect(ctl.reps).toBe(10);
+      expect(changes.at(-1)).toBe(10);
+    },
+  );
+
+  it("still saves a pull back to its start after a tick", () => {
+    const { ctl, commits } = setup(8);
+    ctl.pull(2, 0);
+    ctl.flush();
+    ctl.pull(0, 0);
+    ctl.release();
+    expect(commits).toEqual([10, 8]);
+  });
+
+  it.each([
+    ["cancel", 2],
+    ["cancel", 0],
+    ["release", 0],
+    ["dispose", 2],
+  ] as const)("takes a change from elsewhere on %s at %i", (end, by) => {
+    const { ctl, commits, changes } = setup(8);
+    ctl.pull(1, 0);
+    ctl.pull(by, 0);
+    ctl.sync(5);
+    ctl[end]();
+    expect(commits).toEqual([]);
+    expect(ctl.reps).toBe(5);
+    expect(changes.at(-1)).toBe(5);
+  });
+});
+
 describe("taps", () => {
+  it("still save when the system takes the next touch", () => {
+    const { ctl, commits } = setup(8);
+    ctl.tap(1);
+    ctl.cancel();
+    vi.advanceTimersByTime(450);
+    expect(commits).toEqual([9]);
+  });
+
   it("save together once they stop", () => {
     const { ctl, commits } = setup(8);
     ctl.tap(1);

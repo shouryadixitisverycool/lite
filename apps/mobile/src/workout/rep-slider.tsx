@@ -83,7 +83,8 @@ export function RepSlider(props: {
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (e) => {
         thumbX.stopAnimation();
-        side = e.nativeEvent.locationX - latest.current.width / 2;
+        const { width } = latest.current;
+        side = width > 0 ? e.nativeEvent.locationX - width / 2 : 0;
         way = "none";
         notch = 0;
       },

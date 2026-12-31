@@ -58,7 +58,7 @@ export interface StageView {
   touchScreen(down: boolean, first?: boolean): void;
   /** A finger started or stopped sliding the tray of plates. */
   drag(on: boolean): void;
-  /** The slider went away, and a finger on them never says that it went. */
+  /** The slider went away, and a finger on it never says that it went. */
   letGo(): void;
   /** The same as `drag`, for the list. */
   dragScreen(on: boolean): void;
