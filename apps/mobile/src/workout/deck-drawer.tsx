@@ -52,11 +52,11 @@ interface Slide {
   /** The card's width as a part of the deck's. */
   scale: number;
   /**
-   * How the open deck's rest strip turns into the card's smaller one: how much taller it is
-   * than that one at the end, how tall it is, and how wide that one is. Null with only one of
+   * How the open deck's rest strip turns into the card's smaller one: the height of each, how
+   * much taller the first is at the end, and how wide the card's is. Null with only one of
    * them there.
    */
-  rest: { taller: number; height: number; width: number } | null;
+  rest: { full: number; small: number; taller: number; width: number } | null;
 }
 
 interface DragEnd {
@@ -197,7 +197,8 @@ export function useDeckDrawer({
       rest: full &&
         small && {
           taller: full.height - (small.height + border) / scale,
-          height: full.height,
+          full: full.height,
+          small: small.height,
           width: small.width,
         },
     });
@@ -403,6 +404,15 @@ export function DeckFrame({
         outputRange: [from, end],
         extrapolate: "clamp",
       });
+    /** Follows `at`, which isn't a straight line, closely enough. */
+    const along = (start: number, at: (t: number) => number) => {
+      const stops = [0, 0.25, 0.5, 0.75, 1].map((k) => start + k * (1 - start));
+      return (y as Animated.Value).interpolate({
+        inputRange: stops.map((t) => travel * t),
+        outputRange: stops.map(at),
+        extrapolate: "clamp",
+      });
+    };
     const to = (from: number, end: number) => part(0, 1, from, end);
     /** How far the deck's upper edge goes down inside of its frame, whose lower edge goes up. */
     const down = slide.panel - slide.card / scale;
@@ -416,8 +426,9 @@ export function DeckFrame({
       scaleAt(t) *
         (slide.panel / 2 -
           bottom -
-          (slide.rest?.height ?? 0) +
+          (slide.rest?.full ?? 0) +
           t * (bottom + taller));
+    const cardRestUp = Math.max(0, restTop(1) - restTop(0.65));
     return {
       frame: {
         borderBottomLeftRadius: corner,
@@ -429,7 +440,9 @@ export function DeckFrame({
         borderTopRightRadius: corner,
         transform: [{ translateY: to(0, down) }],
       },
+      // Both strips keep their height until the slide is over, also when the rest ends on the way.
       rest: {
+        height: slide.rest?.full,
         transform: [{ translateY: to(0, bottom - down + taller) }],
       },
       // One after the other, so you never see two times through each other.
@@ -438,15 +451,18 @@ export function DeckFrame({
         width: slide.rest.width,
         opacity: part(0.4, 0.75, 0, 1),
         // As big as the card's own all the way, whatever size the deck has by then.
-        transform: [{ scale: part(0.4, 1, 1 / scaleAt(0.4), 1 / scale) }],
+        transform: [{ scale: along(0.4, (t) => 1 / scaleAt(t)) }],
       },
       card: {
         opacity: part(0.65, 1, 0, 1),
       },
       // The card's own strip fades in right over that copy, or you'd see two times.
+      // It goes on below the card's edge, so nothing shows under it while it's higher up.
       cardRest: slide.rest && {
+        height: slide.rest.small + cardRestUp,
+        marginBottom: -cardRestUp,
         transform: [
-          { translateY: part(0.65, 1, restTop(0.65) - restTop(1), 0) },
+          { translateY: along(0.65, (t) => restTop(t) - restTop(1)) },
         ],
       },
     };

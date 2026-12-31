@@ -83,7 +83,7 @@ export function RestBar(props: {
   const times = small ? styles.timesSmall : styles.times;
   // One tree for every phase, so a rest that ends halfway a slide doesn't start its fade over.
   const strip = (content: ReactNode, inverted: boolean, track?: ReactNode) => (
-    <View style={inverted && styles.inverted}>
+    <View style={[styles.strip, inverted && styles.inverted]}>
       {track}
       <Animated.View style={props.fade && { opacity: props.fade }}>
         {content}
@@ -464,6 +464,8 @@ function useRestTick(timer: RestTimer | null, direction: RestDirection) {
 }
 
 const useStyles = themedStyles((c) => ({
+  // Fills the height the deck gives it during a slide.
+  strip: { flexGrow: 1 },
   row: {
     flexDirection: "row",
     alignItems: "center",
