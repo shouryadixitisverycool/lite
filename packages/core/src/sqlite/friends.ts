@@ -46,6 +46,19 @@ export async function readFriendNames(
   return Object.fromEntries(friends.map((f) => [f.userId, f.displayName]));
 }
 
+/** Friends' names, and those of anyone else who commented where you can see it. */
+export async function readPeopleNames(
+  db: SqlDatabase,
+): Promise<Record<Uuid, string>> {
+  const people = await db.all<{ user_id: string; display_name: string }>(
+    "SELECT user_id, display_name FROM people",
+  );
+  return {
+    ...Object.fromEntries(people.map((p) => [p.user_id, p.display_name])),
+    ...(await readFriendNames(db)),
+  };
+}
+
 export interface FriendsOverviewOptions {
   /** Device clock. The store adds `serverClockOffsetMs` for the live check. */
   nowMs: number;

@@ -31,6 +31,7 @@ export const glyphs = {
   lock: 0xe899,
   mood: 0xea22,
   more_horiz: 0xe5d3,
+  notifications: 0xe7f5,
   play_arrow: 0xe037,
   priority_high: 0xe645,
   remove: 0xe15b,

@@ -66,6 +66,8 @@ function createPreviewApi(session: Session): AccountApi {
       friendPr: true,
       reaction: false,
       comment: true,
+      answer: true,
+      joined: true,
     },
   };
   return {

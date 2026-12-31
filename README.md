@@ -41,7 +41,7 @@ lite is a self-hosted gym tracker for small groups of friends. Log workouts offl
 - **Comparisons and group recaps.** Compare lifts against a friend, browse group leaderboards, and look back at your group's month together.
 - **Privacy controls.** Keep a single workout private, or make workouts private by default in Settings. The server never sends private workouts to friends' phones.
 - **One-link invites.** Join a server through one invite link that fills in both the server address and the single-use invite code.
-- **Optional Android push alerts.** When your server has Firebase configured, friends can receive alerts for started workouts, finished workouts, PRs, reactions, and comments.
+- **Optional Android push alerts.** When your server has Firebase configured, friends can receive alerts for started workouts, finished workouts, PRs, reactions, comments, answers, and accepted invites. A list in the app has them too, on any phone.
 
 ### Progress
 

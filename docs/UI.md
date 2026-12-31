@@ -73,7 +73,7 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 - Let content wrap, stack or scroll. `useLargeText()` in `apps/mobile/src/ui/large-text.ts` says when to change a layout. Don't compare with 1.3 yourself, because Android reports slightly less than that for its 1.3x setting.
 - A box with text in it gets a `minHeight`, not a `height`. When a size has to follow the text, multiply it by `useTextScale()`.
 - Drop `flex: 1` in the large style and use `flexGrow` and `flexShrink`. Adding `flexBasis: "auto"` after `flex: 1` doesn't undo its equal widths.
-- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The time and the two totals on a finished workout stop at 1.5x, and the tab bar's labels at what fits a quarter of the width. The closed deck's buttons stop at 1.3x, or they'd push the check off the card. So do the minutes on the rest ruler, which have a fixed space between them.
+- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The time and the two totals on a finished workout stop at 1.5x, and the tab bar's labels at what fits a quarter of the width. The closed deck's buttons stop at 1.3x, or they'd push the check off the card. The number on the bell does too, or it'd cover the bell. So do the minutes on the rest ruler, which have a fixed space between them.
 - Changing the text or display size restarts Android's activity. `react-native-screens` is patched (`patches/`) so it still notices closing screens after that. Without it, closing a screen that has both a back arrow and a header button can crash. Drop the patch once a stable release attaches its listener to the new surface.
 
 ## Navigation bar
@@ -499,7 +499,7 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - "This week" lists what you did since Monday and what's planned from today on. A done row opens the workout and a planned one opens the routine. The count says "2 of 3 complete" when routines have days, otherwise "2 complete". When routines have days, one you did twice in a day has two rows but counts once. A planned day you missed isn't in the list or the count.
 - Each row has a small picture of you doing its first lift, with the muscles it works lit up. Each picture is drawn once, off screen, after Home shows (`src/stage/stills.ts`), so the list has no live 3D. Without 3D it's an icon.
 - Then comes the achievement you're closest to. It's read after Home has drawn, because it goes through your whole history, and its room is held until then. It opens the collection.
-- Last come what others left on your workouts and the last two workouts from before this week. With nothing to train there's a way to make a routine, look at the exercises and invite a friend, and to import from Hevy before your first finished workout. Routines and Friends are tabs, so Home has no button for them.
+- Last come the last two workouts from before this week. With nothing to train there's a way to make a routine, look at the exercises and invite a friend, and to import from Hevy before your first finished workout. Routines and Friends are tabs, so Home has no button for them.
 
 ## A routine's days
 
@@ -546,11 +546,13 @@ ARCHITECTURE.md describes the screen. From the research:
 - Right after Finish there is no comment box, only Done.
 - A comment the server refused says "Not posted", with Copy text and Dismiss. It's on the workout and at the top of Friends, since the workout itself may be gone. The text stays on this phone, also after closing the app, until you dismiss it or another account signs in.
 
-## On your workouts
+## Notifications
 
-- One list of reactions and comments other people left on your workouts, newest first. It's the first thing on Friends, and it's on Home above Earlier. It shows three until you tap "Show all".
-- A reaction shows its emoji, and the set's numbers or, for a whole workout, its day. Tapping a row opens the workout.
-- A dot marks new ones. Leaving Friends clears the dots, but only if every new one was on the list. Home shows the dots and never clears them.
+- The bell on Home opens the list. A number on it says how many are new, up to 9+. Only what others do for you counts: a reaction or comment on your workout, an answer on a workout you commented on, and someone accepting your invite.
+- The list also has friends' PRs, your own PRs and last month's recap. The button in the header can leave those three out. That choice stays on this phone. Under it are the switches for which alerts buzz you.
+- It goes back 30 days, newest first. Everything on one workout is one row, with up to two faces. Names that don't fit become "Christopher and 2 others". Tapping a row opens what it's about.
+- Opening the list marks it read, on your other phones too. What was new stays under New until you go back, also after you open a row. Once it has synced, it takes the Android alerts about you away, and new ones stay quiet while it's in front. Alerts about a friend's own workout stay.
+- Swiping a row either way clears it, on all your phones. A screen reader has a Clear action instead. Undo is there until you clear another row or leave. If something new happens on a cleared workout, its row comes back with that.
 
 ## Zen
 

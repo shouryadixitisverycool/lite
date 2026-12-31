@@ -24,20 +24,26 @@ private enum class Kind(
   val id: String,
   @StringRes val text: Int,
   @StringRes val channel: Int,
-  /** The screen a tap opens, before the workout ID. */
+  /** The screen a tap opens, before the workout ID, or for `JOINED` the friend's. */
   val path: String
 ) {
   STARTED("friendStarted", R.string.push_friend_started, R.string.push_channel_started, "friend-workout"),
   FINISHED("friendFinished", R.string.push_friend_finished, R.string.push_channel_finished, "friend-workout"),
   PR("friendPr", R.string.push_friend_pr, R.string.push_channel_pr, "friend-workout"),
   REACTION("reaction", R.string.push_reaction, R.string.push_channel_reaction, "history"),
-  COMMENT("comment", R.string.push_comment, R.string.push_channel_comment, "history")
+  COMMENT("comment", R.string.push_comment, R.string.push_channel_comment, "history"),
+  ANSWER("answer", R.string.push_answer, R.string.push_channel_answer, "friend-workout"),
+  JOINED("joined", R.string.push_joined, R.string.push_channel_joined, "friend")
 }
 
 internal object PushAlerts {
   /** The workout on screen, set by JS. Null in a process that has no UI. */
   @Volatile
   var visibleWorkout: String? = null
+
+  /** Whether the notification list is on screen, set by JS. It shows what's about you by itself. */
+  @Volatile
+  var listVisible = false
 
   fun createChannels(context: Context) {
     NotificationManagerCompat.from(context).createNotificationChannelsCompat(
@@ -57,23 +63,27 @@ internal object PushAlerts {
     if (deviceId == null || data["d"] != deviceId) return
     // A newer server may send kinds this build doesn't know.
     val kind = Kind.entries.firstOrNull { it.id == data["k"] } ?: return
-    val workout = try {
-      UUID.fromString(data["w"] ?: return).toString()
+    // What it's about: a workout, or whoever accepted your invite.
+    val subject = try {
+      UUID.fromString(data[if (kind == Kind.JOINED) "a" else "w"] ?: return).toString()
     } catch (_: IllegalArgumentException) {
       return
     }
-    if (workout == visibleWorkout) return
+    if (subject == visibleWorkout) return
     val manager = NotificationManagerCompat.from(context)
     if (!manager.areNotificationsEnabled()) return
     createChannels(context)
 
     // One slot per friend's workout, so "finished" replaces "started". Reactions get one per friend, and so do
-    // comments, apart from the reactions.
+    // comments and answers. Only alerts about you have a slash, which `isListed` goes by.
     val tag = when (kind) {
-      Kind.REACTION -> "$workout/${data["a"]}"
-      Kind.COMMENT -> "$workout/${data["a"]}/comment"
-      else -> workout
+      Kind.REACTION -> "$subject/${data["a"]}"
+      Kind.COMMENT -> "$subject/${data["a"]}/comment"
+      Kind.ANSWER -> "$subject/${data["a"]}/answer"
+      Kind.JOINED -> "$subject/joined"
+      Kind.STARTED, Kind.FINISHED, Kind.PR -> subject
     }
+    if (listVisible && isListed(tag)) return
     // Google can deliver out of order: a late "started" must not replace "finished".
     val newer = context.getSystemService(NotificationManager::class.java)?.activeNotifications
       ?.any { it.id == NOTIFICATION_ID && it.tag == tag && it.notification.`when` > sentAt }
@@ -82,7 +92,7 @@ internal object PushAlerts {
     val name = state.friendName(data["a"]) ?: context.getString(R.string.push_someone)
     val text = if (kind == Kind.FINISHED && data["pr"] == "1") R.string.push_friend_finished_pr else kind.text
     // expo-router opens the link, whether or not the app is running.
-    val open = Intent(Intent.ACTION_VIEW, Uri.parse("lite://${kind.path}/$workout"))
+    val open = Intent(Intent.ACTION_VIEW, Uri.parse("lite://${kind.path}/$subject"))
       .setPackage(context.packageName)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val notification = NotificationCompat.Builder(context, kind.id)
@@ -91,7 +101,7 @@ internal object PushAlerts {
       .setCategory(NotificationCompat.CATEGORY_SOCIAL)
       .setAutoCancel(true)
       // More comments from the same friend update the alert without another buzz.
-      .setOnlyAlertOnce(kind == Kind.COMMENT)
+      .setOnlyAlertOnce(kind == Kind.COMMENT || kind == Kind.ANSWER)
       .setShowWhen(true)
       .setWhen(if (sentAt > 0) sentAt else System.currentTimeMillis())
       .setContentIntent(
@@ -106,11 +116,19 @@ internal object PushAlerts {
   }
 
   /** Clears alerts about one workout, or all of them when `workout` is null. */
-  fun clear(context: Context, workout: String?) {
+  fun clear(context: Context, workout: String?) =
+    clearWhere(context) { workout == null || it.startsWith(workout) }
+
+  /** Clears the ones about you, which the app's list shows as new. */
+  fun clearListed(context: Context) = clearWhere(context, ::isListed)
+
+  private fun isListed(tag: String) = '/' in tag
+
+  private fun clearWhere(context: Context, matches: (String) -> Boolean) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     for (n in manager.activeNotifications) {
       val tag = n.tag ?: continue
-      if (n.id == NOTIFICATION_ID && (workout == null || tag.startsWith(workout))) manager.cancel(tag, n.id)
+      if (n.id == NOTIFICATION_ID && matches(tag)) manager.cancel(tag, n.id)
     }
   }
 }

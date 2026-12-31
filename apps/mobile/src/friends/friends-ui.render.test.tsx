@@ -44,6 +44,8 @@ import {
   StyleSheet,
   View,
 } from "react-native";
+import { createGestureController } from "react-native-gesture-handler/jest-utils";
+import { PushNative } from "@/push/native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { LIVE_GRACE_MS } from "@/sync/live-data";
@@ -2074,26 +2076,11 @@ describe("friends and live follow-along", () => {
       };
     }
 
-    it("shows the live title and PRs, incoming reactions and the activity tab", async () => {
+    it("shows the live title and PRs, and the activity tab", async () => {
       const live = net.server.workouts[0];
       const liveSet = live?.entries[0]?.sets[1];
       if (!live || !liveSet) throw new Error("fixture");
       liveSet.prKinds = ["weight"];
-      // Your own PR, which Mira and Jun reacted to.
-      const mine = finished(USER_ID, "Upper", 2, [
-        [exerciseId("Incline Dumbbell Press"), 50, 6],
-      ]);
-      const mySet = mine.entries[0]?.sets[0];
-      if (!mySet) throw new Error("fixture");
-      mySet.prKinds = ["weight"];
-      net.server.workouts.push(mine);
-      mine.reactions = [MIRA, JUN].map((ownerId, i) => ({
-        id: nextUuid(),
-        ownerId,
-        updatedAt: ago(30 - i),
-        setId: mySet.id,
-        emoji: "👏",
-      }));
 
       await open("/friends");
       // The live row names the workout and offers a one-tap reaction on its PR.
@@ -2111,112 +2098,334 @@ describe("friends and live follow-along", () => {
       ).toBeTruthy();
       expect(reactionRow(liveSet.id)).toEqual({ emoji: "🤯", removed: 0 });
 
-      // Newest first, each with its emoji. What the first sync brings isn't new.
-      expect(screen.getByText("On your workouts")).toBeTruthy();
-      expect(
-        screen.getByRole("button", {
-          name: "Jun reacted 👏. 29 min. Incline Dumbbell Press 50 kg × 6, Upper",
-        }),
-      ).toBeTruthy();
-      expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
-
       // The activity tab lists finished workouts, newest first.
       await fireEvent.press(screen.getByRole("tab", { name: "Activity 1" }));
       expect(
         await screen.findByRole("button", { name: /^Jun, Push, Yesterday/ }),
       ).toBeTruthy();
-      expect(screen.queryByText("On your workouts")).toBeNull();
       expect(screen.getByText(/Workouts from the last 14 days/)).toBeTruthy();
     });
 
-    it("lists what people left on your workouts, and clears the dots once you've seen them all", async () => {
-      const mine = finished(USER_ID, "Upper", 2, [
-        [exerciseId("Incline Dumbbell Press"), 50, 6],
-      ]);
-      net.server.workouts.push(mine);
-      const router = await open("/friends");
-      expect(await screen.findByText("Training now")).toBeTruthy();
-      expect(screen.queryByText("On your workouts")).toBeNull();
-
-      // Four arrive while the screen is open, all after the first sync. Dee isn't your friend.
-      jest.setSystemTime(NOW + 10 * 60_000);
-      const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
-      net.server.people = [{ userId: DEE, displayName: "Dee" }];
-      mine.reactions = [
-        {
-          id: nextUuid(),
-          ownerId: MIRA,
-          updatedAt: ago(4 - 10),
-          setId: null,
-          emoji: "💪",
-        },
-      ];
-      mine.comments = [
-        { ownerId: JUN, text: "Dinner is on you." },
-        { ownerId: DEE, text: "Nice." },
-        { ownerId: JUN, text: "When?" },
-      ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i - 10), ...c }));
-      await net.changed(USER_ID);
-      const oldest = /^New\. Mira reacted 💪\. 4 min\. Upper, 2 days ago$/;
-      expect(
-        await screen.findByRole("button", {
-          name: /^New\. Dee commented: Nice\. ?\. 2 min\. Upper, 2 days ago$/,
-        }),
-      ).toBeTruthy();
-      expect(screen.queryByRole("button", { name: oldest })).toBeNull();
-
-      // The fourth was behind "Show all", so leaving clears nothing.
-      const leaveAndReturn = async () => {
-        await act(async () => appRouter.push("/leaderboards"));
-        await waitFor(() => expect(router.getPathname()).toBe("/leaderboards"));
-        await act(async () => appRouter.back());
-        await waitFor(() => expect(router.getPathname()).toBe("/friends"));
-        await act(() => jest.advanceTimersByTimeAsync(100));
-      };
-      await leaveAndReturn();
-      expect(screen.getAllByRole("button", { name: /^New\. / })).toHaveLength(
-        3,
-      );
-      await fireEvent.press(screen.getByRole("button", { name: "Show all 4" }));
-      expect(screen.getByRole("button", { name: oldest })).toBeTruthy();
-      await leaveAndReturn();
-      expect(screen.queryByRole("button", { name: /^New\. / })).toBeNull();
-
-      // A row opens the workout.
-      await fireEvent.press(
-        screen.getByRole("button", { name: /^Mira reacted 💪/ }),
-      );
-      await waitFor(() =>
-        expect(router.getPathname()).toBe(`/history/${mine.id}`),
-      );
+    it("waits for a new friend when an alert opens them before they've synced", async () => {
+      const at = net.server.owners.findIndex((o) => o.userId === JUN);
+      const [jun] = net.server.owners.splice(at, 1);
+      await open("/");
+      await screen.findByRole("button", { name: "Notifications" });
+      if (jun) net.server.owners.push(jun);
+      await act(async () => appRouter.push(`/friend/${JUN}`));
+      expect(screen.queryByText("You're no longer friends")).toBeNull();
+      expect(await screen.findByLabelText(/^Trained on /)).toBeTruthy();
     });
 
-    it("lists every new one when there are more than the usual 30", async () => {
-      const mine = finished(USER_ID, "Upper", 2, [
-        [exerciseId("Incline Dumbbell Press"), 50, 6],
-      ]);
-      net.server.workouts.push(mine);
-      await open("/friends");
-      expect(await screen.findByText("Training now")).toBeTruthy();
-      jest.setSystemTime(NOW + 50 * 60_000);
-      mine.comments = Array.from({ length: 35 }, (_, i) => ({
+    describe("notifications", () => {
+      const bell = (name: string) => screen.findByRole("button", { name });
+      const titles = () =>
+        screen.queryAllByRole("header", { name: /^(New|Earlier)$/ });
+      const clear = (row: ReturnType<typeof screen.getByRole>) =>
+        fireEvent(row, "accessibilityAction", {
+          nativeEvent: { actionName: "clear" },
+        });
+      const marks = () =>
+        net.pushedEntities.filter((e) => e === "inboxMark").length;
+
+      /** Your workout from two days ago, on the server. */
+      function mine(title = "Upper") {
+        const w = finished(USER_ID, title, 2, [
+          [exerciseId("Incline Dumbbell Press"), 50, 6],
+        ]);
+        net.server.workouts.push(w);
+        return w;
+      }
+      const comment = (ownerId: Uuid, text: string, min: number) => ({
         id: nextUuid(),
-        ownerId: JUN,
-        text: `Comment ${i}`,
-        createdAt: ago(40 - i - 50),
-      }));
-      await net.changed(USER_ID);
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "Show all 35" }),
-      );
-      expect(
-        screen.getByRole("button", {
-          name: /^New\. Jun commented: Comment 0\./,
-        }),
-      ).toBeTruthy();
+        ownerId,
+        text,
+        createdAt: ago(min),
+      });
+
+      it("counts what's new on the bell, and lists it until you've seen it", async () => {
+        const w = mine();
+        const router = await open("/");
+        // What the first sync brings isn't new.
+        await bell("Notifications");
+        jest.setSystemTime(NOW + 10 * 60_000);
+        // Dee isn't your friend.
+        const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
+        net.server.people = [{ userId: DEE, displayName: "Dee" }];
+        w.reactions = [
+          {
+            id: nextUuid(),
+            ownerId: MIRA,
+            updatedAt: ago(-6),
+            setId: null,
+            emoji: "💪",
+          },
+        ];
+        w.comments = [comment(JUN, "Dinner is on you.", -7)];
+        const other = mine("Lower");
+        other.comments = [comment(DEE, "Nice.", -8)];
+        await net.changed(USER_ID);
+
+        await fireEvent.press(await bell("Notifications, 2 new"));
+        await waitFor(() =>
+          expect(router.getPathname()).toBe("/notifications"),
+        );
+        expect(
+          await screen.findByRole("button", {
+            name: "New. Dee commented. Nice. 2 min",
+          }),
+        ).toBeTruthy();
+        const upper =
+          "Jun and Mira reacted and commented 💪. Dinner is on you. 3 min";
+        expect(
+          screen.getByRole("button", { name: `New. ${upper}` }),
+        ).toBeTruthy();
+        // They're read now, on your other phones too, and stay under New.
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(marks()).toBeGreaterThan(0);
+        expect(
+          screen.getByRole("button", { name: `New. ${upper}` }),
+        ).toBeTruthy();
+
+        await act(async () => appRouter.back());
+        await fireEvent.press(await bell("Notifications"));
+        await fireEvent.press(
+          await screen.findByRole("button", { name: upper }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/history/${w.id}`),
+        );
+      });
+
+      it("clears one, and brings it back with Undo until something saves it", async () => {
+        mine().comments = [comment(JUN, "First", 30)];
+        mine("Lower").comments = [comment(JUN, "Second", 20)];
+        const router = await open("/notifications");
+        const row = (text: string) =>
+          screen.queryByRole("button", {
+            name: new RegExp(`^Jun commented\\. ${text}\\.`),
+          });
+        await waitFor(() => expect(row("First")).toBeTruthy());
+
+        await clear(row("First") as never);
+        expect(row("First")).toBeNull();
+        await fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+        expect(row("First")).toBeTruthy();
+        expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(marks()).toBe(0);
+
+        // Clearing the next saves the one before, and leaving saves the last.
+        await clear(row("First") as never);
+        await clear(row("Second") as never);
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(marks()).toBe(1);
+        await act(async () => appRouter.replace("/"));
+        await waitFor(() => expect(router.getPathname()).toBe("/"));
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(marks()).toBe(2);
+        await act(async () => appRouter.push("/notifications"));
+        await screen.findByRole("button", { name: /^Jun hit a PR/ });
+        await act(() => jest.advanceTimersByTimeAsync(100));
+        expect(row("First")).toBeNull();
+        expect(row("Second")).toBeNull();
+      });
+
+      it("clears one you swipe far enough", async () => {
+        const w = mine();
+        w.comments = [comment(JUN, "Nice.", 30)];
+        const router = await open("/notifications");
+        const name = "Jun commented. Nice. 30 min";
+        await screen.findByRole("button", { name });
+        const drag = async (
+          translationX: number,
+          velocityX = 0,
+          waitMs = 500,
+        ) => {
+          await act(async () => {
+            const finger = createGestureController(`clear-cheer:${w.id}`);
+            finger.begin();
+            finger.activate({ translationX: 0 });
+            finger.update({ translationX, velocityX });
+            finger.end({ translationX, velocityX });
+          });
+          await act(() => jest.advanceTimersByTimeAsync(waitMs));
+        };
+        // A mouse that lets go also clicks. That isn't a tap on the row.
+        await drag(-60, 0, 0);
+        await fireEvent.press(screen.getByRole("button", { name }));
+        await act(() => jest.advanceTimersByTimeAsync(500));
+        expect(router.getPathname()).toBe("/notifications");
+        expect(screen.getByRole("button", { name })).toBeTruthy();
+        // Far, but on its way back.
+        await drag(-140, 900);
+        expect(screen.getByRole("button", { name })).toBeTruthy();
+        await drag(-140);
+        expect(screen.queryByRole("button", { name })).toBeNull();
+        await fireEvent.press(screen.getByRole("button", { name: "Undo" }));
+
+        // You leave while the row is still on its way out.
+        await drag(140, 0, 20);
+        await act(async () => appRouter.replace("/"));
+        await act(() => jest.advanceTimersByTimeAsync(2_000));
+        expect(marks()).toBe(1);
+      });
+
+      it("saves the last clear when you leave the app, and reads nothing for you there", async () => {
+        const w = mine();
+        w.comments = [comment(JUN, "First", 30)];
+        const clearListed = jest.spyOn(PushNative, "clearListed");
+        const setListVisible = jest.spyOn(PushNative, "setListVisible");
+        const listen = jest.spyOn(AppState, "addEventListener");
+        const appState = (state: "active" | "background") =>
+          act(async () => {
+            (AppState as { currentState: unknown }).currentState = state;
+            for (const [event, heard] of listen.mock.calls)
+              if (event === "change") heard(state);
+          });
+        await open("/notifications");
+        const row = await screen.findByRole("button", {
+          name: /^Jun commented/,
+        });
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(setListVisible).toHaveBeenLastCalledWith(true);
+        expect(clearListed).toHaveBeenCalled();
+        await clear(row);
+        expect(marks()).toBe(0);
+
+        // A sync that ends just as you leave brings something nobody looked at.
+        (AppState as { currentState: unknown }).currentState = "background";
+        clearListed.mockClear();
+        jest.setSystemTime(NOW + 10 * 60_000);
+        mine("Lower").comments = [comment(JUN, "Second", -9)];
+        await net.changed(USER_ID);
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(clearListed).not.toHaveBeenCalled();
+        expect(marks()).toBe(0);
+
+        await appState("background");
+        expect(setListVisible).toHaveBeenLastCalledWith(false);
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        await appState("active");
+        await act(() => jest.advanceTimersByTimeAsync(1_500));
+        expect(marks()).toBe(2);
+        expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+
+        // The list can't show what it can't sync, so alerts come again.
+        net.server.failPulls = true;
+        await net.changed(USER_ID);
+        expect(setListVisible).toHaveBeenLastCalledWith(false);
+        // Also when it was failing before you opened the list.
+        await act(async () => appRouter.replace("/"));
+        setListVisible.mockClear();
+        await act(async () => appRouter.push("/notifications"));
+        expect(setListVisible).toHaveBeenCalled();
+        expect(setListVisible).not.toHaveBeenCalledWith(true);
+      });
+
+      it("keeps what lands on a row while it slides out", async () => {
+        const w = mine();
+        w.comments = [comment(JUN, "First", 30)];
+        await open("/notifications");
+        await screen.findByRole("button", { name: /^Jun commented/ });
+        jest.setSystemTime(NOW + 10 * 60_000);
+        w.comments.push(comment(MIRA, "Second", -9));
+        await act(async () => {
+          const finger = createGestureController(`clear-cheer:${w.id}`);
+          finger.begin();
+          finger.activate({ translationX: 0 });
+          finger.end({ translationX: 200, velocityX: 0 });
+        });
+        await net.changed(USER_ID);
+        await act(() => jest.advanceTimersByTimeAsync(2_000));
+        expect(
+          await screen.findByRole("button", {
+            name: "New. Mira commented. Second. 1 min",
+          }),
+        ).toBeTruthy();
+      });
+
+      it("opens an answer and an accepted invite", async () => {
+        const jun = net.server.workouts.find((w) => w.id === JUN_WORKOUT);
+        jun?.comments.push(
+          { ...comment(MIRA, "x", 50), ownerId: USER_ID, text: "How?" },
+          comment(JUN, "Slowly.", 40),
+        );
+        const mira = net.server.owners.find((o) => o.userId === MIRA);
+        Object.assign(mira ?? {}, { invited: true, friendsSince: ago(60) });
+        const router = await open("/notifications");
+        await fireEvent.press(
+          await screen.findByRole("button", {
+            name: "Jun answered on Push. Slowly. 40 min",
+          }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/friend-workout/${JUN_WORKOUT}`),
+        );
+        await act(async () => appRouter.back());
+        await fireEvent.press(
+          await screen.findByRole("button", {
+            name: "Mira accepted your invite. 1 h",
+          }),
+        );
+        await waitFor(() =>
+          expect(router.getPathname()).toBe(`/friend/${MIRA}`),
+        );
+      });
+
+      it("has only what's new when a cleared workout gets something", async () => {
+        const w = mine();
+        w.comments = [comment(JUN, "First", 30)];
+        await open("/notifications");
+        await clear(
+          await screen.findByRole("button", { name: /^Jun commented/ }),
+        );
+        jest.setSystemTime(NOW + 10 * 60_000);
+        w.comments.push(comment(MIRA, "Second", -9));
+        await net.changed(USER_ID);
+        expect(
+          await screen.findByRole("button", {
+            name: "New. Mira commented. Second. 1 min",
+          }),
+        ).toBeTruthy();
+      });
+
+      it("leaves out the kinds you don't want, also after a restart", async () => {
+        mine().comments = [comment(JUN, "Nice.", 30)];
+        const pr = /^Jun hit a PR\. /;
+        await open("/notifications");
+        expect(await screen.findByRole("button", { name: pr })).toBeTruthy();
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose your notifications" }),
+        );
+        await fireEvent(
+          await screen.findByRole("switch", {
+            name: "Friends' PRs in the list",
+          }),
+          "valueChange",
+          false,
+        );
+        await waitFor(() =>
+          expect(screen.queryByRole("button", { name: pr })).toBeNull(),
+        );
+        await act(() => jest.advanceTimersByTimeAsync(100));
+        await cleanup();
+        await open("/notifications");
+        expect(
+          await screen.findByRole("button", { name: /^Jun commented\. / }),
+        ).toBeTruthy();
+        expect(screen.queryByRole("button", { name: pr })).toBeNull();
+      });
+
+      it("says it's quiet when nothing happened", async () => {
+        net.server.workouts = [];
+        await open("/notifications");
+        expect(await screen.findByText("Quiet so far")).toBeTruthy();
+        expect(titles()).toHaveLength(0);
+      });
     });
 
-    it("shows times on a set someone reacted to and in a friend's best times", async () => {
+    it("shows times in a friend's best times", async () => {
       const plank = exerciseId("Plank");
       const hold = (workout: PullWorkout, durationS: number) => {
         const only = workout.entries[0]?.sets[0];
@@ -2224,30 +2433,15 @@ describe("friends and live follow-along", () => {
         Object.assign(only, { weightG: null, reps: null, durationS });
         return only;
       };
-      const mine = finished(USER_ID, "Core", 2, [[plank, 0, 0]]);
-      mine.reactions = [
-        {
-          id: nextUuid(),
-          ownerId: MIRA,
-          updatedAt: ago(30),
-          setId: hold(mine, 95).id,
-          emoji: "👏",
-        },
-      ];
       const junShort = finished(JUN, "Core", 3, [[plank, 0, 0]]);
       hold(junShort, 60);
       const junLong = finished(JUN, "Core", 5, [[plank, 0, 0]]);
       hold(junLong, 130);
-      net.server.workouts.push(mine, junShort, junLong);
+      net.server.workouts.push(junShort, junLong);
 
       await open("/friends");
-      expect(
-        await screen.findByRole("button", {
-          name: "Mira reacted 👏. 30 min. Plank 1:35, Core",
-        }),
-      ).toBeTruthy();
       await fireEvent.press(
-        screen.getByRole("button", { name: "Jun's profile" }),
+        await screen.findByRole("button", { name: "Jun's profile" }),
       );
       expect(await screen.findByText("Best times")).toBeTruthy();
       expect(screen.getByLabelText("Plank, 2:10")).toBeTruthy();

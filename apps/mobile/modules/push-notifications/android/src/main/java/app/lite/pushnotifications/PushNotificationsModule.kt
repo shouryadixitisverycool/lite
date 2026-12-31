@@ -51,6 +51,16 @@ class PushNotificationsModule : Module() {
     PushState(androidContext).friendsJson = json
   }
 
+  /** The alerts about you, which the notification list has too. */
+  @JS
+  fun clearListed(): Unit = PushAlerts.clearListed(androidContext)
+
+  /** While the notification list is in front, new alerts about you stay quiet. */
+  @JS
+  fun setListVisible(visible: Boolean) {
+    PushAlerts.listVisible = visible
+  }
+
   /** The workout on screen, or "" for none. Its alerts are cleared and new ones stay quiet. */
   @JS
   fun setVisibleWorkout(id: String) {

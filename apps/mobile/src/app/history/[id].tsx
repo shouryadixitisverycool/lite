@@ -54,7 +54,7 @@ import {
 } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
-import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
@@ -183,7 +183,7 @@ export default function SelfWorkoutScreen() {
   const left = useRef(false);
   const unposted = useUnposted().filter((c) => c.workoutId === id);
   useVisibleWorkout(id);
-  const awaiting = useAwaitingWorkout(data === null && !left.current, refresh);
+  const awaiting = useAwaitingSync(data === null && !left.current, refresh);
   // A reaction to the workout you're doing: it has its own screen.
   const training = data?.workout.finishedAt === null;
   useEffect(() => {

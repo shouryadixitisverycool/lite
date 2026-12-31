@@ -1,10 +1,9 @@
 // Everything Home needs for its first frame, in one read. Free of React Native
 // so vitest runs it in Node.
 import {
-  type IncomingActivity,
   type RoutineSummary,
   readCustomExercises,
-  readIncomingActivity,
+  readInboxUnreadCount,
   readRoutine,
   readSelfHome,
   readSelfWorkoutDetail,
@@ -48,7 +47,8 @@ export interface HomeData {
   routines: RoutineSummary[];
   /** Your own exercises, since a workout only has their ids. */
   customs: Customs;
-  incoming: IncomingActivity;
+  /** Notifications you haven't seen. */
+  unread: number;
   friends: number;
 }
 
@@ -144,7 +144,7 @@ export async function readHome(
     sessions,
     routines: routinesInOrder(routines.list),
     customs,
-    incoming: await readIncomingActivity(db, { ownerId }),
+    unread: await readInboxUnreadCount(db, { ownerId, nowMs }),
     // First run offers an invite only to someone with no friends yet.
     friends:
       (

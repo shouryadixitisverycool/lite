@@ -5,15 +5,12 @@ import {
   type FriendsOverview,
   type FriendWorkoutSummary,
   type GroupActivityLeaderboard,
-  type IncomingActivity,
   type RecentFriendActivity,
   readFriendBodies,
   readFriendsOverview,
   readGroupActivityLeaderboard,
-  readIncomingActivity,
   readRecentFriendActivity,
   resolveExerciseName,
-  type SqlDatabase,
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
@@ -59,7 +56,6 @@ import {
   trainingNowLabel,
   whenLabel,
 } from "@/friends/logic";
-import { OnYourWorkouts } from "@/friends/on-your-workouts";
 import { PairStage } from "@/friends/pair-stage";
 import {
   countLabel,
@@ -101,20 +97,11 @@ type Tab = "overview" | "activity";
 interface Loaded {
   overview: FriendsOverview;
   bodies: FriendBodies;
-  incoming: IncomingActivity;
   activity: RecentFriendActivity;
   board: GroupActivityLeaderboard;
   nowMs: number;
   /** `sync.liveData.era()` when this was read. */
   era: number | null;
-}
-
-/** What others left on your workouts, with every new one, since leaving the screen marks them all as seen. */
-async function readAllNew(db: SqlDatabase, ownerId: Uuid) {
-  const latest = await readIncomingActivity(db, { ownerId });
-  return latest.unreadCount > latest.items.length
-    ? readIncomingActivity(db, { ownerId, limit: latest.unreadCount })
-    : latest;
 }
 
 /** The friends screen (docs/ARCHITECTURE.md, "Friends screen (instead of a feed)"). Reads only the local database, which pull fills. */
@@ -153,7 +140,6 @@ export default function FriendsScreen() {
       .read(async (db) => ({
         overview: await readFriendsOverview(db, { nowMs }),
         bodies: await readFriendBodies(db, { nowMs }),
-        incoming: await readAllNew(db, app.ownerId),
         activity: await readRecentFriendActivity(db, {
           nowMs,
           days: ACTIVITY_DAYS,
@@ -339,12 +325,6 @@ export default function FriendsScreen() {
           />
           {tab === "overview" ? (
             <>
-              <OnYourWorkouts
-                activity={view.incoming}
-                unit={app.weightUnit}
-                nowMs={serverNowMs}
-                marksSeen
-              />
               {training.length > 0 && (
                 <SectionTitle
                   title={isLive ? "Training now" : "Last seen training"}
