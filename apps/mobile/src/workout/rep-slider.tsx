@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   Animated,
+  AppState,
   PanResponder,
   Platform,
   useWindowDimensions,
@@ -123,6 +124,12 @@ export function RepSlider(props: {
 
   useEffect(() => ctl.sync(saved), [ctl, saved]);
   useEffect(() => () => ctl.dispose(), [ctl]);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s !== "active") ctl.background();
+    });
+    return () => sub.remove();
+  }, [ctl]);
   useImperativeHandle(props.ref, () => ({ flush: ctl.flush }), [ctl]);
 
   const marks: number[] = [];

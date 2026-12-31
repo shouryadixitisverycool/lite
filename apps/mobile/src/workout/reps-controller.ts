@@ -23,6 +23,8 @@ export interface RepsController {
   cancel(): void;
   /** Saves once the taps stop, or on `flush`. */
   tap(by: number): void;
+  /** The app goes to the background, where timers stop. Saves waiting taps, and leaves a pull to `cancel`. */
+  background(): void;
   /** Saves what isn't saved yet, now. */
   flush(): void;
   /** One step with a screen reader, saved at once. */
@@ -153,6 +155,9 @@ export function createRepsController(o: {
       tapped = true;
       step(by);
       timer = setTimeout(release, SETTLE_MS);
+    },
+    background() {
+      if (tapped) release();
     },
     flush,
     nudge(by) {

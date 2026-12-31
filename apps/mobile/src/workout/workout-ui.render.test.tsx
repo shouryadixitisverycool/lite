@@ -1407,6 +1407,38 @@ describe("active workout", () => {
       db().exec("DROP TRIGGER full");
     });
 
+    it("saves a tap at once when you leave the app", async () => {
+      const listen = jest.mocked(AppState.addEventListener);
+      listen.mockClear();
+      const slide = await openSlider();
+      await slide(300, 300);
+      expect(reps()).toBe(5);
+      await act(async () => {
+        for (const [, changed] of listen.mock.calls) changed("background");
+      });
+      await later(50);
+      expect(reps()).toBe(6);
+    });
+
+    it.each(["Leave workout", "Show fewer controls"])(
+      "saves a tap at once for %s",
+      async (close) => {
+        const slide = await openSlider();
+        await slide(300, 300);
+        await fireEvent.press(screen.getByRole("button", { name: close }));
+        await later(50);
+        expect(reps()).toBe(6);
+      },
+    );
+
+    it("saves a tap at once when Android's back closes the workout", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await screen.unmount();
+      await later(50);
+      expect(reps()).toBe(6);
+    });
+
     it("saves a tap when the system takes the next touch", async () => {
       const slide = await openSlider();
       await slide(300, 300);

@@ -246,7 +246,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - The thumb stops at the end of the track, and the reps still follow the finger. Within 20 dp of the edge of the screen, where the finger has no room left, they go on by themselves, faster and faster.
 - A finger that first goes 6 dp up or down changes nothing, as on the rest ruler. If the system takes the finger, such as for Android's back, the saved reps return.
 - The reps go from 1 to 1000. At either end there's one reject, not one per step. 0 can only come from the pad. A set with no reps and no preset starts at 8.
-- The number and the set's row show the reps as you pull (`live-numbers.ts`). They save once, on release, or 450 ms after the last of a row of taps, or at once when you log the set. Pull back to a preset and it's grey again. If a save fails, the old number comes back.
+- The number and the set's row show the reps as you pull (`live-numbers.ts`). They save once, on release, or 450 ms after the last of a row of taps, or at once when you log the set or leave the app. Pull back to a preset and it's grey again. If a save fails, the old number comes back.
 - A screen reader hears one slider, "Reps". Up and down go by one, and a double tap opens the pad.
 
 ### Without 3D: `NumberStepper`

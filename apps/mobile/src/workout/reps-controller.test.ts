@@ -191,6 +191,19 @@ describe("taps", () => {
     }
   });
 
+  it("save at once when the app goes to the background, and a pull doesn't", () => {
+    const { ctl, commits } = setup(8);
+    ctl.tap(1);
+    ctl.background();
+    expect(commits).toEqual([9]);
+    vi.advanceTimersByTime(500);
+    ctl.pull(3, 0);
+    ctl.background();
+    ctl.cancel();
+    expect(commits).toEqual([9]);
+    expect(ctl.reps).toBe(9);
+  });
+
   it("start at 8 without any reps, whichever way", () => {
     for (const by of [1, -1]) {
       const { ctl, commits } = setup(null);
