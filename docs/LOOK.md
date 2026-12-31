@@ -20,7 +20,7 @@ Read this whole page before you change a screen. [UI.md](UI.md) says how each sc
 ## Words and numbers
 
 8. Join short facts with commas: "4 exercises, 12 sets". No dots, bullets or dashes. A menu path uses "then", and a lone "–" is an empty value. **Checked**, except a hyphen.
-9. Labels are plain and short, like "Notes for this workout". A heading has no full stop.
+9. Labels are plain and short, like "Rest by exercise". A heading has no full stop.
 10. A button says what it does: "Import 12 workouts", "Try again", "Revoke". In a `confirmAction` question the way out is "Cancel".
 11. When something fails, say what failed. Add one line only if it's true and useful: what's still safe, or what to do next. Never show the raw error. `notifyFailure` logs it. If core or the server gives a known reason, show that. **Checked for errors the code catches.**
 12. Times are "09:05" and lengths are "1:30". Dates are "18 Dec", with the year when it isn't this one. Counts and volumes have commas from 1,000 (`groupDigits`) and weights don't. Never use `toLocaleString`, because Hermes' Intl support varies by build.
