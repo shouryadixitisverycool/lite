@@ -7,7 +7,6 @@ import {
 } from "react";
 import {
   Animated,
-  AppState,
   PanResponder,
   Platform,
   useWindowDimensions,
@@ -19,6 +18,7 @@ import { Haptic } from "@/ui/haptic";
 import type { StepperHandle } from "@/ui/number-stepper";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
+import { useOnLeave } from "@/ui/use-on-leave";
 import { createRepsController } from "./reps-controller";
 
 /** A finger that moves less than this tapped. Further, the way it goes first decides, as on the rest ruler. */
@@ -124,12 +124,7 @@ export function RepSlider(props: {
 
   useEffect(() => ctl.sync(saved), [ctl, saved]);
   useEffect(() => () => ctl.dispose(), [ctl]);
-  useEffect(() => {
-    const sub = AppState.addEventListener("change", (s) => {
-      if (s !== "active") ctl.background();
-    });
-    return () => sub.remove();
-  }, [ctl]);
+  useOnLeave(ctl.background);
   useImperativeHandle(props.ref, () => ({ flush: ctl.flush }), [ctl]);
 
   const marks: number[] = [];

@@ -236,7 +236,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - The unit comes right after the number, at 5 as at 102.5. A short number's touch area is wider than what you see, so its box never is.
 - Tapping either number opens lite's own number pad, never the system keyboard. The reps slider is under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-numbers.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
-- The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
+- The weight saves once the plates have been still for 450 ms, before the set is ticked, and at once when you leave the app. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What your plates can't make is kept until you change the load. Changing your bars or plates never changes a weight either.
 
 ### Picking reps: `RepSlider`
@@ -254,7 +254,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
-- A tap on a step adds it once, or takes it off. The middle does nothing. Taps save together, 450 ms after the last one, or at once when you log the set or move on. A tick waits for a weight or reps still being saved, here and in Zen. If that save fails, the set isn't logged and the old number comes back.
+- A tap on a step adds it once, or takes it off. The middle does nothing. Taps save together, 450 ms after the last one, or at once when you log the set, move on or leave the app. A tick waits for a weight or reps still being saved, here and in Zen. If that save fails, the set isn't logged and the old number comes back.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
 - The first tap on a number selects it (its slider comes, for the weight or the reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.

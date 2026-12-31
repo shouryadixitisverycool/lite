@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect, useRef } from "react";
+import { AppState } from "react-native";
 import { forgetBars, loadGym, setSize } from "./gym";
 import { type LoaderProps, useLoader } from "./loader";
 import { toScreen } from "./math";
@@ -406,6 +407,24 @@ describe("loading a bar", () => {
     // A change from elsewhere still shows.
     await view.rerender(<Bar onWeight={onWeight} grams={40_000} />);
     expect(weight()).toBe("40 kg");
+    expect(onWeight).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a plate once, as soon as you leave the app", async () => {
+    const listen = jest.mocked(AppState.addEventListener);
+    listen.mockClear();
+    const onWeight = jest.fn(async () => true);
+    await render(<Bar onWeight={onWeight} />);
+    const leave = () =>
+      act(async () => {
+        for (const [, changed] of listen.mock.calls) changed("background");
+      });
+    await leave();
+    expect(onWeight).not.toHaveBeenCalled();
+    await press("Add 5 kg each side");
+    await leave();
+    expect(onWeight.mock.calls).toEqual([[30_000]]);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
     expect(onWeight).toHaveBeenCalledTimes(1);
   });
 

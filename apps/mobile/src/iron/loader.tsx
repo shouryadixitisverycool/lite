@@ -4,6 +4,7 @@ import { gramsToUnit, type WeightUnit } from "@lite/core";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useColorScheme } from "@/ui/color-scheme";
 import { Haptic } from "@/ui/haptic";
+import { useOnLeave } from "@/ui/use-on-leave";
 import { barFor, keepBar, pickBar, useKit } from "./gym";
 import {
   addPlate,
@@ -246,6 +247,7 @@ export function useLoader(p: LoaderProps) {
   // The deck can move on before the plates settle. They still count for the set they were for.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set or its unit goes
   useEffect(() => () => void flush(), [flush, p.id, unit]);
+  useOnLeave(flush);
   const shape = rig.kind === "pick" ? rig.shape : null;
   const sizes = useMemo(
     () =>
