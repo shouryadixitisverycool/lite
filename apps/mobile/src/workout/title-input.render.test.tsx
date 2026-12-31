@@ -78,14 +78,17 @@ describe("TitleInput", () => {
     await render(show());
     const cover = () =>
       screen.queryByText(LONG, { includeHiddenElements: true });
-    const ink = () => StyleSheet.flatten(title().props.style).color;
+    const field = () => StyleSheet.flatten(title().props.style);
     expect(cover()?.props.numberOfLines).toBe(1);
-    expect(ink()).toBe("transparent");
+    // Android draws a transparent colour as black, and at 0 the field takes no taps on iOS.
+    expect(field().color).not.toBe("transparent");
+    expect(field().opacity).toBeGreaterThan(0.01);
+    expect(field().opacity).toBeLessThan(0.02);
     // A screen reader has only the field.
     expect(screen.queryByText(LONG)).toBeNull();
     await fireEvent(title(), "focus");
     expect(cover()).toBeNull();
-    expect(ink()).not.toBe("transparent");
+    expect(field().opacity).toBeUndefined();
     await fireEvent(title(), "blur");
     expect(cover()).toBeTruthy();
   });

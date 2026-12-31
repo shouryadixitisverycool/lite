@@ -534,15 +534,10 @@ const useStyles = themedStyles((c, dark) => ({
     paddingVertical: 2,
     paddingHorizontal: 0,
   },
-  titleCovered: { color: "transparent" },
-  titleCover: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    justifyContent: "center",
-  },
+  // Android draws a transparent text colour as black. At 0, iOS gives the field no taps and TalkBack skips it.
+  titleCovered: { opacity: 0.015 },
+  // The field's padding, as a place for the view. A text's own place is rounded down, and could sit a pixel higher than the field's.
+  titleCover: { position: "absolute", top: 2, left: 0, right: 0 },
   // `TextField`'s look, so an empty one still reads as a field on `background` and `surface`.
   notesInput: {
     minHeight: 48,
