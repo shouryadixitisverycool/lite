@@ -477,6 +477,66 @@ const db = () => {
   if (!mockSqliteDb) throw new Error("no db");
   return mockSqliteDb;
 };
+/** One step on the reps slider with a screen reader, which saves at once. */
+const stepReps = (actionName: "increment" | "decrement" = "increment") =>
+  fireEvent(
+    screen.getByRole("adjustable", { name: "Reps" }),
+    "accessibilityAction",
+    { nativeEvent: { actionName } },
+  );
+
+/** Drags or taps on a slider that is 350 wide and starts at the screen's left edge. */
+function sliderTouch(name: "Reps" | "Weight") {
+  // The touch responder sits on the track, inside the accessible control.
+  const track = () =>
+    screen.getByRole("adjustable", { name }).children[0] as ReturnType<
+      typeof screen.getByRole
+    >;
+  let at = 0;
+  const touch = (x: number, from: number, y = 10) => {
+    at += 16;
+    return {
+      nativeEvent: { locationX: x, pageX: x, pageY: y, touches: [{}] },
+      touchHistory: {
+        touchBank: [
+          {
+            touchActive: true,
+            startPageX: from,
+            startPageY: 10,
+            startTimeStamp: 0,
+            previousPageX: from,
+            previousPageY: 10,
+            previousTimeStamp: at - 16,
+            currentPageX: x,
+            currentPageY: y,
+            currentTimeStamp: at,
+          },
+        ],
+        numberActiveTouches: 1,
+        indexOfSingleActiveTouch: 0,
+        mostRecentTimeStamp: at,
+      },
+    };
+  };
+  const layOut = () =>
+    act(async () =>
+      track().props.onLayout({ nativeEvent: { layout: { width: 350 } } }),
+    );
+  const drag = (
+    from: number,
+    to: number,
+    end = "onResponderRelease",
+    down = 0,
+  ) => {
+    track().props.onStartShouldSetResponder(touch(from, from));
+    track().props.onResponderGrant(touch(from, from));
+    if (to !== from) track().props.onResponderMove(touch(to, from, 10 + down));
+    if (end) track().props[end](touch(to, from));
+  };
+  const slide = (...a: Parameters<typeof drag>) => act(async () => drag(...a));
+  return { layOut, slide, drag };
+}
+
 const row = (sql: string, ...params: string[]) =>
   db()
     .prepare(sql)
@@ -572,10 +632,10 @@ describe("active workout", () => {
     });
   };
 
-  async function open(sets = / 1 of 4 sets/) {
+  async function open(sets = / 1 of 4 sets done/) {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await screen.findByText(sets)).toBeTruthy();
+    expect(await screen.findByLabelText(sets)).toBeTruthy();
     return router;
   }
 
@@ -828,7 +888,7 @@ describe("active workout", () => {
     expect(
       await screen.findByRole("button", { name: "Skip rest" }),
     ).toBeTruthy();
-    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
 
     // One tap, and the rest is over: the set goes on.
     await press("button", "Add a drop to set 2");
@@ -837,7 +897,7 @@ describe("active workout", () => {
     expect(
       screen.queryByRole("button", { name: "Add a drop to set 2" }),
     ).toBeNull();
-    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
 
     await press("checkbox", "Set 2, drop 1 done");
     expect(
@@ -851,7 +911,7 @@ describe("active workout", () => {
     };
     expect(drop.completed_at).not.toBeNull();
     expect(drop.weight_g).toBeLessThan(head.weight_g);
-    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
 
     // Holding a drop opens its own sheet, and only it goes.
     await fireEvent(
@@ -1119,7 +1179,7 @@ describe("active workout", () => {
       set(SET_EMPTY, 2, null, null, null),
     );
     net.server.workouts = [last, today];
-    await open(/ 2 of 4 sets/);
+    await open(/ 2 of 4 sets done/);
     expect(
       screen.getByRole("button", { name: "Set 3, 5 × 7, preset" }),
     ).toBeTruthy();
@@ -1127,7 +1187,7 @@ describe("active workout", () => {
     expect(screen.getAllByText("5 × 7")).toHaveLength(1);
     expect(screen.getAllByText("5 × 10")).toHaveLength(2);
     expect(screen.getByRole("button", { name: "Weight 5 kg" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "7 reps" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reps 7" })).toBeTruthy();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 3 done" }));
     await waitFor(() =>
       expect(
@@ -1157,7 +1217,7 @@ describe("active workout", () => {
       set(SET_EMPTY, 2, null, null, null),
     );
     net.server.workouts = [last, today];
-    await open(/ 2 of 4 sets/);
+    await open(/ 2 of 4 sets done/);
     await fireEvent.press(screen.getByRole("button", { name: "Weight 5 kg" }));
     await fireEvent.press(screen.getByRole("button", { name: "8" }));
     // Last time's 7 reps were for 5 kg, so another weight repeats the 10 from above.
@@ -1193,7 +1253,7 @@ describe("active workout", () => {
       set(SET_EMPTY, 2, 90, 5, null),
     );
     net.server.workouts = [last, today];
-    await open(/ 0 of 4 sets/);
+    await open(/ 0 of 4 sets done/);
     for (const name of ["Set 1, 80 × 6, reps preset", "Set 3, 90 × 5"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(
@@ -1242,7 +1302,7 @@ describe("active workout", () => {
         row("SELECT id FROM sets WHERE id = ?", SET_EMPTY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 1 of 3 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 1 of 3 sets done/)).toBeTruthy();
 
     // A logged set asks first.
     await fireEvent.press(
@@ -1257,184 +1317,185 @@ describe("active workout", () => {
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 2 sets done/)).toBeTruthy();
   });
 
-  it("saves the rep choice tapped last, however fast the taps", async () => {
-    await open();
-    // Both taps come from the render that still shows 5.
-    const six = screen.getByRole("button", { name: "6 reps" });
-    const seven = screen.getByRole("button", { name: "7 reps" });
-    await act(async () => {
-      six.props.onClick({ stopPropagation() {} });
-      seven.props.onClick({ stopPropagation() {} });
-    });
-    expect(await screen.findByRole("button", { name: "Reps 7" })).toBeTruthy();
-    expect(row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
-      reps: 7,
-    });
-  });
-
-  it("says one rep, not one reps", async () => {
-    await open();
-    await press("1 rep");
-    expect(await screen.findByRole("button", { name: "Reps 1" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "1 reps" })).toBeNull();
-  });
-
-  describe("rep strip", () => {
-    // Jest's ScrollView has one mock `scrollTo` for every list.
-    const { scrollTo } = (
-      ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
-    ).prototype;
-    const strip = () => screen.getByTestId("rep-strip");
-    const reps = (n: number) =>
-      screen.queryByRole("button", { name: `${n} reps` });
-    const saved = (n: number) =>
-      waitFor(() =>
-        expect(row("SELECT reps FROM sets WHERE id = ?", SET_ROW)).toEqual({
-          reps: n,
-        }),
-      );
-    let step = 0;
-    const laidOut = (width = 1000 * step) =>
-      fireEvent(strip(), "contentSizeChange", width, 56);
-    const scrollToCount = (first: number) =>
-      fireEvent.scroll(strip(), {
-        nativeEvent: { contentOffset: { x: (first - 1) * step, y: 0 } },
-      });
-    const typeReps = async (now: string, ...keys: string[]) => {
-      await press(`Reps ${now}`);
-      for (const key of keys) await press(key);
-    };
-
-    /** Another phone sets the reps. */
-    const pull = async (n: number) => {
-      const more = active();
-      more.updatedAt = ago(0);
-      const changed = more.entries[1]?.sets[0];
-      if (changed) changed.reps = n;
-      net.server.next = [more];
-      await net.changed();
-      await screen.findByRole("button", { name: `Reps ${n}` });
-    };
-
-    /** The rows have no last time and no reps, so the strip opens on 6 to 10. */
-    const openRows = async () => {
+  describe("reps slider", () => {
+    const reps = () =>
+      row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)?.reps;
+    const later = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    /** On the set that has 90 × 5. */
+    const openSlider = async () => {
       await open();
-      await press(`${ROW_NAME}, 0 of 1 set logged`);
-      await screen.findByRole("button", { name: "Reps –" });
-      const { start } = StyleSheet.flatten(reps(7)?.props.style);
-      step = start - StyleSheet.flatten(reps(6)?.props.style).start;
-      expect(strip().props.contentOffset).toEqual({ x: 5 * step, y: 0 });
-      await laidOut();
-      scrollTo.mockClear();
+      const { layOut, slide } = sliderTouch("Reps");
+      await layOut();
+      return slide;
     };
 
-    it("scrolls to any count, and only a tap picks one, without moving it", async () => {
-      await openRows();
-      // 5 and 11 peek in at the edges. Far ones aren't drawn.
-      for (const n of [5, 6, 10, 11]) expect(reps(n)).toBeTruthy();
-      expect(reps(28)).toBeNull();
-      await press("10 reps");
-      await saved(10);
-      await scrollToCount(25);
-      expect(reps(10)).toBeNull();
-      // Android can round the width again, which moves nothing.
-      await laidOut(1000 * step + 0.4);
-      await act(() => jest.advanceTimersByTimeAsync(500));
-      await saved(10);
-      await press("28 reps");
-      await saved(28);
-      await press("30 reps");
-      await saved(30);
-      expect(scrollTo).not.toHaveBeenCalled();
+    it("adds a rep for every 20 dp, live in the number and the row, and saves on release", async () => {
+      const slide = await openSlider();
+      await slide(100, 180, "");
+      expect(screen.getByRole("button", { name: "Reps 9" })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Set 2, 90 × 9/ }),
+      ).toBeTruthy();
+      expect(screen.getByText("+4")).toBeTruthy();
+      expect(reps()).toBe(5);
+      await slide(100, 180);
+      await later(50);
+      expect(reps()).toBe(9);
+      expect(screen.queryByText("+4")).toBeNull();
+      await slide(180, 100);
+      await later(50);
+      expect(reps()).toBe(5);
     });
 
-    it("stays still for two quick taps, also on a count at the edge", async () => {
-      await openRows();
-      const [ten, eleven] = [reps(10), reps(11)];
+    it("takes one off or adds one for a tap on either half, and nothing in the middle", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await slide(300, 300);
+      await slide(40, 40);
+      await slide(175, 175);
+      expect(screen.getByRole("button", { name: "Reps 6" })).toBeTruthy();
+      expect(reps()).toBe(5);
+      await later(500);
+      expect(reps()).toBe(6);
+    });
+
+    it("logs taps that haven't settled when you tick at once", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "This set done" }),
+      );
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
+      expect(reps()).toBe(6);
+    });
+
+    it("saves taps that haven't settled when the number pad opens", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await fireEvent.press(screen.getByRole("button", { name: "Reps 6" }));
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
+      await later(50);
+      expect(reps()).toBe(6);
+    });
+
+    it("shows the saved reps when a save fails under the next pull", async () => {
+      await open();
+      const { layOut, drag } = sliderTouch("Reps");
+      await layOut();
+      db().exec(
+        "CREATE TRIGGER full BEFORE UPDATE OF reps ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      // Together, so the second pull starts before the first one's save fails.
       await act(async () => {
-        ten?.props.onClick({ stopPropagation() {} });
-        eleven?.props.onClick({ stopPropagation() {} });
+        drag(100, 140);
+        drag(100, 120, "");
       });
-      await saved(11);
-      await screen.findByRole("button", { name: "Reps 11" });
-      expect(scrollTo).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't save",
+          expect.anything(),
+        ),
+      );
+      await later(50);
+      expect(screen.getByRole("button", { name: "Reps 5" })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Set 2, 90 × 5/ }),
+      ).toBeTruthy();
+      db().exec("DROP TRIGGER full");
     });
 
-    it("scrolls to a number from the pad that's out of view", async () => {
-      await openRows();
-      await typeReps("–", "1", "2", "Done");
-      await saved(12);
-      await screen.findByRole("button", { name: "Reps 12" });
-      // It has no size yet, back from under the pad.
-      expect(scrollTo).not.toHaveBeenCalled();
-      await laidOut();
-      expect(scrollTo.mock.lastCall?.[0]).toMatchObject({ x: 9 * step });
-      expect(reps(12)).toBeTruthy();
-    });
-
-    it("is where you left it after the pad closes without a new number", async () => {
-      await openRows();
-      await scrollToCount(25);
-      await press(/^Weight /);
-      expect(screen.queryByTestId("rep-strip")).toBeNull();
-      await press(/^Weight /);
-      expect(strip().props.contentOffset).toEqual({ x: 24 * step, y: 0 });
-      expect(reps(27)).toBeTruthy();
-    });
-
-    it("comes back on whole counts when the pad opens while it moves", async () => {
-      jest
-        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-        .mockResolvedValue(false);
-      await openRows();
-      // A flick, not at a stop yet.
-      await scrollToCount(24.6);
-      await press(/^Weight /);
-      await press(/^Weight /);
-      expect(strip().props.contentOffset).toEqual({ x: 24 * step, y: 0 });
-      await laidOut();
-      scrollTo.mockClear();
-      // 29 is the last of the five in view.
-      await pull(29);
-      expect(scrollTo).not.toHaveBeenCalled();
-      // On its way to a count another phone set.
-      await pull(60);
-      expect(scrollTo).toHaveBeenLastCalledWith({
-        x: 57 * step,
-        animated: true,
+    it("saves a tap at once when you leave the app", async () => {
+      const listen = jest.mocked(AppState.addEventListener);
+      listen.mockClear();
+      const slide = await openSlider();
+      await slide(300, 300);
+      expect(reps()).toBe(5);
+      await act(async () => {
+        for (const [, changed] of listen.mock.calls) changed("background");
       });
-      await scrollToCount(40);
-      await press(/^Weight /);
-      await press(/^Weight /);
-      expect(strip().props.contentOffset).toEqual({ x: 57 * step, y: 0 });
-      await laidOut();
-      // A finger stops it on the way, without a pull.
-      await pull(100);
-      await scrollToCount(80);
-      await fireEvent(strip(), "touchStart", { nativeEvent: {} });
-      await fireEvent(strip(), "touchEnd", { nativeEvent: {} });
-      await scrollToCount(81);
-      await press(/^Weight /);
-      await press(/^Weight /);
-      expect(strip().props.contentOffset).toEqual({ x: 80 * step, y: 0 });
+      await later(50);
+      expect(reps()).toBe(6);
     });
 
-    it("never moves under a finger when another phone changes the reps", async () => {
-      await openRows();
-      const fingers = (event: string, touches: unknown[]) =>
-        fireEvent(strip(), event, { nativeEvent: { touches } });
-      await fingers("touchStart", [{}]);
-      await pull(30);
-      await fingers("touchCancel", []);
-      await fireEvent(strip(), "scrollBeginDrag");
-      await pull(40);
-      expect(scrollTo).not.toHaveBeenCalled();
-      await fireEvent(strip(), "scrollEndDrag");
-      await pull(60);
-      expect(scrollTo.mock.lastCall?.[0]).toMatchObject({ x: 57 * step });
+    it.each(["Leave workout", "Show fewer controls"])(
+      "saves a tap at once for %s",
+      async (close) => {
+        const slide = await openSlider();
+        await slide(300, 300);
+        await fireEvent.press(screen.getByRole("button", { name: close }));
+        await later(50);
+        expect(reps()).toBe(6);
+      },
+    );
+
+    it("saves a tap at once when Android's back closes the workout", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await screen.unmount();
+      await later(50);
+      expect(reps()).toBe(6);
+    });
+
+    it("saves a tap when the system takes the next touch", async () => {
+      const slide = await openSlider();
+      await slide(300, 300);
+      await slide(300, 300, "onResponderTerminate");
+      await later(500);
+      expect(reps()).toBe(6);
+    });
+
+    it("puts the number back when the system takes the finger", async () => {
+      const slide = await openSlider();
+      await slide(100, 180, "onResponderTerminate");
+      expect(screen.getByRole("button", { name: "Reps 5" })).toBeTruthy();
+      await later(500);
+      expect(reps()).toBe(5);
+    });
+
+    it("shows a preset as one again after you pull back to it", async () => {
+      await open();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await screen.findByLabelText("Set 3 of 3");
+      const { layOut, slide } = sliderTouch("Reps");
+      await layOut();
+      const preset = /^Set 3, 90 × 5, preset/;
+      expect(screen.getByRole("button", { name: preset })).toBeTruthy();
+      await slide(300, 300);
+      expect(
+        screen.getByRole("button", { name: /^Set 3, 90 × 6, weight preset/ }),
+      ).toBeTruthy();
+      await slide(40, 40);
+      expect(screen.getByRole("button", { name: preset })).toBeTruthy();
+      await later(500);
+      expect(
+        row("SELECT reps FROM sets WHERE id = ?", SET_EMPTY)?.reps,
+      ).toBeNull();
+    });
+
+    it("leaves the reps alone for a finger that goes up or down over it", async () => {
+      const slide = await openSlider();
+      await slide(300, 304, "onResponderRelease", 60);
+      await later(500);
+      expect(screen.getByRole("button", { name: "Reps 5" })).toBeTruthy();
+      expect(reps()).toBe(5);
+    });
+
+    it("says the reps to a screen reader, and opens the pad", async () => {
+      await open();
+      const slider = () => screen.getByRole("adjustable", { name: "Reps" });
+      expect(slider().props.accessibilityValue).toEqual({ text: "5 reps" });
+      await stepReps();
+      await later(50);
+      expect(reps()).toBe(6);
+      await fireEvent(slider(), "accessibilityAction", {
+        nativeEvent: { actionName: "activate" },
+      });
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     });
   });
 
@@ -1448,7 +1509,7 @@ describe("active workout", () => {
       for (const key of ["1", "0", "0"])
         await fireEvent.press(screen.getByRole("button", { name: key }));
       await fireEvent.press(screen.getByRole("checkbox", { name: check }));
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
       expect(
         row(
           "SELECT weight_g AS weightG, reps FROM sets WHERE id = ?",
@@ -1478,9 +1539,9 @@ describe("active workout", () => {
         row("SELECT completed_at FROM sets WHERE id = ?", SET_ROW),
       ).toEqual({ completed_at: null });
 
-      await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
+      await stepReps();
       await fireEvent.press(screen.getByRole("checkbox", { name: check }));
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
     },
   );
 
@@ -1495,7 +1556,7 @@ describe("active workout", () => {
     ).toMatchObject({ disabled: true });
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await act(() => jest.advanceTimersByTimeAsync(100));
-    expect(screen.getByText(/ 1 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 1 of 4 sets done/)).toBeTruthy();
     // Finish would drop it just as quietly, so it waits too.
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     expect(screen.queryByTestId("finish-sheet")).toBeNull();
@@ -1552,7 +1613,7 @@ describe("active workout", () => {
     for (const key of ["1", "0", "0"])
       await fireEvent.press(screen.getByRole("button", { name: key }));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    await screen.findByText(/ 2 of 4 sets/);
+    await screen.findByLabelText(/ 2 of 4 sets done/);
     expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_DONE)).toEqual({
       weight_g: 100_000,
     });
@@ -2176,7 +2237,7 @@ describe("active workout", () => {
       );
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(/ 1 of 8 sets/);
+      await screen.findByLabelText(/ 1 of 8 sets done/);
       // The bench and the rows stay unlogged above it.
       await press(`${PRESS_NAME}, 0 of 2 sets logged`);
       await screen.findByRole("button", { name: PRESS_NAME });
@@ -2215,7 +2276,7 @@ describe("active workout", () => {
       await press(/^Set 2, 20 × 10/);
       await isOpen(PRESS_NAME, "Set 2 of 2");
       await tick("Set 1 done");
-      await screen.findByText(/ 2 of 8 sets/);
+      await screen.findByLabelText(/ 2 of 8 sets done/);
       await isOpen(PRESS_NAME, "Set 2 of 2");
       await tick("Set 2 done");
       await isOpen(CURL_NAME, "Set 1 of 2");
@@ -2255,7 +2316,9 @@ describe("active workout", () => {
         await press("Set 1, Normal");
         await press("Delete set");
         await answerSheet("Delete");
-        await screen.findByText(new RegExp(` ${1 + left} of ${6 + left} sets`));
+        await screen.findByLabelText(
+          new RegExp(` ${1 + left} of ${6 + left} sets done`),
+        );
         await act(() => jest.advanceTimersByTimeAsync(100));
         expect(screen.getByRole("button", { name: PRESS_NAME })).toBeTruthy();
       }
@@ -2274,7 +2337,7 @@ describe("active workout", () => {
       );
       await isOpen(PRESS_NAME, "Set 2 of 2");
       await tick("Set 1 done");
-      await screen.findByText(/ 0 of 8 sets/);
+      await screen.findByLabelText(/ 0 of 8 sets done/);
       await isOpen(PRESS_NAME, "Set 1 of 2");
     });
   });
@@ -2345,7 +2408,7 @@ describe("active workout", () => {
     net.server.workouts[1]?.entries[1]?.sets.splice(0);
     jest.useFakeTimers({ now: NOW });
     await renderRouter("./src/app", { initialUrl: "/" });
-    await screen.findByText(/ 1 of 3 sets/);
+    await screen.findByLabelText(/ 1 of 3 sets done/);
     let finishRead = () => {};
     const read = readWorkout.readActiveWorkout;
     jest
@@ -2359,7 +2422,7 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     await press(/^Bent Over Barbell Row/);
     await act(async () => finishRead());
-    await screen.findByText(/ 0 of 3 sets/);
+    await screen.findByLabelText(/ 0 of 3 sets done/);
     expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
   });
 
@@ -2372,12 +2435,14 @@ describe("active workout", () => {
       net.server.workouts[1]?.entries.splice(0, 1 - above);
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 set/);
+      await screen.findByLabelText(
+        above ? / 1 of 4 sets done/ : / 0 of 1 set done/,
+      );
       if (above) await press(`${ROW_NAME}, 0 of 1 set logged`);
       await screen.findByRole("button", { name: ROW_NAME });
       await press("Set 1, Normal");
       await press("Delete set");
-      await screen.findByText(above ? / 1 of 3 sets/ : / 0 of 0 sets/);
+      await screen.findByLabelText(above ? / 1 of 3 sets done/ : /no sets yet/);
       const add = async () => {
         await press("Workout options");
         await fireEvent.press(
@@ -2430,10 +2495,10 @@ describe("active workout", () => {
     await open();
     const before = poses();
     expect(before.length).toBeGreaterThan(3);
-    await press("5 reps");
+    await stepReps();
     await waitFor(() =>
       expect(row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
-        reps: 5,
+        reps: 6,
       }),
     );
     expect(poses()).toEqual(before);
@@ -2462,7 +2527,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     // Any write reads the workout again.
-    await press("5 reps");
+    await stepReps();
     expect(
       await screen.findByLabelText("Works Lats. Biceps, Middle Back help"),
     ).toBeTruthy();
@@ -2505,7 +2570,7 @@ describe("active workout", () => {
       );
       today.entries = [entry];
       net.server.workouts = [today];
-      await open(/ 0 of 3 sets/);
+      await open(/ 0 of 3 sets done/);
     };
     const stored = (id: Uuid) =>
       row(
@@ -2621,7 +2686,7 @@ describe("active workout", () => {
       ];
       today.entries = [entry];
       net.server.workouts = [before, today];
-      await open(/ 2 of 3 sets/);
+      await open(/ 2 of 3 sets done/);
       // By default a text match turns the non-breaking spaces into plain ones.
       const raw = { normalizer: (text: string) => text };
       expect(
@@ -2686,7 +2751,7 @@ describe("active workout", () => {
     await later(2000);
     expect(inView()).toBe("one row");
     expect(screen.queryByTestId("lift-stage")).toBeNull();
-    expect(screen.queryByTestId("rep-strip")).toBeNull();
+    expect(screen.queryByTestId("rep-slider")).toBeNull();
     for (const name of [/^Weight \d/, /^Reps \d/, /^Resting /])
       expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(
@@ -2872,8 +2937,7 @@ describe("active workout", () => {
   it("closes the 3D for a rest you start yourself, but not after you pick reps", async () => {
     await open();
     await press("Rest 2 minutes");
-    // The strip has handlers of its own, and a test's touch stops at those.
-    const strip = screen.getByTestId("rep-strip").parent as never;
+    const strip = screen.getByTestId("rep-slider");
     await fireEvent(strip, "touchStart", { nativeEvent: { touches: [{}] } });
     await later(6000);
     expect(inView()).toBe("the weight");
@@ -2881,32 +2945,6 @@ describe("active workout", () => {
     await later(3000);
     expect(inView()).toBe("the weight");
     await later(6000);
-    expect(inView()).toBe("one row");
-  });
-
-  it("waits for a finger that pulls the rep counts, but not for a scroll of their own", async () => {
-    await open();
-    const strip = screen.getByTestId("rep-strip");
-    await fireEvent(strip, "contentSizeChange", 70_000, 56);
-    await press("Rest 2 minutes");
-    await fireEvent.scroll(strip, {
-      nativeEvent: { contentOffset: { x: 70 } },
-    });
-    await later(1000);
-    expect(inView()).toBe("one row");
-    await press("Skip rest");
-    await later(1000);
-    expect(inView()).toBe("the weight");
-
-    await press("Rest 2 minutes");
-    const again = screen.getByTestId("rep-strip");
-    await fireEvent(again, "scrollBeginDrag");
-    await later(6000);
-    expect(inView()).toBe("the weight");
-    await fireEvent(again, "scrollEndDrag");
-    await later(3000);
-    expect(inView()).toBe("the weight");
-    await later(2000);
     expect(inView()).toBe("one row");
   });
 
@@ -2935,10 +2973,12 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
   });
 
-  it("closes for the next rest after the rep counts went away under a finger", async () => {
+  it("closes for the next rest after the reps slider went away under a finger", async () => {
     await open();
     await press("Rest 2 minutes");
-    await fireEvent(screen.getByTestId("rep-strip"), "scrollBeginDrag");
+    await fireEvent(screen.getByTestId("rep-slider"), "touchStart", {
+      nativeEvent: { touches: [{}] },
+    });
     await press("Show fewer controls");
     await press("Skip rest");
     await later(1000);
@@ -2948,9 +2988,11 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
   });
 
-  it("closes for the next set after its rep counts came under a finger", async () => {
+  it("closes for the next set after its reps slider came under a finger", async () => {
     await open();
-    await fireEvent(screen.getByTestId("rep-strip"), "scrollBeginDrag");
+    await fireEvent(screen.getByTestId("rep-slider"), "touchStart", {
+      nativeEvent: { touches: [{}] },
+    });
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByLabelText("Set 3 of 3");
     await later(6000);
@@ -3599,7 +3641,7 @@ describe("active workout", () => {
     db().exec(
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
-    await press("5 reps");
+    await stepReps();
     await screen.findByRole("adjustable", { name: "Your figure" });
     await press("Rest 2 minutes");
     await later(6000);
@@ -3694,7 +3736,7 @@ describe("active workout", () => {
     db().exec(
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
-    await press("5 reps");
+    await stepReps();
     await screen.findByRole("adjustable", { name: "Your figure" });
     expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
   });
@@ -3704,11 +3746,11 @@ describe("active workout", () => {
     db().exec(
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
-    await press("5 reps");
+    await stepReps();
     await screen.findByRole("adjustable", { name: "Your figure" });
     const wake = jest.spyOn(people, "wake");
-    await press("6 reps");
-    await screen.findByRole("button", { name: /^Set 2, 90 × 6/ });
+    await stepReps();
+    await screen.findByRole("button", { name: /^Set 2, 90 × 7/ });
     expect(wake).not.toHaveBeenCalled();
     await press(/^Set 1, .* × /);
     expect(wake).toHaveBeenCalled();
@@ -3720,7 +3762,7 @@ describe("active workout", () => {
     db().exec(
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Dumbbell Shoulder Press")}' WHERE id = '${BENCH_ENTRY}'`,
     );
-    await press("5 reps");
+    await stepReps();
     await screen.findByRole("button", { name: "Heavier" });
     const shown = () => screen.getByLabelText("Weight").props;
     const before = shown().accessibilityValue.text;
@@ -3783,10 +3825,10 @@ describe("active workout", () => {
     await act(async () => glFailed(new Error("no GL")));
     expect(screen.queryByTestId("lift-stage")).toBeNull();
     expect(screen.getByText("+2.5")).toBeTruthy();
-    // The first tap picks the reps, and only then are they on the strip.
-    expect(screen.queryByRole("button", { name: "6 reps" })).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "5 reps" }));
-    await fireEvent.press(screen.getByRole("button", { name: "6 reps" }));
+    // The first tap on the reps brings their slider.
+    expect(screen.queryByTestId("rep-slider")).toBeNull();
+    await press("Reps 5");
+    await stepReps();
     await waitFor(() =>
       expect(row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)).toEqual({
         reps: 6,
@@ -3848,48 +3890,10 @@ describe("active workout", () => {
     jest.spyOn(console, "warn").mockImplementation(() => {});
     await open();
     await act(async () => glFailed(new Error("no GL")));
-    // The touch responder sits on the track, inside the accessible control.
-    const track = () =>
-      screen.getByRole("adjustable").children[0] as ReturnType<
-        typeof screen.getByRole
-      >;
-    const width = 350;
-    await act(async () =>
-      track().props.onLayout({ nativeEvent: { layout: { width } } }),
-    );
-    let at = 0;
-    const touch = (x: number, from: number) => {
-      at += 16;
-      return {
-        nativeEvent: { locationX: x, pageX: x, pageY: 10, touches: [{}] },
-        touchHistory: {
-          touchBank: [
-            {
-              touchActive: true,
-              startPageX: from,
-              startPageY: 10,
-              startTimeStamp: 0,
-              previousPageX: from,
-              previousPageY: 10,
-              previousTimeStamp: at - 16,
-              currentPageX: x,
-              currentPageY: 10,
-              currentTimeStamp: at,
-            },
-          ],
-          numberActiveTouches: 1,
-          indexOfSingleActiveTouch: 0,
-          mostRecentTimeStamp: at,
-        },
-      };
-    };
+    const { layOut, slide } = sliderTouch("Weight");
+    await layOut();
     return (from: number, to: number, lift = true) =>
-      act(async () => {
-        track().props.onStartShouldSetResponder(touch(from, from));
-        track().props.onResponderGrant(touch(from, from));
-        if (to !== from) track().props.onResponderMove(touch(to, from));
-        if (lift) track().props.onResponderRelease(touch(to, from));
-      });
+      slide(from, to, lift ? undefined : "");
   };
 
   it("adds a step for a tap on the flat stepper, and logs it when you tick at once", async () => {
@@ -3954,9 +3958,13 @@ describe("active workout", () => {
     "doesn't log the old %s from the flat panel while the new one fails to save",
     async (name, column) => {
       const before = { weight_g: 90_000, reps: 5 };
-      const slide = await openFlat();
-      if (name === "reps")
-        await fireEvent.press(screen.getByRole("button", { name: "5 reps" }));
+      let slide: (from: number, to: number) => Promise<void> = await openFlat();
+      if (name === "reps") {
+        await press("Reps 5");
+        const touch = sliderTouch("Reps");
+        await touch.layOut();
+        slide = touch.slide;
+      }
       db().exec(
         `CREATE TRIGGER full BEFORE UPDATE OF ${column} ON sets WHEN NEW.${column} IS NOT OLD.${column} BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
       );
@@ -3964,12 +3972,7 @@ describe("active workout", () => {
       const check = screen.getByRole("checkbox", { name: "Set 2 done" });
       // In one go, so the save is still on its way when the tick comes.
       await act(async () => {
-        const step =
-          name === "reps"
-            ? screen
-                .getByRole("button", { name: "6 reps" })
-                .props.onClick(click)
-            : slide(175, 245);
+        const step = slide(175, 245);
         check.props.onClick(click);
         await step;
       });
@@ -4654,7 +4657,7 @@ describe("active workout", () => {
           await fireEvent.press(
             screen.getByRole("checkbox", { name: "Set 2 done" }),
           );
-          await screen.findByText(/ 2 of 4 sets/);
+          await screen.findByLabelText(/ 2 of 4 sets done/);
           expect(mockRestNotification.show).not.toHaveBeenCalled();
         });
 
@@ -4806,7 +4809,7 @@ describe("active workout", () => {
         await fireEvent.press(
           screen.getByRole("checkbox", { name: "Set 3 done" }),
         );
-        await screen.findByText(/ 3 of 4 sets/);
+        await screen.findByLabelText(/ 3 of 4 sets done/);
         expect(mockRestNotification.show).not.toHaveBeenCalled();
         // Hidden, so there is no preset to start one with either.
         expect(
@@ -4860,7 +4863,7 @@ describe("active workout", () => {
         trigger.mockRestore();
         await tick(1000);
         await act(async () => expoRouter.back());
-        await screen.findByText(/ 2 of 4 sets/);
+        await screen.findByLabelText(/ 2 of 4 sets done/);
         expect(mockRestNotification.show).not.toHaveBeenCalled();
         expect(mockKvStore.has("rest")).toBe(false);
       });
@@ -5193,7 +5196,7 @@ describe("active workout", () => {
       await fireEvent.press(
         screen.getByRole("checkbox", { name: "Set 1 done" }),
       );
-      await screen.findByText(/ 1 of 4 sets/);
+      await screen.findByLabelText(/ 1 of 4 sets done/);
       expect(
         screen.getByRole("checkbox", { name: "Set 1 done" }),
       ).not.toBeChecked();
@@ -5394,7 +5397,7 @@ describe("active workout", () => {
     const start = async () => {
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(/ 0 of 3 sets/);
+      await screen.findByLabelText(/ 0 of 3 sets done/);
     };
     const press = (name: string | RegExp) =>
       fireEvent.press(screen.getByRole("button", { name }));
@@ -5535,7 +5538,7 @@ describe("active workout", () => {
       await start();
       await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
-      await press("7 reps");
+      await stepReps("decrement");
       await waitFor(() =>
         expect(stored(CURL_1)).toMatchObject({ reps: 8, otherReps: 7 }),
       );
@@ -5625,7 +5628,7 @@ describe("active workout", () => {
           ),
         ).toEqual({ n: 1 }),
       );
-      expect(await screen.findByText(/ 0 of 3 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 0 of 3 sets done/)).toBeTruthy();
     });
 
     it("rests on when you make the next set a drop with one side still to do", async () => {
@@ -5639,7 +5642,7 @@ describe("active workout", () => {
           type: "drop",
         }),
       );
-      expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 0 of 2 sets done/)).toBeTruthy();
       expect(rowOf(/^Left, resting /)).toBeTruthy();
     });
 
@@ -5647,7 +5650,7 @@ describe("active workout", () => {
       await start();
       await press("Set 2, Normal");
       await press(/^Drop set/);
-      await screen.findByText(/ 0 of 2 sets/);
+      await screen.findByLabelText(/ 0 of 2 sets done/);
       const tick = async (name: RegExp, id: Uuid, done: 0 | 1) => {
         await fireEvent.press(await screen.findByRole("button", { name }));
         await wait(100);
@@ -5671,7 +5674,7 @@ describe("active workout", () => {
       net.server.workouts = [today];
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(/ 0 of 4 sets/);
+      await screen.findByLabelText(/ 0 of 4 sets done/);
       await press("Set 2, Normal");
       await press(/^Drop set/);
       await fireEvent.press(
@@ -6845,7 +6848,7 @@ describe("active workout", () => {
     expect(
       await screen.findByText("Can't reach your server, 1 not synced yet"),
     ).toBeTruthy();
-    expect(screen.queryByText(/sets, \d+ not synced yet/)).toBeNull();
+    expect(screen.queryByText(/^\d+ not synced yet/)).toBeNull();
 
     // The next retry gets through and the line goes away.
     net.server.pushFails = null;
@@ -6920,7 +6923,7 @@ describe("active workout", () => {
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 1 set done/)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalledWith(
       "Couldn't save",
       expect.anything(),
@@ -6970,10 +6973,10 @@ describe("active workout", () => {
       expect(await screen.findByText("3 new PRs")).toBeTruthy();
       expect(played).toEqual(["success"]);
       await check("Set 1 done");
-      await screen.findByText(/ 1 of 4 sets/);
+      await screen.findByLabelText(/ 1 of 4 sets done/);
       expect(played).toEqual(["success", "tick"]);
       await check("Set 3 done");
-      await screen.findByText(/ 2 of 4 sets/);
+      await screen.findByLabelText(/ 2 of 4 sets done/);
       expect(played).toEqual(["success", "tick", "confirm"]);
     });
 
@@ -6981,7 +6984,7 @@ describe("active workout", () => {
       const mine = active();
       for (const e of mine.entries) e.sets = [];
       net.server.workouts = [mine];
-      await open(/ 0 sets|0 of 0/);
+      await open(/no sets yet/);
       const played = recordHaptics();
       // The last one is open.
       await button(new RegExp(`^${BENCH_NAME}, `));
@@ -6999,7 +7002,7 @@ describe("active workout", () => {
       for (const key of ["8", "0"]) await button(key);
       expect(played).toEqual(["tap", "tap"]);
       await check("This set done");
-      await screen.findByText(/ 2 of 4 sets/);
+      await screen.findByLabelText(/ 2 of 4 sets done/);
       expect(played.slice(2)).toHaveLength(1);
       expect(played[2]).not.toBe("tap");
     });
@@ -7127,7 +7130,7 @@ describe("active workout", () => {
         { ...changed, updatedAt: new Date(NOW + 1000).toISOString() },
       ];
       await net.changed();
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
       expect(played).toEqual([]);
     });
   });
@@ -7247,7 +7250,7 @@ describe("active workout", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(await screen.findByTestId("workout-bar"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
     // Same rest, still running.
     expect(
       screen.getByRole("button", { name: /^Resting 1:(20|19)$/ }),
@@ -7640,11 +7643,14 @@ describe("active workout", () => {
 
   it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
     await open();
+    expect(screen.getByLabelText(/, 1 of 4 sets done$/)).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
     await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
-    expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
+    expect(
+      await screen.findByLabelText(/, 1 of 4 sets done, private$/),
+    ).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
     await fireEvent.press(screen.getByRole("tab", { name: "Friends see it" }));
     await waitFor(() => expect(isPrivate()).toEqual({ private: 0 }));
@@ -7720,7 +7726,7 @@ describe("active workout", () => {
       );
     const openZen = async () => {
       used();
-      await open(/ \d of \d sets?/);
+      await open(/ \d of \d sets? done/);
       await press("Zen mode");
       await button("Leave Zen");
     };
@@ -8375,7 +8381,7 @@ describe("active workout", () => {
       plank.exerciseId = exerciseId("Plank");
       plank.sets = [{ ...set(SET_ROW, 0, null, null, null), durationS: 60 }];
       mockKvStore.set("restSettings", JSON.stringify({ keepRinging: true }));
-      await open(/ 1 of 3 sets/);
+      await open(/ 1 of 3 sets done/);
       await press("Zen mode");
       await button("Start Zen");
       expect(await themeFaults()).toEqual([]);

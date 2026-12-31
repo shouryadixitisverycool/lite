@@ -30,7 +30,7 @@ import { themedStyles, useColors } from "@/ui/theme";
 import { fingersLeft } from "./fingers";
 import { signed, sizeAs } from "./help";
 import { FigureControls, useLiftScene } from "./lift-figure";
-import { useLiveWeight } from "./live-weight";
+import { useLiveWeight } from "./live-numbers";
 import { RACK_MS, type StageView } from "./stage-view";
 
 /** After this long without a touch or another set, nobody minds a moment spent getting you ready. */

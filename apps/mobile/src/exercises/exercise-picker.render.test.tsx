@@ -346,7 +346,7 @@ describe("exercise picker and custom exercises", () => {
     const router = await renderRouter("./src/app", { initialUrl: "/" });
     await fireEvent.press(await findButton("Choose a workout"));
     await fireEvent.press(button("Empty workout"));
-    expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/no sets yet/)).toBeTruthy();
     return router;
   }
 
@@ -425,16 +425,20 @@ describe("exercise picker and custom exercises", () => {
 
     await fireEvent.press(button("Add to workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 1 set done/)).toBeTruthy();
     expect(screen.getByText(BENCH.name)).toBeTruthy();
     expect(screen.getByText("Barbell, Chest")).toBeTruthy();
 
     // The deck has a 20 kg bar to load, so equipment resolved.
     expect(screen.getByText("20 kg bar")).toBeTruthy();
     // A new exercise has no last time, so it needs reps before it can be ticked.
-    await fireEvent.press(button("8 reps"));
+    await fireEvent(
+      screen.getByRole("adjustable", { name: "Reps" }),
+      "accessibilityAction",
+      { nativeEvent: { actionName: "increment" } },
+    );
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
-    expect(await screen.findByText(/ 1 of 1 set/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 1 of 1 set done/)).toBeTruthy();
 
     // The next time the picker opens, the exercise is in Recent.
     await openPicker();
@@ -549,7 +553,7 @@ describe("exercise picker and custom exercises", () => {
     await fireEvent.press(button("Save and add to workout"));
 
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 1 set done/)).toBeTruthy();
     expect(screen.getByText("Nordic curl")).toBeTruthy();
     expect(screen.getByText("Bodyweight, Hamstrings")).toBeTruthy();
     expect(customRows()).toEqual([
@@ -723,7 +727,7 @@ describe("exercise picker and custom exercises", () => {
     const add = await findButton("Add to workout");
     await doubleTap(add);
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 1 set done/)).toBeTruthy();
     expect(entryRows()).toHaveLength(1);
   });
 

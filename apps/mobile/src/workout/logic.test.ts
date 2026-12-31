@@ -12,7 +12,6 @@ import {
   hintFor as hintWithOther,
   lastFor,
   progress,
-  repStart,
   setLabels,
   setNumber,
   shownWeightG,
@@ -500,30 +499,6 @@ describe("setLabels", () => {
       "Set",
       "2",
     ]);
-  });
-});
-
-describe("repStart", () => {
-  it("stays put while the count is in view", () => {
-    expect(repStart(6, null)).toBe(6);
-    expect(repStart(6, 6)).toBe(6);
-    expect(repStart(6, 10)).toBe(6);
-    // Stopped halfway between two counts.
-    expect(repStart(6.5, 8)).toBe(6.5);
-  });
-
-  it("puts a count out of view in the middle", () => {
-    expect(repStart(6, 11)).toBe(9);
-    expect(repStart(6, 5)).toBe(3);
-    expect(repStart(6.5, 6)).toBe(4);
-  });
-
-  it("stops at 1 and the most reps", () => {
-    expect(repStart(-1, null)).toBe(1);
-    expect(repStart(6, 0)).toBe(1);
-    expect(repStart(6, 2)).toBe(1);
-    expect(repStart(6, 999)).toBe(996);
-    expect(repStart(998, 1000)).toBe(996);
   });
 });
 

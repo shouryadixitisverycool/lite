@@ -34,6 +34,7 @@ export const glyphs = {
   play_arrow: 0xe037,
   priority_high: 0xe645,
   remove: 0xe15b,
+  schedule: 0xefd6,
   skip_next: 0xe044,
   tune: 0xe429,
 } as const;

@@ -333,21 +333,6 @@ export function addIndex(
 /** The most reps a set can have. */
 export const MAX_REPS = 1000;
 
-/** How many rep counts fit on the rep strip. It scrolls to the rest. */
-export const REPS_IN_VIEW = 5;
-
-/**
- * The first rep count in view on the rep strip. It stays at `first` while
- * `current` is in view, and otherwise puts `current` in the middle.
- */
-export function repStart(first: number, current: number | null): number {
-  const inView =
-    current === null ||
-    (current >= first && current <= first + REPS_IN_VIEW - 1);
-  const start = inView ? first : current - Math.floor(REPS_IN_VIEW / 2);
-  return Math.min(MAX_REPS - REPS_IN_VIEW + 1, Math.max(1, start));
-}
-
 /** What the workout screen has open: the user's pick. Null leaves it to `deckTarget`. */
 export type Focus = {
   entryId: string;
