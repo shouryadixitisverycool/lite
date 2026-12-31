@@ -41,12 +41,17 @@ jest.mock("@/workout/use-start-workout", () => ({
 jest.mock("@/workout/active-workout", () => ({
   useActiveWorkout: () => ({
     workout: mockWorkout,
+    routines: null,
+    refresh: async () => {},
     rest: null,
     restDirection: "down",
     stopwatch: null,
   }),
   useOpenWorkout: () => mockOpen,
   useStopwatchState: () => null,
+}));
+jest.mock("@/routines/actions", () => ({
+  useRoutineActions: () => ({ busy: null, start: jest.fn() }),
 }));
 jest.mock("@/data/app-store", () => ({ useBannerShown: () => false }));
 
@@ -129,13 +134,11 @@ describe("the Appearance screen", () => {
   it("changes the bottom bar", async () => {
     await open();
     expect(screen.getByText("Names under the icons")).toBeTruthy();
-    expect(
-      screen.getByText("Floating icons and a Start workout button"),
-    ).toBeTruthy();
+    expect(screen.getByText("Floating icons and a start button")).toBeTruthy();
     // A screen reader hears the longer description.
     radio("Material. A bar along the bottom, with a name under each icon.");
     radio(
-      "One UI. A floating bar of icons, with a separate button that starts a workout.",
+      "One UI. A floating bar of icons, with a separate button that starts or resumes a workout.",
     );
     await fireEvent.press(radio(/^One UI\./));
     expect(radio(/^One UI\./)).toBeChecked();
@@ -202,7 +205,10 @@ describe("the two bottom bars", () => {
     await act(async () => changeAppearance({ nav: "one-ui" }));
     const view = await open();
     await fireEvent.press(
-      screen.getByRole("button", { name: "Start workout" }),
+      screen.getByRole("button", { name: "Choose a workout" }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Empty workout" }),
     );
     expect(mockStart).toHaveBeenCalledTimes(1);
     await view.unmount();

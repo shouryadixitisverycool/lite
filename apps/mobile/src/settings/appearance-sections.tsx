@@ -220,9 +220,9 @@ const NAVS: readonly {
   {
     nav: "one-ui",
     label: "One UI",
-    about: "Floating icons and a Start workout button",
+    about: "Floating icons and a start button",
     spoken:
-      "A floating bar of icons, with a separate button that starts a workout.",
+      "A floating bar of icons, with a separate button that starts or resumes a workout.",
   },
 ];
 
