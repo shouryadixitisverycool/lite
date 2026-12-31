@@ -1369,7 +1369,7 @@ describe("active workout", () => {
       await fireEvent.press(
         screen.getByRole("checkbox", { name: "This set done" }),
       );
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
       expect(reps()).toBe(6);
     });
 
