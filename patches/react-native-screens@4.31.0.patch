@@ -1,40 +1,5 @@
-diff --git a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
-index 4681669a6cf8eb55189c2ade09c7415a7d658009..4425970430669fdb8c36b49a5f904696c4d9409f 100644
---- a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
-+++ b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
-@@ -41,6 +41,13 @@ class NativeProxy : UIManagerListener {
-         // React instance must not drop another instance's screens.
-         private val screensPendingRemovalTransition = ConcurrentLinkedQueue<WeakReference<Screen>>()
- 
-+        // Set when a stack view is created, read after the mount that created it. Both on the UI thread.
-+        private var hasNewStack = false
-+
-+        fun notifyStackCreated() {
-+            hasNewStack = true
-+        }
-+
-         fun addScreenToMap(
-             tag: Int,
-             view: Screen,
-@@ -95,7 +102,15 @@ class NativeProxy : UIManagerListener {
-             .forEach { it.get()?.startRemovalTransition() }
-     }
- 
--    override fun didMountItems(uiManager: UIManager) = Unit
-+    // A restarted activity gets a new surface, which starts on a background thread. onHostResume can
-+    // run before that surface exists, and then nothing watches it for removed screens. By the time a
-+    // stack of that surface has mounted, the surface is there.
-+    override fun didMountItems(uiManager: UIManager) {
-+        if (hasNewStack) {
-+            hasNewStack = false
-+            nativeAddMutationsListener(uiManager as FabricUIManager)
-+        }
-+    }
- 
-     override fun didDispatchMountItems(uiManager: UIManager) = Unit
- 
 diff --git a/android/src/main/cpp/NativeProxy.cpp b/android/src/main/cpp/NativeProxy.cpp
-index 3e32c09248d95f2675b6fe0a560374f946a63cad..cf9f5fbef0628fca516766253c2f25ed3332a6d8 100644
+index 3e32c09248d95f2675b6fe0a560374f946a63cad..d0fe25ed2f7d6816b620c7e9c791e88cb2e17689 100644
 --- a/android/src/main/cpp/NativeProxy.cpp
 +++ b/android/src/main/cpp/NativeProxy.cpp
 @@ -43,8 +43,7 @@ void NativeProxy::registerNatives() {
@@ -52,7 +17,7 @@ index 3e32c09248d95f2675b6fe0a560374f946a63cad..cf9f5fbef0628fca516766253c2f25ed
      // invalidation write and keeps the stored token matching the last install.
      std::lock_guard<std::mutex> lock(installMutex_);
 +    if (!javaPart_) {
-+      // Already invalidated: a last mount can still call this during teardown.
++      // Already invalidated: a stack can still be created during teardown.
 +      return;
 +    }
 +    // Under the lock, because the UI manager goes away only after
@@ -62,7 +27,7 @@ index 3e32c09248d95f2675b6fe0a560374f946a63cad..cf9f5fbef0628fca516766253c2f25ed
          removalListener()->setListener([javaPart = javaPart_](int tag) {
            static const auto method =
 diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackViewManager.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackViewManager.kt
-index 377f803e7713d9ac41956d79618a9ab0a614d5b3..ac91c54f9d294c7a391c8fb6a9c635e9e3ca9cdc 100644
+index 377f803e7713d9ac41956d79618a9ab0a614d5b3..f861d63e93c5e6944efa9a2adc7e23bef9bcf0c6 100644
 --- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackViewManager.kt
 +++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStackViewManager.kt
 @@ -21,7 +21,10 @@ class ScreenStackViewManager :
@@ -71,9 +36,28 @@ index 377f803e7713d9ac41956d79618a9ab0a614d5b3..ac91c54f9d294c7a391c8fb6a9c635e9
  
 -    override fun createViewInstance(reactContext: ThemedReactContext) = ScreenStack(reactContext)
 +    override fun createViewInstance(reactContext: ThemedReactContext): ScreenStack {
-+        NativeProxy.notifyStackCreated()
++        reactContext.getNativeModule(ScreensModule::class.java)?.watchNewSurface()
 +        return ScreenStack(reactContext)
 +    }
  
      override fun addView(
          parent: ScreenStack,
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt b/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
+index b07ef1e1817fedca67b732154e612e3c97c524f0..0c33c6bfeab998807c892cd3913750bcc1878dac 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreensModule.kt
+@@ -67,6 +67,14 @@ class ScreensModule(
+         }
+     }
+ 
++    // A restarted activity gets a new surface, which starts on a background thread. onHostResume can
++    // run before that surface exists, and then nothing watches it for removed screens. Creating a
++    // stack calls this, and by then its surface is there.
++    internal fun watchNewSurface() {
++        val uiManager = UIManagerHelper.getUIManager(reactContext, UIManagerType.FABRIC) ?: return
++        proxy?.nativeAddMutationsListener(uiManager as FabricUIManager)
++    }
++
+     override fun getName(): String = NAME
+ 
+     @DoNotStrip
