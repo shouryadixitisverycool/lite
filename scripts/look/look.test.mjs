@@ -34,6 +34,9 @@ const fails = (source, expected, path) =>
   assert.deepEqual(look(source, path), [].concat(expected));
 
 test("a text size has to be a role's", () => {
+  clean(
+    "const size = 15; const F = ({ size }: P) => <Text style={{ fontSize: size }} />;",
+  );
   fails("const s = { a: { fontSize: 15 } };", "text-size 15");
   fails("<Text style={{ fontSize: big ? 16 : 17 }} />", "text-size 17");
   fails("const NAME = 22; const s = { fontSize: NAME };", "text-size 22");
@@ -44,6 +47,9 @@ test("a text size has to be a role's", () => {
 });
 
 test("a corner has to be one of the kit's, or round", () => {
+  clean(
+    "const s = { height: small ? 36 : 44, borderRadius: small ? 18 : 22 };",
+  );
   fails("const s = { borderRadius: 12 };", "corner-radius 12");
   fails("const s = { borderTopLeftRadius: 28 };", "corner-radius 28");
   fails("const s = { height: 60, borderRadius: 28 };", "corner-radius 28");
@@ -78,6 +84,8 @@ test("a colour has to come from the theme", () => {
   clean(
     "const s = { boxShadow: `0 4px 16px rgba(0,0,0,${dark ? 0.5 : 0.16})` };",
   );
+  clean('const s = { shadowColor: "#000", shadowOpacity: 0.2 };');
+  clean('const url = "https://example.com/page#abcdef";');
   clean('const dark = inkOn(c.accent) === "#000000";');
   clean('const accent = "#FF6B1A";', "ui/palettes.ts");
   clean('const steel = "#B6BDC7";', "iron/models.ts");
@@ -95,7 +103,8 @@ test("dots, bullets and dashes don't join text", () => {
   clean('const t = reps ?? "–"; const range = "5–8";');
   clean('// a · b\nconst parts = line.split(" · ");');
   clean('console.warn("a — b"); throw new Error("a — b");');
-  clean('const shown = text === "·";');
+  clean('const shown = text === "·"; new RegExp("[·•]"); map.get("a·b");');
+  fails('const t = notes.replaceAll("\\n", " · ");', "separator ·");
 });
 
 test("no gradients", () => {
@@ -119,6 +128,27 @@ test("no stripe down one side", () => {
   fails(
     "const s = { left: 0, top: 0, bottom: 0, width: 3, backgroundColor: c.accent };",
     "side-stripe width 3",
+  );
+  fails(
+    "const s = { borderLeftWidth: on ? 0 : 4 };",
+    "side-stripe borderLeftWidth 4",
+  );
+  fails(
+    'const s = { width: 4, height: "100%", backgroundColor: c.accent };',
+    "side-stripe width 4",
+  );
+  // A drawn arrow.
+  clean("const s = { borderTopWidth: 2, borderRightWidth: 2 };");
+  // The reason goes above the line at fault, not above the style.
+  clean(
+    "const s = {\n  color: c.text,\n  // look-ok side-stripe: a drawn bracket\n  borderLeftWidth: 4,\n};",
+  );
+  // A track, and a scrollbar.
+  clean(
+    'const s = { width: 8, alignSelf: "stretch", backgroundColor: c.secondary };',
+  );
+  clean(
+    "const s = { right: 0, top: 0, bottom: 0, width: 4, backgroundColor: c.text };",
   );
   clean("const s = { borderLeftWidth: 1, borderColor: c.line };");
   clean("const s = { borderBottomWidth: 2, borderColor: c.line };");
@@ -156,11 +186,33 @@ test("a raw error stays off the screen", () => {
   clean("try { f() } catch (e) { throw new Error(String(e)) }");
   clean('try { f() } catch (e) { setGone(e.message === "gone") }');
   clean('__DEV__ && f().catch((e) => Alert.alert("Seed", String(e)));');
+  clean('try { f() } catch (e) { Storage.setItem("last", String(e)) }');
+  clean('try { f() } catch (e) { setGone(e.message.includes("gone")) }');
+  clean("try { f() } catch (e) { setGone(/gone/.test(String(e))) }");
+  clean('try { f() } catch (e) { SecureStore.setItemAsync("x", e.message) }');
+  fails(
+    "try { f() } catch (e) { setState((old) => ({ ...old, error: e.message })) }",
+    "raw-error e.message",
+  );
+  fails(
+    "function failed(error: unknown) { setError(String(error)) }",
+    "raw-error String(error)",
+  );
   // The server's own words.
   clean("if (!r.ok) setError(r.message);");
 });
 
 test("an error lite made itself may show its reason", () => {
+  clean(
+    "try { f() } catch (e) { if (e instanceof Gone || e instanceof Refused) setError(e.message) }",
+  );
+  clean(
+    'try { f() } catch (e) { if (!(e instanceof Refused)) notifyFailure("x", e); else setError(e.message) }',
+  );
+  fails(
+    "try { f() } catch (e) { if (e instanceof Refused || e instanceof Error) setError(e.message) }",
+    "raw-error e.message",
+  );
   clean(
     "try { f() } catch (e) { if (e instanceof Refused) setError(e.message) }",
   );

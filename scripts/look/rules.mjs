@@ -52,10 +52,11 @@ const ENTITIES = {
 };
 /** Calls whose text is read by code or a developer. */
 const NOT_SHOWN =
-  /^(split|replace|replaceAll|includes|indexOf|lastIndexOf|startsWith|endsWith|test|match|matchAll|require)$/;
+  /^(split|replace|replaceAll|includes|indexOf|lastIndexOf|startsWith|endsWith|test|match|matchAll|search|get|has|require)$/;
 /** Calls that put their text in front of the user. */
 const SHOWS =
-  /^(alert|notify|notifyFailure|confirmAction|announce|announceForAccessibility|set[A-Z]\w*)$/;
+  /^(alert|notify|notifyFailure|confirmAction|announce|announceForAccessibility)$/;
+const STATE_SETTER = /^set[A-Z]/;
 const ERROR_NAME = /^(e|err|error|ex|exception|cause|reason)$/;
 
 const decode = (text) =>
@@ -75,6 +76,11 @@ const calleeOf = (call) =>
   ts.isPropertyAccessExpression(call.expression)
     ? nameOf(call.expression.name)
     : nameOf(call.expression);
+
+/** `setError(...)`, but not `Storage.setItem(...)`: React's setters aren't methods. */
+const showsText = (call) =>
+  SHOWS.test(calleeOf(call) ?? "") ||
+  STATE_SETTER.test(nameOf(call.expression) ?? "");
 
 const isConsole = (call) =>
   ts.isPropertyAccessExpression(call.expression) &&
@@ -132,15 +138,39 @@ function valuesOf(node, consts, depth = 0) {
       return [...go(node.left), ...go(node.right)];
     return [];
   }
-  if (ts.isIdentifier(node) && consts.has(node.text))
+  if (ts.isIdentifier(node) && consts.has(node.text) && !isShadowed(node))
     return go(consts.get(node.text)).map(({ value }) => ({ node, value }));
   return [];
+}
+
+const bindsName = (binding, name) =>
+  ts.isIdentifier(binding)
+    ? binding.text === name
+    : (binding.elements ?? []).some((e) => e.name && bindsName(e.name, name));
+
+/** Whether a parameter or a local has the same name as the file's constant. */
+function isShadowed(node) {
+  const declares = (d) => bindsName(d.name, node.text);
+  for (let at = node.parent; at && !ts.isSourceFile(at); at = at.parent) {
+    if (ts.isFunctionLike(at) && at.parameters.some(declares)) return true;
+    if (
+      ts.isBlock(at) &&
+      at.statements.some(
+        (s) =>
+          ts.isVariableStatement(s) &&
+          s.declarationList.declarations.some(declares),
+      )
+    )
+      return true;
+  }
+  return false;
 }
 
 const topLevelConsts = (file) =>
   new Map(
     file.statements
       .filter(ts.isVariableStatement)
+      .filter((s) => /^(export )?const\b/.test(s.getText(file)))
       .flatMap((s) => [...s.declarationList.declarations])
       .filter((d) => ts.isIdentifier(d.name) && d.initializer)
       .map((d) => [d.name.text, d.initializer]),
@@ -160,21 +190,24 @@ export function roleSizes(file) {
   return [...sizes].sort((a, b) => a - b);
 }
 
-/** The plain number `key` has in this style, if it has one. */
-function numberIn(style, key, consts) {
-  for (const p of style.properties)
-    if (ts.isPropertyAssignment(p) && nameOf(p.name) === key)
-      for (const { value } of valuesOf(p.initializer, consts))
-        if (typeof value === "number") return value;
-  return undefined;
-}
+const propOf = (style, key) =>
+  style.properties.find(
+    (p) => ts.isPropertyAssignment(p) && nameOf(p.name) === key,
+  );
+
+/** The plain values `key` can have in this style. */
+const valuesIn = (style, key, consts) =>
+  valuesOf(propOf(style, key)?.initializer, consts).map((v) => v.value);
 
 /** Round to its full height, like a pill, a dot or a bar. */
 function isRound(style, radius, consts) {
   const sides = ["width", "height", "minHeight"]
-    .map((key) => numberIn(style, key, consts))
-    .filter((n) => n !== undefined);
-  return sides.length > 0 && radius * 2 === Math.min(...sides);
+    .map((key) => valuesIn(style, key, consts).filter(Number.isFinite))
+    .filter((sizes) => sizes.length > 0);
+  return (
+    sides.some((sizes) => sizes.includes(radius * 2)) &&
+    sides.every((sizes) => Math.max(...sizes) >= radius * 2)
+  );
 }
 
 /** Text joined by a dot is only a problem where someone can read it. */
@@ -185,9 +218,14 @@ function isShown(node) {
       if (at === up.expression) continue;
       if (isConsole(up)) return false;
       // Only the arguments themselves: a callback given to `replace` can still return text.
-      if (at === node && NOT_SHOWN.test(calleeOf(up) ?? "")) return false;
+      const callee = calleeOf(up) ?? "";
+      const isNewText = /^replace/.test(callee) && at === up.arguments[1];
+      if (at === node && NOT_SHOWN.test(callee) && !isNewText) return false;
     }
-    if (ts.isNewExpression(up) && /Error$/.test(nameOf(up.expression) ?? ""))
+    if (
+      ts.isNewExpression(up) &&
+      /(Error|RegExp)$/.test(nameOf(up.expression) ?? "")
+    )
       return false;
     if (
       isComparison(up) ||
@@ -237,12 +275,26 @@ function namesKnownError(test, name) {
     return (
       namesKnownError(test.left, name) || namesKnownError(test.right, name)
     );
+  if (test.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+    return (
+      namesKnownError(test.left, name) && namesKnownError(test.right, name)
+    );
   return (
     test.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword &&
     nameOf(bare(test.left)) === name &&
     !/^(Error|\w*(Type|Range|Syntax|Reference|Eval|URI|Aggregate)Error|DOMException)$/.test(
       nameOf(test.right) ?? "",
     )
+  );
+}
+
+/** Whether `test` being false means the same, as in `!(e instanceof Refused)`. */
+function deniesKnownError(test, name) {
+  test = bare(test);
+  return (
+    ts.isPrefixUnaryExpression(test) &&
+    test.operator === ts.SyntaxKind.ExclamationToken &&
+    namesKnownError(test.operand, name)
   );
 }
 
@@ -260,8 +312,12 @@ function isKnownError(node, name) {
     const up = at.parent;
     if (ts.isIfStatement(up) && at === up.thenStatement)
       if (namesKnownError(up.expression, name)) return true;
+    if (ts.isIfStatement(up) && at === up.elseStatement)
+      if (deniesKnownError(up.expression, name)) return true;
     if (ts.isConditionalExpression(up) && at === up.whenTrue)
       if (namesKnownError(up.condition, name)) return true;
+    if (ts.isConditionalExpression(up) && at === up.whenFalse)
+      if (deniesKnownError(up.condition, name)) return true;
     if (
       ts.isBinaryExpression(up) &&
       at === up.right &&
@@ -291,12 +347,22 @@ function isKnownError(node, name) {
 function reachesUser(node) {
   for (let at = node; at.parent; at = at.parent) {
     const up = at.parent;
+    if (
+      ts.isPropertyAccessExpression(up) &&
+      ts.isCallExpression(up.parent) &&
+      NOT_SHOWN.test(nameOf(up.name)) &&
+      !/^(replace|split)/.test(nameOf(up.name))
+    )
+      return false;
     if (ts.isCallExpression(up) && up.expression !== at) {
       if (isConsole(up)) return false;
       const callee = calleeOf(up);
-      if (SHOWS.test(callee ?? ""))
+      if (showsText(up))
         // The second argument is the error itself, for the log.
         return !(callee === "notifyFailure" && up.arguments[1] === at);
+      // `/gone/.test(String(e))` only answers yes or no.
+      if (NOT_SHOWN.test(callee ?? "") && !/^replace/.test(callee))
+        return false;
       // String(e), or a helper that tidies it.
       continue;
     }
@@ -311,6 +377,14 @@ function reachesUser(node) {
     if (isComparison(up)) return false;
     if (ts.isConditionalExpression(up) && at === up.condition) return false;
     if (ts.isIfStatement(up)) return false;
+    // `setState((old) => ({ ...old, error: e.message }))`
+    if (
+      ts.isArrowFunction(up) &&
+      at === up.body &&
+      ts.isCallExpression(up.parent) &&
+      STATE_SETTER.test(nameOf(up.parent.expression) ?? "")
+    )
+      continue;
     if (ts.isStatement(up) || ts.isFunctionLike(up)) return false;
   }
   return false;
@@ -342,7 +416,12 @@ function caughtBy(node) {
     const name = nameOf(node.variableDeclaration?.name);
     return name ? { name, body: node.block } : null;
   }
-  if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return null;
+  if (
+    !ts.isArrowFunction(node) &&
+    !ts.isFunctionExpression(node) &&
+    !(ts.isFunctionDeclaration(node) && node.body)
+  )
+    return null;
   const [first] = node.parameters;
   const name = nameOf(first?.name);
   if (!name) return null;
@@ -462,34 +541,33 @@ export function findFaults(path, file, sizes) {
   };
 
   const checkStripe = (style) => {
-    const num = (key) => numberIn(style, key, consts);
-    const has = (key) =>
-      style.properties.some(
-        (p) => ts.isPropertyAssignment(p) && nameOf(p.name) === key,
-      );
-    const sides = ["Left", "Right", "Start", "End"]
+    const all = (key) => valuesIn(style, key, consts);
+    const sides = ["Left", "Right", "Start", "End", "Top", "Bottom"]
       .map((side) => `border${side}Width`)
-      .filter(has);
-    // 1 is a line between two columns. Both sides is an outline or a drawn triangle.
-    if (sides.length === 1 && num(sides[0]) > 1)
-      add("side-stripe", style, `${sides[0]} ${num(sides[0])}`);
-    const width = num("width");
-    if (!(width > 1 && width <= 8) || !has("backgroundColor")) return;
-    const stretches = style.properties.some(
-      (p) =>
-        ts.isPropertyAssignment(p) &&
-        nameOf(p.name) === "alignSelf" &&
-        valuesOf(p.initializer, consts).some((v) => v.value === "stretch"),
+      // 1 is a line between two columns.
+      .map((key) => [key, Math.max(...all(key).filter(Number.isFinite), 0)])
+      .filter(([, width]) => width > 1);
+    // More than one is an outline, or a drawn arrow. A line above or below is fine.
+    if (sides.length === 1 && !/Top|Bottom/.test(sides[0][0]))
+      add("side-stripe", propOf(style, sides[0][0]), sides[0].join(" "));
+    // The same drawn as a slim box, in the colour of training or of text. A quiet one is a track or a divider.
+    const [width] = all("width");
+    const isLoud = /\.(accent|primary|text|error)\b/.test(
+      propOf(style, "backgroundColor")?.initializer.getText(file) ?? "",
     );
-    const pinned =
-      num("top") === 0 &&
-      num("bottom") === 0 &&
-      ["left", "right", "start", "end"].some((side) => num(side) === 0);
-    if (stretches || pinned) add("side-stripe", style, `width ${width}`);
+    if (!(width > 1 && width <= 8) || !isLoud) return;
+    const isTall =
+      all("alignSelf").includes("stretch") ||
+      all("height").includes("100%") ||
+      (all("top").length > 0 &&
+        all("bottom").length > 0 &&
+        all("left").concat(all("start")).includes(0));
+    if (isTall) add("side-stripe", propOf(style, "width"), `width ${width}`);
   };
 
   const checkText = (node) => {
-    const { text } = node;
+    // A link can end in "#abcdef" or hold a dash.
+    const text = node.text.replace(/https?:\/\/\S+/g, "");
     // Only JSX has "&middot;" and the like.
     const inJsx = ts.isJsxText(node) || ts.isJsxAttribute(node.parent);
     const dot = SEPARATOR.exec(inJsx ? decode(text) : text);
@@ -501,6 +579,7 @@ export function findFaults(path, file, sizes) {
     const key = keyOf(node) ?? "";
     const isColourKey = /colou?r$|^(fill|stroke|tint)$/i.test(key);
     // See-through black is a shadow or a dim, the same in every theme.
+    if (key === "shadowColor" && /^(#000(000)?|black)$/i.test(text)) return;
     const rest = key === "color" ? text : text.replace(BLACK_SHADE, "");
     const raw =
       COLOUR.test(rest) ||
