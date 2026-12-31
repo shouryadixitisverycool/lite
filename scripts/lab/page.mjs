@@ -240,12 +240,12 @@ function watchSwipes(phone) {
     "touchstart",
     (e) => {
       const { clientX: x, clientY: y } = e.touches[0];
-      // The edges are the phone's own back swipe. 3D and sideways lists use the drag themselves.
+      // The edges are the phone's own back swipe. 3D, sideways lists and sliders use the drag themselves.
       const taken =
         e.touches.length > 1 ||
         x < 24 ||
         x > page.documentElement.clientWidth - 24 ||
-        e.target.closest("canvas, input, textarea") ||
+        e.target.closest("canvas, input, textarea, [data-drags]") ||
         scrollsSideways(e.target);
       from = taken ? null : { x, y, at: Date.now() };
     },

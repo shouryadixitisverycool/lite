@@ -19,6 +19,21 @@ const versions = require.context(
   /^\.\/[^/]+\/[a-z]\.tsx$/,
 );
 
+type SeedWorkout = typeof seedRunningWorkout;
+const workouts = require.context(
+  "./experiments",
+  true,
+  /^\.\/[^/]+\/workout\.ts$/,
+);
+
+/** The experiment's own running workout, for a screen that has nothing to show without one. */
+function ownWorkout(exp: string): SeedWorkout | null {
+  const file = `./${exp}/workout.ts`;
+  return workouts.keys().includes(file)
+    ? (workouts(file) as { default: SeedWorkout }).default
+    : null;
+}
+
 /** A phone's status bar and gesture bar. The lab page draws its own controls in the first. */
 const INSETS = { top: 36, bottom: 24, left: 0, right: 0 };
 
@@ -43,14 +58,15 @@ function LabScreen() {
   const { workout, refresh } = useActiveWorkout();
   // Home opens a workout that runs at launch. This one starts after that, so you stay here and see the bar.
   const [started, setStarted] = useState(false);
-  const waiting = data === "running" && !started && !workout;
+  const own = ownWorkout(exp);
+  const waiting = (data === "running" || own !== null) && !started && !workout;
   useEffect(() => {
     if (workout) setStarted(true); // Once only, so you can finish it.
     if (workout !== null || !waiting) return;
     void store
-      .transaction((tx) => seedRunningWorkout(tx, ownerId, Date.now()))
+      .transaction((tx) => (own ?? seedRunningWorkout)(tx, ownerId, Date.now()))
       .then(refresh);
-  }, [workout, waiting, store, ownerId, refresh]);
+  }, [workout, waiting, store, ownerId, refresh, own]);
   useEffect(() => {
     if (workout === undefined || waiting) return;
     const timer = setTimeout(() => {
@@ -58,6 +74,9 @@ function LabScreen() {
     }, 300);
     return () => clearTimeout(timer);
   }, [workout, waiting]);
+
+  // The workout screen leaves when it finds no workout.
+  if (own && !started) return null;
 
   const file = `./${exp}/${v.toLowerCase()}.tsx`;
   if (v === "current" || v === "before") {

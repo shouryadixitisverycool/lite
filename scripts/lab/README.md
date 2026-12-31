@@ -43,6 +43,10 @@ A version is a file named with one letter, with a component as its default expor
 - `path` is the page to open, for a route with parameters.
 - `switches` adds your own, such as `{ tone: ["plain", "warm"] }`. The first value is the default. Read it with `useSwitch("tone")`.
 
+For the workout screen, add `workout.ts` to the folder. Its default export writes a running workout, with the same arguments as `seedRunningWorkout` in `apps/mobile/lab/seed.ts`. Every version opens on it, with any `data`. `experiments/rep-picker` has one.
+
+A sideways drag on the page flips versions. Put `dataSet={{ drags: "" }}` on a slider of your own, so it keeps its drags.
+
 ## Show a change to a screen
 
 When you changed a screen in `src/` and want the user to look at it, make a folder with only an `index.ts`:
