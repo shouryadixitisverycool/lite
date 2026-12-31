@@ -4,12 +4,16 @@ import {
   deleteSet,
   discardWorkout,
   isAnySideLogged,
+  isSplit,
   readStartingSides,
+  recountAfterSplit,
   removeExerciseEntry,
   reorderExerciseEntries,
   resolveDefaultSides,
   type SetType,
   type Sides,
+  type SplitFields,
+  type StoredWorkoutSet,
   type SyncStoreTx,
   setExerciseDoneAs,
   setSetType,
@@ -57,6 +61,17 @@ export function workoutEdits(app: App) {
       db,
     });
   };
+  /** Gives an open set its sides. Splitting it changes how the logged ones compare. */
+  const giveSides = async (
+    tx: SyncStoreTx,
+    set: Pick<StoredWorkoutSet, "id" | "entryId">,
+    patch: Partial<SplitFields>,
+  ) => {
+    await writer.patchSet(tx, set.id, patch);
+    const entry = await tx.getEntry(set.entryId);
+    if (entry && patch.side && isSplit({ side: patch.side }))
+      await recountAfterSplit(tx, writer, db, entry);
+  };
   /** Gives an open set that was a drop the sides of the sets around it. Drops have none. */
   const layOut = async (tx: SyncStoreTx, setId: Uuid) => {
     const set = await tx.getSet(setId);
@@ -69,7 +84,7 @@ export function workoutEdits(app: App) {
     );
     const start = await readStartingSides(tx, db, entry);
     const patch = chooseSides(set, nextLayout(before, start));
-    if (Object.keys(patch).length > 0) await writer.patchSet(tx, setId, patch);
+    if (Object.keys(patch).length > 0) await giveSides(tx, set, patch);
   };
   return {
     /** Title and notes, on an active or finished workout. Blank notes clear them. */
@@ -131,10 +146,27 @@ export function workoutEdits(app: App) {
       }
       return result;
     },
-    setType: async (tx: SyncStoreTx, setId: Uuid, type: SetType) => {
-      const wasDrop = (await tx.getSet(setId))?.type === "drop";
+    /**
+     * Trying Drop joins an open set's sides. Returns the set as it was just
+     * before, which goes back in as `before` to bring its sides and the right
+     * side's numbers back.
+     */
+    setType: async (
+      tx: SyncStoreTx,
+      setId: Uuid,
+      type: SetType,
+      before?: SplitFields & { type: string },
+    ): Promise<StoredWorkoutSet | null> => {
+      const was = await tx.getSet(setId);
       await setSetType(tx, writer, db, { ownerId, setId, type });
-      if (wasDrop) await layOut(tx, setId);
+      if (was?.type !== "drop" || type === "drop") return was;
+      if (!before || before.type === "drop" || isAnySideLogged(before))
+        await layOut(tx, setId);
+      else if (!isAnySideLogged(was)) {
+        const { side, otherWeightG, otherReps } = before;
+        await giveSides(tx, was, { side, otherWeightG, otherReps });
+      }
+      return was;
     },
   };
 }

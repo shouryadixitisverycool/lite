@@ -41,7 +41,6 @@ import { FieldError, NotesField } from "@/routines/components";
 import { useRoutineList } from "@/routines/data";
 import { ExerciseBlock, useNote } from "@/routines/editor";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
-import { FolderPicker } from "@/routines/folder-menus";
 import {
   changedFields,
   checkDraft,
@@ -59,6 +58,7 @@ import {
   sideOf,
   validationMessage,
 } from "@/routines/logic";
+import { FolderPicker } from "@/routines/routine-menus";
 import { setMenuOf } from "@/routines/set-menu-of";
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
 import { WeekdayPicker } from "@/routines/weekday-picker";
@@ -138,9 +138,9 @@ export default function RoutineEditorScreen() {
   const lastTarget = useRef<
     { exercise: DraftExercise; place: number; count: number } | undefined
   >(undefined);
-  // The set whose menu is open, or a null key to add one. The exercise is as it was then.
+  // The set whose menu is open, or a null key to add one.
   const [menuSet, setMenuSet] = useState<{
-    exercise: DraftExercise;
+    exerciseKey: string;
     setKey: string | null;
   } | null>(null);
   const { spot: setSpot, open: openBeside, close: closeBeside } = useBeside();
@@ -156,6 +156,11 @@ export default function RoutineEditorScreen() {
     scroll,
     sheet !== null || menuSet !== null || folderSpot !== null,
   );
+  // Its exercise's sets when the menu came up, which can be a moment after the tap.
+  const menuSets = useRef<{
+    spot: object | null;
+    sets: DraftExercise["sets"];
+  } | null>(null);
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
   const note = useNote(draft.notes);
@@ -273,11 +278,11 @@ export default function RoutineEditorScreen() {
   );
   const openSetMenu = useCallback(
     (
-      exercise: DraftExercise,
+      exerciseKey: string,
       setKey: string | null,
       button: ViewInstance | null,
     ) => {
-      setMenuSet({ exercise, setKey });
+      setMenuSet({ exerciseKey, setKey });
       openBeside(button);
     },
     [openBeside],
@@ -546,7 +551,7 @@ export default function RoutineEditorScreen() {
   const empty = draft.exercises.length === 0;
   const closeSheet = () => setSheet(null);
   const menuExercise = draft.exercises.find(
-    (e) => e.key === menuSet?.exercise.key,
+    (e) => e.key === menuSet?.exerciseKey,
   );
   // A closing sheet keeps what it showed, because the exercise may have just been removed.
   if (sheet) {
@@ -560,6 +565,8 @@ export default function RoutineEditorScreen() {
   }
   const target = lastTarget.current;
   const own = target?.exercise.restSeconds ?? null;
+  if (menuExercise && menuSets.current?.spot !== setSpot)
+    menuSets.current = { spot: setSpot, sets: menuExercise.sets };
 
   return (
     <KeyboardAvoidingView
@@ -781,7 +788,7 @@ export default function RoutineEditorScreen() {
           menuSet && menuExercise
             ? setMenuOf({
                 exercise: menuExercise,
-                before: menuSet.exercise.sets,
+                before: menuSets.current?.sets ?? menuExercise.sets,
                 setKey: menuSet.setKey,
                 name: exerciseName(menuExercise.exerciseId),
                 canSplit: setFields(

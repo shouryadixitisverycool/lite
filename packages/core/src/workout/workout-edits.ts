@@ -25,7 +25,11 @@ import {
   recomputeExercisePrsFromWorkout,
   recomputeWorkoutExercisePrs,
 } from "./pr-detection.ts";
-import { createPrLoaders, recountAfterUnsplit } from "./recount.ts";
+import {
+  createPrLoaders,
+  recountAfterSplit,
+  recountAfterUnsplit,
+} from "./recount.ts";
 import { canHaveSides } from "./set-actions.ts";
 import {
   chooseSides,
@@ -777,12 +781,7 @@ export async function chooseSetSides(
   if (choice === "even" && updatedSetIds.length > 0) {
     await recountAfterUnsplit(tx, writer, db, entry);
   } else if (updatedSetIds.length > 0 && !turnedToBothSides) {
-    await recomputeExercisePrsFromWorkout(tx, writer, {
-      ownerId,
-      workoutId: set.workoutId,
-      exerciseId: entry.exerciseId,
-      ...createPrLoaders(db),
-    });
+    await recountAfterSplit(tx, writer, db, entry);
   }
   return { updatedSetIds, turnedToBothSides };
 }

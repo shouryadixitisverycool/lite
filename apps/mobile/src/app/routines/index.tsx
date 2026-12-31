@@ -1,5 +1,4 @@
 import {
-  type RoutineFolderView,
   type RoutineSummary,
   resolveExerciseName,
   type Uuid,
@@ -15,7 +14,7 @@ import {
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { type FolderResult, useRoutineActions } from "@/routines/actions";
+import { useRoutineActions } from "@/routines/actions";
 import {
   EmptyRoutines,
   FolderHeader,
@@ -30,30 +29,18 @@ import {
   DropSection,
   useRoutineDrag,
 } from "@/routines/drag-list";
-import {
-  FolderMenu,
-  FolderName,
-  folderMenuWidth,
-  RoutineMenu,
-} from "@/routines/folder-menus";
-import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
+import { exercisePreview, groupRoutines } from "@/routines/logic";
+import { useRoutineMenus } from "@/routines/routine-menus";
 import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
-import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
-import { useLargeText, useTextScale } from "@/ui/large-text";
+import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
-import { Popover, useBeside } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-
-type Menu =
-  | { kind: "routine"; routine: RoutineSummary }
-  | { kind: "folder"; folder: RoutineFolderView; naming: boolean }
-  | { kind: "newFolder" };
 
 /**
  * The Routines tab: folders with their routines, then unfiled routines. Each
@@ -76,23 +63,14 @@ export default function RoutinesScreen() {
   const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
 
-  // `seq` remounts what's in the menu each time it opens. It keeps its content while it fades away.
-  const [menu, setMenu] = useState<(Menu & { seq: number }) | null>(null);
-  const seq = useRef(0);
-  const { spot, open: openBeside, close } = useBeside();
+  const edit = (id: Uuid) =>
+    router.push({ pathname: "/routines/edit", params: { id } });
+  const menus = useRoutineMenus({
+    folders: data?.folders ?? [],
+    actions,
+    onEdit: edit,
+  });
   const newFolder = useRef<ViewInstance>(null);
-  const textScale = useTextScale();
-  const open = (m: Menu, button: ViewInstance | null) => {
-    seq.current += 1;
-    setMenu({ ...m, seq: seq.current });
-    openBeside(button);
-  };
-  /** Closes, or answers what's wrong with the name. */
-  const saved = (r: FolderResult) => {
-    if (!r.ok) return r.message;
-    close();
-    return null;
-  };
 
   const names = useMemo(
     () => new Map(catalog.items.map((e) => [e.id, e.name])),
@@ -126,8 +104,6 @@ export default function RoutinesScreen() {
         ? { pathname: "/routines/edit", params: { folderId } }
         : "/routines/edit",
     );
-  const edit = (id: Uuid) =>
-    router.push({ pathname: "/routines/edit", params: { id } });
   const toggle = (id: Uuid) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -180,35 +156,11 @@ export default function RoutinesScreen() {
         onOpen={tap(() => edit(r.id))}
         onStart={tap(() => void actions.start(r))}
         onMore={(button) => {
-          if (!drag.justDragged())
-            open({ kind: "routine", routine: r }, button);
+          if (!drag.justDragged()) menus.openRoutine(r, button);
         }}
       />
     </DraggableCard>
   );
-  const busy = actions.busy !== null;
-  const deleteRoutine = async (r: RoutineSummary) => {
-    close();
-    const yes = await confirmAction({
-      title: `Delete ${r.name}?`,
-      message: "Workouts you did from it stay in your history.",
-      confirm: "Delete",
-      destructive: true,
-    });
-    if (yes) await actions.remove(r.id);
-  };
-  const deleteFolder = async (f: RoutineFolderView) => {
-    close();
-    const yes = await confirmAction({
-      title: `Delete ${f.name}?`,
-      ...(f.routineCount > 0 && {
-        message: `Its ${plural(f.routineCount, "routine")} ${f.routineCount === 1 ? "moves" : "move"} to My routines.`,
-      }),
-      confirm: "Delete folder",
-      destructive: true,
-    });
-    if (yes) await actions.deleteFolder(f.id);
-  };
   const empty = data.routines.length === 0 && data.folders.length === 0;
 
   return (
@@ -229,7 +181,7 @@ export default function RoutinesScreen() {
         {empty ? (
           <EmptyRoutines
             onCreate={() => newRoutine()}
-            onCreateFolder={(button) => open({ kind: "newFolder" }, button)}
+            onCreateFolder={menus.openNewFolder}
           />
         ) : (
           <>
@@ -244,7 +196,7 @@ export default function RoutinesScreen() {
               <View ref={newFolder} collapsable={false}>
                 <Button
                   label="New folder"
-                  onPress={() => open({ kind: "newFolder" }, newFolder.current)}
+                  onPress={() => menus.openNewFolder(newFolder.current)}
                 />
               </View>
             </View>
@@ -256,9 +208,7 @@ export default function RoutinesScreen() {
                     folder={folder}
                     collapsed={isCollapsed}
                     onToggle={() => toggle(folder.id)}
-                    onMore={(button) =>
-                      open({ kind: "folder", folder, naming: false }, button)
-                    }
+                    onMore={(button) => menus.openFolder(folder, button)}
                   />
                   {!isCollapsed &&
                     (routines.length > 0 ? (
@@ -300,57 +250,7 @@ export default function RoutinesScreen() {
           </>
         )}
       </DragScrollView>
-      <Popover
-        spot={spot}
-        onClose={close}
-        {...(menu?.kind === "folder" &&
-          !menu.naming && { width: folderMenuWidth(textScale) })}
-      >
-        {menu?.kind === "routine" && (
-          <RoutineMenu
-            key={menu.seq}
-            name={menu.routine.name}
-            folders={data.folders}
-            folderId={menu.routine.folderId}
-            busy={busy}
-            onEdit={() => {
-              close();
-              edit(menu.routine.id);
-            }}
-            onDuplicate={() => {
-              close();
-              void actions.duplicate(menu.routine.id);
-            }}
-            onMove={(folderId) => {
-              close();
-              if (folderId !== menu.routine.folderId)
-                void actions.move(menu.routine.id, folderId);
-            }}
-            onDelete={() => void deleteRoutine(menu.routine)}
-          />
-        )}
-        {menu?.kind === "folder" && (
-          <FolderMenu
-            key={menu.seq}
-            name={menu.folder.name}
-            naming={menu.naming}
-            busy={busy}
-            onNaming={() => setMenu({ ...menu, naming: true })}
-            onRename={async (name) =>
-              saved(await actions.renameFolder(menu.folder.id, name))
-            }
-            onDelete={() => void deleteFolder(menu.folder)}
-          />
-        )}
-        {menu?.kind === "newFolder" && (
-          <FolderName
-            key={menu.seq}
-            confirm="Create"
-            busy={busy}
-            onSave={async (name) => saved(await actions.createFolder(name))}
-          />
-        )}
-      </Popover>
+      {menus.card}
     </GestureHandlerRootView>
   );
 }

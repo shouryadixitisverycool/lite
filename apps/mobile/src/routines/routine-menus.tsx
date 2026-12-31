@@ -1,18 +1,23 @@
 import {
   MAX_TITLE_LENGTH,
   type RoutineFolderView,
+  type RoutineSummary,
   type Uuid,
 } from "@lite/core";
-import { type ComponentProps, useState } from "react";
-import { View } from "react-native";
+import { type ComponentProps, useRef, useState } from "react";
+import { View, type ViewInstance } from "react-native";
+import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
-import { useLargeText } from "@/ui/large-text";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { PillButton, RoundButton } from "@/ui/pill-button";
+import { Popover, useBeside } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
+import type { FolderResult, useRoutineActions } from "./actions";
 import { FieldError } from "./components";
+import { plural } from "./logic";
 
 type Folder = Pick<RoutineFolderView, "id" | "name">;
 /** Answers what's wrong with the name, or null. */
@@ -132,7 +137,7 @@ export function FolderPicker({
 }
 
 /** What a routine's menu has in it. */
-export function RoutineMenu({
+function RoutineMenu({
   name,
   folders,
   folderId,
@@ -204,10 +209,10 @@ export function RoutineMenu({
 }
 
 /** How wide a folder's menu is: the bin, its gap, and a pill that just fits "Rename". */
-export const folderMenuWidth = (textScale: number) => 72 + 112 * textScale;
+const folderMenuWidth = (textScale: number) => 72 + 112 * textScale;
 
 /** What a folder's menu has in it. Renaming turns it into a field, which needs the wide card. */
-export function FolderMenu({
+function FolderMenu({
   name,
   naming,
   busy,
@@ -244,6 +249,126 @@ export function FolderMenu({
       />
     </View>
   );
+}
+
+type Menu =
+  | { kind: "routine"; routine: RoutineSummary }
+  | { kind: "folder"; folder: RoutineFolderView; naming: boolean }
+  | { kind: "newFolder" };
+
+/**
+ * The menus of routines and folders, and the card that names a new folder. Any
+ * button can open one: give it the button, and put `card` anywhere on the page.
+ */
+export function useRoutineMenus({
+  folders,
+  actions,
+  onEdit,
+}: {
+  folders: readonly Folder[];
+  actions: ReturnType<typeof useRoutineActions>;
+  onEdit: (id: Uuid) => void;
+}) {
+  // `seq` remounts what's in the card each time it opens. It keeps its content while it fades away.
+  const [menu, setMenu] = useState<(Menu & { seq: number }) | null>(null);
+  const seq = useRef(0);
+  const { spot, open: openBeside, close } = useBeside();
+  const textScale = useTextScale();
+  const busy = actions.busy !== null;
+  const open = (m: Menu, button: ViewInstance | null) => {
+    seq.current += 1;
+    setMenu({ ...m, seq: seq.current });
+    openBeside(button);
+  };
+  /** Closes, or answers what's wrong with the name. */
+  const saved = (r: FolderResult) => {
+    if (!r.ok) return r.message;
+    close();
+    return null;
+  };
+  const deleteRoutine = async (r: RoutineSummary) => {
+    close();
+    const yes = await confirmAction({
+      title: `Delete ${r.name}?`,
+      message: "Workouts you did from it stay in your history.",
+      confirm: "Delete",
+      destructive: true,
+    });
+    if (yes) await actions.remove(r.id);
+  };
+  const deleteFolder = async (f: RoutineFolderView) => {
+    close();
+    const yes = await confirmAction({
+      title: `Delete ${f.name}?`,
+      ...(f.routineCount > 0 && {
+        message: `Its ${plural(f.routineCount, "routine")} ${f.routineCount === 1 ? "moves" : "move"} to My routines.`,
+      }),
+      confirm: "Delete folder",
+      destructive: true,
+    });
+    if (yes) await actions.deleteFolder(f.id);
+  };
+  return {
+    openRoutine: (routine: RoutineSummary, button: ViewInstance | null) =>
+      open({ kind: "routine", routine }, button),
+    openFolder: (folder: RoutineFolderView, button: ViewInstance | null) =>
+      open({ kind: "folder", folder, naming: false }, button),
+    openNewFolder: (button: ViewInstance | null) =>
+      open({ kind: "newFolder" }, button),
+    card: (
+      <Popover
+        spot={spot}
+        onClose={close}
+        {...(menu?.kind === "folder" &&
+          !menu.naming && { width: folderMenuWidth(textScale) })}
+      >
+        {menu?.kind === "routine" && (
+          <RoutineMenu
+            key={menu.seq}
+            name={menu.routine.name}
+            folders={folders}
+            folderId={menu.routine.folderId}
+            busy={busy}
+            onEdit={() => {
+              close();
+              onEdit(menu.routine.id);
+            }}
+            onDuplicate={() => {
+              close();
+              void actions.duplicate(menu.routine.id);
+            }}
+            onMove={(folderId) => {
+              close();
+              if (folderId !== menu.routine.folderId)
+                void actions.move(menu.routine.id, folderId);
+            }}
+            onDelete={() => void deleteRoutine(menu.routine)}
+          />
+        )}
+        {menu?.kind === "folder" && (
+          <FolderMenu
+            key={menu.seq}
+            name={menu.folder.name}
+            naming={menu.naming}
+            busy={busy}
+            onNaming={() => setMenu({ ...menu, naming: true })}
+            onRename={async (name) =>
+              saved(await actions.renameFolder(menu.folder.id, name))
+            }
+            onDelete={() => void deleteFolder(menu.folder)}
+          />
+        )}
+        {menu?.kind === "newFolder" && (
+          <FolderName
+            key={menu.seq}
+            confirm="Create"
+            busy={busy}
+            onSave={async (name) => saved(await actions.createFolder(name))}
+          />
+        )}
+      </Popover>
+    ),
+  };
 }
 
 const useStyles = themedStyles(() => ({

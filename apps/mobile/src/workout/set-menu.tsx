@@ -1,6 +1,6 @@
 import { useRef } from "react";
-import { View } from "react-native";
-import { useLargeText, useTextScale } from "@/ui/large-text";
+import { StyleSheet, View } from "react-native";
+import { useTextScale } from "@/ui/large-text";
 import { PillButton, RoundButton } from "@/ui/pill-button";
 import { type Beside, Popover } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
@@ -46,14 +46,20 @@ export function SetMenu({
 }) {
   const styles = useStyles();
   const scale = useTextScale();
-  const large = useLargeText();
+  // Before the four don't fit in one row, so they never go three and one.
+  const twoRows = scale > 1.1;
   // iOS still draws it on its way out.
   const last = useRef(content);
   if (content) last.current = content;
+  // Settled as the menu opens. A title that came or went with a new type would
+  // move the types from under your finger.
+  const opened = useRef<{ spot: Beside; title: boolean } | null>(null);
   const shown = last.current;
   if (!shown) return null;
   const { title, titled, name, types, more, remove } = shown;
   const now = types.find((t) => t.selected);
+  if (content && spot && opened.current?.spot !== spot)
+    opened.current = { spot, title: !now || titled === true };
   /** Closes first, so what it does can ask something. */
   const go = (then: () => void) => () => {
     onClose();
@@ -61,7 +67,7 @@ export function SetMenu({
   };
   return (
     <Popover spot={content && spot} onClose={onClose}>
-      {(!now || titled) && (
+      {opened.current?.title && (
         <Text role="small" style={styles.title} accessibilityRole="header">
           {title}
         </Text>
@@ -87,7 +93,7 @@ export function SetMenu({
             })}
             style={[
               styles.type,
-              large ? styles.half : { minWidth: 62 * scale },
+              twoRows ? styles.half : { minWidth: 62 * scale },
               t.selected && styles.on,
             ]}
           >
@@ -99,9 +105,24 @@ export function SetMenu({
         ))}
       </View>
       {now && (
-        <Text role="small" style={styles.hint} accessibilityLiveRegion="polite">
-          {now.hint}
-        </Text>
+        <View style={styles.hint}>
+          {/* Keeps room for the longest one, so a pick never moves the types. */}
+          <View
+            style={styles.room}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            aria-hidden
+          >
+            <Text role="small">{longest(types.map((t) => t.hint))}</Text>
+          </View>
+          <Text
+            role="small"
+            style={StyleSheet.absoluteFill}
+            accessibilityLiveRegion="polite"
+          >
+            {now.hint}
+          </Text>
+        </View>
       )}
       {remove && (
         <View style={styles.foot}>
@@ -124,6 +145,9 @@ export function SetMenu({
     </Popover>
   );
 }
+
+const longest = (texts: readonly string[]) =>
+  texts.reduce((a, b) => (b.length > a.length ? b : a), "");
 
 const useStyles = themedStyles((c, dark) => ({
   title: { paddingHorizontal: 8, paddingTop: 2 },
@@ -148,7 +172,8 @@ const useStyles = themedStyles((c, dark) => ({
   on: { backgroundColor: pillColor(c, dark) },
   mark: { minHeight: 24, justifyContent: "center" },
   text: { fontSize: 14, fontWeight: "600" },
-  hint: { paddingHorizontal: 8, paddingBottom: 2 },
+  hint: { marginHorizontal: 8, marginBottom: 2 },
+  room: { opacity: 0 },
   foot: {
     flexDirection: "row",
     alignItems: "center",

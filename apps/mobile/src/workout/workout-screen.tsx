@@ -17,6 +17,7 @@ import {
   SideMissingError,
   type SideName,
   SideNotFoundError,
+  type StoredWorkoutSet,
   type SyncStoreTx,
   setReps as setRepsOf,
   startRest,
@@ -361,6 +362,8 @@ export function WorkoutScreen({
   const [sheet, setSheet] = useState<SheetState>(null);
   const menu = usePopover(largeText ? 0 : undefined);
   const setMenu = useBeside();
+  // The set whose menu is open, as it was before you tried Drop.
+  const beforeDrop = useRef<StoredWorkoutSet | null>(null);
   const closeSetMenu = () => {
     setMenu.close();
     setSheet(null);
@@ -1129,7 +1132,19 @@ export function WorkoutScreen({
   };
 
   const changeType = async (entry: EntryView, setId: Uuid, type: SetType) => {
-    if (!(await write((tx) => edits.setType(tx, setId, type)))) return;
+    const saved = await write(async (tx) => {
+      // Read here, as the last pick may still be saving.
+      const before = beforeDrop.current;
+      const was = await edits.setType(
+        tx,
+        setId,
+        type,
+        before?.id === setId ? before : undefined,
+      );
+      if (was && was.type !== "drop" && type === "drop")
+        beforeDrop.current = was;
+    });
+    if (!saved) return;
     if (type !== "drop") return;
     // It joins the set above. With anything open in the two, that set isn't over.
     const groups = groupSets(entry.sets);
@@ -1602,7 +1617,10 @@ export function WorkoutScreen({
                   lastingDrafts.flush();
                   setSheet({ kind: "entry", entryId: entry.id });
                 }}
-                onSetMenu={(setId, button) => {
+                onSetMenu={async (setId, button) => {
+                  // Drop joins a set's sides, and the deck then forgets what you typed.
+                  if (!(await savePad())) return;
+                  beforeDrop.current = null;
                   setSheet({ kind: "set", entryId: entry.id, setId });
                   setMenu.open(button);
                 }}
