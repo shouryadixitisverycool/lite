@@ -1,6 +1,6 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
-import { useLargeText, useTextScale } from "@/ui/large-text";
+import { useTextScale } from "@/ui/large-text";
 import { PillButton, RoundButton } from "@/ui/pill-button";
 import { type Beside, Popover } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
@@ -46,7 +46,8 @@ export function SetMenu({
 }) {
   const styles = useStyles();
   const scale = useTextScale();
-  const large = useLargeText();
+  // Before the four don't fit in one row, so they never go three and one.
+  const twoRows = scale > 1.1;
   // iOS still draws it on its way out.
   const last = useRef(content);
   if (content) last.current = content;
@@ -61,11 +62,7 @@ export function SetMenu({
   };
   return (
     <Popover spot={content && spot} onClose={onClose}>
-      {(!now || titled) && (
-        <Text role="small" style={styles.title} accessibilityRole="header">
-          {title}
-        </Text>
-      )}
+      <Title text={title} shown={!now || titled === true} />
       <View
         style={styles.track}
         {...(now && {
@@ -87,7 +84,7 @@ export function SetMenu({
             })}
             style={[
               styles.type,
-              large ? styles.half : { minWidth: 62 * scale },
+              twoRows ? styles.half : { minWidth: 62 * scale },
               t.selected && styles.on,
             ]}
           >
@@ -122,6 +119,19 @@ export function SetMenu({
         </View>
       )}
     </Popover>
+  );
+}
+
+/** Whether it shows is settled as the menu opens. One that came or went with a new type would move the types from under your finger. */
+function Title({ text, shown }: { text: string; shown: boolean }) {
+  const styles = useStyles();
+  const [stays] = useState(shown);
+  return (
+    stays && (
+      <Text role="small" style={styles.title} accessibilityRole="header">
+        {text}
+      </Text>
+    )
   );
 }
 

@@ -95,6 +95,7 @@ async function setup() {
   const read = () => store.read((d) => readActiveWorkout(d, ME));
   return {
     run,
+    writer,
     actions,
     start,
     add,
@@ -239,6 +240,55 @@ describe("changing how an exercise is done during a workout", () => {
     expect((await t.get(other)).side).toBe("left");
     await t.run((tx) => t.edits.deleteSet(tx, setId));
     expect(await t.get(drop)).toMatchObject({ type: "normal", side: "left" });
+  });
+});
+
+describe("trying another type in a set's menu", () => {
+  it("brings an open split set's own numbers back after Drop", async () => {
+    const t = await setup();
+    const { entryId } = await t.start(CURL);
+    await t.doAs(CURL, "leftRight");
+    const setId = await t.add(entryId);
+    const planned = {
+      side: "left",
+      otherWeightG: 18_000,
+      otherReps: 7,
+    } as const;
+    await t.run((tx) =>
+      t.writer.patchSet(tx, setId, {
+        weightG: 20_000,
+        reps: 8,
+        ...planned,
+      }),
+    );
+    const before = await t.get(setId);
+    await t.run((tx) => t.edits.setType(tx, setId, "drop", before));
+    expect((await t.get(setId)).side).toBeNull();
+    await t.run((tx) => t.edits.setType(tx, setId, "failure", before));
+    expect(await t.get(setId)).toMatchObject({
+      type: "failure",
+      weightG: 20_000,
+      reps: 8,
+      ...planned,
+    });
+  });
+
+  it("keeps a joined set joined after Drop, among split ones", async () => {
+    const t = await setup();
+    const { entryId } = await t.start(CURL);
+    await t.doAs(CURL, "leftRight");
+    const setId = await t.add(entryId);
+    await t.run((tx) =>
+      t.writer.patchSet(tx, setId, {
+        side: null,
+        otherWeightG: null,
+        otherReps: null,
+      }),
+    );
+    const before = await t.get(setId);
+    await t.run((tx) => t.edits.setType(tx, setId, "drop", before));
+    await t.run((tx) => t.edits.setType(tx, setId, "normal", before));
+    expect((await t.get(setId)).side).toBeNull();
   });
 });
 

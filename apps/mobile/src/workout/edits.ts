@@ -10,6 +10,7 @@ import {
   resolveDefaultSides,
   type SetType,
   type Sides,
+  type SplitFields,
   type SyncStoreTx,
   setExerciseDoneAs,
   setSetType,
@@ -131,10 +132,24 @@ export function workoutEdits(app: App) {
       }
       return result;
     },
-    setType: async (tx: SyncStoreTx, setId: Uuid, type: SetType) => {
-      const wasDrop = (await tx.getSet(setId))?.type === "drop";
+    /**
+     * `before` is the set as it was when its menu opened. Trying Drop joins its
+     * sides, so going back from that brings them and the right side's numbers back.
+     */
+    setType: async (
+      tx: SyncStoreTx,
+      setId: Uuid,
+      type: SetType,
+      before?: SplitFields & { type: string },
+    ) => {
+      const was = await tx.getSet(setId);
       await setSetType(tx, writer, db, { ownerId, setId, type });
-      if (wasDrop) await layOut(tx, setId);
+      if (was?.type !== "drop" || type === "drop") return;
+      if (!before || before.type === "drop" || isAnySideLogged(before))
+        return layOut(tx, setId);
+      if (isAnySideLogged(was)) return;
+      const { side, otherWeightG, otherReps } = before;
+      await writer.patchSet(tx, setId, { side, otherWeightG, otherReps });
     },
   };
 }

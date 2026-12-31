@@ -88,7 +88,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   onRest: (key: string) => void;
   /** Opens a set's menu beside `button`. Without a key it's the types, to add a set of another one. */
   onSetMenu: (
-    exercise: DraftExercise,
+    exerciseKey: string,
     setKey: string | null,
     button: ViewInstance | null,
   ) => void;
@@ -244,7 +244,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
                 }}
                 haptic="tap"
                 onPress={() =>
-                  onSetMenu(exercise, s.key, badges.current.get(s.key) ?? null)
+                  onSetMenu(
+                    exercise.key,
+                    s.key,
+                    badges.current.get(s.key) ?? null,
+                  )
                 }
                 accessibilityRole="button"
                 accessibilityLabel={`${what}, ${setTypeName(s.type)}`}
@@ -397,7 +401,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             onPress={() => changeSets(addSet(exercise.sets))}
             onLongPress={() => {
               Haptic.tap();
-              onSetMenu(exercise, null, caret.current);
+              onSetMenu(exercise.key, null, caret.current);
             }}
             disabled={full}
             accessibilityRole="button"
@@ -421,7 +425,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             <Pressable
               ref={caret}
               haptic="tap"
-              onPress={() => onSetMenu(exercise, null, caret.current)}
+              onPress={() => onSetMenu(exercise.key, null, caret.current)}
               accessibilityRole="button"
               accessibilityLabel={`Add a warm-up, drop or failure set to ${name}`}
               style={[styles.colSet, styles.badge]}
