@@ -110,19 +110,23 @@ export async function readHome(
       sessions.push({ kind: "today", ...(await planned(r)) });
     // Done by the phone's day it finished on, as for the start button.
     const day = new Date(nowMs).toDateString();
+    const shown = new Set<Uuid>();
     for (const w of recent) {
       if (new Date(w.finishedAt).toDateString() !== day) continue;
+      // A routine you did twice shows its latest. This week lists both.
+      if (w.routineId && shown.has(w.routineId)) continue;
       const detail = await readSelfWorkoutDetail(db, {
         ownerId,
         workoutId: w.id,
       });
-      if (detail)
-        sessions.push({
-          kind: "done",
-          id: w.id,
-          name: w.title.trim() || "Workout",
-          lifts: doneLifts(detail, customs),
-        });
+      if (!detail) continue;
+      if (w.routineId) shown.add(w.routineId);
+      sessions.push({
+        kind: "done",
+        id: w.id,
+        name: w.title.trim() || "Workout",
+        lifts: doneLifts(detail, customs),
+      });
     }
     if (sessions.length === 0 && plan.next) {
       const { routine, day: on, upNext } = plan.next;
