@@ -12,6 +12,7 @@ export function MenuSheet({
   scrollRef,
   onLayout,
   onClose,
+  onBack,
   children,
 }: {
   visible?: boolean;
@@ -20,6 +21,8 @@ export function MenuSheet({
   /** Of what scrolls. */
   onLayout?: ComponentProps<typeof SheetScroll>["onLayout"];
   onClose: () => void;
+  /** The system's back, for a sheet you came to from another one. */
+  onBack?: () => void;
   children: ReactNode;
 }) {
   const styles = useStyles();
@@ -31,6 +34,7 @@ export function MenuSheet({
       avoidsKeyboard
       {...(testID && { testID })}
       onClose={onClose}
+      {...(onBack && { onBack })}
       style={{
         ...styles.sheet,
         ...(floats && { ...styles.floating, marginBottom: 8 + bottom }),

@@ -23,8 +23,10 @@ export interface SetMenuContent {
   name: string;
   /** With one selected they change the set. With none, each adds a set. */
   types: readonly SetTypeAction[];
-  /** One more thing you can do with the set. */
-  more?: (Action & { icon?: "add" }) | null;
+  /** One more thing you can do with the set. With `stays` the menu stays open, so you see what it did. */
+  more?: (Action & { icon?: "add"; stays?: boolean }) | null;
+  /** What that did, in place of the type's line. */
+  note?: string | null;
   /** Null for a set that's still to add. */
   remove: Action | null;
 }
@@ -56,7 +58,7 @@ export function SetMenu({
   const opened = useRef<{ spot: Beside; title: boolean } | null>(null);
   const shown = last.current;
   if (!shown) return null;
-  const { title, titled, name, types, more, remove } = shown;
+  const { title, titled, name, types, more, note, remove } = shown;
   const now = types.find((t) => t.selected);
   if (content && spot && opened.current?.spot !== spot)
     opened.current = { spot, title: !now || titled === true };
@@ -120,7 +122,7 @@ export function SetMenu({
             style={StyleSheet.absoluteFill}
             accessibilityLiveRegion="polite"
           >
-            {now.hint}
+            {note ?? now.hint}
           </Text>
         </View>
       )}
@@ -132,7 +134,7 @@ export function SetMenu({
               label={more.label}
               icon={more.icon}
               haptic={more.icon ? "none" : "tap"}
-              onPress={go(more.onPress)}
+              onPress={more.stays ? more.onPress : go(more.onPress)}
             />
           )}
           <RoundButton

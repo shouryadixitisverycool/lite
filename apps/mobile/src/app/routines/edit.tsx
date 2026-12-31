@@ -1,5 +1,6 @@
 import {
   createRoutine,
+  type DoneAs,
   MAX_ROUTINE_EXERCISES,
   MAX_TITLE_LENGTH,
   RoutineFolderNotFoundError,
@@ -39,6 +40,7 @@ import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
 import { FieldError, NotesField } from "@/routines/components";
 import { useRoutineList } from "@/routines/data";
+import { DoneAsRow, DoneAsSheet, useDoneAs } from "@/routines/done-as-sheet";
 import { ExerciseBlock, useNote } from "@/routines/editor";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
 import {
@@ -48,7 +50,9 @@ import {
   type DraftProblem,
   draftFromRoutine,
   EMPTY_DRAFT,
+  keptLeft,
   newExercise,
+  planFor,
   plural,
   type RoutineDraft,
   type SetColumn,
@@ -74,7 +78,9 @@ import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
+import { workoutEdits } from "@/workout/edits";
 import { ExerciseFoot } from "@/workout/exercise-foot";
+import { sayKeptCount } from "@/workout/kept-count";
 import { OrderSheet } from "@/workout/order-sheet";
 import { DefaultLine, DialSheet } from "@/workout/rest-menu";
 import { SetMenu } from "@/workout/set-menu";
@@ -134,8 +140,10 @@ export default function RoutineEditorScreen() {
   const [picking, setPicking] = useState(false);
   // The exercise whose sheet is open, by its key.
   const [sheet, setSheet] = useState<string | null>(null);
-  // The list to put the exercises in order takes that sheet's place.
-  const [ordering, setOrdering] = useState(false);
+  // What takes that sheet's place: the list to put the exercises in order, or how you do this one.
+  const [page, setPage] = useState<"order" | "doneAs" | null>(null);
+  // New answers to "How you do it". They wait for Save, like the rest of the draft.
+  const [answers, setAnswers] = useState<Readonly<Record<Uuid, DoneAs>>>({});
   const lastTarget = useRef<
     { exercise: DraftExercise; place: number; count: number } | undefined
   >(undefined);
@@ -219,7 +227,16 @@ export default function RoutineEditorScreen() {
     [items],
   );
 
-  const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
+  const savedDoneAs = useDoneAs(
+    draft.exercises.find((e) => e.key === sheet)?.exerciseId,
+  );
+  // Without those of exercises you took out again.
+  const newAnswers = Object.entries(answers).filter(([id]) =>
+    draft.exercises.some((e) => e.exerciseId === id),
+  );
+  const dirty =
+    loaded.status === "ready" &&
+    (newAnswers.length > 0 || !sameDraft(loaded.initial, draft));
   const disablePrevention = usePreventRemove(
     picking || (dirty && !leaving),
     ({ repeat }) => {
@@ -344,7 +361,8 @@ export default function RoutineEditorScreen() {
       return new Set(
         ids.filter(
           (id, i) =>
-            doneAs[i] === "leftRight" && hasDoneAs(items.get(id)?.kind),
+            (answers[id] ?? doneAs[i]) === "leftRight" &&
+            hasDoneAs(items.get(id)?.kind),
         ),
       );
     } catch {
@@ -397,7 +415,8 @@ export default function RoutineEditorScreen() {
     const check = checkDraft(draft, unit);
     if (!check.ok) return report(check.problems);
     const changed = changedFields(loaded.initial, draft);
-    if (routineId && !Object.values(changed).some(Boolean)) {
+    const routineChanged = Object.values(changed).some(Boolean);
+    if (routineId && !routineChanged && newAnswers.length === 0) {
       // Nothing to write; just leave.
       savingRef.current = true;
       leave();
@@ -411,8 +430,13 @@ export default function RoutineEditorScreen() {
     // that moment would create the routine again under the same id.
     let leavingNow = false;
     try {
-      await writeLocal(app, (tx) =>
-        routineId
+      const keptCounts = await writeLocal(app, async (tx) => {
+        const kept: Uuid[] = [];
+        for (const [id, answer] of newAnswers)
+          if ((await workoutEdits(app).doneAs(tx, id, answer)).keptCount)
+            kept.push(id);
+        if (routineId && !routineChanged) return kept;
+        await (routineId
           ? updateRoutine(tx, app.writer, app.db, {
               ownerId: app.ownerId,
               routineId,
@@ -436,12 +460,14 @@ export default function RoutineEditorScreen() {
               notes: check.notes,
               exercises: check.exercises,
               rightSides: check.rightSides,
-            }),
-      );
+            }));
+        return kept;
+      });
       leavingNow = true;
       if (!mounted.current) return;
       Haptic.confirm();
       leave();
+      if (keptCounts.length > 0) sayKeptCount(keptCounts.map(exerciseName));
     } catch (e) {
       if (!mounted.current) return;
       if (e instanceof RoutineValidationError) {
@@ -548,7 +574,7 @@ export default function RoutineEditorScreen() {
   const empty = draft.exercises.length === 0;
   const closeSheet = () => {
     setSheet(null);
-    setOrdering(false);
+    setPage(null);
   };
   const menuExercise = draft.exercises.find(
     (e) => e.key === menuSet?.exerciseKey,
@@ -565,6 +591,22 @@ export default function RoutineEditorScreen() {
   }
   const target = lastTarget.current;
   const own = target?.exercise.restSeconds ?? null;
+  const targetId = target?.exercise.exerciseId;
+  const targetKind = targetId && items.get(targetId)?.kind;
+  const doneAs = targetId ? (answers[targetId] ?? savedDoneAs) : undefined;
+  const pickDoneAs = (next: DoneAs) => {
+    if (!targetId) return;
+    setAnswers(({ [targetId]: _, ...rest }) =>
+      next === savedDoneAs ? rest : { ...rest, [targetId]: next },
+    );
+    // It's a setting of the exercise, so it goes for each time it's in here.
+    change((d) => ({
+      ...d,
+      exercises: d.exercises.map((e) =>
+        e.exerciseId === targetId ? { ...e, sets: planFor(e.sets, next) } : e,
+      ),
+    }));
+  };
   if (menuExercise && menuSets.current?.spot !== setSpot)
     menuSets.current = { spot: setSpot, sets: menuExercise.sets };
 
@@ -724,7 +766,7 @@ export default function RoutineEditorScreen() {
       )}
       {target && (
         <DialSheet
-          visible={sheet !== null && !ordering}
+          visible={sheet !== null && page === null}
           title={exerciseName(target.exercise.exerciseId)}
           subtitle={plural(target.exercise.sets.length, "set")}
           about="Rest after each set"
@@ -745,11 +787,18 @@ export default function RoutineEditorScreen() {
             />
           }
         >
+          {targetKind && hasDoneAs(targetKind) && (
+            <DoneAsRow
+              doneAs={doneAs}
+              kind={targetKind}
+              onPress={() => setPage("doneAs")}
+            />
+          )}
           <ExerciseFoot
             name={exerciseName(target.exercise.exerciseId)}
             index={target.place}
             count={target.count}
-            onOrder={() => setOrdering(true)}
+            onOrder={() => setPage("order")}
             onRemove={() => {
               closeSheet();
               removeExercise(target.exercise.key);
@@ -757,9 +806,21 @@ export default function RoutineEditorScreen() {
           />
         </DialSheet>
       )}
+      {target && targetKind && doneAs && (
+        <DoneAsSheet
+          visible={sheet !== null && page === "doneAs"}
+          name={exerciseName(target.exercise.exerciseId)}
+          kind={targetKind}
+          doneAs={doneAs}
+          keptLeft={keptLeft(target.exercise.sets)}
+          onChange={pickDoneAs}
+          onBack={() => setPage(null)}
+          onClose={closeSheet}
+        />
+      )}
       {target && (
         <OrderSheet
-          visible={sheet !== null && ordering}
+          visible={sheet !== null && page === "order"}
           items={draft.exercises.map((e) => ({
             key: e.key,
             name: exerciseName(e.exerciseId),
@@ -770,7 +831,7 @@ export default function RoutineEditorScreen() {
           }))}
           marked={target.exercise.key}
           onOrder={orderExercises}
-          onBack={() => setOrdering(false)}
+          onBack={() => setPage(null)}
           onClose={closeSheet}
         />
       )}

@@ -1338,6 +1338,109 @@ describe("routines, folders and the tab bar", () => {
     expect(screen.getByLabelText(`${SQUAT} set 3 weight in kg`)).toBeTruthy();
   });
 
+  it("says it kept the left's numbers when you join a set, and gives the right's back", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    const right = () =>
+      screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
+    const KEPT = "Kept the left side. Split again to undo.";
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(button("Split left and right"));
+    // The same on both sides, so joining has nothing to say.
+    await fireEvent.press(button("Join left and right"));
+    expect(screen.queryByText(KEPT)).toBeNull();
+    await fireEvent.press(button("Split left and right"));
+    await fireEvent.changeText(right() as never, "20");
+    await fireEvent.press(button("Join left and right"));
+    expect(right()).toBeNull();
+    expect(screen.getByText(KEPT)).toBeTruthy();
+    await fireEvent.press(button("Split left and right"));
+    expect(right()?.props.value).toBe("20");
+    expect(screen.queryByText(KEPT)).toBeNull();
+  });
+
+  describe("How you do it, in an exercise's menu", () => {
+    const saved = () =>
+      mockSqliteDb
+        ?.prepare("SELECT done_as FROM exercise_settings WHERE exercise_id = ?")
+        .get(exerciseId(DB_BENCH))?.done_as;
+    const LEFT_RIGHT = "Left, then right. You log each side.";
+    const ONCE = "Both sides together. Like a barbell. Counts once.";
+    const radio = (name: string) => screen.getByRole("radio", { name });
+    const openMenu = async () => {
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      await fireEvent.press(await findButton(/^How you do it, /));
+      await screen.findByRole("radio", { name: LEFT_RIGHT });
+    };
+    const right = (n: number) =>
+      screen.queryByLabelText(`${DB_BENCH} set ${n} right weight in kg`);
+
+    it("changes the planned sets at once, and saves with the routine", async () => {
+      const router = await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      expect(right(1)).toBeTruthy();
+      expect(
+        screen.getByText("Each set here has a left and a right side."),
+      ).toBeTruthy();
+      expect(await themeFaults()).toEqual([]);
+      // Nothing is saved until Save.
+      expect(saved()).toBeUndefined();
+      await fireEvent.press(button("Back to the exercise's menu"));
+      expect(await findButton("How you do it, Left, then right")).toBeTruthy();
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button("Save"));
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+      expect(saved()).toBe("leftRight");
+      expect(
+        rightSides("Push").filter((r) => r.exerciseId === exerciseId(DB_BENCH))
+          .length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("saves an answer that changes no set, and leaves the routine alone", async () => {
+      const router = await openRoutines();
+      const before = routineRow("Push");
+      await openMenu();
+      await fireEvent.press(radio(ONCE));
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button("Save"));
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+      expect(saved()).toBe("once");
+      expect(routineRow("Push")).toEqual(before);
+    });
+
+    it("keeps the left's numbers, says so, and gives the right's back", async () => {
+      await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      await fireEvent.changeText(right(1) as never, "15");
+      await fireEvent.press(radio(ONCE));
+      expect(right(1)).toBeNull();
+      expect(
+        screen.getByText(
+          'Kept the left\'s weight and reps. Pick "Left, then right" to undo.',
+        ),
+      ).toBeTruthy();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      expect(right(1)?.props.value).toBe("15");
+    });
+
+    it("drops the answer when you discard your changes", async () => {
+      const router = await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(ONCE));
+      await fireEvent.press(button("Close"));
+      await act(() => expoRouter.back());
+      await answerSheet("Discard");
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+      expect(saved()).toBeUndefined();
+    });
+  });
+
   it("offers no sides for a drop set", async () => {
     await openRoutines();
     await fireEvent.press(button(/^Push, /));

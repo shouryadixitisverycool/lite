@@ -13,9 +13,11 @@ import {
   EMPTY_DRAFT,
   exercisePreview,
   groupRoutines,
+  keptLeft,
   newExercise,
   newSet,
   notePreview,
+  planFor,
   type RoutineDraft,
   removeSet,
   restLabel,
@@ -1066,6 +1068,52 @@ describe("sets with a left and a right side", () => {
     sets = splitSets(sets, keyOf(sets, 1), false);
     expect(shown(sets)).toEqual(["20×8", "22.5×6", "10×12", "25×4"]);
     expect(saved(sets)).toEqual([]);
+  });
+
+  it("brings back what the right had when you split a joined set again", () => {
+    let sets = load([
+      [
+        [20, 8],
+        [18, 7],
+      ],
+      [
+        [20, 8],
+        [18, 7],
+      ],
+      [
+        [25, 4],
+        [25, 4],
+      ],
+    ]);
+    const before = sets;
+    sets = planFor(sets, "once");
+    expect(shown(sets)).toEqual(["20×8", "20×8", "25×4"]);
+    expect(saved(sets)).toEqual([]);
+    // Set 3 had the same on both sides, so joining dropped nothing there.
+    expect([0, 1, 2].map((i) => keptLeft(sets, i))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // Another even answer keeps what the first one remembered.
+    sets = planFor(planFor(sets, "each"), "leftRight");
+    expect(shown(sets)).toEqual(shown(before));
+    expect(keptLeft(sets)).toBe(false);
+    // They follow the first set's right side as before.
+    sets = type(sets, 1, "rightWeight", "17");
+    expect(shown(sets)).toEqual(["20×8 17×7", "20×8 17×7", "25×4 25×4"]);
+  });
+
+  it("doesn't call a joined set a change of its own", () => {
+    const even = load([[[20, 8], null]]);
+    const joined = planFor(planFor(even, "leftRight"), "once");
+    const draft = (sets: DraftSet[]) => ({
+      ...EMPTY_DRAFT,
+      exercises: [{ ...newExercise(EX_A), sets }],
+    });
+    expect(sameDraft(draft(even), draft(joined))).toBe(true);
+    const typed = type(planFor(even, "leftRight"), 1, "rightWeight", "15");
+    expect(sameDraft(draft(even), draft(planFor(typed, "once")))).toBe(true);
   });
 
   it("fills the right from the left until the right has its own numbers", () => {

@@ -6,6 +6,7 @@ import {
   addSetOfType,
   changeSetType,
   type DraftExercise,
+  keptLeft,
   removeSet,
   setTypeName,
   splitSets,
@@ -60,8 +61,13 @@ export function setMenuOf({
         ? {
             // For this set and the later ones.
             label: set.split ? "Join left and right" : "Split left and right",
+            stays: true,
             onPress: () => onSets(splitSets(sets, setKey, !set.split)),
           }
+        : null,
+    note:
+      !set.split && keptLeft(sets, index)
+        ? "Kept the left side. Split again to undo."
         : null,
     remove: {
       label: "Remove set",

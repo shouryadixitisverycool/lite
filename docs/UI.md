@@ -113,7 +113,7 @@ Android's own bar with Back, Home and Recents follows the app's theme, not the p
 
 ## How you do it
 
-How you do an exercise is a setting of the exercise, built-in or custom. You change it with Edit at the top of the exercise's page (`src/app/exercises/edit.tsx`). A running workout follows it and has no controls for it, because there you only log. It follows you to your other devices, and friends never get it.
+How you do an exercise is a setting of the exercise, built-in or custom. You change it with Edit at the top of the exercise's page (`src/app/exercises/edit.tsx`), or [while you edit a routine that has it](#editing-a-routine). A running workout follows it and has no controls for it, because there you only log. It follows you to your other devices, and friends never get it.
 
 - The question is "How you do it", with a card and a picture for each answer (`src/workout/done-as.tsx`):
 
@@ -160,7 +160,7 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - An exercise of kind `duration` has one field per set, Time. Digits fill from the right as in the workout, so 1, 1, 0 is 1:10, and the longest time is 24 hours. An empty one is fine. The kinds with a distance, or with weight and time, have no field for those.
 - A set can be split into a left and a right side, each with its own weight and reps. The right side of the first set copies the left as you type, until you type in it. Later sets follow the first one side by side.
 - An exercise you do [left, then right](#how-you-do-it) starts with its sets split when you add it. If any set of an exercise is split here, the workout starts all its sets as planned. If none is, [the sets start the way you do the exercise](#how-you-do-it). Splitting a set also splits the later ones, and joining joins them. A drop set stays even, and so do timed and distance sets.
-- The rule is `typeInSet`, `addSet`, `removeSet`, `changeSetType` and `splitSets` in `apps/mobile/src/routines/logic.ts`.
+- The rule is `typeInSet`, `addSet`, `removeSet`, `changeSetType`, `splitSets` and `planFor` in `apps/mobile/src/routines/logic.ts`.
 
 ## Editing a routine
 
@@ -170,8 +170,10 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - A note is a "Note" chip until it has text. Then its field shows.
 - An exercise's card has its name, the rest and note chips, and its sets. The dots and the rest chip open one sheet, laid out like the exercise menu in a workout: the rest dial, "Move exercise" with its place, like "2 of 5", and a bin that removes it. The bin doesn't ask, since nothing is saved until Save.
 - "Move exercise" opens [the list that puts them in order](#putting-exercises-in-order). With one exercise it isn't there.
+- "How you do it" in that sheet shows [your answer](#how-you-do-it) and opens the question in its place (`src/routines/done-as-sheet.tsx`). A pick changes the exercise's planned sets behind the sheet at once. The answer is the exercise's, so it goes for every workout and routine from Save on, but other routines keep their planned sets. Discard drops it, and picking the answer it had saves nothing. The arrow at the top and Android's back go to the exercise's menu.
+- Joining two sides keeps the left's numbers. If the right had others, a line says so at once, and they come back when you split again, for as long as the editor is open.
 - The minus next to "Add set" removes the last set. Tapping a set's number changes its type or removes that set, and a caret on the number says so. The caret beside "Add set", or holding "Add set", adds a set of another type: a warm-up under the ones at the top, the rest at the end. No row has its own remove button, because it would sit next to the reps field, where a slip deletes numbers.
-- The menu behind a set's number also has "Split left and right", or "Join left and right". A split set is two lines beside one tall number, with a small L or R in the weight field. The next key goes through the left side and then the right.
+- The menu behind a set's number also has "Split left and right", or "Join left and right". The menu stays open for it, so you see what it did. A split set is two lines beside one tall number, with a small L or R in the weight field. The next key goes through the left side and then the right.
 - On Android the number keyboard's next key goes from weight to reps, then to the next set. The iOS number pads have no such key. The list scrolls a field into view when it gets focus, when the keyboard opens and when a note grows. A long note scrolls inside its own field.
 - A refused Save plays the reject haptic, closes the keyboard, marks each field and scrolls to the first one's exercise. A problem with no field, like a routine that's too large, shows in the bottom bar.
 

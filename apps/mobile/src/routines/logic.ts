@@ -2,6 +2,7 @@
 import {
   buildRightSides,
   createRightSideReader,
+  type DoneAs,
   gramsToUnit,
   MAX_NOTES_LENGTH,
   MAX_ROUTINE_EXERCISES,
@@ -209,7 +210,14 @@ export interface DraftSet {
   loadedRightWeight: LoadedWeight;
   /** Editor state only. It is never saved. */
   fill: Record<FillColumn, FillState>;
+  /** What the right side had when joining dropped numbers of its own, so splitting brings them back. Never saved. */
+  joinedRight?: RightSide | undefined;
 }
+
+type RightSide = Pick<
+  DraftSet,
+  "rightWeight" | "rightReps" | "loadedRightWeight"
+> & { fill: Pick<DraftSet["fill"], "rightWeight" | "rightReps"> };
 
 export interface DraftExercise {
   key: string;
@@ -545,7 +553,8 @@ const JOINED = {
 /**
  * Gives a set and the later ones of its exercise a left and a right side, or
  * joins them again, as splitting does in a workout. A split starts with the
- * same numbers on both sides, and joining keeps the left's. Drop sets stay even.
+ * same numbers on both sides, and joining keeps the left's. Splitting again
+ * brings back what the right had. Drop sets stay even.
  */
 export function splitSets(
   sets: readonly DraftSet[],
@@ -560,8 +569,35 @@ export function splitSets(
       rightWeight: "follows",
       rightReps: "follows",
     } as const;
-    if (!split) return { ...s, ...JOINED, fill };
+    if (!split)
+      return {
+        ...s,
+        ...JOINED,
+        fill,
+        joinedRight:
+          s.rightWeight === s.weight && s.rightReps === s.reps
+            ? undefined
+            : {
+                rightWeight: s.rightWeight,
+                rightReps: s.rightReps,
+                loadedRightWeight: s.loadedRightWeight,
+                fill: {
+                  rightWeight: s.fill.rightWeight,
+                  rightReps: s.fill.rightReps,
+                },
+              },
+      };
     if (s.type === "drop") return s;
+    if (s.joinedRight) {
+      const { fill: had, ...right } = s.joinedRight;
+      return {
+        ...s,
+        ...right,
+        split: true,
+        fill: { ...s.fill, ...had },
+        joinedRight: undefined,
+      };
+    }
     return {
       ...s,
       split: true,
@@ -573,7 +609,7 @@ export function splitSets(
   });
   // A new right side follows the first set's only if it has the same numbers.
   return next.map((s, i) => {
-    if (s === sets[i] || !s.split) return s;
+    if (s === sets[i] || !s.split || sets[i]?.joinedRight) return s;
     const lead = leadOf(next, i);
     if (lead === null) return s;
     return {
@@ -585,6 +621,16 @@ export function splitSets(
       },
     };
   });
+}
+
+/** An exercise's sets for how you do it: two sides for "Left, then right", and even for the rest. */
+export function planFor(sets: readonly DraftSet[], doneAs: DoneAs): DraftSet[] {
+  return splitSets(sets, sets[0]?.key ?? "", doneAs === "leftRight");
+}
+
+/** Whether joining this set, or a later one, dropped numbers the right side had. */
+export function keptLeft(sets: readonly DraftSet[], from = 0): boolean {
+  return sets.slice(from).some((s) => !s.split && s.joinedRight !== undefined);
 }
 
 /** Changes a set's type. One that becomes a drop set is joined, because drops have no sides. */
@@ -937,7 +983,14 @@ export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
     exercises: d.exercises.map(({ key: _k, sets, ...e }) => ({
       ...e,
       sets: sets.map(
-        ({ key: _s, fill: _f, loadedWeight, loadedRightWeight, ...s }) => ({
+        ({
+          key: _s,
+          fill: _f,
+          joinedRight: _j,
+          loadedWeight,
+          loadedRightWeight,
+          ...s
+        }) => ({
           ...s,
           // Stored grams only count while their text is still the weight.
           grams: loadedWeight?.text === s.weight ? loadedWeight.grams : null,
