@@ -564,13 +564,13 @@ export function WorkoutScreen({
 
   // The weights and reps being saved. A tick waits for them, or it would log the old number when one fails.
   const numberSaves = useRef(new Set<Promise<boolean>>());
-  const writeNumber: Write = (fn) => {
-    const save = write(fn);
+  const trackNumber = (save: Promise<boolean>) => {
     numberSaves.current.add(save);
     void save.then(() => numberSaves.current.delete(save));
     return save;
   };
-  // Plates still settling, a number still on the pad and any still being saved, before the deck moves on. False if they can't be saved.
+  const writeNumber: Write = (fn) => trackNumber(write(fn));
+  // Saves plates still settling and a number still on the pad, and waits for numbers already being saved. False if any of them fails.
   const savePad = async () => {
     // Read first, because one that fails during the waits below is gone from the set by the end.
     const saves = [...numberSaves.current];
@@ -940,21 +940,22 @@ export function WorkoutScreen({
   const liftKey = liftNow
     ? partKey({ setId: liftNow.id, side: liftSide })
     : null;
+  const saveFlipped = async (grams: number) => {
+    if (!deckSet) return false;
+    // Plates still settling would save over it.
+    if (stage.current && !(await stage.current.save())) return false;
+    const saved = await write((tx) =>
+      app.actions.setWeight(tx, deckSet.id, grams, target.side),
+    );
+    // A step on the flat stepper just before still has the old sign.
+    if (deckKey) endLiveWeight(deckKey, 0, false);
+    return saved;
+  };
   const help = useHelp({
     id: liftKey,
     kind: liftExercise?.kind ?? null,
     grams: liftNow?.weightG ?? liftHint?.weightG ?? null,
-    save: async (grams) => {
-      if (!deckSet) return false;
-      // Plates still settling would save over it.
-      if (stage.current && !(await stage.current.save())) return false;
-      const saved = await write((tx) =>
-        app.actions.setWeight(tx, deckSet.id, grams, target.side),
-      );
-      // A step on the flat stepper just before still has the old sign.
-      if (deckKey) endLiveWeight(deckKey, 0, false);
-      return saved;
-    },
+    save: (grams) => trackNumber(saveFlipped(grams)),
   });
   const lift: Lift | null =
     liftEntry && liftNow && liftKey && !isTimed(liftExercise)

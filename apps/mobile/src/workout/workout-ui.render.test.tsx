@@ -2512,6 +2512,43 @@ describe("active workout", () => {
       expect(stored(SET_DONE)).toMatchObject({ weight_g: 0 });
     });
 
+    it("doesn't log help while the switch to added weight fails to save", async () => {
+      await openHelped();
+      await type(/^Weight /, "20");
+      await type(/^Reps /, "5");
+      db().exec(
+        "CREATE TRIGGER full BEFORE UPDATE OF weight_g ON sets WHEN NEW.weight_g IS NOT OLD.weight_g BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      const pill = screen.getByRole("button", { name: "Help" });
+      const check = screen.getByRole("checkbox", { name: "This set done" });
+      // In one go, so the switch is still being saved when the tick comes.
+      await act(async () => {
+        for (const node of [pill, check])
+          node.props.onClick({ stopPropagation() {}, preventDefault() {} });
+      });
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't save",
+          expect.anything(),
+        ),
+      );
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      const logged = () =>
+        row(
+          "SELECT weight_g, completed_at IS NOT NULL AS done FROM sets WHERE id = ?",
+          SET_DONE,
+        );
+      expect(logged()).toEqual({ weight_g: -20_000, done: 0 });
+      expect(await screen.findByRole("button", { name: "Help" })).toBeTruthy();
+      db().exec("DROP TRIGGER full");
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "This set done" }),
+      );
+      await waitFor(() =>
+        expect(logged()).toEqual({ weight_g: -20_000, done: 1 }),
+      );
+    });
+
     it("has no pill on other lifts", async () => {
       await open();
       for (const name of ["Help", "No help", "Added weight"])
@@ -3938,6 +3975,9 @@ describe("active workout", () => {
         );
       expect(logged()).toEqual({ ...before, done: 0 });
       db().exec("DROP TRIGGER full");
+      expect(
+        await screen.findByRole("button", { name: "Set 2, 90 × 5" }),
+      ).toBeTruthy();
       // The old number is back on screen, so this tick may log it.
       await fireEvent.press(
         screen.getByRole("checkbox", { name: "Set 2 done" }),
