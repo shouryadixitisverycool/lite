@@ -73,12 +73,10 @@ const mockRestNotification = {
     (
       startedAt: number,
       endsAt: number,
-      overAt: number,
       countUp: boolean,
       label: string,
-      began: boolean,
+      ended: boolean,
       side: string,
-      upNext: boolean,
     ) => boolean
   >(() => false),
   setAlerts:
@@ -2798,7 +2796,7 @@ describe("active workout", () => {
     await later(2000);
     expect(inView()).toBe("one row");
     await later(125_000);
-    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest over/)).toBeTruthy();
     expect(inView()).toBe("the weight");
   });
 
@@ -2920,7 +2918,7 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
     await touch("touchStart", [{}]);
     await later(125_000);
-    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest over/)).toBeTruthy();
     expect(inView()).toBe("one row");
     // Android takes the finger from the row when the scroll starts.
     await touch("touchCancel", []);
@@ -3030,7 +3028,7 @@ describe("active workout", () => {
     expect(inView()).toBe("one row");
     keyboard.mockReturnValue(true);
     await later(125_000);
-    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest over/)).toBeTruthy();
     expect(inView()).toBe("one row");
     keyboard.mockReturnValue(false);
     await later(1000);
@@ -3684,7 +3682,7 @@ describe("active workout", () => {
     await later(10_000);
     expect(inView()).toBe("one row");
     await later(125_000);
-    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest over/)).toBeTruthy();
     expect(inView()).toBe("the weight");
   });
 
@@ -4051,7 +4049,7 @@ describe("active workout", () => {
     );
     expect(screen.getByText("Rest")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(95_000));
-    expect(screen.getByLabelText("Ready")).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 3 done" }));
     expect(
       await screen.findByRole("button", { name: /^Resting / }),
@@ -4082,35 +4080,37 @@ describe("active workout", () => {
     expect(mockRestNotification.show).toHaveBeenLastCalledWith(
       expect.any(Number),
       expect.any(Number),
-      expect.any(Number),
       false,
       expect.any(String),
       expect.any(Boolean),
       "",
-      true,
     );
     await tick(95_000);
-    expect(screen.getByLabelText("Ready")).toBeTruthy();
-    await tick(90_000);
-    expect(screen.getByLabelText(/^Rest over \+0:0\d$/)).toBeTruthy();
+    // It counts from the end of the rest, and never down again.
+    expect(screen.getByLabelText(/^Rest over \+0:0[4567]$/)).toBeTruthy();
+    expect(screen.getByText(/^\+0:0[4567]$/)).toBeTruthy();
+    await tick(10_000);
+    expect(screen.getByLabelText(/^Rest over \+0:1[4567]$/)).toBeTruthy();
+    await tick(80_000);
+    expect(screen.getByLabelText(/^Rest over \+1:3[4567]$/)).toBeTruthy();
   });
 
-  it("puts Ready under the time with large text, which has no room beside the button", async () => {
+  it("puts Rest over under the time with large text, which has no room beside the button", async () => {
     const before = Dimensions.get("window");
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await tick(95_000);
-    const ready = () =>
-      StyleSheet.flatten(screen.getByText("Ready").props.style);
+    const over = () =>
+      StyleSheet.flatten(screen.getByText("Rest over").props.style);
     try {
       await act(() =>
         Dimensions.set({ window: { ...before, width: 320, fontScale: 1 } }),
       );
-      expect(ready().flex).toBe(1);
+      expect(over().flex).toBe(1);
       await act(() =>
         Dimensions.set({ window: { ...before, width: 320, fontScale: 2 } }),
       );
-      expect(ready().flex).toBeUndefined();
+      expect(over().flex).toBeUndefined();
     } finally {
       await act(() => Dimensions.set({ window: before }));
     }
@@ -4126,23 +4126,23 @@ describe("active workout", () => {
       await later(2000);
       expect(inView()).toBe("one row");
       if (!closed) await press("Show more controls");
-      // The open deck has room for the word.
-      const SKIP = closed ? String.fromCharCode(glyphs.skip_next) : "Skip";
+      // The open deck has room for the words.
+      const icon = (name: "skip_next" | "check") =>
+        String.fromCharCode(glyphs[name]);
+      const SKIP = closed ? icon("skip_next") : "Skip";
+      const DONE = closed ? icon("check") : "Done";
       const skip = () => screen.queryByRole("button", { name: "Skip rest" });
       const done = () => screen.queryByRole("button", { name: "Done resting" });
       await screen.findByRole("button", { name: /^Resting / });
       expect(skip()).toHaveTextContent(SKIP);
       expect(done()).toBeNull();
       await tick(95_000);
-      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
       // The deck opened by itself.
       if (closed) await press("Show fewer controls");
-      expect(skip()).toHaveTextContent(SKIP);
-      expect(done()).toBeNull();
-      await tick(90_000);
       expect(skip()).toBeNull();
       const button = screen.getByRole("button", { name: "Done resting" });
-      expect(button).toHaveTextContent("Done");
+      expect(button).toHaveTextContent(DONE);
       await fireEvent.press(button);
       expect(done()).toBeNull();
       expect(screen.queryByText("Rest over")).toBeNull();
@@ -4150,7 +4150,7 @@ describe("active workout", () => {
     },
   );
 
-  it("counts rest up from the set through every phase, and −15 and +15 only move the end", async () => {
+  it("counts rest up from the set and then from its end, and −15 and +15 only move the end", async () => {
     mockKvStore.set("restDirection", "up");
     const haptics = require("expo-haptics") as {
       performAndroidHapticsAsync: jest.Mock;
@@ -4158,7 +4158,7 @@ describe("active workout", () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting for 0:0[01]$/ });
-    const [start = 0, end = 0, , countUp] =
+    const [start = 0, end = 0, countUp] =
       mockRestNotification.show.mock.lastCall ?? [];
     expect(countUp).toBe(true);
     expect(start).toBeGreaterThanOrEqual(NOW);
@@ -4175,39 +4175,26 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "15 seconds less" }),
     );
-    expect(await screen.findByLabelText(/^Ready, rested for 1:3[56]$/)).toBe(
-      screen.getByText(/^1:3[56]$/),
+    // The end was 5 seconds ago, so it's the time since then and not since the set.
+    expect(await screen.findByLabelText(/^Rest over \+0:0[56]$/)).toBe(
+      screen.getByText(/^\+0:0[56]$/),
     );
     expect(mockRestNotification.show).toHaveBeenLastCalledWith(
       start,
       end,
-      end + 90_000,
       true,
       expect.any(String),
       expect.any(Boolean),
       "",
-      true,
     );
 
     haptics.performAndroidHapticsAsync.mockClear();
+    mockRestNotification.show.mockClear();
     await tick(90_000);
-    expect(haptics.performAndroidHapticsAsync.mock.calls).toEqual([
-      ["Long_Press"],
-    ]);
-    // Over keeps the same count instead of restarting at "+0:00".
-    expect(screen.getByLabelText(/^Rest over, rested for 3:0[56]$/)).toBe(
-      screen.getByText(/^3:0[56]$/),
-    );
-    expect(mockRestNotification.show).toHaveBeenLastCalledWith(
-      start,
-      end,
-      end + 90_000,
-      true,
-      expect.any(String),
-      expect.any(Boolean),
-      "",
-      true,
-    );
+    expect(screen.getByLabelText(/^Rest over \+1:3[56]$/)).toBeTruthy();
+    // It alerts once, at the end.
+    expect(haptics.performAndroidHapticsAsync).not.toHaveBeenCalled();
+    expect(mockRestNotification.show).not.toHaveBeenCalled();
   });
 
   it("keeps counting up from the set when a preset replaces the rest", async () => {
@@ -4223,7 +4210,7 @@ describe("active workout", () => {
     await tick(110_000);
     expect(restTime(/^Resting for 2:1[01]$/)).toBeTruthy();
     await tick(15_000);
-    expect(screen.getByLabelText(/^Ready, rested for 2:2[567]$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Rest over \+0:0[567]$/)).toBeTruthy();
   });
 
   describe("rest alerts", () => {
@@ -4238,11 +4225,10 @@ describe("active workout", () => {
     };
     /** What the last call put on the lock screen and in the alarm. */
     const shown = () => {
-      const [startedAt, endsAt, overAt, countUp] =
+      const [startedAt, endsAt, countUp] =
         mockRestNotification.show.mock.lastCall ?? [];
-      if (startedAt === undefined || !endsAt || !overAt)
-        throw new Error("no rest shown");
-      return { startedAt, endsAt, overAt, countUp };
+      if (startedAt === undefined || !endsAt) throw new Error("no rest shown");
+      return { startedAt, endsAt, countUp };
     };
     const saved = () =>
       JSON.parse(mockKvStore.get("rest") ?? "null")?.rests?.[0] ?? null;
@@ -4273,7 +4259,6 @@ describe("active workout", () => {
       await logSet2();
       const first = shown();
       expect(first.endsAt - first.startedAt).toBe(90_000);
-      expect(first.overAt - first.endsAt).toBe(90_000);
 
       await fireEvent.press(
         screen.getByRole("button", { name: "15 seconds more" }),
@@ -4281,7 +4266,6 @@ describe("active workout", () => {
       expect(shown()).toEqual({
         ...first,
         endsAt: first.endsAt + 15_000,
-        overAt: first.overAt + 15_000,
       });
       await fireEvent.press(
         screen.getByRole("button", { name: "15 seconds less" }),
@@ -4376,30 +4360,28 @@ describe("active workout", () => {
         expect(mockRestNotification.setAlerts).toHaveBeenCalledTimes(1);
       });
 
-      it("has the notification alert when a phase begins in front, and only then", async () => {
+      it("tells the native side once that a rest ended in front", async () => {
         await open();
         await logSet2();
         await press("15 seconds less");
         const alerted = () =>
-          mockRestNotification.show.mock.calls.filter((c) => c[5]).length;
+          mockRestNotification.show.mock.calls.filter((c) => c[4]).length;
         expect(alerted()).toBe(0);
         await tick(76_000);
-        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
         expect(alerted()).toBe(1);
-        await tick(90_000);
-        expect(alerted()).toBe(2);
+        await tick(10 * MIN);
+        expect(alerted()).toBe(1);
       });
 
-      it("leaves the haptic out when the notification vibrates in front", async () => {
+      it("leaves the haptic out when the native side takes the alert", async () => {
         await open();
         await logSet2();
         mockRestNotification.show.mockReturnValue(true);
         await tick(91_000);
-        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
         expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
         mockRestNotification.show.mockReturnValue(false);
-        await tick(90_000);
-        expect(haptics()).toHaveBeenCalledWith("Long_Press");
       });
 
       it("posts silently when you come back, which ends a ring", async () => {
@@ -4410,12 +4392,12 @@ describe("active workout", () => {
         mockRestNotification.show.mockClear();
         await appState("active");
         expect(shown()).toEqual(before);
-        expect(mockRestNotification.show.mock.calls.map((c) => c[5])).toEqual([
+        expect(mockRestNotification.show.mock.calls.map((c) => c[4])).toEqual([
           false,
         ]);
       });
 
-      it("leaves a phase that begins in the background to the alarm", async () => {
+      it("leaves a rest that ends in the background to the alarm", async () => {
         await open();
         await logSet2();
         await appState("background");
@@ -4425,7 +4407,7 @@ describe("active workout", () => {
         await appState("active");
         await tick(500);
         expect(mockRestNotification.show).toHaveBeenCalled();
-        expect(mockRestNotification.show.mock.calls.some((c) => c[5])).toBe(
+        expect(mockRestNotification.show.mock.calls.some((c) => c[4])).toBe(
           false,
         );
         expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
@@ -4461,12 +4443,12 @@ describe("active workout", () => {
         );
       });
 
-      it("plays no haptic at a phase with vibration off", async () => {
+      it("plays no haptic at the end with vibration off", async () => {
         set({ vibration: false });
         await open();
         await logSet2();
         await tick(91_000);
-        expect(screen.getByLabelText("Ready")).toBeTruthy();
+        expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
         expect(haptics()).not.toHaveBeenCalledWith("Long_Press");
       });
 
@@ -4868,7 +4850,7 @@ describe("active workout", () => {
         expect(mockKvStore.has("rest")).toBe(false);
       });
 
-      it("keeps the screen on until the rest is over", async () => {
+      it("keeps the screen on while resting, and for as long again after it", async () => {
         set({ keepScreenOn: true });
         await open();
         expect(mockScreen.keptOn).toBe(false);
@@ -4988,7 +4970,7 @@ describe("active workout", () => {
         );
         await waitFor(() => expect(saved()?.workoutId).toBe(ACTIVE));
         expect(saved().label).toBeUndefined();
-        expect(mockRestNotification.show.mock.lastCall?.[4]).toBe("");
+        expect(mockRestNotification.show.mock.lastCall?.[3]).toBe("");
       });
 
       it("adds a minute to the running rest, and acknowledges once it's saved", async () => {
@@ -5012,7 +4994,6 @@ describe("active workout", () => {
         );
         expect(saved().timer.endsAt).toBe(endsAt + MIN);
         expect(shown().endsAt).toBe(endsAt + MIN);
-        expect(shown().overAt).toBe(endsAt + MIN + 90_000);
         expect(screen.getByLabelText(/^Resting 2:/)).toBeTruthy();
       });
 
@@ -5041,7 +5022,7 @@ describe("active workout", () => {
         expect(saved().timer.endsAt).toBe(once + MIN);
       });
 
-      it("ends the rest on Stop", async () => {
+      it("ends the rest on Skip or Done", async () => {
         await open();
         await logSet2();
         const { startedAt, endsAt } = shown();
@@ -5050,12 +5031,12 @@ describe("active workout", () => {
         expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
       });
 
-      it("plays no haptic for +1 min or Stop, also when the rest was over", async () => {
+      it("plays no haptic for +1 min or Done, also when the rest was over", async () => {
         await open();
         await logSet2();
-        const { startedAt, endsAt, overAt } = shown();
+        const { startedAt, endsAt } = shown();
         await act(() =>
-          jest.advanceTimersByTimeAsync(overAt - Date.now() + 1_000),
+          jest.advanceTimersByTimeAsync(endsAt - Date.now() + 1_000),
         );
         expect(await screen.findByText("Rest over")).toBeTruthy();
         const played = recordHaptics();
@@ -5304,10 +5285,10 @@ describe("active workout", () => {
       expect(haptics().mock.calls).toEqual([["Long_Press"]]);
     });
 
-    it("comes back ready without a haptic when the phase changed while the app was closed", async () => {
+    it("comes back over without a haptic when the rest ended while the app was closed", async () => {
       save({}, { startedAt: NOW - 100_000, endsAt: NOW - 10_000 });
       await open();
-      expect(await screen.findByLabelText("Ready")).toBeTruthy();
+      expect(await screen.findByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
       await tick(1_000);
       expect(haptics()).not.toHaveBeenCalled();
     });
@@ -5348,15 +5329,26 @@ describe("active workout", () => {
       await tick(85_000);
       await appState("active");
       await tick(1_000);
-      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
       expect(haptics()).not.toHaveBeenCalled();
-      // In front again for the next phase, so the app plays that one, once.
-      await tick(90_000);
-      expect(screen.getByLabelText(/^Rest over/)).toBeTruthy();
-      expect(haptics().mock.calls).toEqual([["Long_Press"]]);
     });
 
-    it("stays quiet when Android paused the app's timers past the phase change", async () => {
+    it("counts for half an hour after the end, and then it's gone everywhere", async () => {
+      await open();
+      await logSet2();
+      await tick(90_000 + 29 * MIN);
+      expect(screen.getByLabelText(/^Rest over \+(28:5|29:0)\d$/)).toBeTruthy();
+      mockRestNotification.hide.mockClear();
+      await tick(MIN + 2_000);
+      expect(screen.queryByLabelText(/^Rest over/)).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Rest 1 minute" }),
+      ).toBeTruthy();
+      expect(mockRestNotification.hide).toHaveBeenCalled();
+      await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
+    });
+
+    it("stays quiet when Android paused the app's timers past the end", async () => {
       await open();
       await logSet2();
       haptics().mockClear();
@@ -5365,7 +5357,7 @@ describe("active workout", () => {
       jest.setSystemTime(Date.now() + 100_000);
       await appState("active");
       await tick(1_000);
-      expect(screen.getByLabelText("Ready")).toBeTruthy();
+      expect(screen.getByLabelText(/^Rest over \+0:\d\d$/)).toBeTruthy();
       expect(haptics()).not.toHaveBeenCalled();
     });
   });
@@ -5422,7 +5414,7 @@ describe("active workout", () => {
     const alerting = () =>
       mockRestNotification.show.mock.calls
         .slice(-2)
-        .map(([, , , , label, , side, upNext]) => ({ label, side, upNext }));
+        .map(([, , , , , side]) => side);
 
     it("logs one side after the other, with a rest each", async () => {
       await start();
@@ -5451,12 +5443,7 @@ describe("active workout", () => {
       expect(rowOf(/^Left, resting 1:0/)).toBeTruthy();
       expect(rowOf(/^Right, resting 1:/)).toBeTruthy();
       expect(rowOf("Skip rest")).toBeTruthy();
-      expect(alerting()).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ side: "left", upNext: true }),
-          expect.objectContaining({ side: "right", upNext: false }),
-        ]),
-      );
+      expect(alerting().sort()).toEqual(["left", "right"]);
       for (const name of ["15 seconds less", "15 seconds more", "Skip rest"])
         expect(rowOf(name)).toHaveStyle({ minHeight: 48 });
       await press(/^Right, resting /);
@@ -5486,18 +5473,21 @@ describe("active workout", () => {
       expect(rowOf(/^Right, resting /)).toBeTruthy();
       expect(await themeFaults()).toEqual([]);
 
-      // The strip is solid once the big one is ready, with the small one on it.
+      // The strip is solid once the big one is over, with the small one on it.
       await wait(75_000);
-      expect(screen.getByLabelText(/^Left, (Ready|Rest over)/)).toBeTruthy();
-      expect(rowOf(/^Right, /)).toBeTruthy();
+      expect(screen.getByLabelText(/^Left, rest over \+0:/)).toBeTruthy();
+      expect(rowOf(/^Right, resting 0:/)).toBeTruthy();
       expect(await themeFaults()).toEqual([]);
 
-      // Once it's over its button says Done, and ends only that side's rest.
-      await wait(90_000);
-      expect(screen.getByLabelText(/^Left, Rest over/)).toBeTruthy();
+      // The small one counts up from its own end.
+      await wait(20_000);
+      expect(rowOf(/^Right, rest over \+0:/)).toHaveTextContent(/^R \+0:\d\d$/);
+      expect(await themeFaults()).toEqual([]);
+
+      // Done ends only that side's rest.
       expect(rowOf("Skip rest")).toBeNull();
       await press("Done resting");
-      expect(screen.queryByLabelText(/^Left, Rest over/)).toBeNull();
+      expect(screen.queryByLabelText(/^Left, rest over/)).toBeNull();
       expect(rowOf(/^Right, /)).toBeTruthy();
     });
 
@@ -5522,12 +5512,7 @@ describe("active workout", () => {
       await screen.findByLabelText("Set 2 of 3, left");
       await press(/^Right, resting /);
       await screen.findByLabelText("Set 2 of 3, right");
-      expect(alerting()).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ side: "left", upNext: false }),
-          expect.objectContaining({ side: "right", upNext: true }),
-        ]),
-      );
+      expect(alerting().sort()).toEqual(["left", "right"]);
       // Skip ends the large one only.
       await press("Skip rest");
       expect(rowOf(/^Right, resting /)).toBeNull();
@@ -5720,12 +5705,7 @@ describe("active workout", () => {
         land();
       }
       await screen.findByLabelText("Set 2 of 3, right");
-      expect(alerting()).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ side: "left", upNext: false }),
-          expect.objectContaining({ side: "right", upNext: true }),
-        ]),
-      );
+      expect(alerting().sort()).toEqual(["left", "right"]);
     });
 
     it("says in the deck which side it's about", async () => {
@@ -6622,6 +6602,20 @@ describe("active workout", () => {
     });
   });
 
+  it("counts up from the end of a rest in the bar on other screens", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: "Skip rest" });
+    await act(async () => expoRouter.push("/settings/rest"));
+    const bar = () =>
+      screen.getByTestId("workout-bar").props.accessibilityLabel;
+    await tick(100_000);
+    expect(bar()).toMatch(/, rest over \+0:(09|1[012])$/);
+    expect(screen.getByText(/^\+0:(09|1[012])$/)).toBeTruthy();
+    await tick(90_000);
+    expect(bar()).toMatch(/, rest over \+1:(39|4[012])$/);
+  });
+
   it("switches a running rest from Settings at once, and remembers it after a restart", async () => {
     const router = await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
@@ -6639,16 +6633,14 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "Counts up" }));
     expect(bar()).toMatch(/, resting for 0:2[01]$/);
     // One repost with the new direction, and only the chip's own tick for it.
-    expect(mockRestNotification.show.mock.calls.map((c) => c[3])).toEqual([
+    expect(mockRestNotification.show.mock.calls.map((c) => c[2])).toEqual([
       true,
     ]);
     expect(played).toEqual(["tick"]);
 
     await tick(75_000);
-    expect(bar()).toMatch(/, rest ready, rested for 1:3[567]$/);
-    expect(screen.getByText(/^Ready 1:3[567]$/)).toBeTruthy();
-    await tick(90_000);
-    expect(bar()).toMatch(/, rest over, rested for 3:0[567]$/);
+    // Over, it's the time since the end here too.
+    expect(bar()).toMatch(/, rest over \+0:0[567]$/);
     expect(router.getPathname()).toBe("/settings/rest");
 
     // A fresh launch reads it back.
@@ -7975,8 +7967,10 @@ describe("active workout", () => {
       await tick(46_000);
       expect(level()).toBe(0.5);
       expect(screen.queryByText(/new PR/)).toBeNull();
-      // Ready: the screen is full and it's your turn.
+      // Over: the screen is full and it's your turn, with how late you are.
+      expect(screen.queryByText(/^Rest over/)).toBeNull();
       await tick(45_000);
+      expect(screen.getByText(/^Rest over \+0:0\d$/)).toBeTruthy();
       expect(level()).toBe(1);
       expect(await button("Weight 95 kg")).toBeTruthy();
       expect(await button("Done")).toBeTruthy();
@@ -8469,7 +8463,7 @@ describe("active workout", () => {
               .mockResolvedValue(true),
         ],
         [
-          "not before Ready with a screen reader, which gets no accent",
+          "not before the end with a screen reader, which gets no accent",
           "light-content",
           () => {
             // With Remove animations on as well, the icons would wait anyway.

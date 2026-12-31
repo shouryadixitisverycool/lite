@@ -139,15 +139,10 @@ export function ZenScreen(props: ZenProps) {
   useAndroidBack(props.onLeave);
 
   const now = Date.now();
+  const state = rest && restState(rest, now, props.restDirection);
   const resting =
-    rest && next && !stopwatch && restState(rest, now).phase === "resting"
-      ? rest
-      : null;
-  // Without this only Done or leaving would end it, and Done logs a set you haven't done yet.
-  const ringing =
-    props.keepRinging &&
-    rest !== null &&
-    restState(rest, now).phase !== "resting";
+    next && !stopwatch && state?.phase === "resting" ? rest : null;
+  const over = state?.phase === "over" ? state.label : null;
   const level = stopwatch
     ? holdLevel(stopwatch)
     : resting && restLevel(resting);
@@ -197,7 +192,7 @@ export function ZenScreen(props: ZenProps) {
       if (Date.now() - turnAt.current.at >= SETTLE_MS) props.onLog();
     },
     resting,
-    ringing,
+    over,
     tools,
     onTools: () => (tools ? setTools(false) : showTools()),
     onRest: (timer: RestTimer | null) => {
@@ -316,10 +311,10 @@ function Rising(props: {
 interface FaceProps extends ZenProps {
   /** On the accent, or on the background. */
   filled: boolean;
-  /** The rest while you wait for it, not once it's ready. */
+  /** The rest while you wait for it, not once it's over. */
   resting: RestTimer | null;
-  /** The rest is over and its alert repeats. */
-  ringing: boolean;
+  /** "+0:12" once the rest is over. */
+  over: string | null;
   tools: boolean;
   onTools(): void;
   editing: string | null;
@@ -407,7 +402,16 @@ function Face(props: FaceProps) {
           {SIDE_NAMES[next.side]} side
         </Text>
       )}
-      {props.ringing && (
+      {next && props.over && (
+        <Text
+          maxFontSizeMultiplier={GROWS}
+          style={[styles.over, { fontSize: 5.8 * u, marginTop: 3 * u }, ink]}
+        >
+          Rest over {props.over}
+        </Text>
+      )}
+      {/* Without this only Done or leaving would end it, and Done logs a set you haven't done yet. */}
+      {props.over && props.keepRinging && (
         <Pressable
           haptic="tap"
           onPress={() => props.onRest(null)}
@@ -1075,6 +1079,7 @@ const useStyles = themedStyles((c) => ({
   content: { flexShrink: 0, transformOrigin: "left center" },
   button: { alignItems: "center", justifyContent: "center" },
   side: { marginTop: 12, pointerEvents: "none" },
+  over: { fontVariant: ["tabular-nums"], pointerEvents: "none" },
   stop: { alignSelf: "flex-start" },
   tools: { flexDirection: "row" },
   tool: { flex: 1 },

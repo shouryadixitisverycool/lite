@@ -8,47 +8,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RestTest {
-  private val rest = Rest(1_000, 91_000, 181_000, 1_981_000, countUp = false, label = "Bench press, set 2")
+  private val rest = Rest(1_000, 91_000, countUp = false, label = "Bench press, set 2")
 
   @Test
-  fun `each phase starts on its own time`() {
-    val at = { now: Long -> rest.phase(now) }
-    assertEquals(Phase.RESTING, at(90_999))
-    assertEquals(Phase.READY, at(91_000))
-    assertEquals(Phase.OVER, at(181_000))
-    assertEquals(Phase.GONE, at(1_981_000))
-  }
-
-  @Test
-  fun `a rest leaves the lock screen 30 minutes after it's over`() {
-    assertEquals(rest, Rest.of(1_000, 91_000, 181_000, countUp = false, label = "Bench press, set 2", upNext = true))
-    assertEquals(30 * 60_000L, rest.goneAt - rest.overAt)
-  }
-
-  @Test
-  fun `the notification changes at ready and over, then never`() {
-    assertEquals(91_000L, rest.nextChangeAt(1_000))
-    assertEquals(181_000L, rest.nextChangeAt(91_000))
-    assertNull(rest.nextChangeAt(181_000))
+  fun `each phase starts on its own time, and it leaves the lock screen after 30 minutes`() {
+    assertEquals(Phase.RESTING, rest.phase(90_999))
+    assertEquals(Phase.OVER, rest.phase(91_000))
+    assertEquals(Phase.OVER, rest.phase(91_000 + 30 * 60_000L - 1))
+    assertEquals(Phase.GONE, rest.phase(91_000 + 30 * 60_000L))
   }
 
   @Test
   fun `a minute more while resting moves the end and keeps the rest`() {
-    assertEquals(
-      rest.copy(endsAt = 151_000, overAt = 241_000, goneAt = 2_041_000),
-      rest.plusMinute(50_000)
-    )
+    assertEquals(rest.copy(endsAt = 151_000), rest.plusMinute(50_000))
   }
 
   @Test
   fun `a minute more after the end rests for a minute from now`() {
     for (now in listOf(91_000L, 100_000L, 200_000L)) {
       val next = rest.plusMinute(now)
-      assertEquals(now + MORE_MS, next.endsAt)
+      assertEquals(rest.copy(endsAt = now + MORE_MS), next)
       assertEquals(Phase.RESTING, next.phase(now))
-      assertEquals(rest.startedAt, next.startedAt)
-      assertEquals(rest.overAt - rest.endsAt, next.overAt - next.endsAt)
-      assertEquals(rest.goneAt - rest.overAt, next.goneAt - next.overAt)
     }
   }
 
@@ -123,31 +103,30 @@ class RestTest {
   }
 
   @Test
-  fun `nothing counts down again once the rest ended`() {
+  fun `once the rest is over the clock counts up from its end, whichever way it ran`() {
+    val up = rest.copy(countUp = true)
     assertEquals(Clock(91_000, down = true), rest.clock(90_999))
-    // Ready and over both count from the end.
-    for (now in listOf(91_000L, 180_999L, 181_000L, 1_900_000L))
-      assertEquals(Clock(91_000, down = false), rest.clock(now))
-    for (now in listOf(1_000L, 91_000L, 181_000L))
-      assertEquals(Clock(1_000, down = false), rest.copy(countUp = true).clock(now))
+    assertEquals(Clock(1_000, down = false), up.clock(90_999))
+    for (now in listOf(91_000L, 181_000L, 1_800_000L))
+      assertEquals(List(2) { Clock(91_000, down = false) }, listOf(rest, up).map { it.clock(now) })
   }
 
   @Test
-  fun `a new label or clock is not another phase, and more time is another rest`() {
-    val ready = Posted(rest, Phase.READY)
-    assertTrue(ready.shows(rest.copy(label = "", countUp = true, upNext = false), 91_000))
-    assertFalse(ready.shows(rest, 181_000))
-    assertFalse(ready.shows(rest.plusMinute(91_000), 151_000))
+  fun `a new label or clock is nothing to alert for, and more time is another rest`() {
+    val over = Posted(rest, Phase.OVER)
+    assertTrue(over.shows(rest.copy(label = "", countUp = true), 91_000))
+    assertFalse(over.shows(rest.plusMinute(91_000), 151_000))
   }
 
   @Test
-  fun `a phase nobody announced is found when the app comes back before the alarm`() {
+  fun `an end nobody announced is found when the app comes back before the alarm`() {
     val resting = Posted(rest, Phase.RESTING)
-    assertFalse(resting.missed(rest, 90_999))
-    assertTrue(resting.missed(rest, 91_000))
-    assertFalse(Posted(rest, Phase.READY).missed(rest, 91_000))
-    assertTrue(Posted(rest, Phase.READY).missed(rest, 181_000))
-    assertFalse(resting.missed(rest.copy(endsAt = 80_000), 91_000))
+    assertFalse(resting.missedEnd(rest, 90_999))
+    assertTrue(resting.missedEnd(rest, 91_000))
+    assertFalse(Posted(rest, Phase.OVER).missedEnd(rest, 91_000))
+    assertFalse(resting.missedEnd(rest.copy(endsAt = 80_000), 91_000))
+    // Long over, so it only leaves the lock screen.
+    assertFalse(resting.missedEnd(rest, rest.goneAt))
   }
 
   @Test
@@ -207,7 +186,7 @@ class RestTest {
   }
 
   @Test
-  fun `a phase alerts once, whichever of JS and the alarm sees it first`() {
+  fun `the end alerts once, whichever of JS and the alarm sees it first`() {
     val loud = AlertSettings(sound = true)
     assertEquals(Announce.ALERT, loud.announce(inFront = true, posted = false))
     assertEquals(Announce.NOTHING, loud.announce(inFront = true, posted = true))
@@ -216,7 +195,7 @@ class RestTest {
   }
 
   @Test
-  fun `the alarm alerts with the app away, unless the phase was announced before you left`() {
+  fun `the alarm alerts with the app away, unless the end was announced before you left`() {
     for (alerts in AlertSettings.ALL) {
       assertEquals(Announce.ALERT, alerts.announce(inFront = false, posted = false))
       assertEquals(Announce.NOTHING, alerts.announce(inFront = false, posted = true))
@@ -224,22 +203,11 @@ class RestTest {
   }
 
   @Test
-  fun `the side that is not up next alerts when it is ready, and changes to over without a sound`() {
-    val other = rest.copy(upNext = false)
-    assertEquals(listOf(false, true, true, false), listOf(1_000L, 91_000L, 181_000L, 1_981_000L).map(rest::alerts))
-    assertEquals(listOf(false, true, false, false), listOf(1_000L, 91_000L, 181_000L, 1_981_000L).map(other::alerts))
-    assertEquals(181_000L, other.nextChangeAt(91_000))
-    val loud = AlertSettings(sound = true)
-    assertEquals(Announce.SILENT, loud.announce(inFront = false, posted = false, wanted = false))
-    assertEquals(Announce.NOTHING, loud.announce(inFront = false, posted = true, wanted = false))
-  }
-
-  @Test
   fun `the title names the side, and an even set's stays as it was`() {
     val titles = { side: Side -> Phase.entries.map(side::title) }
-    assertEquals(listOf("Resting", "Ready", "Rest over", null), titles(Side.EVEN))
-    assertEquals(listOf("Left resting", "Left ready", "Left rest over", null), titles(Side.LEFT))
-    assertEquals("Right ready", Side.RIGHT.title(Phase.READY))
+    assertEquals(listOf("Resting", "Rest over", null), titles(Side.EVEN))
+    assertEquals(listOf("Left resting", "Left rest over", null), titles(Side.LEFT))
+    assertEquals("Right rest over", Side.RIGHT.title(Phase.OVER))
   }
 
   @Test
@@ -252,15 +220,6 @@ class RestTest {
   @Test
   fun `an alarm or button without a side is for an even set`() {
     assertEquals(listOf(Side.EVEN, Side.EVEN, Side.LEFT, Side.RIGHT), listOf(null, "", "left", "right").map(Side::of))
-  }
-
-  @Test
-  fun `a press on one side keeps whether it is up next`() {
-    val pressed = RestState(rest.copy(upNext = false), null).press(false, 50_000)
-    assertEquals(false, pressed.rest?.upNext)
-    // Picking the other side moves it, and the press still waits for JS.
-    val moved = pressed.set(pressed.rest?.copy(upNext = true))
-    assertEquals(listOf(true, pressed.change), listOf(moved.rest?.upNext, moved.change))
   }
 
   @Test

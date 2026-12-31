@@ -141,7 +141,6 @@ export function WorkoutBar({
   // One side can rest while the other is up next.
   const rest = main ?? otherRest?.timer ?? null;
   const timing = useStopwatchState(stopwatch);
-  const up = restDirection === "up";
   const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     // Seconds matter only while resting. The elapsed time shows whole minutes.
@@ -154,26 +153,18 @@ export function WorkoutBar({
   const elapsed =
     durationLabel(Math.max(0, now - Date.parse(workout.startedAt))) ?? "";
   const state = rest ? restState(rest, now, restDirection) : null;
-  // Ready and over invert the bar, as they do the rest strip (spec call 1).
-  const inverted = state !== null && state.phase !== "resting";
-  const restText =
-    state === null
-      ? null
-      : state.phase !== "ready"
-        ? state.label
-        : `Ready ${state.label}`;
+  // Over inverts the bar, as it does the rest strip (spec call 1).
+  const inverted = state !== null && state.phase === "over";
   const restSpoken =
     state === null
       ? ""
-      : state.phase === "resting"
-        ? `, resting ${up ? "for " : ""}${state.label}`
-        : up
-          ? `, rest ${state.phase}, rested for ${state.label}`
-          : `, rest ${state.phase} ${state.label}`;
+      : inverted
+        ? `, rest over ${state.label}`
+        : `, resting ${restDirection === "up" ? "for " : ""}${state.label}`;
   // Start ends the rest, so there's one of the two at most.
   const timeText =
     timing === null
-      ? restText
+      ? (state?.label ?? null)
       : timing.countdown !== null
         ? `Starts in ${timing.countdown}`
         : timeLabel(timing.seconds);

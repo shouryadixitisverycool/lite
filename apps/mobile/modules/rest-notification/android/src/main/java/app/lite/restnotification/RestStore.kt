@@ -54,20 +54,15 @@ internal class RestStore(context: Context, side: Side) {
   }
 
   private fun restOf(json: JSONObject): Rest {
+    // Up to 1.12.0 it had two more times.
     val t = json.getJSONArray("times")
-    return Rest(
-      t.getLong(0), t.getLong(1), t.getLong(2), t.getLong(3),
-      json.getBoolean("countUp"), json.getString("label"),
-      // A rest from before there were sides has none.
-      json.optBoolean("upNext", true)
-    )
+    return Rest(t.getLong(0), t.getLong(1), json.getBoolean("countUp"), json.getString("label"))
   }
 
   private fun json(rest: Rest) = JSONObject()
-    .put("times", JSONArray(listOf(rest.startedAt, rest.endsAt, rest.overAt, rest.goneAt)))
+    .put("times", JSONArray(listOf(rest.startedAt, rest.endsAt)))
     .put("countUp", rest.countUp)
     .put("label", rest.label)
-    .put("upNext", rest.upNext)
     .toString()
 
   private fun json(change: RestChange) = JSONObject()

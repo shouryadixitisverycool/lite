@@ -6,16 +6,13 @@ import type { RestChange, RestSide } from "./rest-notification";
 
 // The local module in modules/rest-notification. Optional, so Expo Go and an unbuilt module just show no notification.
 const native = requireOptionalNativeModule<{
-  /** Kotlin takes at most 8 arguments. */
   show(
     startedAt: number,
     endsAt: number,
-    overAt: number,
     countUp: boolean,
     label: string,
-    began: boolean,
+    ended: boolean,
     side: string,
-    upNext: boolean,
   ): boolean;
   setAlerts(
     sound: boolean,
@@ -44,19 +41,16 @@ export function showRestNotification(
   timer: RestTimer,
   direction: RestDirection,
   label: string,
-  began: boolean,
+  ended: boolean,
   side: RestSide = null,
-  upNext = true,
 ): boolean {
   const handled = native?.show(
     timer.startedAt,
     timer.endsAt,
-    timer.endsAt + timer.readyMs,
     direction === "up",
     label,
-    began,
+    ended,
     nativeSide(side),
-    upNext,
   );
   return handled ?? false;
 }
