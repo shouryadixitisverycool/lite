@@ -1,3 +1,4 @@
+import { useRouter } from "expo-router";
 import type { ReactNode } from "react";
 import { View } from "react-native";
 import { changeAppearance, useAppearance } from "@/ui/appearance";
@@ -5,6 +6,7 @@ import { Icon } from "@/ui/icon";
 import { useLargeText } from "@/ui/large-text";
 import type { Palette, Scheme } from "@/ui/palettes";
 import { Pressable } from "@/ui/pressable";
+import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
 import { ThemeOrb } from "@/ui/theme-orb";
 import {
@@ -18,6 +20,7 @@ import {
 } from "@/ui/themes";
 import { Divider, Section } from "./components";
 import { notifyFailure, UNSAVED_SETTING } from "./failure";
+import { Card } from "./page";
 
 function choose(change: Partial<AppearanceChoice>) {
   try {
@@ -25,6 +28,49 @@ function choose(change: Partial<AppearanceChoice>) {
   } catch (e) {
     notifyFailure("Couldn't save the appearance", e, UNSAVED_SETTING);
   }
+}
+
+/** Light or dark right in Settings, with the themes you have now on the way to the rest. */
+export function LookSection() {
+  const styles = useStyles();
+  const router = useRouter();
+  const { mode, light, dark, system } = useAppearance();
+  return (
+    <Card>
+      <Pressable
+        feedback="dim"
+        onPress={() => router.push("/settings/appearance")}
+        accessibilityRole="button"
+        accessibilityLabel="Look. Themes and bottom bar"
+        style={styles.look}
+      >
+        <View style={styles.lookWords}>
+          <Text role="title">Look</Text>
+          <Text role="small">Themes and bottom bar</Text>
+        </View>
+        {mode !== "dark" && (
+          <ThemeOrb
+            palette={paletteOf(light, "light", system)}
+            scheme="light"
+            size={40}
+          />
+        )}
+        {mode !== "light" && (
+          <ThemeOrb
+            palette={paletteOf(dark, "dark", system)}
+            scheme="dark"
+            size={40}
+          />
+        )}
+      </Pressable>
+      <Segmented
+        label="Light or dark"
+        value={mode}
+        onChange={(next) => choose({ mode: next })}
+        options={MODES.map((m) => ({ value: m.mode, label: m.label }))}
+      />
+    </Card>
+  );
 }
 
 /** A title over cards that stand on the page, where `Section` puts its rows on one card. */
@@ -266,6 +312,13 @@ export function NavSection() {
 const ORB = 52;
 
 const useStyles = themedStyles((c) => ({
+  look: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  lookWords: { flex: 1, minWidth: 0 },
   group: { gap: 8 },
   groupTitle: { fontSize: 18, fontWeight: "600" },
   card: {

@@ -65,7 +65,8 @@ Delete the folder before you merge.
 ## Rules
 
 - `src/` must never import from `lab/`. Metro stops with an error if it does.
-- Change a screen in `src/` only when the experiment is over and a version won. Then move that version into `src/` and delete the experiment's folder.
+- Change a screen in `src/` only when the experiment is over and a version won. Then move that version into `src/`.
+- Once a picked design is built and released, take it out of the lab. Delete its folder, or run `pnpm lab down` if it's the only one in that checkout.
 
 ## The switches
 

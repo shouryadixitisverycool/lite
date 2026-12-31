@@ -23,6 +23,7 @@ export function Button({
   accessibilityLabel,
   accessibilityHint,
   longPressLabel,
+  maxFontSizeMultiplier,
   numberOfLines,
 }: {
   label: string;
@@ -50,6 +51,8 @@ export function Button({
   accessibilityHint?: string | undefined;
   /** What holding does. Screen readers offer it as an action only with this. */
   longPressLabel?: string | undefined;
+  /** Only where a longer label would push something more important away. */
+  maxFontSizeMultiplier?: number;
   /** For a label with a name in it, which can be very long. */
   numberOfLines?: number;
 }) {
@@ -98,6 +101,7 @@ export function Button({
         <ActivityIndicator color={kind === "primary" ? c.onAccent : c.text} />
       ) : (
         <Text
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
           numberOfLines={numberOfLines}
           style={[
             styles.text,

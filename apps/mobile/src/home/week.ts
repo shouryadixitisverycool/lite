@@ -15,6 +15,7 @@ export interface WeekRow {
   /** The workout's id, or the routine's for one still to come. */
   id: Uuid;
   kind: "done" | "running" | "planned";
+  routineId: Uuid | null;
   name: string;
   day: WeekDay;
   lifts: number;
@@ -68,6 +69,7 @@ export function homeWeek(
           key: w.id,
           id: w.id,
           kind: "done" as const,
+          routineId: w.routineId,
           name: w.title.trim() || "Workout",
           day,
           ...picture(w.exercisesPreview.map((e) => e.exerciseId)),
@@ -76,6 +78,7 @@ export function homeWeek(
         key: s.id,
         id: s.id,
         kind: "running" as const,
+        routineId: s.routineId,
         name: s.name,
         day,
         ...picture(s.lifts.map((l) => l.exerciseId)),
@@ -86,6 +89,7 @@ export function homeWeek(
           key: `${r.id}-${day.date}`,
           id: r.id,
           kind: "planned" as const,
+          routineId: r.id,
           name: r.name,
           day,
           ...picture(r.exerciseIds),
@@ -93,10 +97,15 @@ export function homeWeek(
     ];
   });
   const monday = days[0]?.date ?? "";
+  const done = rows.filter((r) => r.kind === "done");
+  const hasPlan = routines.some((r) => r.weekdays.length > 0);
+  // Towards a plan, a routine counts once a day, however often you did it.
+  const count = (some: readonly WeekRow[]) =>
+    new Set(some.map((r) => `${r.day.date} ${r.routineId ?? r.id}`)).size;
   return {
     rows,
-    done: rows.filter((r) => r.kind === "done").length,
-    of: routines.some((r) => r.weekdays.length > 0) ? rows.length : null,
+    done: hasPlan ? count(done) : done.length,
+    of: hasPlan ? count(rows) : null,
     earlier: recent.filter((w) => on(w.startedAt) < monday),
   };
 }

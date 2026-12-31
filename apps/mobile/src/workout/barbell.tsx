@@ -22,10 +22,14 @@ export function Barbell(props: {
   exerciseId: Uuid;
   weight: number;
   unit: WeightUnit;
+  /** The colour behind it. The words on the bar are filled with it. */
+  on?: "surface" | "background";
 }) {
   const styles = useStyles();
   const c = useColors();
-  const { unit } = props;
+  const { unit, on = "surface" } = props;
+  // Its own fill, or the bar runs through the words.
+  const words = { paddingHorizontal: 4, backgroundColor: c[on] };
   const kit = useKit(unit);
   const { bar, plates, odd } = loadBar(
     props.weight,
@@ -69,7 +73,7 @@ export function Barbell(props: {
         <View style={styles.collar} />
         <View style={styles.middle}>
           {name && (
-            <Text role="small" style={styles.rest} maxFontSizeMultiplier={1}>
+            <Text role="small" style={words} maxFontSizeMultiplier={1}>
               {name}
             </Text>
           )}
@@ -78,7 +82,7 @@ export function Barbell(props: {
         <View style={[styles.sleeve, styles.right]}>
           {side(false)}
           {rest > 0 && (
-            <Text role="small" style={styles.rest} maxFontSizeMultiplier={1}>
+            <Text role="small" style={words} maxFontSizeMultiplier={1}>
               +{rest}
             </Text>
           )}
@@ -117,8 +121,6 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // Its own fill, or the bar runs through the number.
-  rest: { paddingHorizontal: 4, backgroundColor: c.surface },
   label: {
     fontFamily: fonts.condensed,
     fontSize: 14,

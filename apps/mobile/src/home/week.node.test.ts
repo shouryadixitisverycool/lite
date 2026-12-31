@@ -106,6 +106,41 @@ describe("homeWeek", () => {
     expect(week).toMatchObject({ done: 0, of: 2 });
   });
 
+  it("lists a routine you did twice in a day twice, and counts it once", async () => {
+    const t = await setup();
+    const push = await t.routine("Push", [3, 5], [bench]);
+    await t.workout("Push", [-9, -8], [bench], push);
+    await t.workout("Push", [-3, -2], [bench], push);
+    const twice = await t.week();
+    expect(said(twice)).toEqual([
+      "Wednesday: Push, done, 1",
+      "Wednesday: Push, done, 1",
+      "Friday: Push, planned, 1",
+    ]);
+    expect(twice).toMatchObject({ done: 1, of: 2 });
+    // A third time, still running.
+    await t.workout("Push", [-1], [bench], push);
+    expect(await t.week()).toMatchObject({ done: 1, of: 2 });
+  });
+
+  it("counts a routine again on another day, and each workout without one", async () => {
+    const t = await setup();
+    const push = await t.routine("Push", [3], [bench]);
+    await t.workout("Push", [-33, -32], [bench], push);
+    await t.workout("Push", [-9, -8], [bench], push);
+    await t.workout("Extra", [-7, -6], [bench]);
+    await t.workout("Extra", [-5, -4], [bench]);
+    expect(await t.week()).toMatchObject({ done: 4, of: 4 });
+  });
+
+  it("counts every workout when no routine has a day", async () => {
+    const t = await setup();
+    const push = await t.routine("Push", [], [bench]);
+    await t.workout("Push", [-9, -8], [bench], push);
+    await t.workout("Push", [-3, -2], [bench], push);
+    expect(await t.week()).toMatchObject({ done: 2, of: null });
+  });
+
   it("has nothing to count towards when no routine has a day", async () => {
     const t = await setup();
     await t.routine("Push", [], [bench]);

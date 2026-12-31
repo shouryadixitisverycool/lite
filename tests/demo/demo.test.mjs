@@ -32,10 +32,15 @@ const ROUTES = [
   "/routines",
   "/exercises",
   "/settings",
+  "/settings/account",
   "/settings/appearance",
+  "/settings/friends",
   "/settings/gym",
   "/settings/import-hevy",
+  "/settings/rest",
   "/settings/rests",
+  "/settings/weights",
+  "/settings/zen",
   "/add-friend",
   `/invite?server=https%3A%2F%2Flite.example.com&token=${INVITE}`,
   "/join/7KQ2M-XW9PD-0F3RT-HB8NC",
@@ -168,7 +173,7 @@ test("inviting, accepting and lifting stay on the page", async (t) => {
   await page.goto(`${origin + basePath}/add-friend`);
   await page.getByText("Create invite link").click();
   await page.getByText("The demo has no server.").first().waitFor();
-  await page.getByText("New to lite").click();
+  await page.getByRole("tab", { name: "New to lite" }).click();
   await page.getByText("Create sign-up invite").click();
 
   await page.goto(

@@ -77,6 +77,7 @@ import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
+import { usePopover } from "@/ui/popover";
 import { Pop, Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
@@ -91,7 +92,6 @@ import {
   type Drafts,
   NotesInput,
   PrBanner,
-  privacyAction,
   type SheetAction,
   TitleInput,
   useDrafts,
@@ -100,6 +100,7 @@ import {
   DeckArrow,
   DeckFrame,
   DeckStrip,
+  type Fade,
   Grabber,
   useDeckDrawer,
 } from "./deck-drawer";
@@ -111,6 +112,7 @@ import {
   HEAD_TOP,
   useEntryDrawers,
 } from "./entry-drawers";
+import { ExerciseMenu } from "./exercise-menu";
 import { ABOVE, BELOW } from "./floating-bar";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
@@ -157,7 +159,6 @@ import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepStrip } from "./rep-strip";
 import { RestBar, RestPresets } from "./rest-bar";
-import { RestSheet, restActions } from "./rest-sheet";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
@@ -178,6 +179,7 @@ import {
 } from "./stopwatch";
 import { type Help, useHelp } from "./use-help";
 import { revealSet, useRevealAdded } from "./use-reveal-added";
+import { WorkoutMenu } from "./workout-menu";
 import { openFocus } from "./zen-logic";
 import { ZenScreen } from "./zen-screen";
 import { ZenSheet } from "./zen-sheet";
@@ -261,10 +263,7 @@ interface PadHandle {
 type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
-  | { kind: "workout" }
   | { kind: "entry"; entryId: Uuid }
-  | { kind: "rest"; entryId: Uuid }
-  | { kind: "restTime"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
@@ -348,25 +347,24 @@ export function WorkoutScreen({
   // Who can see it, as picked on the finish sheet. Null leaves it as it is.
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
-  // The entry whose note field is open, which of its two notes, and a counter that focuses it.
-  const [noteFor, setNoteFor] = useState<{
-    entryId: Uuid;
-    kind: NoteKind;
-    n: number;
-  } | null>(null);
-  // Bumped to open and focus the workout notes field.
-  const [notesFocus, setNotesFocus] = useState(0);
+  const menu = usePopover(largeText ? 0 : undefined);
   const drafts = useDrafts();
   // Lasting notes aren't part of the workout, so discarding it still saves them.
   const lastingDrafts = useDrafts();
-  const noteFocus = (entryId: Uuid, kind: NoteKind) =>
-    noteFor?.entryId === entryId && noteFor.kind === kind ? noteFor.n : 0;
   const added = useRevealAdded();
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const addingDrop = useRef(false);
+  // The routine's rest that a pick is saving, for this workout.
+  const savingRest = useRef<{
+    entryId: Uuid;
+    seconds: number | null;
+    done: Promise<unknown>;
+  } | null>(null);
+  // The order a move is saving.
+  const order = useRef<Uuid[] | null>(null);
   const pad = useRef<PadHandle>(null);
   const cardPad = useRef<PadHandle>(null);
   const {
@@ -471,14 +469,34 @@ export function WorkoutScreen({
   const restOf = (entry: EntryView) =>
     restForEntry(entry, restSettings.exercises);
   /** A rest from the routine changes for this workout only. Default drops both. */
-  const pickRest = (entry: EntryView, seconds: number | null) => {
-    if (seconds === null || entry.restSeconds === null)
+  const pickRest = async (entry: EntryView, seconds: number | null) => {
+    // A second pick can come before the first one is read back.
+    const last = savingRest.current;
+    const saving = last?.entryId === entry.id ? last : null;
+    const routine = saving ? saving.seconds : entry.restSeconds;
+    if (seconds === null || routine === null)
       setExerciseRest(entry.exerciseId, seconds);
-    if (entry.restSeconds !== null)
-      void write((tx) =>
-        edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
-      );
+    if (routine === null) {
+      // The routine's rest shows until it's gone.
+      await saving?.done;
+      return;
+    }
+    const done = write((tx) =>
+      edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
+    );
+    const now = { entryId: entry.id, seconds, done };
+    savingRest.current = now;
+    await done;
+    if (savingRest.current === now) savingRest.current = null;
   };
+  const saveLastingNote = (entry: EntryView, text: string) =>
+    write((tx) => edits.lastingNote(tx, entry.exerciseId, text));
+  const saveNote = (entry: EntryView, text: string) =>
+    write(async (tx) => {
+      // Removed while its note was still being typed: nothing to save.
+      if (!(await tx.getEntry(entry.id))) return;
+      await edits.entryMeta(tx, entry.id, { notes: cleanNotes(text) });
+    });
   // The set being timed. Its set can go or get logged from another device, and that ends the stopwatch.
   const timingEntry = stopwatch
     ? view.entries.find((e) =>
@@ -515,9 +533,6 @@ export function WorkoutScreen({
     listHeight: added.contentHeight,
     onSlide: added.contentWillBe,
   });
-  // Its exercise closed, so opening it again doesn't bring the keyboard up.
-  if (noteFor && noteFor.entryId !== openId && drawers.flow === openId)
-    if (!drawers.slide) setNoteFor(null);
   // The side in the deck is the one whose rest you wait for.
   const { entryId: targetEntryId, side: targetSide } = target;
   useEffect(() => {
@@ -561,11 +576,25 @@ export function WorkoutScreen({
       destructive: true,
     }).then((ok) => ok && discardNow());
 
-  // Plates still settling and a number still on the pad, saved before the deck moves on. False if they can't be.
-  const savePad = async () =>
-    (!stage.current || (await stage.current.save())) &&
-    (!pad.current || (await pad.current.save())) &&
-    (!cardPad.current || cardPad.current.save());
+  // The weights and reps being saved. A tick waits for them, or it would log the old number when one fails.
+  const numberSaves = useRef(new Set<Promise<boolean>>());
+  const trackNumber = (save: Promise<boolean>) => {
+    numberSaves.current.add(save);
+    void save.then(() => numberSaves.current.delete(save));
+    return save;
+  };
+  const writeNumber: Write = (fn) => trackNumber(write(fn));
+  // Saves plates still settling and a number still on the pad, and waits for numbers already being saved. False if any of them fails.
+  const savePad = async () => {
+    // Read first, because one that fails during the waits below is gone from the set by the end.
+    const saves = [...numberSaves.current];
+    return (
+      (!stage.current || (await stage.current.save())) &&
+      (!pad.current || (await pad.current.save())) &&
+      (!cardPad.current || (await cardPad.current.save())) &&
+      (await Promise.all(saves)).every(Boolean)
+    );
+  };
 
   // Sets timed since the screen opened, with that time. A time from a routine or typed in is a plan, so it offers Start and not "Start again".
   const [timedSets, setTimedSets] = useState<ReadonlyMap<Uuid, number>>(
@@ -614,6 +643,7 @@ export function WorkoutScreen({
   const pick = async (next: Focus) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
+      next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
       (next?.side && next.side !== target.side)
     )
@@ -697,13 +727,21 @@ export function WorkoutScreen({
     setConfirming(true);
   };
 
+  /** Returns its new place, from 1. Null when it can't move. */
   const move = (entryId: Uuid, direction: -1 | 1) => {
-    const next = moveEntry(
-      view.entries.map((e) => e.id),
-      entryId,
-      direction,
-    );
-    if (next) void write((tx) => edits.reorder(tx, workoutId, next));
+    // A second tap can come before the first one is read back.
+    const ids = view.entries.map((e) => e.id);
+    const saving = order.current;
+    // Unless another phone added or removed one meanwhile.
+    const same =
+      saving?.length === ids.length && ids.every((id) => saving.includes(id));
+    const next = moveEntry(same ? saving : ids, entryId, direction);
+    if (!next) return null;
+    order.current = next;
+    void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {
+      if (order.current === next) order.current = null;
+    });
+    return next.indexOf(entryId) + 1;
   };
 
   const addExercise = async () => {
@@ -870,7 +908,7 @@ export function WorkoutScreen({
   };
 
   const sheetEntry =
-    sheet && sheet.kind !== "workout"
+    sheet !== null
       ? view.entries.find((e) => e.id === sheet.entryId)
       : undefined;
   const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
@@ -924,21 +962,22 @@ export function WorkoutScreen({
   const liftKey = liftNow
     ? partKey({ setId: liftNow.id, side: liftSide })
     : null;
+  const saveFlipped = async (grams: number) => {
+    if (!deckSet) return false;
+    // Plates still settling would save over it.
+    if (stage.current && !(await stage.current.save())) return false;
+    const saved = await write((tx) =>
+      app.actions.setWeight(tx, deckSet.id, grams, target.side),
+    );
+    // A step on the flat stepper just before still has the old sign.
+    if (deckKey) endLiveWeight(deckKey, 0, false);
+    return saved;
+  };
   const help = useHelp({
     id: liftKey,
     kind: liftExercise?.kind ?? null,
     grams: liftNow?.weightG ?? liftHint?.weightG ?? null,
-    save: async (grams) => {
-      if (!deckSet) return false;
-      // Plates still settling would save over it.
-      if (stage.current && !(await stage.current.save())) return false;
-      const saved = await write((tx) =>
-        app.actions.setWeight(tx, deckSet.id, grams, target.side),
-      );
-      // A step on the flat stepper just before still has the old sign.
-      if (deckKey) endLiveWeight(deckKey, 0, false);
-      return saved;
-    },
+    save: (grams) => trackNumber(saveFlipped(grams)),
   });
   const lift: Lift | null =
     liftEntry && liftNow && liftKey && !isTimed(liftExercise)
@@ -995,6 +1034,10 @@ export function WorkoutScreen({
     if (stageView.show !== "closed") lastShow.current = stageView.show;
     else if (!deck.panel) lastShow.current = "weight";
   }, [stageView.show, deck.panel]);
+  // A rest that ends brings "Muscles" back, and on the way the deck would jump by its height.
+  const [canSwap, setCanSwap] = useState(stageView.canSwap);
+  if (!deck.slide && canSwap !== stageView.canSwap)
+    setCanSwap(stageView.canSwap);
   const { deckGrows } = added;
   const latestAdded = useRef(added);
   latestAdded.current = added;
@@ -1121,74 +1164,8 @@ export function WorkoutScreen({
   };
 
   const content: SheetContent | null = (() => {
-    if (sheet?.kind === "workout")
-      return {
-        title: view.title.trim() || "Workout",
-        subtitle: `${p.done} of ${countLabel(p.total, "set")} done`,
-        actions: [
-          // An empty workout has its own button in the list.
-          ...(view.entries.length > 0
-            ? [
-                {
-                  label: "Add exercise",
-                  haptic: "none" as const,
-                  onPress: () => void addExercise(),
-                },
-              ]
-            : []),
-          // The leave control took Friends' header spot. The bar on Friends comes back here.
-          {
-            label: "Friends",
-            haptic: "none",
-            onPress: () => router.push("/friends"),
-          },
-          {
-            label: view.notes === null ? "Add notes" : "Edit notes",
-            onPress: () => setNotesFocus((n) => n + 1),
-          },
-          privacyAction(
-            view.private,
-            (isPrivate) =>
-              void write((tx) => edits.setPrivate(tx, workoutId, isPrivate)),
-          ),
-          { label: "Discard workout", danger: true, onPress: discard },
-        ],
-      };
     if (!sheetEntry) return null;
     const name = nameOf(sheetEntry.exerciseId);
-    if (sheet?.kind === "entry")
-      return {
-        title: name,
-        subtitle: `Rest ${restLabel(restOf(sheetEntry), restSettings.defaultSeconds).toLowerCase()}`,
-        actions: entryActions({
-          entry: sheetEntry,
-          index: sheetIndex,
-          count: view.entries.length,
-          name,
-          rest: restLabel(restOf(sheetEntry), restSettings.defaultSeconds),
-          onDetails: () => void openExercise(sheetEntry.exerciseId),
-          onMove: (d) => move(sheetEntry.id, d),
-          onNote: (kind) =>
-            setNoteFor((f) => ({
-              entryId: sheetEntry.id,
-              kind,
-              n: (f?.n ?? 0) + 1,
-            })),
-          onRest: () => setSheet({ kind: "rest", entryId: sheetEntry.id }),
-          onRemove: () => removeEntry(sheetEntry),
-        }),
-      };
-    if (sheet?.kind === "rest")
-      return {
-        title: "Rest timer",
-        subtitle: `After each set of ${name}`,
-        actions: restActions({
-          seconds: restOf(sheetEntry),
-          defaultSeconds: restSettings.defaultSeconds,
-          onPick: (seconds) => pickRest(sheetEntry, seconds),
-          onOther: () => setSheet({ kind: "restTime", entryId: sheetEntry.id }),
-        }),
-      };
     if (sheet?.kind === "set")
       return setSheetContent({
         entry: sheetEntry,
@@ -1241,7 +1218,13 @@ export function WorkoutScreen({
       stopwatch={timing}
       name={nameOf(timingEntry.exerciseId)}
       lastS={deckLastS}
-      busy={confirming || zenSheet || (zen && quietIsNew) || sheet !== null}
+      busy={
+        confirming ||
+        zenSheet ||
+        (zen && quietIsNew) ||
+        sheet !== null ||
+        menu.spot !== null
+      }
       vibration={restSettings.vibration}
       onKeepGoing={setStopwatch}
       onStop={() => void stopTiming()}
@@ -1297,13 +1280,13 @@ export function WorkoutScreen({
           onCancel={() => void stopTiming()}
           onWeight={async (grams) =>
             deckSet !== undefined &&
-            write((tx) =>
+            writeNumber((tx) =>
               app.actions.setWeight(tx, deckSet.id, grams, target.side),
             )
           }
           onReps={async (reps) =>
             deckSet !== undefined &&
-            write((tx) =>
+            writeNumber((tx) =>
               app.actions.setReps(tx, deckSet.id, reps, target.side),
             )
           }
@@ -1360,17 +1343,15 @@ export function WorkoutScreen({
       {showTrouble && trouble === "rejected" && (
         <Pressable
           feedback="dim"
-          onPress={() =>
-            router.push({ pathname: "/settings", params: { errors: "1" } })
-          }
+          onPress={() => router.push("/settings/account")}
           hitSlop={4}
           accessibilityRole="link"
-          accessibilityLabel="Your server refused to sync. Check Sync in Settings"
-          accessibilityHint="Opens Settings"
+          accessibilityLabel="Your server refused to sync. Check your account"
+          accessibilityHint="Opens your account in Settings"
           style={styles.syncLink}
         >
           <Text role="small" style={styles.syncTrouble}>
-            Your server refused to sync. Check Sync in Settings
+            Your server refused to sync. Check your account
           </Text>
           <Icon name="chevron_right" size="small" color="error" />
         </Pressable>
@@ -1398,8 +1379,9 @@ export function WorkoutScreen({
   );
   const menuButton = (
     <Pressable
+      ref={menu.button}
       haptic="tap"
-      onPress={() => setSheet({ kind: "workout" })}
+      onPress={menu.open}
       hitSlop={4}
       accessibilityRole="button"
       accessibilityLabel="Workout options"
@@ -1411,7 +1393,7 @@ export function WorkoutScreen({
   // Large text leaves the title no room beside the buttons, so they go under it.
   const header = largeText ? (
     <View style={styles.headerLarge}>
-      <View style={styles.headerTop}>
+      <View ref={menu.row} collapsable={false} style={styles.headerTop}>
         {leaveButton}
         <View style={styles.grow}>{titleField}</View>
         {menuButton}
@@ -1423,18 +1405,22 @@ export function WorkoutScreen({
     </View>
   ) : (
     <View style={styles.header}>
-      {leaveButton}
-      <View style={styles.grow}>
-        {titleField}
-        {status}
+      <View ref={menu.row} collapsable={false} style={styles.headerTop}>
+        {leaveButton}
+        <View style={styles.grow}>
+          {titleField}
+          {status}
+        </View>
+        {headerButtons}
+        {menuButton}
       </View>
-      {headerButtons}
-      {menuButton}
     </View>
   );
 
-  const restBar = (
+  const restBar = (small: boolean, fade: Fade = null) => (
     <RestBar
+      small={small}
+      fade={fade}
       timer={rest}
       side={restSide}
       other={otherRest}
@@ -1502,9 +1488,9 @@ export function WorkoutScreen({
         }
         hint={deckHint}
         in3D={in3D}
-        view={stageView}
+        view={{ ...stageView, canSwap }}
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
-        write={write}
+        write={writeNumber}
         justTicked={deckKey === justTicked}
         onToggle={() => void toggle(deckEntry, deckSet, target.side)}
         onPadPhase={onPadPhase}
@@ -1542,26 +1528,6 @@ export function WorkoutScreen({
           }}
           keyboardShouldPersistTaps="handled"
         >
-          {(view.notes !== null || notesFocus > 0) && (
-            <View style={styles.notes}>
-              <NotesInput
-                value={view.notes ?? ""}
-                placeholder="Notes for this workout"
-                label="Workout notes"
-                focusRequest={notesFocus}
-                drafts={drafts}
-                onCommit={(text) =>
-                  write((tx) =>
-                    edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
-                  )
-                }
-                // Stays open while a new note saves; only a blank one closes.
-                onBlur={(draft) => {
-                  if (draft.trim() === "") setNotesFocus(0);
-                }}
-              />
-            </View>
-          )}
           {view.entries.length === 0 && (
             <View style={styles.empty}>
               <Text role="heading">Empty workout</Text>
@@ -1602,7 +1568,12 @@ export function WorkoutScreen({
                 dropOn={dropOn?.id ?? null}
                 onAddDrop={(set) => void addDrop(entry, set)}
                 onClose={toggleOpen}
-                onMenu={() => setSheet({ kind: "entry", entryId: entry.id })}
+                onMenu={() => {
+                  // The menu has the notes too.
+                  drafts.flush();
+                  lastingDrafts.flush();
+                  setSheet({ kind: "entry", entryId: entry.id });
+                }}
                 onSetMenu={(setId) =>
                   setSheet({ kind: "set", entryId: entry.id, setId })
                 }
@@ -1615,29 +1586,10 @@ export function WorkoutScreen({
                   if (next === "drop") next = nextSetType(next);
                   void write((tx) => edits.setType(tx, set.id, next));
                 }}
-                noteFocus={noteFocus(entry.id, "workout")}
-                lastingNoteFocus={noteFocus(entry.id, "lasting")}
                 drafts={drafts}
                 lastingDrafts={lastingDrafts}
-                onLastingNoteCommit={(text) =>
-                  write((tx) => edits.lastingNote(tx, entry.exerciseId, text))
-                }
-                onNoteCommit={(text) =>
-                  write(async (tx) => {
-                    // Removed while its note was still being typed: nothing to save.
-                    if (!(await tx.getEntry(entry.id))) return;
-                    await edits.entryMeta(tx, entry.id, {
-                      notes: cleanNotes(text),
-                    });
-                  })
-                }
-                onNoteBlur={(kind, draft) => {
-                  // Stays open while a new note saves; only a blank one closes.
-                  if (draft.trim() === "")
-                    setNoteFor((f) =>
-                      f?.entryId === entry.id && f.kind === kind ? null : f,
-                    );
-                }}
+                onLastingNoteCommit={(text) => saveLastingNote(entry, text)}
+                onNoteCommit={(text) => saveNote(entry, text)}
                 onPick={(part) => void pick({ entryId: entry.id, ...part })}
                 onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
@@ -1749,7 +1701,7 @@ export function WorkoutScreen({
             {deck.panel && setDeck(false)}
           </>
         }
-        rest={
+        rest={(fade) =>
           deck.panel && (
             <View
               style={
@@ -1760,11 +1712,14 @@ export function WorkoutScreen({
                 styles.hidden
               }
             >
-              {restBar}
+              {restBar(false, fade)}
             </View>
           )
         }
         cardDrags={!cardPadOpen}
+        cardRest={
+          hasDeck && deck.card && !cardPadOpen && !noRest && restBar(true)
+        }
         card={
           hasDeck &&
           deck.card && (
@@ -1784,7 +1739,6 @@ export function WorkoutScreen({
                   <DeckArrow deck={deck} />
                 </>
               )}
-              {!cardPadOpen && !noRest && restBar}
             </>
           )
         }
@@ -1802,9 +1756,27 @@ export function WorkoutScreen({
       {zenSheet && (
         <ZenSheet workoutId={workoutId} onClose={() => setZenSheet(false)} />
       )}
-      {/* One sheet for every menu, so going from the exercise menu to its
-          rest picker swaps content instead of stacking a second Modal, which
-          iOS refuses mid-dismissal. */}
+      <WorkoutMenu
+        spot={menu.spot}
+        notes={view.notes}
+        noteField={{
+          drafts,
+          onCommit: (text) =>
+            write((tx) =>
+              edits.meta(tx, workoutId, { notes: cleanNotes(text) }),
+            ),
+        }}
+        isPrivate={view.private}
+        onPrivate={(isPrivate) =>
+          void write((tx) => edits.setPrivate(tx, workoutId, isPrivate))
+        }
+        // An empty workout has its own button in the list.
+        onAddExercise={
+          view.entries.length > 0 ? () => void addExercise() : null
+        }
+        onDiscard={discard}
+        onClose={menu.close}
+      />
       <ActionSheet
         visible={content !== null}
         title={content?.title ?? ""}
@@ -1812,14 +1784,30 @@ export function WorkoutScreen({
         actions={content?.actions ?? []}
         onClose={() => setSheet(null)}
       />
-      {sheet?.kind === "restTime" && sheetEntry && (
-        <RestSheet
-          title={nameOf(sheetEntry.exerciseId)}
-          seconds={restOf(sheetEntry) || restSettings.defaultSeconds}
-          onDone={(seconds) => {
-            setSheet(null);
-            pickRest(sheetEntry, seconds);
+      {sheet?.kind === "entry" && sheetEntry && (
+        <ExerciseMenu
+          key={sheetEntry.id}
+          name={nameOf(sheetEntry.exerciseId)}
+          index={sheetIndex}
+          count={view.entries.length}
+          rest={restOf(sheetEntry)}
+          defaultRest={restSettings.defaultSeconds}
+          onRest={(seconds) => pickRest(sheetEntry, seconds)}
+          notes={{
+            always: {
+              value: sheetEntry.lastingNote ?? "",
+              drafts: lastingDrafts,
+              onCommit: (text) => saveLastingNote(sheetEntry, text),
+            },
+            today: {
+              value: sheetEntry.notes ?? "",
+              drafts,
+              onCommit: (text) => saveNote(sheetEntry, text),
+            },
           }}
+          onDetails={() => void openExercise(sheetEntry.exerciseId)}
+          onMove={(direction) => move(sheetEntry.id, direction)}
+          onRemove={() => removeEntry(sheetEntry)}
           onClose={() => setSheet(null)}
         />
       )}
@@ -1950,68 +1938,6 @@ function FinishSheet(props: {
       </SheetScroll>
     </BottomSheet>
   );
-}
-
-/** The note that stays with the exercise, or the one for this workout only. */
-type NoteKind = "lasting" | "workout";
-
-/** What you do with it in this workout, apart from what changes the exercise. */
-function entryActions(o: {
-  entry: EntryView;
-  index: number;
-  count: number;
-  name: string;
-  rest: string;
-  onMove: (direction: -1 | 1) => void;
-  onDetails: () => void;
-  onNote: (kind: NoteKind) => void;
-  onRest: () => void;
-  onRemove: () => void;
-}): SheetAction[] {
-  const now = "This workout";
-  const always = "Exercise";
-  return [
-    { label: "Exercise details", haptic: "none", onPress: o.onDetails },
-    {
-      section: now,
-      label: o.entry.notes
-        ? "Edit note for this workout"
-        : "Add note for this workout",
-      onPress: () => o.onNote("workout"),
-    },
-    {
-      section: now,
-      label: "Rest timer",
-      hint: o.rest,
-      onPress: o.onRest,
-    },
-    {
-      section: always,
-      label: o.entry.lastingNote ? "Edit exercise note" : "Add exercise note",
-      onPress: () => o.onNote("lasting"),
-    },
-    {
-      section: always,
-      label: "Move up",
-      disabled: o.index <= 0,
-      accessibilityLabel: `Move ${o.name} up`,
-      onPress: () => o.onMove(-1),
-    },
-    {
-      section: always,
-      label: "Move down",
-      disabled: o.index < 0 || o.index >= o.count - 1,
-      accessibilityLabel: `Move ${o.name} down`,
-      onPress: () => o.onMove(1),
-    },
-    {
-      section: always,
-      label: "Remove exercise",
-      danger: true,
-      accessibilityLabel: `Remove ${o.name}`,
-      onPress: o.onRemove,
-    },
-  ];
 }
 
 interface SheetContent {
@@ -2156,9 +2082,6 @@ const cellTime = (set: SetRow, hintS: number | null) => {
   return seconds === null ? null : timeLabel(seconds);
 };
 
-/** How much of something to show. Null is all of it. */
-type Fade = Animated.AnimatedInterpolation<number> | null;
-
 /** An exercise that isn't open: one line with its weight and a cell per set. Tapping opens it. */
 function ClosedEntry(props: {
   app: AppStore;
@@ -2270,15 +2193,10 @@ function OpenEntry(props: {
   onMenu(): void;
   onSetMenu(setId: Uuid): void;
   onCycleType(set: SetRow): void;
-  /** Non-zero while this workout's note field is open; a new value focuses it. */
-  noteFocus: number;
-  /** The same for the lasting note. */
-  lastingNoteFocus: number;
   drafts: Drafts;
   lastingDrafts: Drafts;
   onNoteCommit(text: string): Promise<boolean>;
   onLastingNoteCommit(text: string): Promise<boolean>;
-  onNoteBlur(kind: NoteKind, draft: string): void;
   onPick(part: Part): void;
   onToggle(set: SetRow, side: SideName | null): void;
   onAddSet(): void;
@@ -2338,30 +2256,26 @@ function OpenEntry(props: {
           <Icon name="more_horiz" color="muted" />
         </Pressable>
       </Animated.View>
-      {(entry.lastingNote !== null || props.lastingNoteFocus > 0) && (
+      {entry.lastingNote !== null && (
         <View style={styles.notes}>
           <NotesInput
-            value={entry.lastingNote ?? ""}
+            value={entry.lastingNote}
             placeholder="Shows every time, like seat height"
             label={`${name} note`}
-            focusRequest={props.lastingNoteFocus}
             drafts={props.lastingDrafts}
             onCommit={props.onLastingNoteCommit}
-            onBlur={(draft) => props.onNoteBlur("lasting", draft)}
           />
         </View>
       )}
-      {(entry.notes !== null || props.noteFocus > 0) && (
+      {entry.notes !== null && (
         <View style={styles.notes}>
           <Text role="small">This workout only</Text>
           <NotesInput
-            value={entry.notes ?? ""}
+            value={entry.notes}
             placeholder="How did it go?"
             label={`${name} note for this workout`}
-            focusRequest={props.noteFocus}
             drafts={props.drafts}
             onCommit={props.onNoteCommit}
-            onBlur={(draft) => props.onNoteBlur("workout", draft)}
           />
         </View>
       )}
@@ -3364,30 +3278,22 @@ function TimedDeck(props: {
       ? timeDifference(own, lastS)
       : null;
 
+  // The check has to fit beside it.
+  const inCard = small ? { compact: true, maxFontSizeMultiplier: 1.3 } : {};
   // A logged set keeps its time. Unticking it brings Start back.
   const button = done ? null : counting ? (
     <Button
       label="Cancel"
-      compact={small}
+      {...inCard}
       accessibilityLabel="Cancel the stopwatch"
       onPress={props.onStop}
     />
   ) : running ? (
-    <Button
-      label="Stop"
-      kind="primary"
-      compact={small}
-      onPress={props.onStop}
-    />
+    <Button label="Stop" kind="primary" {...inCard} onPress={props.onStop} />
   ) : props.timedBefore ? (
-    <Button label="Start again" compact={small} onPress={props.onStart} />
+    <Button label="Start again" {...inCard} onPress={props.onStart} />
   ) : (
-    <Button
-      label="Start"
-      kind="primary"
-      compact={small}
-      onPress={props.onStart}
-    />
+    <Button label="Start" kind="primary" {...inCard} onPress={props.onStart} />
   );
 
   return (
@@ -3397,6 +3303,8 @@ function TimedDeck(props: {
           styles.readout,
           small && styles.readoutSmall,
           small && pad && styles.readoutAlone,
+          // On a narrow phone, or with large text, the button and the check go under the time.
+          small && styles.wraps,
         ]}
       >
         <Pressable
@@ -3518,16 +3426,14 @@ const useStyles = themedStyles((c, dark) => ({
   syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingLeft: 4,
-    paddingRight: 4,
-    paddingTop: 12,
-    paddingBottom: 16,
+  header: { paddingHorizontal: 4, paddingTop: 12, paddingBottom: 16 },
+  // The gap keeps Finish out of the menu's round corner, which starts where the title's row ends.
+  headerLarge: {
+    paddingHorizontal: 4,
+    paddingTop: 4,
+    paddingBottom: 8,
+    gap: 8,
   },
-  headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
   // The buttons share the line with the sets while both fit.
   headerUnder: {
