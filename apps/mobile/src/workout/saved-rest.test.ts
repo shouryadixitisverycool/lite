@@ -61,7 +61,7 @@ const both: SavedRests = { rests: [left, right], upNext: "left" };
 beforeEach(() => kv.clear());
 
 describe("saved rests", () => {
-  it("gives back a rest that is running, ready or just over", async () => {
+  it("gives back a rest that is running or over", async () => {
     await saveRests(only(rest));
     for (const at of [T0 + 20_000, T0 + 2 * MIN, T0 + 5 * MIN])
       expect(await loadRests(at)).toEqual(only(rest));
@@ -88,12 +88,13 @@ describe("saved rests", () => {
     expect(await loadRests(T0)).toEqual(only(rest));
   });
 
-  it("drops a rest that was over half an hour ago, and only that one", async () => {
+  it("drops a rest that ended half an hour ago, and only that one", async () => {
     await saveRests(both);
-    // The left is over at 3:00 and the right at 3:30.
-    expect((await loadRests(T0 + 33 * MIN - 1)).rests).toEqual([left, right]);
-    expect((await loadRests(T0 + 33 * MIN)).rests).toEqual([right]);
-    expect((await loadRests(T0 + 33.5 * MIN)).rests).toEqual([]);
+    const at = left.timer.endsAt + 30 * MIN;
+    expect(right.timer.endsAt).toBe(left.timer.endsAt + 0.5 * MIN);
+    expect((await loadRests(at - 1)).rests).toEqual([left, right]);
+    expect((await loadRests(at)).rests).toEqual([right]);
+    expect((await loadRests(at + 0.5 * MIN)).rests).toEqual([]);
   });
 
   it("has nothing after the rests were cleared, or before the first one", async () => {

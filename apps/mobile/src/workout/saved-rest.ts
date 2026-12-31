@@ -133,8 +133,16 @@ export function turnTo(
     : saved;
 }
 
-/** A rest is forgotten this long after it was over, in the app and on the lock screen. STALE_MS in Rest.kt must match. */
+/** A rest is forgotten this long after it ended, in the app and on the lock screen. STALE_MS in Rest.kt must match. */
 const REST_STALE_MS = 30 * 60 * 1000;
+
+/** The rests without any that ended too long ago. */
+export function freshRests(saved: SavedRests, nowMs: number): SavedRests {
+  const rests = saved.rests.filter((r) => nowMs < staleAt(r));
+  return rests.length === saved.rests.length ? saved : { ...saved, rests };
+}
+
+export const staleAt = ({ timer }: SavedRest) => timer.endsAt + REST_STALE_MS;
 
 // On this phone only, like the direction. It holds end times, so it's right however long the app was closed.
 const KEY = "rest";
@@ -172,12 +180,7 @@ export const loadRests = (
       applyRestChange,
       parseRests(await Storage.getItem(KEY)),
     );
-    return {
-      ...saved,
-      rests: saved.rests.filter(
-        ({ timer }) => nowMs < timer.endsAt + timer.readyMs + REST_STALE_MS,
-      ),
-    };
+    return freshRests(saved, nowMs);
   });
 
 const parseSide = (side: unknown): SideName | null =>
@@ -220,7 +223,7 @@ interface RestEdit {
   endsAt: number | null;
 }
 
-/** The rests after Stop (null) or "+1 min" on a notification. The same ones if the change is about another rest. */
+/** The rests after Skip or Done (null) or "+1 min" on a notification. The same ones if the change is about another rest. */
 export function applyRestChange(
   saved: SavedRests,
   { side, startedAt, knownEnds, endsAt }: RestEdit,
