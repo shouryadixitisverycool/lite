@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { TextInput } from "react-native";
+import { StyleSheet, TextInput } from "react-native";
 import { TitleInput } from "./components";
 
 jest.mock("expo-sqlite/kv-store", () => ({
@@ -72,6 +72,30 @@ describe("TitleInput", () => {
     isFocused.mockReturnValueOnce(true);
     await sizeChanged();
     expect(setSelection).not.toHaveBeenCalled();
+  });
+
+  it("ends a long title in an ellipsis until you tap it", async () => {
+    await render(show());
+    const cover = () =>
+      screen.queryByText(LONG, { includeHiddenElements: true });
+    const field = () => StyleSheet.flatten(title().props.style);
+    expect(cover()?.props.numberOfLines).toBe(1);
+    // Android draws a transparent colour as black, and at 0 the field takes no taps on iOS.
+    expect(field().color).not.toBe("transparent");
+    expect(field().opacity).toBeGreaterThan(0.01);
+    expect(field().opacity).toBeLessThan(0.02);
+    // A screen reader has only the field.
+    expect(screen.queryByText(LONG)).toBeNull();
+    await fireEvent(title(), "focus");
+    expect(cover()).toBeNull();
+    expect(field().opacity).toBeUndefined();
+    await fireEvent(title(), "blur");
+    expect(cover()).toBeTruthy();
+  });
+
+  it("keeps Android's spelling popup away", async () => {
+    await render(show("LegsQ"));
+    expect(title().props.autoCorrect).toBe(false);
   });
 
   it("shows the start of a rename from another device", async () => {

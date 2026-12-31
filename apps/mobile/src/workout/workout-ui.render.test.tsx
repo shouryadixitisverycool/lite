@@ -3580,6 +3580,18 @@ describe("active workout", () => {
     });
   });
 
+  // On the web a bottom, also an undefined one over it, centres the chevron over all the sets.
+  it("puts the open exercise's chevron beside its name", async () => {
+    await open();
+    const place = (id: string) =>
+      StyleSheet.flatten(
+        screen.getByTestId(`drawer-${id}`, { includeHiddenElements: true })
+          .parent?.props.style,
+      );
+    expect(place(BENCH_ENTRY)).toMatchObject({ top: 8 });
+    expect(place(BENCH_ENTRY)).not.toHaveProperty("bottom");
+  });
+
   it("keeps a drop's row in view when the deck opens", async () => {
     await open();
     const { scrollTo } = (
@@ -3928,6 +3940,31 @@ describe("active workout", () => {
     );
     expect(await screen.findByText(/97.5 kg × 5/)).toBeTruthy();
     await act(async () => forgetGlFailure());
+  });
+
+  it("saves a tap on the flat stepper at once when you leave the app", async () => {
+    const slide = await openFlat();
+    const weight = () =>
+      row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)?.weight_g;
+    await slide(245, 245);
+    expect(weight()).toBe(90_000);
+    await appState("background");
+    await later(50);
+    expect(weight()).toBe(92_500);
+    await act(async () => forgetGlFailure());
+  });
+
+  it("saves a plate at once when you leave the app", async () => {
+    await open();
+    const weight = () =>
+      row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)?.weight_g;
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add 5 kg each side" }),
+    );
+    expect(weight()).toBe(90_000);
+    await appState("background");
+    await later(50);
+    expect(weight()).toBe(100_000);
   });
 
   it("drops a weight still held on the flat stepper when the set is logged", async () => {
@@ -8115,6 +8152,16 @@ describe("active workout", () => {
         );
       },
     );
+
+    it("saves a step at once when you leave the app before the press has ended", async () => {
+      await openZen();
+      await press("Weight 90 kg");
+      await fireEvent(await button("2.5 kg more"), "pressIn");
+      expect(stored(SET_HEAVY)).toMatchObject({ g: 90_000 });
+      await appState("background");
+      await tick(50);
+      expect(stored(SET_HEAVY)).toMatchObject({ g: 92_500 });
+    });
 
     it("shows the reps for the weight you're stepping to before it's saved", async () => {
       const last = lastWeek();
