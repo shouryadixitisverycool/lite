@@ -7256,6 +7256,24 @@ describe("active workout", () => {
     expect(screen.queryByText("3 new PRs")).toBeNull();
   });
 
+  it("lets a banner that's still on its way out dismiss only its own PR", async () => {
+    await open();
+    const tick = () =>
+      fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await tick();
+    await screen.findByText("3 new PRs");
+    const { onAccessibilityTap: dismissFirst } =
+      screen.getByTestId("pr-banner").props;
+    await tick();
+    await waitFor(() => expect(screen.queryByText("3 new PRs")).toBeNull());
+    await tick();
+    await screen.findByText("3 new PRs");
+    await act(async () => dismissFirst());
+    expect(screen.getByText("3 new PRs")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(6_500));
+    expect(screen.queryByText("3 new PRs")).toBeNull();
+  });
+
   it("leaves the workout running, shows the bar elsewhere and resumes from it", async () => {
     const router = await open();
     // Logging a set starts its rest, which must keep counting off screen.
@@ -7835,6 +7853,22 @@ describe("active workout", () => {
       await fireEvent.press(screen.getByText("Every workout"));
       expect(every()).not.toBeChecked();
       expect(haptic.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it("doesn't leave the PR banner held when it opens under a finger", async () => {
+      used();
+      await open();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await screen.findByText("3 new PRs");
+      await act(async () => createGestureController("pr-drag").begin({}));
+      await press("Zen mode");
+      await button("Leave Zen");
+      await press("Leave Zen");
+      expect(await screen.findByText("3 new PRs")).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(6_500));
+      expect(screen.queryByText("3 new PRs")).toBeNull();
     });
 
     it("asks Android for Do Not Disturb once, after the first Start Zen", async () => {

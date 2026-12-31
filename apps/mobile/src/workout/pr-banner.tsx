@@ -139,6 +139,8 @@ function useSwipeAway(now: {
   const latest = useRef(now);
   latest.current = now;
   const [leaving, setLeaving] = useState(false);
+  // Zen can take the banner away under a finger, and then no letting go comes.
+  useEffect(() => () => latest.current.onHold(false), []);
   const config = useMemo(() => {
     let down: Finger = { absoluteX: 0, absoluteY: 0 };
     let axis: "x" | "y" = "x";

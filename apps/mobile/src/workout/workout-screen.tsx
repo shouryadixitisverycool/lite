@@ -1667,8 +1667,11 @@ export function WorkoutScreen({
             title={prBannerTitle(pr.kinds)}
             name={nameOf(pr.exerciseId)}
             detail={prDetail(pr, view, app)}
-            onHold={(held) => setHeldPr(held ? pr.seq : null)}
-            onDismiss={() => setPr(null)}
+            // Each only for its own PR: a banner on its way out may already have a next one.
+            onHold={(held) =>
+              setHeldPr((now) => (held ? pr.seq : now === pr.seq ? null : now))
+            }
+            onDismiss={() => setPr((now) => (now?.seq === pr.seq ? null : now))}
           />
         )}
       </KeyboardAvoidingView>
