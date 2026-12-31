@@ -4059,7 +4059,7 @@ describe("active workout", () => {
     expect(screen.queryByText("Rest")).toBeNull();
   });
 
-  it("keeps the rest's dial open on a tap inside their sheet", async () => {
+  it("keeps the rest's dial open on a tap inside its sheet", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await fireEvent.press(
@@ -4221,8 +4221,8 @@ describe("active workout", () => {
     expect(
       screen.getByRole("button", { name: "Rest, 1 minute 15 seconds" }),
     ).toBeTruthy();
-    // It stands still while the rest goes on.
-    await tick(3_000);
+    // It stands still while the rest goes on, also once under 1:00 is left.
+    await tick(12_000);
     expect(
       screen.getByRole("button", { name: "Rest, 1 minute 15 seconds" }),
     ).toBeTruthy();
@@ -4231,13 +4231,13 @@ describe("active workout", () => {
       screen.getAllByRole("button", { name: "15 seconds more" })[1] as never;
     for (let i = 0; i < 3; i++) await fireEvent.press(more());
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
-    await tick(107_000);
+    await tick(98_000);
     expect(restTime(/^Resting for 2:1[01]$/)).toBeTruthy();
-    await tick(15_000);
-    expect(screen.getByLabelText(/^Ready, rested for 2:2[567]$/)).toBeTruthy();
+    await tick(24_000);
+    expect(screen.getByLabelText(/^Ready, rested for 2:3[456]$/)).toBeTruthy();
   });
 
-  it("closes the rest's dial once the rest is over, and opens it afresh for the next", async () => {
+  it("closes the rest's dial once the rest is up, and opens it afresh for the next", async () => {
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting 1:/ });

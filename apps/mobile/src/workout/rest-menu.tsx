@@ -205,7 +205,7 @@ export function RestNowSheet({
       setSeconds(Math.max(1, Math.ceil(left / STEP)) * STEP);
     }
   }
-  // The rest is over, or it's now the other side's, which isn't the one you opened this for.
+  // The rest is up, or it's now the other side's, which isn't the one you opened this for.
   const visible = open && resting && openedFor === side;
   useEffect(() => {
     if (open && !visible) onClose();
