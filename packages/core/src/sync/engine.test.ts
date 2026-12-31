@@ -1,5 +1,6 @@
 import { defineEngineSuite, type EngineSuiteHarness } from "./engine.suite.ts";
 import { defineExerciseNotesSuite } from "./exercise-notes.suite.ts";
+import { defineExerciseSettingsSuite } from "./exercise-settings.suite.ts";
 import { MemorySyncStore } from "./memory-store.ts";
 import { definePrivateDefaultSuite } from "./private-default.suite.ts";
 import { defineSplitSetsSuite } from "./split-sets.suite.ts";
@@ -19,4 +20,5 @@ defineEngineSuite(harness);
 defineWeekdaysSuite(harness);
 definePrivateDefaultSuite(harness);
 defineExerciseNotesSuite(harness);
+defineExerciseSettingsSuite(harness);
 defineSplitSetsSuite(harness);

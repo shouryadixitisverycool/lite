@@ -5,6 +5,7 @@ import {
   RoutineFolderNotFoundError,
   RoutineNotFoundError,
   RoutineValidationError,
+  readDoneAs,
   readRoutine,
   resolveExerciseName,
   type Uuid,
@@ -85,6 +86,7 @@ import { MessagePage } from "@/ui/message-page";
 import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { hasDoneAs } from "@/workout/sides-logic";
 
 type Loaded =
   | { status: "loading" }
@@ -339,6 +341,27 @@ export default function RoutineEditorScreen() {
     return map;
   }, [problems]);
 
+  /** The picked exercises you do left, then right. Their planned sets start split. */
+  const readSplits = async (ids: readonly Uuid[]): Promise<Set<Uuid>> => {
+    try {
+      const { ownerId } = app;
+      const doneAs = await app.store.read((db) =>
+        Promise.all(
+          ids.map((exerciseId) => readDoneAs(db, { ownerId, exerciseId })),
+        ),
+      );
+      return new Set(
+        ids.filter(
+          (id, i) =>
+            doneAs[i] === "leftRight" && hasDoneAs(items.get(id)?.kind),
+        ),
+      );
+    } catch {
+      // Even sets still start split in the workout, so the routine can go on without it.
+      return new Set();
+    }
+  };
+
   /** The exercise and set a problem is in, for screen readers. */
   const placeOf = (field: DraftProblem["field"]): string[] => {
     if (field.kind !== "exercise" && field.kind !== "set") return [];
@@ -505,12 +528,18 @@ export default function RoutineEditorScreen() {
           remaining={MAX_ROUTINE_EXERCISES - draft.exercises.length}
           onCancel={() => setPicking(false)}
           onAdd={(ids) => {
-            change((d) => ({
-              ...d,
-              exercises: [...d.exercises, ...ids.map(newExercise)],
-            }));
+            // Closes first, so a second tap can't add them twice.
             setPicking(false);
-            Haptic.confirm();
+            void readSplits(ids).then((split) => {
+              change((d) => ({
+                ...d,
+                exercises: [
+                  ...d.exercises,
+                  ...ids.map((id) => newExercise(id, split.has(id))),
+                ],
+              }));
+              Haptic.confirm();
+            });
           }}
         />
       </>

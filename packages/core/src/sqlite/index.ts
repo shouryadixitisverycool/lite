@@ -4,6 +4,7 @@ export * from "./checkpoint.ts";
 export * from "./compare.ts";
 export * from "./driver.ts";
 export * from "./exercise-notes.ts";
+export * from "./exercise-settings.ts";
 export * from "./exercises.ts";
 export * from "./friend-bodies.ts";
 export * from "./friend-profile.ts";

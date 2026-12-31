@@ -3,6 +3,7 @@ import {
   bytesToUuid,
   createUuidv7Generator,
   exerciseNoteId,
+  exerciseSettingId,
   hevyCustomExerciseId,
   hevyExerciseEntryId,
   hevySetId,
@@ -10,6 +11,7 @@ import {
   isValidUuid,
   libraryExerciseId,
   NS_EXERCISE_NOTE,
+  NS_EXERCISE_SETTING,
   NS_HEVY,
   NS_LIBRARY,
   NS_REACTION,
@@ -96,9 +98,16 @@ describe("uuidv5 and deterministic IDs", () => {
     expect(isValidUuid(NS_HEVY)).toBe(true);
     expect(isValidUuid(NS_LIBRARY)).toBe(true);
     expect(isValidUuid(NS_EXERCISE_NOTE)).toBe(true);
+    expect(isValidUuid(NS_EXERCISE_SETTING)).toBe(true);
     expect(
-      new Set([NS_REACTION, NS_HEVY, NS_LIBRARY, NS_EXERCISE_NOTE]).size,
-    ).toBe(4);
+      new Set([
+        NS_REACTION,
+        NS_HEVY,
+        NS_LIBRARY,
+        NS_EXERCISE_NOTE,
+        NS_EXERCISE_SETTING,
+      ]).size,
+    ).toBe(5);
   });
 
   it("produces deterministic reaction IDs normalized to lowercase UUIDs", () => {
@@ -122,6 +131,16 @@ describe("uuidv5 and deterministic IDs", () => {
         "0193C8A1-0000-7000-8000-0000000000AA",
       ),
     ).toBe("f2f4b633-cdfb-59ac-b6ef-e2d347d539d1");
+  });
+
+  it("produces the setting ID the server checks for", () => {
+    // The Go tests check the same pair: see TestExerciseSettingID.
+    expect(
+      exerciseSettingId(
+        "0193C8A1-0000-7000-8000-000000000001",
+        "0193C8A1-0000-7000-8000-0000000000AA",
+      ),
+    ).toBe("91b1893e-7d49-599f-9e14-893a4e56359b");
   });
 
   it("produces deterministic seeded library exercise IDs", () => {

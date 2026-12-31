@@ -2,10 +2,10 @@ import type { SideName } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
   bestSide,
-  followsSplit,
   isDone,
   isLogged,
   loggedAt,
+  nextLayout,
   nextPart,
   onSide,
   parsePartKey,
@@ -171,17 +171,31 @@ describe("sideToShow", () => {
   });
 });
 
-describe("followsSplit", () => {
-  it("does what the last set before it did", () => {
-    expect(followsSplit([even("a"), split("b")])).toBe(true);
-    expect(followsSplit([split("a"), even("b")])).toBe(false);
+describe("nextLayout", () => {
+  const start = (
+    layout: "even" | "both" | "leftOnly",
+    saved = true,
+  ): { layout: typeof layout; saved: boolean } => ({ layout, saved });
+  const logged = <S extends object>(set: S) => ({ ...set, completedAt: "1" });
+  const one = { completedAt: null, side: "leftOnly" as const };
+  const drop = { ...even("d"), type: "drop" };
+
+  it("is like the open set before it, whatever the exercise says", () => {
+    expect(nextLayout([split("a")], start("even"))).toBe("both");
+    expect(nextLayout([even("a")], start("both"))).toBe("even");
+    expect(nextLayout([one, drop], start("even"))).toBe("leftOnly");
   });
 
-  it("looks past drops and one-sided sets", () => {
-    const drop = { ...even("d"), type: "drop" };
-    const one = { completedAt: null, side: "leftOnly" as const };
-    expect(followsSplit([split("a"), one, drop])).toBe(true);
-    expect(followsSplit([one])).toBeNull();
-    expect(followsSplit([])).toBeNull();
+  it("goes back to what you set once that one is logged", () => {
+    expect(nextLayout([logged(split("a"))], start("even"))).toBe("even");
+    expect(nextLayout([logged(even("a"))], start("leftOnly"))).toBe("leftOnly");
+    expect(nextLayout([], start("both"))).toBe("both");
+  });
+
+  it("follows the last set that says something when nothing is set", () => {
+    const done = [logged(split("a")), logged(one), logged(drop)];
+    expect(nextLayout(done, start("even", false))).toBe("both");
+    expect(nextLayout([logged(even("a"))], start("both", false))).toBe("even");
+    expect(nextLayout([logged(one)], start("both", false))).toBe("both");
   });
 });

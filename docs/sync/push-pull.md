@@ -19,14 +19,14 @@ An operation changes one row:
 | Field | Notes |
 |---|---|
 | `opId` | UUIDv7. The server applies each `opId` at most once per user. |
-| `entity` | `profile`, `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `customExercise`, `bodyWeight`, `exerciseNote`, `reaction`, `comment` |
+| `entity` | `profile`, `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `customExercise`, `bodyWeight`, `exerciseNote`, `exerciseSetting`, `reaction`, `comment` |
 | `id` | The row's ID |
 | `kind` | `upsert` or `delete` |
 | `fields` | For `upsert`, the fields to set. Omitted for `delete`. |
 
 `upsert` creates the row if the ID is new and patches it otherwise. `delete` turns the row into a tombstone. Deleting an ID the server has never seen, or one that's already a tombstone, is `applied` and writes nothing. The first happens when the row's create was rejected. The second happens when two devices delete the same row.
 
-Only some entities can be deleted: `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `bodyWeight`, `comment`. A `delete` on `profile`, `customExercise`, `exerciseNote` or `reaction` is `invalid`. Those use `archived`, `text: null` or `removed` instead, and the profile can't be deleted through sync.
+Only some entities can be deleted: `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `bodyWeight`, `comment`. A `delete` on `profile`, `customExercise`, `exerciseNote`, `exerciseSetting` or `reaction` is `invalid`. An exercise uses `archived`, a note `text: null` and a reaction `removed` instead. A setting stays, and the profile can't be deleted through sync.
 
 ### Why field patches
 
@@ -121,7 +121,7 @@ Checks run in this order. The first failure gives the code.
 |---|---|---|
 | 1 | `too_large` | `fields` over 16 KiB |
 | 2 | `invalid` | Shape only, no database: unknown `entity` or `kind`, `id` or a parent reference (`workoutId`, `entryId`, `setId`) not a UUID, `fields` missing or not an object on an `upsert`, a `delete` on an entity that can't be deleted |
-| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction or comment on a workout you can't see: private, deleted, not a friend's, or not there at all. All of these give the same message. Deleting a comment when you're neither its author nor the workout's owner. A `profile` op whose `id` isn't the caller's user ID. Not for an `exerciseNote`: someone else's gets the same `not_found` or `invalid` as a missing one, because friends can work out its ID. |
+| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction or comment on a workout you can't see: private, deleted, not a friend's, or not there at all. All of these give the same message. Deleting a comment when you're neither its author nor the workout's owner. A `profile` op whose `id` isn't the caller's user ID. Not for an `exerciseNote` or an `exerciseSetting`: someone else's gets the same `not_found` or `invalid` as a missing one, because friends can work out its ID. |
 | 4 | `deleted` | Checked top down: the workout, then the entry, then the row itself. The first tombstone found is reported in `deletedEntity` and `deletedId`. `delete` and `reaction` ops skip this check. For a `comment`, only the comment's own tombstone counts, because a deleted workout is already `forbidden`. |
 | 5 | `not_found` | An `upsert` whose ID is new and doesn't include every required field, or a parent that doesn't exist (for a reaction or comment, that's `forbidden`). A `profile` upsert when the caller has no profile row (sign-up creates it). A `delete` skips this check. |
 | 6 | `invalid` | Field values: unknown field, wrong type, out of range, changing an immutable field, parent mismatch (a set's `workoutId` doesn't match its entry's), a reaction to a deleted or incomplete set or to your own workout, a reaction whose ID doesn't match its author and target, an exercise note whose ID doesn't match its owner and exercise, a 51st comment by one person on one workout |
@@ -203,6 +203,7 @@ Leave out `cursor` for a first sync.
   "routineFolders": [ ... ],
   "bodyWeights": [ ... ],
   "exerciseNotes": [ { "id": "...", "ownerId": "a1...", "updatedAt": "...", "exerciseId": "...", "text": "Seat 4" } ],
+  "exerciseSettings": [ { "id": "...", "ownerId": "a1...", "updatedAt": "...", "exerciseId": "...", "doneAs": "leftRight" } ],
   "reactions": [],
   "deleted": [ { "entity": "workout", "id": "...", "ownerId": "b2..." } ],
   "cursor": "eyJ2IjoxLCJvIjp7...",
@@ -215,6 +216,7 @@ Leave out `cursor` for a first sync.
 - `profile` is your own profile if it changed since the cursor, else `null`. It's the only source for your `weightUnit` and `privateByDefault`. Friends' names come from `owners`.
 - `people` names the author of every reaction and comment on the page, friend or not. Version 3 always gets the key, as an empty list when there are none, and the client treats a page without it like one without `owners`. Versions 1 and 2 never get it.
 - `exerciseNotes` holds your own [notes on exercises](data-model.md#exercisenote). Version 5 always gets the key. Older versions never do.
+- `exerciseSettings` holds [how you do an exercise](data-model.md#exercisesetting), only your own. Version 7 always gets the key. Older versions never do.
 - The top-level `reactions` list is only for versions 1 and 2. Version 3 gets reactions inside their workout, and this list is empty.
 - Each entity list holds rows that changed since the cursor. Entries and sets have no `ownerId`, `workoutId`, `entryId` or `updatedAt` on the wire. Reactions and comments have an `ownerId`, their author. They're nested under their workout, and the workout's `updatedAt` covers them.
 - `deleted` holds tombstones: `workout`, `routine`, `routineFolder`, `bodyWeight`. For a friend, a `workout` tombstone also means the workout went private. Custom exercises and exercise notes are never deleted. Entries, sets, reactions and comments never appear here because they travel inside their workout.
@@ -295,10 +297,10 @@ If the server can't parse the cursor, or its `v` is unknown, it answers as if no
 
 In one SQLite transaction:
 
-1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to. Your own profile stays until the page's profile replaces it, so a field an older server leaves out keeps its value. Exercise notes stay if the page has no `exerciseNotes`, because that server doesn't know them. They lose their `updatedAt`, and a note without one also stays through a reset.
+1. If `reset` is true, delete every synced row except rows with pending ops or `sync_error = 1`, and the workouts and entries those rows belong to. Your own profile stays until the page's profile replaces it, so a field an older server leaves out keeps its value. Exercise notes stay if the page has no `exerciseNotes`, because that server doesn't know them. They lose their `updatedAt`, and a note without one also stays through a reset. Exercise settings do the same with `exerciseSettings`.
 2. Delete every local row whose owner isn't in `owners`, or is a friend whose `friendsSince` isn't the one stored. For a reaction or comment, the workout's owner counts, not the author. This is how unfriending clears data. Do it on every page.
 3. Apply `deleted`: delete each row and its children locally, unless the row has pending ops. Ops that wait for [a newer server](../sync-protocol.md#a-server-older-than-the-app) don't count, and go with the row. Ignore unknown IDs.
-4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally). On the last page with `exerciseNotes`, queue each note that still has no `updatedAt`, no pending op and no `sync_error`: a restored server lost it. If the server has the note, its text wins.
+4. Apply each list, workouts by replacement, with the [pending-op rules](#pending-ops-win-locally). On the last page with `exerciseNotes`, queue each note that still has no `updatedAt`, no pending op and no `sync_error`: a restored server lost it. If the server has the note, its text wins. The same goes for settings on the last page with `exerciseSettings`.
 5. Save `cursor`, `owners`, `people` and the clock offset.
 
 Then, if `hasMore`, fetch the next page.
