@@ -1,13 +1,13 @@
 import { MAX_DISPLAY_NAME_LENGTH } from "@lite/core";
-import { useState } from "react";
-import { View } from "react-native";
+import { useRef, useState } from "react";
+import { type LayoutRectangle, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { notify } from "./confirm";
 import { useMounted } from "./hooks";
-import { Card, Field } from "./page";
+import { Card, Field, useKeepInView } from "./page";
 import { saveProfile } from "./profile";
 
 /** Your display name, a profile patch that syncs to your other devices. */
@@ -29,6 +29,10 @@ export function ProfileSection({
   const [nameBusy, setNameBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
+  // While you type, Save stays over the keyboard too.
+  const keep = useKeepInView();
+  const card = useRef<LayoutRectangle | null>(null);
+  const typing = useRef(false);
 
   const value = draft ?? saved;
   const changed = draft !== null && draft.trim() !== saved;
@@ -57,7 +61,13 @@ export function ProfileSection({
   };
 
   return (
-    <Card>
+    <Card
+      testID="name-card"
+      onLayout={(e) => {
+        card.current = e.nativeEvent.layout;
+        if (typing.current) keep(card.current);
+      }}
+    >
       <Field name="Name your friends see" error={nameError}>
         <TextField
           value={value}
@@ -65,6 +75,14 @@ export function ProfileSection({
             setDraft(t);
             setJustSaved(false);
             setNameError(null);
+          }}
+          onFocus={() => {
+            typing.current = true;
+            keep(card.current);
+          }}
+          onBlur={() => {
+            typing.current = false;
+            keep(null);
           }}
           onSubmitEditing={() => void saveName()}
           maxLength={MAX_DISPLAY_NAME_LENGTH}

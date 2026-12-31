@@ -27,7 +27,7 @@ import {
   waitFor,
   within,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, Alert, AppState } from "react-native";
+import { AccessibilityInfo, Alert, AppState, ScrollView } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
@@ -1373,6 +1373,38 @@ describe("settings and Hevy import", () => {
       await release();
       await act(async () => jest.advanceTimersByTime(1000));
       expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it("keeps Save over the keyboard while you type a name", async () => {
+      const { scrollTo } = (
+        ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+      ).prototype;
+      await open("/settings/account");
+      const field = await screen.findByLabelText("Display name");
+      const layout = (at: typeof field, y: number, height: number) =>
+        fireEvent(at, "layout", {
+          nativeEvent: { layout: { x: 0, y, width: 320, height } },
+        });
+      const page = () => screen.getByTestId("settings-page");
+      const card = () => screen.getByTestId("name-card");
+      await layout(page(), 0, 600);
+      await layout(card(), 200, 120);
+      scrollTo.mockClear();
+      await fireEvent(field, "focus");
+      expect(scrollTo).not.toHaveBeenCalled();
+      // The keyboard opens, then Save makes the card taller.
+      await layout(page(), 0, 300);
+      expect(scrollTo).toHaveBeenLastCalledWith({ y: 32 });
+      await layout(card(), 200, 180);
+      expect(scrollTo).toHaveBeenLastCalledWith({ y: 92 });
+      // Too tall for the room, it shows from its top.
+      await layout(card(), 200, 400);
+      expect(scrollTo).toHaveBeenLastCalledWith({ y: 200 });
+
+      scrollTo.mockClear();
+      await fireEvent(field, "blur");
+      await layout(page(), 0, 250);
+      expect(scrollTo).not.toHaveBeenCalled();
     });
 
     it("says a profile change failed after you leave its page", async () => {

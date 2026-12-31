@@ -1,10 +1,33 @@
 import { useHeaderHeight } from "expo-router/react-navigation";
-import type { ReactNode } from "react";
-import { KeyboardAvoidingView, ScrollView, View } from "react-native";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useRef,
+} from "react";
+import {
+  KeyboardAvoidingView,
+  type LayoutRectangle,
+  ScrollView,
+  type ScrollViewInstance,
+  View,
+  type ViewProps,
+} from "react-native";
 import { Button } from "@/ui/button";
+import { useTextScale } from "@/ui/large-text";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useListEnd, useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
+
+type Keep = (card: LayoutRectangle | null) => void;
+const KeepContext = createContext<Keep>(() => {});
+
+/**
+ * Keeps a whole card in view over the keyboard, where Android only does the field. Takes
+ * where the card is on the page, or null to stop.
+ */
+export const useKeepInView = (): Keep => useContext(KeepContext);
 
 /** Settings, or a page under it: cards that scroll. */
 export function Page({
@@ -19,6 +42,24 @@ export function Page({
   const end = useListEnd(48);
   // KeyboardAvoidingView only knows its place under the header, so it would come up short by that much.
   const headerHeight = useHeaderHeight();
+  const list = useRef<ScrollViewInstance>(null);
+  const top = useRef(0);
+  const height = useRef(0);
+  const kept = useRef<LayoutRectangle | null>(null);
+  const show = useCallback(() => {
+    const card = kept.current;
+    if (!card || height.current === 0) return;
+    const y = card.y + card.height + 12 - height.current;
+    // A card taller than the room shows from its top.
+    if (y > top.current) list.current?.scrollTo({ y: Math.min(y, card.y) });
+  }, []);
+  const keep = useCallback<Keep>(
+    (card) => {
+      kept.current = card;
+      show();
+    },
+    [show],
+  );
   return (
     <KeyboardAvoidingView
       style={styles.flex}
@@ -26,7 +67,18 @@ export function Page({
       keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
+        ref={list}
+        testID="settings-page"
         style={styles.flex}
+        onScroll={(e) => {
+          top.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
+        // The keyboard changes the height.
+        onLayout={(e) => {
+          height.current = e.nativeEvent.layout.height;
+          show();
+        }}
         contentContainerStyle={[
           styles.screen,
           room > 0 ? { paddingBottom: room } : end,
@@ -34,7 +86,7 @@ export function Page({
         keyboardShouldPersistTaps="handled"
       >
         <ScreenTitle title={title} />
-        {children}
+        <KeepContext.Provider value={keep}>{children}</KeepContext.Provider>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -42,14 +94,34 @@ export function Page({
 
 export function Card({
   tight = false,
+  onLayout,
+  testID,
   children,
 }: {
   /** For a card that holds only rows, which bring their own padding. */
   tight?: boolean;
+  onLayout?: ViewProps["onLayout"];
+  testID?: string;
   children: ReactNode;
 }) {
   const styles = useStyles();
-  return <View style={[styles.card, tight && styles.tight]}>{children}</View>;
+  return (
+    <View
+      style={[styles.card, tight && styles.tight]}
+      onLayout={onLayout}
+      testID={testID}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** Words with a button beside them, in a row that wraps. The button goes under them when a long word wouldn't fit. */
+export function Words({ style, ...props }: ViewProps) {
+  const styles = useStyles();
+  // On a phone `flexBasis` alone squeezed the words and split them, instead of wrapping.
+  const minWidth = 110 * useTextScale();
+  return <View {...props} style={[styles.words, { minWidth }, style]} />;
 }
 
 /** Rows in a card with other things, out to its sides. */
@@ -97,7 +169,9 @@ export function Problem(props: {
   const styles = useStyles();
   return (
     <View style={styles.problem}>
-      <Text style={styles.problemText}>{props.text}</Text>
+      <Words>
+        <Text>{props.text}</Text>
+      </Words>
       <Button
         label={props.action}
         kind="primary"
@@ -133,6 +207,5 @@ const useStyles = themedStyles((c) => ({
     padding: 12,
     backgroundColor: c.secondary,
   },
-  // Large text puts the button under the words.
-  problemText: { flexGrow: 1, flexShrink: 1, flexBasis: 140 },
+  words: { flexGrow: 1, flexShrink: 1, flexBasis: 140, maxWidth: "100%" },
 }));

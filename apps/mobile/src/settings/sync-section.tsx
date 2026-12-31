@@ -14,7 +14,7 @@ import { confirmAction } from "./confirm";
 import { notifyFailure } from "./failure";
 import { useEngineState, useMounted } from "./hooks";
 import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
-import { Card } from "./page";
+import { Card, Words } from "./page";
 
 /** Where sync is, a "Sync now" button, and the changes the server refused. */
 export function SyncSection({
@@ -47,7 +47,7 @@ export function SyncSection({
   return (
     <Card>
       <View style={styles.line}>
-        <View style={styles.words} accessibilityLiveRegion="polite">
+        <Words style={styles.words} accessibilityLiveRegion="polite">
           <Text
             role="heading"
             style={summary.tone === "error" && !syncing && styles.wrong}
@@ -55,7 +55,7 @@ export function SyncSection({
             {summary.title}
           </Text>
           {summary.detail ? <Text role="small">{summary.detail}</Text> : null}
-        </View>
+        </Words>
         <Button
           label="Sync now"
           kind="secondary"
@@ -130,7 +130,7 @@ function SyncErrors({
       </Text>
       {shown.map((e) => (
         <View key={e.id} style={styles.line}>
-          <View style={styles.words}>
+          <Words style={styles.words}>
             <Text style={styles.strong}>
               {entityLabel(e.entity)}
               <Text role="small">
@@ -139,7 +139,7 @@ function SyncErrors({
               </Text>
             </Text>
             <Text role="small">{reason(e)}</Text>
-          </View>
+          </Words>
           <Button
             label="Dismiss"
             kind="plain"
@@ -178,7 +178,6 @@ function SyncErrors({
 }
 
 const useStyles = themedStyles((c) => ({
-  // Large text puts the button under the words.
   line: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -186,7 +185,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "space-between",
     gap: 12,
   },
-  words: { flexGrow: 1, flexShrink: 1, flexBasis: 140, gap: 2 },
+  words: { gap: 2 },
   strong: { fontWeight: "600" },
   wrong: { color: c.error },
   refused: { gap: 8 },
