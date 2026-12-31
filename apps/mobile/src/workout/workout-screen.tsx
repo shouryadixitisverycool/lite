@@ -3489,30 +3489,22 @@ function TimedDeck(props: {
       ? timeDifference(own, lastS)
       : null;
 
+  // The check has to fit beside it.
+  const inCard = small ? { compact: true, maxFontSizeMultiplier: 1.3 } : {};
   // A logged set keeps its time. Unticking it brings Start back.
   const button = done ? null : counting ? (
     <Button
       label="Cancel"
-      compact={small}
+      {...inCard}
       accessibilityLabel="Cancel the stopwatch"
       onPress={props.onStop}
     />
   ) : running ? (
-    <Button
-      label="Stop"
-      kind="primary"
-      compact={small}
-      onPress={props.onStop}
-    />
+    <Button label="Stop" kind="primary" {...inCard} onPress={props.onStop} />
   ) : props.timedBefore ? (
-    <Button label="Start again" compact={small} onPress={props.onStart} />
+    <Button label="Start again" {...inCard} onPress={props.onStart} />
   ) : (
-    <Button
-      label="Start"
-      kind="primary"
-      compact={small}
-      onPress={props.onStart}
-    />
+    <Button label="Start" kind="primary" {...inCard} onPress={props.onStart} />
   );
 
   return (
@@ -3522,6 +3514,8 @@ function TimedDeck(props: {
           styles.readout,
           small && styles.readoutSmall,
           small && pad && styles.readoutAlone,
+          // On a narrow phone, or with large text, the button and the check go under the time.
+          small && styles.wraps,
         ]}
       >
         <Pressable
