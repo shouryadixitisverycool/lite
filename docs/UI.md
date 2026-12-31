@@ -410,6 +410,9 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - A PR card names the record ("New estimated max PR", then the exercise and "100 kg × 5, Estimated max 116.5 kg") with one chart line for that exercise, and plays the success haptic.
 - The card opens right under the header, over the top of the list, so it never covers Finish.
+- It has no close button. It follows your finger up, left or right. A flick or a long enough drag takes it away, and anything shorter springs back. Pulling it down does nothing. With reduced motion it goes at once.
+- It goes by itself after 6 seconds. While your finger is on it that waits, and the 6 seconds start over when you let go.
+- A phone's screen reader reads the card as one thing, and a double tap dismisses it.
 - The card fires only when the user completes a set on this device and `core` flags it. It never fires when `prKinds` changes from a pull, a recompute after first sync, or an import.
 - The set's own row shows the PR mark (see "The set row"). The same set shows a PR badge on the friends screen, where friends can react with one tap. The watch buzzes for it.
 
