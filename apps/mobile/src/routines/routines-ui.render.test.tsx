@@ -792,7 +792,7 @@ describe("routines, folders and the tab bar", () => {
 
     // A copy keeps them.
     await fireEvent.press(button("More for Push"));
-    await fireEvent.press(await findButton("Duplicate"));
+    await fireEvent.press(await findButton("Duplicate Push"));
     expect(
       await screen.findAllByRole("button", {
         name: /^Push.*, Monday, Thursday, today, /,
@@ -881,7 +881,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("More for Pull"));
-    await fireEvent.press(button("Duplicate"));
+    await fireEvent.press(button("Duplicate Pull"));
     await settle();
     await fireEvent.press(tab("Workout"));
     await fireEvent.press(await findButton("Choose a workout"));
@@ -928,10 +928,6 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("New folder"));
     const name = await screen.findByLabelText("Folder name");
-    // A slip would lose the name.
-    expect(sheetDrags()).toBe(false);
-    await dragSheet(200);
-    expect(screen.getByLabelText("Folder name")).toBeTruthy();
     expect(button("Create").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(name, "  Arms  ");
     await fireEvent.press(button("Create"));
@@ -943,22 +939,27 @@ describe("routines, folders and the tab bar", () => {
     ]);
 
     await fireEvent.press(button("More for Arms folder"));
-    await dragSheet(200);
-    expect(screen.queryByRole("button", { name: "Rename folder" })).toBeNull();
+    const wide = () =>
+      StyleSheet.flatten(screen.getByTestId("popover").props.style).width;
+    // No wider than its two buttons at Jest's 2x text, until the name is a field.
+    expect(wide()).toBe(296);
+    await fireEvent.press(button("Close"));
+    expect(
+      screen.queryByRole("button", { name: "Rename Arms folder" }),
+    ).toBeNull();
     await fireEvent.press(button("More for Arms folder"));
-    await fireEvent.press(button("Rename folder"));
+    await fireEvent.press(button("Rename Arms folder"));
     const rename = await screen.findByLabelText("Folder name");
-    expect(sheetDrags()).toBe(false);
-    await dragSheet(200);
-    expect(screen.getByLabelText("Folder name")).toBeTruthy();
+    expect(wide()).toBe(320);
     expect(rename.props.value).toBe("Arms");
     await fireEvent.changeText(rename, "Arms & abs");
     await fireEvent.press(button("Save"));
     expect(await findButton("Arms & abs folder, 0 routines")).toBeTruthy();
     expect(folderRows().map((f) => f.name)).toContain("Arms & abs");
+    expect(screen.queryByLabelText("Folder name")).toBeNull();
 
     await fireEvent.press(button("More for PPL folder"));
-    await fireEvent.press(button("Delete folder"));
+    await fireEvent.press(button("Delete PPL folder"));
     expect(askedOnSheet()).toEqual({
       title: "Delete PPL?",
       message: "Its 2 routines move to My routines.",
@@ -1475,7 +1476,7 @@ describe("routines, folders and the tab bar", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const duplicatePush = async () => {
       await fireEvent.press(button("More for Push"));
-      await fireEvent.press(await findButton("Duplicate"));
+      await fireEvent.press(await findButton("Duplicate Push"));
     };
     const before = routineRows().length;
 
@@ -1512,7 +1513,7 @@ describe("routines, folders and the tab bar", () => {
     await openRoutines();
 
     await fireEvent.press(button("More for Push"));
-    await fireEvent.press(button("Duplicate"));
+    await fireEvent.press(button("Duplicate Push"));
     expect(
       await findButton(/^Push \(Copy\), 2 exercises, 5 sets/),
     ).toBeTruthy();
@@ -1522,19 +1523,22 @@ describe("routines, folders and the tab bar", () => {
     );
 
     await fireEvent.press(button("More for Push (Copy)"));
-    await fireEvent.press(button("Move to folder"));
+    expect(button("Folder, PPL").props.accessibilityState?.expanded).toBe(
+      false,
+    );
+    await fireEvent.press(button("Folder, PPL"));
     expect(button("PPL").props.accessibilityState?.selected).toBe(true);
     await fireEvent.press(button("Accessories"));
     expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
     expect(routineRow("Push (Copy)").folder_id).toBe(EMPTY_FOLDER);
 
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete Travel"));
     expect(askedOnSheet()?.title).toBe("Delete Travel?");
     await answerSheet("Cancel");
     expect(routineRows().map((r) => r.name)).toContain("Travel");
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete Travel"));
     await answerSheet("Delete");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull(),
@@ -1836,7 +1840,7 @@ describe("routines, folders and the tab bar", () => {
   it("shows My routines to drop on when it has none", async () => {
     await openRoutines();
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete Travel"));
     await answerSheet("Delete");
     await waitFor(() => expect(screen.queryByText(/^My routines/)).toBeNull());
 

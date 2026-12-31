@@ -4,8 +4,8 @@ import {
   type RoutineSummary,
   type Weekday,
 } from "@lite/core";
-import { type ComponentProps, type ReactNode, useState } from "react";
-import { TextInput, View } from "react-native";
+import { type ComponentProps, type ReactNode, useRef, useState } from "react";
+import { TextInput, View, type ViewInstance } from "react-native";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
@@ -43,9 +43,11 @@ export function RoutineCard({
   startDisabled?: boolean;
   onOpen: () => void;
   onStart: () => void;
-  onMore: () => void;
+  /** Opens its menu beside `button`. */
+  onMore: (button: ViewInstance | null) => void;
 }) {
   const styles = useStyles();
+  const more = useRef<ViewInstance>(null);
   const large = useLargeText();
   const note = notePreview(routine.notes);
   const label = [
@@ -88,11 +90,13 @@ export function RoutineCard({
           <Text style={styles.counts}>{routineCounts(routine)}</Text>
         </View>
         <View style={styles.cardActions}>
-          <IconButton
-            icon="more_horiz"
-            label={`More for ${routine.name}`}
-            onPress={onMore}
-          />
+          <View ref={more} collapsable={false}>
+            <IconButton
+              icon="more_horiz"
+              label={`More for ${routine.name}`}
+              onPress={() => onMore(more.current)}
+            />
+          </View>
           <Button
             haptic="none"
             label="Start"
@@ -149,9 +153,11 @@ export function FolderHeader({
   folder: RoutineFolderView;
   collapsed: boolean;
   onToggle: () => void;
-  onMore: () => void;
+  /** Opens its menu beside `button`. */
+  onMore: (button: ViewInstance | null) => void;
 }) {
   const styles = useStyles();
+  const more = useRef<ViewInstance>(null);
   const large = useLargeText();
   return (
     <View style={styles.folderRow}>
@@ -179,11 +185,13 @@ export function FolderHeader({
           <Text style={styles.countText}>{folder.routineCount}</Text>
         </View>
       </Pressable>
-      <IconButton
-        icon="more_horiz"
-        label={`More for ${folder.name} folder`}
-        onPress={onMore}
-      />
+      <View ref={more} collapsable={false}>
+        <IconButton
+          icon="more_horiz"
+          label={`More for ${folder.name} folder`}
+          onPress={() => onMore(more.current)}
+        />
+      </View>
     </View>
   );
 }
@@ -202,9 +210,11 @@ export function EmptyRoutines({
   onCreateFolder,
 }: {
   onCreate: () => void;
-  onCreateFolder: () => void;
+  /** Asks for its name beside `button`. */
+  onCreateFolder: (button: ViewInstance | null) => void;
 }) {
   const styles = useStyles();
+  const newFolder = useRef<ViewInstance>(null);
   return (
     <View style={styles.empty}>
       <View
@@ -228,7 +238,13 @@ export function EmptyRoutines({
           kind="primary"
           onPress={onCreate}
         />
-        <Button label="New folder" kind="plain" onPress={onCreateFolder} />
+        <View ref={newFolder} collapsable={false}>
+          <Button
+            label="New folder"
+            kind="plain"
+            onPress={() => onCreateFolder(newFolder.current)}
+          />
+        </View>
       </View>
     </View>
   );

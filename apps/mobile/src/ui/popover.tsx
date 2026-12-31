@@ -133,11 +133,14 @@ export function usePopover(gap = GAP) {
  */
 export function Popover({
   spot,
+  width,
   onClose,
   children,
 }: {
   /** From `usePopover` or `useBeside`. Null while it's closed. */
   spot: Spot | Beside | null;
+  /** Less for a small card from `useBeside`. */
+  width?: number;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -165,7 +168,9 @@ export function Popover({
           accessibilityRole="button"
           accessibilityLabel="Close"
         />
-        <Card spot={last.current}>{children}</Card>
+        <Card spot={last.current} most={width}>
+          {children}
+        </Card>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -174,9 +179,11 @@ export function Popover({
 /** It's only there while the modal is up, so it grows each time. */
 function Card({
   spot,
+  most = WIDTH,
   children,
 }: {
   spot: Spot | Beside;
+  most?: number | undefined;
   children: ReactNode;
 }) {
   const styles = useStyles();
@@ -218,7 +225,7 @@ function Card({
         maxWidth: width - spot.right - EDGE,
         transformOrigin: I18nManager.isRTL ? "top left" : "top right",
       };
-    const wide = Math.min(WIDTH, width - 2 * EDGE);
+    const wide = Math.min(most, width - 2 * EDGE);
     const atLeft = spot.left <= width - spot.right;
     const left = Math.max(
       EDGE,
