@@ -141,8 +141,7 @@ describe("StageBox", () => {
 
   it("empties the floor when its person or its screen goes", async () => {
     const scene = someone();
-    // Only someone who is there can have their back to you.
-    const there = () => people.sideOf("me") === "back";
+    const there = () => people.angleOf("me") !== null;
     await render(<StageBox nodes={NODES} scene={scene} />);
     expect(there()).toBe(true);
     await screen.rerender(<StageBox nodes={NODES} scene={null} />);

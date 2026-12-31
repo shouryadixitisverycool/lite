@@ -3,10 +3,12 @@
 // long as it keeps its id. Free of React Native, so vitest runs it in Node.
 
 import type { Layer } from "@/stage/director";
+import { type Hold, short, Turn, turnSeen, Watchers } from "../stage/turn";
 import type { V3 } from "./math";
 import {
   compose,
   type M4,
+  multiply,
   type Spring,
   screenProjection,
   stepSpring,
@@ -20,9 +22,24 @@ import {
   type ShadowItem,
 } from "./renderer";
 import type { Slider } from "./slider";
+import {
+  anglesOf,
+  FITS,
+  type Fit,
+  fitTurn,
+  plain,
+  type Turntable,
+  type View,
+  viewOf,
+} from "./turntable";
 
 /** The eye sits this many layout pixels in front of the screen. */
 export const EYE = 1150;
+/** How far below and above its start a finger can look at the equipment, in radians. */
+const LOWEST = -0.8;
+const HIGHEST = 1.2;
+/** From this far below its start, in radians, a shadow is gone. There's no floor from there. */
+const NO_FLOOR = 0.25;
 
 export interface Pose {
   pos: V3;
@@ -36,8 +53,12 @@ export interface Pose {
 export interface Track {
   slider: Slider;
   index: number;
-  /** Where it is, `d` places from the front. Null when that's out of view. `shadow` is how much of its shadow shows. */
-  at: (d: number) => (Pose & { shadow: number }) | null;
+  /**
+   * Where it is, `d` places from the front. Null when that's out of view.
+   * `shadow` is how much of its shadow shows, and `turn` how much of a turn by
+   * hand it follows, around its own middle.
+   */
+  at: (d: number) => (Pose & { shadow: number; turn?: number }) | null;
 }
 
 export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
@@ -45,12 +66,16 @@ export interface NodeSpec extends Partial<Omit<Pose, "pos">> {
   model: Model;
   /** In layout pixels. */
   pos: V3;
+  /** It stands on this, so a finger can turn it. */
+  turntable?: Turntable | undefined;
   /** It rides on this. Its own pose is then added to the one from here. */
   track?: Track | undefined;
   /** Where it comes from when it's new. Missing fields match the target. */
   from?: Partial<Pose> | undefined;
   /** Where it goes when a screen stops asking for it. */
   exit?: Partial<Pose> | undefined;
+  /** Its exit is a place on the screen, like the tray, and doesn't turn with the turntable. */
+  exitsOff?: boolean | undefined;
   /** 0 to 1. Heavy things start slowly, land hard and don't bounce much. */
   heft?: number | undefined;
   tint?: V3 | null | undefined;
@@ -72,6 +97,8 @@ interface Node {
   held: Partial<Pose> | null;
   leaving: boolean;
   seated: boolean;
+  /** Its springs are in turned space, on the turntable. A plate in your hand or on its way out isn't. */
+  onTable: boolean;
 }
 
 const full = (s: NodeSpec): Pose => ({
@@ -97,6 +124,19 @@ export class Stage implements Layer {
   width = 390;
   height = 844;
   private still = false;
+  /** How far a finger has turned the equipment. */
+  readonly turn = new Turn(
+    () => {
+      this.wake();
+      this.watchers.tell();
+    },
+    () => this.watchers.tell(),
+  );
+  private readonly watchers = new Watchers();
+  private table: Turntable | null = null;
+  /** What's left of the last table's place, so a load that needs another size doesn't jump on a turned stage. */
+  private slack: Spring[] = [];
+  private fits = new WeakMap<Turntable, { angle: string; fit: Fit }>();
 
   /** "Remove animations": everything lands at once, also what is already on its way. */
   set reduced(on: boolean) {
@@ -107,7 +147,12 @@ export class Stage implements Layer {
       else this.land(node);
       node.spec.track?.slider.land();
     }
+    this.slack = [];
     this.wake();
+  }
+
+  constructor() {
+    this.turn.limit(LOWEST, HIGHEST);
   }
 
   attach(gl: WebGL2RenderingContext): void {
@@ -166,8 +211,127 @@ export class Stage implements Layer {
     this.wake();
   }
 
+  /** For a finger, or a button that does the same. */
+  readonly turning: Hold = {
+    by: (round, up) => this.turn.by(round, up),
+    let: (round, up) => this.turn.let(round, up),
+    stop: () => this.turn.stop(),
+    home: () => this.turn.home(),
+    seen: () => turnSeen(this.turn.to.yaw, this.turn.to.tilt),
+    watch: this.watchers.add,
+  };
+
+  private fitOf(t: Turntable): Fit {
+    const { yaw, tilt } = this.turn;
+    const angle = `${yaw} ${tilt}`;
+    const known = this.fits.get(t);
+    if (known?.angle === angle) return known.fit;
+    const fit = fitTurn(t, short(yaw), tilt, EYE);
+    this.fits.set(t, { angle, fit });
+    return fit;
+  }
+
+  /** Pivot, shift and size of the table, with what's left of the last one. */
+  private placeOf(t: Turntable) {
+    const fit = this.fitOf(t);
+    const left = (i: number) => this.slack[i]?.x ?? 0;
+    return {
+      pivot: [
+        t.pivot[0] + left(0),
+        t.pivot[1] + left(1),
+        t.pivot[2] + left(2),
+      ] as V3,
+      fit: {
+        x: fit.x + left(3),
+        y: fit.y + left(4),
+        scale: fit.scale * Math.exp(left(5)),
+      },
+    };
+  }
+
+  /** How the turntable stands now. Places from the scene go through it to where you see them, and back. */
+  view(): View {
+    const { table, turn } = this;
+    if (!table || turn.still) return plain;
+    const { pivot, fit } = this.placeOf(table);
+    return viewOf(pivot, turn.yaw, turn.tilt, fit);
+  }
+
+  /** Another load can need another size. */
+  private setTable(next: Turntable | null) {
+    const old = this.table;
+    if (old && next && old.subject !== next.subject) this.turn.home();
+    const numbers = (t: Turntable) => {
+      const { pivot, fit } = this.placeOf(t);
+      return [...pivot, fit.x, fit.y, Math.log(fit.scale)];
+    };
+    const before =
+      old && next && old !== next && !this.turn.still && !this.still
+        ? numbers(old)
+        : null;
+    this.table = next;
+    if (!next || this.turn.still || this.still) this.slack = [];
+    if (before && next) {
+      this.slack = [];
+      const after = numbers(next);
+      this.slack = before.map((x, i) => ({
+        x: x - (after[i] as number),
+        v: 0,
+        to: 0,
+      }));
+    }
+  }
+
+  /** Puts a node on the turntable or takes it off, without moving it on the screen. */
+  private move(node: Node, onTable: boolean, view: View) {
+    // The shelf turns its own by how far they're off it.
+    if (node.spec.track || node.onTable === onTable) return;
+    node.onTable = onTable;
+    if (view === plain) return;
+    // Where a finger carried it was a place on the screen, and now it has its seat.
+    if (onTable) node.held = null;
+    const x = (i: number) => (node.springs[i] as Spring).x;
+    const pos: V3 = [x(0), x(1), x(2)];
+    const now = compose([0, 0, 0], [x(3), x(4), x(5)], 1);
+    const like = full(node.spec);
+    const exit = node.leaving ? node.spec.exit : undefined;
+    let m = view.matrix.map((v) => v / view.scale);
+    m.set([0, 0, 0, 1], 12);
+    if (onTable)
+      m = new Float32Array([
+        m[0],
+        m[4],
+        m[8],
+        0,
+        m[1],
+        m[5],
+        m[9],
+        0,
+        m[2],
+        m[6],
+        m[10],
+        0,
+        0,
+        0,
+        0,
+        1,
+      ] as number[]);
+    const next = channels({
+      pos: onTable ? view.unturned(pos) : view.turned(pos),
+      rot: anglesOf(multiply(m, now), exit?.rot ?? like.rot),
+      size: onTable ? x(6) / view.scale : x(6) * view.scale,
+      fade: x(7),
+    });
+    node.springs.forEach((s, i) => {
+      s.x = next[i] as number;
+      s.v = 0;
+    });
+  }
+
   /** Replaces what's on stage. Objects with a known id move, new ones enter, missing ones leave. Without `enter`, new ones are just there. */
   set(specs: readonly NodeSpec[], enter = true): void {
+    const view = this.view();
+    this.setTable(specs.find((s) => s.turntable)?.turntable ?? null);
     const wanted = new Set<string>();
     for (const spec of specs) {
       wanted.add(spec.id);
@@ -176,6 +340,8 @@ export class Stage implements Layer {
         if (old.leaving) old.seated = true;
         // A plate carried by hand lands too, the first time a screen gives it a seat.
         if (spec.onSeat && !old.spec.onSeat) old.seated = false;
+        // A finger still has it until it lets go.
+        this.move(old, spec.turntable !== undefined, view);
         old.spec = spec;
         old.leaving = false;
         this.aim(old);
@@ -190,6 +356,7 @@ export class Stage implements Layer {
         held: null,
         leaving: false,
         seated: !enter || !spec.from,
+        onTable: spec.turntable !== undefined,
       };
       this.nodes.set(spec.id, node);
     }
@@ -201,6 +368,8 @@ export class Stage implements Layer {
       }
       node.leaving = true;
       node.held = null;
+      // The rest goes the way it's turned, so nothing swings round on its way out.
+      if (node.spec.exitsOff || !this.table) this.move(node, false, view);
       this.aim(node);
     }
     if (this.still) for (const n of this.nodes.values()) this.land(n);
@@ -219,6 +388,10 @@ export class Stage implements Layer {
   /** Empties the floor, for the next screen. */
   reset(): void {
     this.nodes.clear();
+    this.turn.forget();
+    this.table = null;
+    this.slack = [];
+    this.watchers.tell();
   }
 
   private aim(node: Node): void {
@@ -281,7 +454,7 @@ export class Stage implements Layer {
     return n ? this.poseOf(n) : null;
   }
 
-  private poseOf(n: Node): (Pose & { shadow: number }) | null {
+  private poseOf(n: Node): (Pose & { shadow: number; turn?: number }) | null {
     const x = (i: number) => (n.springs[i] as Spring).x;
     const own: Pose = {
       pos: [x(0), x(1), x(2)],
@@ -300,6 +473,7 @@ export class Stage implements Layer {
       size: on.size * own.size,
       fade: on.fade * own.fade,
       shadow: on.shadow,
+      turn: on.turn ?? 0,
     };
   }
 
@@ -307,6 +481,7 @@ export class Stage implements Layer {
     if (!this.renderer) {
       // Nothing draws, so nothing would ever move them.
       for (const s of this.sliders()) s.land();
+      this.turn.step(0, true);
       return;
     }
     if (!this.awake) {
@@ -371,6 +546,16 @@ export class Stage implements Layer {
       if (this.still) s.land();
       else if (s.step(dt)) moving = true;
     }
+    if (this.turn.step(dt, this.still)) moving = true;
+    if (this.slack.length > 0) {
+      let left = 0;
+      for (const s of this.slack) {
+        s.x *= Math.exp(-dt * 10);
+        left = Math.max(left, Math.abs(s.x));
+      }
+      if (left < 0.002) this.slack = [];
+      moving = true;
+    }
     for (const [id, node] of this.nodes) {
       const heft = node.spec.heft ?? 0.3;
       // What's leaving goes quickly, so it isn't in the way of the next screen.
@@ -409,12 +594,39 @@ export class Stage implements Layer {
     return compose(pos, rot, Math.max(0.0001, size));
   }
 
+  /** What a turn by hand does to a node. Something from the shelf turns around its own middle. */
+  private turnOf(n: Node, pose: Pose & { turn?: number }, view: View): View {
+    const { turntable, track } = n.spec;
+    if (!turntable || !n.onTable || view === plain) return plain;
+    if (!track) {
+      if (turntable === this.table) return view;
+      const { yaw, tilt } = this.turn;
+      return viewOf(turntable.pivot, yaw, tilt, this.fitOf(turntable));
+    }
+    const part = pose.turn ?? 0;
+    if (part === 0) return plain;
+    const fit = this.fitOf(turntable);
+    const mix = (a: number, b: number) => a + (b - a) * part;
+    return viewOf(
+      pose.pos,
+      short(this.turn.yaw) * part,
+      this.turn.tilt * part,
+      {
+        x: mix(FITS.x, fit.x),
+        y: mix(FITS.y, fit.y),
+        scale: mix(FITS.scale, fit.scale),
+      },
+    );
+  }
+
   paint(): void {
     const { renderer } = this;
     this.late = false;
     if (!renderer) return;
     const items: DrawItem[] = [];
     const shadows: ShadowItem[] = [];
+    const view = this.view();
+    const floor = Math.max(0, Math.min(1, 1 + this.turn.tilt / NO_FLOOR));
     const start = performance.now();
     // At least one a frame, so everything gets there.
     let next = this.unbuilt(true);
@@ -435,15 +647,19 @@ export class Stage implements Layer {
       this.meshes.delete(key);
       this.meshes.set(key, mesh);
       const fade = Math.min(1, Math.max(0, pose.fade));
+      const turned = this.turnOf(n, pose, view);
+      const onStage = (m: M4) =>
+        turned === plain ? m : multiply(turned.matrix, m);
       items.push({
         mesh,
-        model: this.worldOf(pose),
+        model: onStage(this.worldOf(pose)),
         tint: n.spec.tint ?? null,
         tintAmount: n.spec.tint ? (n.spec.tintAmount ?? 1) : 0,
         fade,
       });
       const s = n.spec.shadow;
-      if (s && pose.shadow > 0) {
+      const shown = pose.shadow * (turned === plain ? 1 : floor);
+      if (s && shown > 0) {
         const [px, py, pz] = pose.pos;
         // Higher off the floor means wider and fainter.
         const lift = Math.min(1, Math.max(0, (s.y - py) / 500));
@@ -452,11 +668,11 @@ export class Stage implements Layer {
         m[0] = w;
         m[10] = w * 0.42;
         shadows.push({
-          model: m,
+          model: onStage(m),
           strength:
             (s.strength ?? (this.dark ? 0.75 : 0.42)) *
             fade *
-            pose.shadow *
+            shown *
             (1 - lift * 0.5),
         });
       }

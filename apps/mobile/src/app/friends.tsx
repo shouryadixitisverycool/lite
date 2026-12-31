@@ -473,7 +473,7 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
   const styles = useStyles();
   return (
     <View style={styles.empty}>
-      <PairStage them={null} height={280} />
+      <PairStage them={null} height={280} scrolls />
       <Text role="heading">No friends yet</Text>
       <Text role="small">
         Invite a friend to see when they train, follow their sets live and react

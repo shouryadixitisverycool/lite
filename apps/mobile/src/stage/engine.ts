@@ -18,6 +18,7 @@ import {
 } from "./body";
 import type { Layer } from "./director";
 import type { FigureLoad } from "./figure-load";
+import { distanceFor, type Reach, reachOf } from "./framing";
 import { heatOn } from "./heat-color";
 import { heldWeights } from "./held";
 import {
@@ -29,6 +30,7 @@ import {
   type Mat4,
   multiply,
   type Rgb,
+  smooth,
   type Vec3,
   v3,
 } from "./math";
@@ -42,6 +44,7 @@ import {
 } from "./moves";
 import type { Person, Room } from "./people";
 import { Renderer } from "./renderer";
+import { type Hold, short, sideSeen, Turn, Watchers } from "./turn";
 
 export const HEAT_SLOTS = 18;
 export type Heat = readonly number[];
@@ -51,6 +54,8 @@ export type { FigureLoad } from "./figure-load";
 export interface FigureSpec {
   id: string;
   person: Person;
+  /** The exercise. Another one takes back how a finger turned them. */
+  about?: string | undefined;
   /** Metres on the floor: x to the right, z toward the viewer. */
   at: readonly [number, number];
   /** Left out, one figure alone turns the way that suits its move, and more of them face front. */
@@ -90,6 +95,11 @@ export interface Scene {
   figures: readonly FigureSpec[];
   camera: CameraSpec;
   room: Room;
+  /**
+   * What it's about, like the exercise. A turn by hand lasts as long as this
+   * stays the same. Left out, that's as long as the stage is this screen's.
+   */
+  subject?: string | undefined;
   /** Pixels covered by controls. */
   inset?: {
     top?: number | undefined;
@@ -137,6 +147,7 @@ const lookOf = (s: Scene): string =>
     ]),
     s.camera,
     s.room,
+    s.subject,
     s.inset,
     s.floor,
   ]);
@@ -152,8 +163,8 @@ interface Actor {
   yaw: Spring;
   scale: Spring;
   lift: Spring;
-  /** Turn added by the finger. */
-  spin: Spring;
+  /** Turned by hand on its own, on a floor with more people. */
+  turn: Turn;
   heat: Float32Array;
   pump: Float32Array;
   pumpV: Float32Array;
@@ -189,6 +200,16 @@ function step(s: Spring, dt: number, f: number, z: number): boolean {
 }
 
 const FOV = (24 * Math.PI) / 180;
+const FOCAL = 1 / Math.tan(FOV / 2);
+/** From how far below and above a finger can look, in radians. Higher and lower the figure is only a head or two soles. */
+export const LOWEST = -0.5;
+export const HIGHEST = 1.25;
+/** Someone with a weight, turned among others, comes this far forward, so a long bar passes in front of them. */
+const FORWARD = 0.9;
+/** Turned this far from the start, in radians, nothing may be cropped. */
+const LEFT_START = 0.35;
+/** The floor fades as the eye comes down to it, over these metres, so you never see it from below. */
+const FLOOR_FADE = 0.35;
 /** Breathing stops this long after the last touch or change, to save the battery. */
 const QUIET_MS = 10_000;
 /** Someone training keeps going longer than that, as long as a phone is likely to be looked at. */
@@ -243,6 +264,19 @@ export class StageEngine implements Layer {
     free: spring(1),
   };
   private floor = { r: spring(1.2), x: spring(0), z: spring(0) };
+  /** Everyone turned by hand together, around the middle of the view. */
+  private readonly watchers = new Watchers();
+  readonly turn = this.newTurn();
+  /** What the figures reach, for the scene it was worked out for. */
+  private reach: {
+    scene: Scene;
+    of: string;
+    each: { spec: FigureSpec; points: Reach[] }[];
+  } | null = null;
+  /** How much farther away the eye went to keep a turned figure in view, as a power of e. */
+  private extra = 0;
+  /** Another exercise needs another distance. This is what's left of the old one. */
+  private slack = spring(0);
   private colors = {
     wall: [0, 0, 0] as Rgb,
     floor: [0, 0, 0] as Rgb,
@@ -375,6 +409,10 @@ export class StageEngine implements Layer {
   /** Empties the floor, for the next screen. */
   reset() {
     this.scene = null;
+    this.turn.forget();
+    this.reach = null;
+    this.extra = 0;
+    this.slack = spring(0);
     this.actors.clear();
     this.look = "";
     this.pendingWarm = null;
@@ -384,6 +422,7 @@ export class StageEngine implements Layer {
 
   setScene(scene: Scene) {
     const first = this.scene === null;
+    if (this.scene && this.scene.subject !== scene.subject) this.turn.home();
     this.scene = scene;
     const seen = new Set<string>();
     for (const spec of scene.figures) {
@@ -395,15 +434,13 @@ export class StageEngine implements Layer {
       }
       a.leaving = false;
       if (a.spec.move !== spec.move) a.since = a.clock;
+      if (a.spec.about !== spec.about) a.turn.home();
       if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
         a.settle = 0;
       a.spec = spec;
       a.x.to = spec.at[0];
       a.z.to = spec.at[1];
-      // The short way round.
-      const yaw = facing(spec, scene);
-      a.yaw.to =
-        yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
+      this.face(a);
       a.scale.to = spec.scale ?? 1;
       a.lift.to = spec.lift ?? 0;
     }
@@ -420,11 +457,31 @@ export class StageEngine implements Layer {
       }
     }
     this.aim(scene, first);
+    this.watchers.tell();
     if (first) this.room = null;
     const look = lookOf(scene);
     if (look === this.look) return;
     this.look = look;
     this.wake();
+  }
+
+  /** Someone looks the way the scene has them, the short way round. Not once a finger has turned them. */
+  private face(a: Actor) {
+    if (!this.scene || this.turn.touched || a.turn.touched) return;
+    const yaw = facing(a.spec, this.scene);
+    a.yaw.to = yaw + Math.round((a.yaw.v - yaw) / (2 * Math.PI)) * 2 * Math.PI;
+  }
+
+  private newTurn() {
+    return new Turn(
+      () => this.turned(),
+      () => this.watchers.tell(),
+    );
+  }
+
+  private turned() {
+    this.wake();
+    this.watchers.tell();
   }
 
   private enter(spec: FigureSpec, yaw: number, instantly: boolean): Actor {
@@ -439,10 +496,11 @@ export class StageEngine implements Layer {
       settle: 1,
       x: spring(spec.at[0]),
       z: spring(spec.at[1]),
-      yaw: spring(yaw + (instantly ? 0 : -1.4)),
+      // They turn towards where they'll face as they come in.
+      yaw: { ...spring(yaw), v: yaw - (instantly ? 0 : 1.4) },
       scale: spring(instantly ? (spec.scale ?? 1) : 0.02),
       lift: spring(instantly ? (spec.lift ?? 0) : 0),
-      spin: spring(0),
+      turn: this.newTurn(),
       heat: Float32Array.from({ length: HEAT_SLOTS * 2 }, (_, i) =>
         heatAt(spec.heat, i),
       ),
@@ -475,7 +533,11 @@ export class StageEngine implements Layer {
     cam.y.to = c.at[1];
     cam.z.to = c.at[2];
     cam.height.to = Math.log((height * H) / freeH);
-    cam.pitch.to = c.pitch ?? loneMove(scene)?.pitch ?? 0.1;
+    // The angle you chose stays, also when you stand up to rest.
+    if (!this.turn.touched) {
+      cam.pitch.to = this.pitchOf(scene);
+      this.turn.limit(LOWEST - cam.pitch.to, HIGHEST - cam.pitch.to);
+    }
     cam.yaw.to = c.yaw ?? 0;
     cam.ox.to = ((left + freeW / 2) / W) * 2 - 1;
     cam.oy.to = 1 - ((top + freeH / 2) / H) * 2;
@@ -489,46 +551,43 @@ export class StageEngine implements Layer {
       }
   }
 
-  /** Turns a figure by hand. */
-  spinBy(id: string, radians: number) {
-    const a = this.actors.get(id);
-    if (!a) return;
-    a.spin.v += radians;
-    a.spin.to = a.spin.v;
-    a.spin.dv = 0;
-    this.wake();
+  private pitchOf(scene: Scene): number {
+    return scene.camera.pitch ?? loneMove(scene)?.pitch ?? 0.1;
   }
-  /** Lets go of a turn. It carries on and comes to rest facing front or back. Returns which. */
-  release(id: string, velocity: number): "front" | "back" {
-    const a = this.actors.get(id);
-    if (!a) return "front";
-    const base = a.yaw.to;
-    const aim = a.spin.v + velocity * 0.22;
-    const half = Math.round((base + aim) / Math.PI);
-    a.spin.to = half * Math.PI - base;
-    // Keep the best angle for a lift when it lands near it, after whole turns too.
-    const whole = Math.round(aim / (2 * Math.PI)) * 2 * Math.PI;
-    if (Math.abs(aim - whole) < 0.7) a.spin.to = whole;
-    a.spin.dv = this.calm ? 0 : velocity;
-    this.wake();
-    return this.sideOf(id);
+
+  /**
+   * Lets a finger turn everyone together, or with an id only that person. One
+   * person only goes round, because everyone shares how high you look from.
+   */
+  hold(id?: string): Hold {
+    const held = () => (id ? this.actors.get(id)?.turn : this.turn);
+    const tilt = (up: number) => (id ? 0 : up);
+    return {
+      by: (yaw, up) => held()?.by(yaw, tilt(up)),
+      let: (yaw, up) => held()?.let(yaw, tilt(up)),
+      stop: () => held()?.stop(),
+      home: () => {
+        held()?.home();
+        // What it kept from changing while it was turned catches up.
+        if (this.scene) this.aim(this.scene, false);
+        for (const a of this.actors.values()) this.face(a);
+        this.turned();
+      },
+      seen: () => {
+        const one = id ?? this.scene?.figures.find((f) => !f.ghost)?.id ?? "";
+        return sideSeen(
+          this.angleOf(one) ?? 0,
+          this.cam.pitch.to + this.turn.to.tilt,
+        );
+      },
+      watch: this.watchers.add,
+    };
   }
-  /** Turns someone around. */
-  flip(id: string) {
+
+  /** How far someone is turned away from facing you, in radians. Null when they aren't there. */
+  angleOf(id: string): number | null {
     const a = this.actors.get(id);
-    if (a) a.spin.to += Math.PI;
-    this.wake();
-  }
-  /** Everyone goes back to facing the way their scene has them. A turn stays on the screen it was made on. */
-  straighten() {
-    for (const a of this.actors.values())
-      a.spin.to = Math.round(a.spin.to / (2 * Math.PI)) * 2 * Math.PI;
-    this.wake();
-  }
-  /** Which side of someone the camera sees. */
-  sideOf(id: string): "front" | "back" {
-    const a = this.actors.get(id);
-    return a && Math.cos(a.yaw.to + a.spin.to) < 0 ? "back" : "front";
+    return a ? a.yaw.to + a.turn.to.yaw + this.turn.to.yaw : null;
   }
 
   // --- the loop --------------------------------------------------------------
@@ -628,6 +687,8 @@ export class StageEngine implements Layer {
       } else if (step(s, dt, f, z)) busy = true;
     };
     for (const s of Object.values(this.cam)) go(s, 7.5, 0.95);
+    go(this.slack, 7.5, 1);
+    if (this.turn.step(dt, jump)) busy = true;
     for (const s of Object.values(this.floor)) go(s, 7, 0.85);
     const room = this.scene?.room;
     if (room) {
@@ -655,7 +716,7 @@ export class StageEngine implements Layer {
       go(a.x, 6.5, 0.9);
       go(a.z, 6.5, 0.9);
       go(a.yaw, 6, 0.85);
-      go(a.spin, 7, 0.75);
+      if (a.turn.step(dt, jump)) busy = true;
       go(a.scale, a.leaving ? 11 : 9, a.leaving ? 1 : 0.62);
       go(a.lift, 6, 0.7);
       if (a.leaving && a.scale.v < 0.03) {
@@ -696,13 +757,14 @@ export class StageEngine implements Layer {
   private camera() {
     const { cam, size } = this;
     const aspect = size.width / size.height;
-    const f = 1 / Math.tan(FOV / 2);
-    const dist = (Math.exp(cam.height.v) / 2) * f;
-    const cp = Math.cos(cam.pitch.v);
+    const f = FOCAL;
+    const pitch = cam.pitch.v + this.turn.tilt;
+    const dist = this.distance(pitch);
+    const cp = Math.cos(pitch);
     const at: Vec3 = [cam.x.v, cam.y.v, cam.z.v];
     this.eye = [
       at[0] + Math.sin(cam.yaw.v) * cp * dist,
-      at[1] + Math.sin(cam.pitch.v) * dist,
+      at[1] + Math.sin(pitch) * dist,
       at[2] + Math.cos(cam.yaw.v) * cp * dist,
     ];
     const [ex, ey, ez] = this.eye;
@@ -759,6 +821,124 @@ export class StageEngine implements Layer {
     multiply(this.vp, proj, view);
   }
 
+  /** One of several, with a weight that needs more room as they turn. */
+  private crowds(a: Actor): boolean {
+    return this.actors.size > 1 && !!moveOf(a.spec.move ?? "idle").prop;
+  }
+
+  /** Where someone stands, with every turn in it. */
+  private spot(a: Actor): { x: number; z: number; yaw: number } {
+    const { cam } = this;
+    const out = this.crowds(a)
+      ? FORWARD * smooth(Math.abs(short(a.turn.yaw)) / 0.8)
+      : 0;
+    const [x, z] = this.around(a.x.v, a.z.v + out);
+    return {
+      x: x + cam.x.v,
+      z: z + cam.z.v,
+      yaw: a.yaw.v + a.turn.yaw + this.turn.yaw,
+    };
+  }
+
+  /** A place on the floor from the middle of the view, turned by hand. */
+  private around(x: number, z: number): [number, number] {
+    const [c, n] = [Math.cos(this.turn.yaw), Math.sin(this.turn.yaw)];
+    const [dx, dz] = [x - this.cam.x.v, z - this.cam.z.v];
+    return [c * dx + n * dz, c * dz - n * dx];
+  }
+
+  /**
+   * How far away the eye is. At the start that's what the scene asks for. A
+   * turn that needs more room to keep everything in view takes it.
+   */
+  private distance(pitch: number): number {
+    const start = (Math.exp(this.cam.height.v) / 2) * FOCAL;
+    const { scene } = this;
+    if (!scene) return start;
+    const actors = [...this.actors.values()];
+    // Someone who only stands there turns in their own place, above their name.
+    const wide = actors.filter((a) => actors.length === 1 || this.crowds(a));
+    const turned = !this.turn.still || wide.some((a) => !a.turn.still);
+    if (!turned) {
+      this.extra = 0;
+      return start * Math.exp(this.slack.v);
+    }
+    let { reach } = this;
+    let fresh = false;
+    if (reach?.scene !== scene) {
+      const of = JSON.stringify(
+        scene.figures.map((f) => [
+          f.id,
+          f.move,
+          f.motion,
+          f.hold,
+          f.tool,
+          f.load,
+          f.person.figure,
+        ]),
+      );
+      const old = reach?.of === of ? reach.each : null;
+      fresh = !old;
+      reach = {
+        scene,
+        of,
+        each: scene.figures.map((spec, i) => ({
+          spec,
+          points: old?.[i]?.points ?? reachOf(spec, LIGHT),
+        })),
+      };
+      this.reach = reach;
+    }
+    const { each } = reach;
+    const { cam } = this;
+    /** The points as the camera sees them. `home` leaves every turn by hand out. */
+    function* seen(engine: StageEngine, home: boolean): Generator<Reach> {
+      for (const { spec, points } of each) {
+        const a = engine.actors.get(spec.id);
+        if (!a) continue;
+        const at = home
+          ? { x: spec.at[0], z: spec.at[1], yaw: facing(spec, scene as Scene) }
+          : engine.spot(a);
+        const k = spec.scale ?? 1;
+        const yaw = at.yaw - cam.yaw.v;
+        const [c, n] = [Math.cos(yaw) * k, Math.sin(yaw) * k];
+        // The camera can look from the side too, so the floor turns the other way.
+        const [cc, cn] = [Math.cos(cam.yaw.v), Math.sin(cam.yaw.v)];
+        const [dx, dz] = [at.x - cam.x.v, at.z - cam.z.v];
+        const x0 = cc * dx - cn * dz;
+        const z0 = cc * dz + cn * dx;
+        const y0 = (spec.lift ?? 0) - cam.y.v;
+        for (const [x, y, z, r] of points)
+          yield [x0 + c * x + n * z, y0 + y * k, z0 + c * z - n * x, r * k];
+      }
+    }
+    const { width: W, height: H } = this.size;
+    const i = scene.inset ?? {};
+    const lens = {
+      focal: FOCAL,
+      aspect: W / H,
+      freeW: Math.max(80, W - (i.left ?? 0) - (i.right ?? 0)) / W,
+      freeH: Math.max(80, H - (i.top ?? 0) - (i.bottom ?? 0)) / H,
+    };
+    const need = distanceFor(seen(this, false), pitch, lens);
+    const home = distanceFor(seen(this, true), this.pitchOf(scene), lens);
+    // The start may crop a little on purpose. Turned further, all of it shows.
+    const most = Math.max(
+      Math.hypot(short(this.turn.yaw), this.turn.tilt),
+      ...wide.map((a) => Math.abs(short(a.turn.yaw))),
+    );
+    const crop = Math.min(1, start / home);
+    const fits = crop + (1 - crop) * smooth(most / LEFT_START);
+    const extra = Math.log(Math.max(1, (need * fits) / start));
+    if (fresh && !this.calm) {
+      this.slack.v += this.extra - extra;
+      this.slack.to = 0;
+      if (this.slack.v !== 0) this.wake();
+    }
+    this.extra = extra;
+    return start * Math.exp(extra + this.slack.v);
+  }
+
   private solve(a: Actor) {
     const p = {} as Pose;
     for (let i = 0; i < POSE_SIZE; i++)
@@ -772,7 +952,7 @@ export class StageEngine implements Layer {
       a.glow[m * 4 + 3] = a.pump[m + HEAT_SLOTS] as number;
     }
     const s = Math.max(0.001, a.scale.v);
-    const yaw = a.yaw.v + a.spin.v;
+    const { x, z, yaw } = this.spot(a);
     const c = Math.cos(yaw) * s;
     const n = Math.sin(yaw) * s;
     const w = new Float32Array([
@@ -788,9 +968,9 @@ export class StageEngine implements Layer {
       0,
       c,
       0,
-      a.x.v,
+      x,
       a.lift.v,
-      a.z.v,
+      z,
       1,
     ]);
     a.world = rig.skin.map((m, b) => {
@@ -845,8 +1025,19 @@ export class StageEngine implements Layer {
     const placed = actors.map((a) => ({
       a,
       w: this.solve(a),
+      at: this.spot(a),
     }));
-    const { colors } = this;
+    // From below there is no floor, and nothing on it.
+    const seen = smooth(this.eye[1] / FLOOR_FADE);
+    const fade = (c: Rgb): Rgb =>
+      c.map((v, i) =>
+        lerp(this.colors.wall[i] as number, v, seen),
+      ) as unknown as Rgb;
+    const colors = {
+      ...this.colors,
+      floor: fade(this.colors.floor),
+      shadow: fade(this.colors.shadow),
+    };
     r.begin({
       vp: this.vp,
       eye: this.eye,
@@ -865,34 +1056,43 @@ export class StageEngine implements Layer {
       sz = sx,
     ) => new Float32Array([sx, 0, 0, 0, 0, sy, 0, 0, 0, 0, sz, 0, x, y, z, 1]);
     const f = this.floor;
-    if (f.r.v > 0.01)
-      r.drawShape("disc", place(f.x.v, 0, f.z.v, f.r.v), colors.floor, {
-        flat: {},
-      });
+    if (f.r.v > 0.01 && seen > 0) {
+      const [x, z] = this.around(f.x.v, f.z.v);
+      const { cam } = this;
+      r.drawShape(
+        "disc",
+        place(x + cam.x.v, 0, z + cam.z.v, f.r.v),
+        colors.floor,
+        { flat: {} },
+      );
+    }
     const now = Date.now();
-    for (const { a } of placed) {
+    for (const { a, at } of placed) {
       const { ring } = a.spec;
-      if (ring && !a.leaving) {
+      if (ring && !a.leaving && seen > 0) {
         const color = ring.tone === "heat" ? colors.hot : colors.ink;
         const y = a.lift.v + 0.004;
         if (ring.pulse) {
           const u = this.calm ? 0.3 : (now / 1800) % 1;
           const rad = 0.42 + u * 0.42;
-          r.drawShape("disc", place(a.x.v, y, a.z.v, rad), color, {
+          r.drawShape("disc", place(at.x, y, at.z, rad), color, {
             flat: {
               ring: { inner: 1 - 0.09 * (1 - u), progress: 1 },
-              alpha: 1 - u,
+              alpha: (1 - u) * seen,
             },
           });
-          r.drawShape("disc", place(a.x.v, y, a.z.v, 0.42), color, {
-            flat: { ring: { inner: 0.9, progress: 1 } },
+          r.drawShape("disc", place(at.x, y, at.z, 0.42), color, {
+            flat: { ring: { inner: 0.9, progress: 1 }, alpha: seen },
           });
         } else {
-          r.drawShape("disc", place(a.x.v, y, a.z.v, 0.78), colors.shadow, {
-            flat: { ring: { inner: 0.88, progress: 1 }, alpha: 0.6 },
+          r.drawShape("disc", place(at.x, y, at.z, 0.78), colors.shadow, {
+            flat: { ring: { inner: 0.88, progress: 1 }, alpha: 0.6 * seen },
           });
-          r.drawShape("disc", place(a.x.v, y + 0.002, a.z.v, 0.78), color, {
-            flat: { ring: { inner: 0.88, progress: ring.progress } },
+          r.drawShape("disc", place(at.x, y + 0.002, at.z, 0.78), color, {
+            flat: {
+              ring: { inner: 0.88, progress: ring.progress },
+              alpha: seen,
+            },
           });
         }
       }
@@ -904,17 +1104,17 @@ export class StageEngine implements Layer {
       lerp(colors.floor[1], edge[1], k),
       lerp(colors.floor[2], edge[2], k),
     ];
-    for (const { a } of placed)
+    for (const { a, at } of placed)
       if (a.lift.v > 0.01) {
-        const m = place(a.x.v, 0, a.z.v, 0.36, a.lift.v, 0.36);
-        r.drawShape("cylinder", m, block, { shadowAt: 0 });
+        const m = place(at.x, 0, at.z, 0.36, a.lift.v, 0.36);
+        if (seen > 0) r.drawShape("cylinder", m, block, { shadowAt: 0 });
         r.drawShape("cylinder", m, block);
       }
     for (const pass of ["shadow", "body"] as const)
       for (const { a, w } of placed) {
         const shadowAt = pass === "shadow" ? a.lift.v : null;
         const { person } = a.spec;
-        if (a.spec.ghost) continue;
+        if (a.spec.ghost || (pass === "shadow" && seen === 0)) continue;
         r.drawBody({
           figure: a.spec.person.figure,
           bones: a.bones,
@@ -1047,8 +1247,11 @@ export class StageEngine implements Layer {
     // The bar on a cable that runs up out of view.
     if (prop === "pulley" || prop === "handle")
       rod(mid, 0.014, prop === "handle" ? 0.52 : 1.05, steel);
-    if (prop === "pulley")
-      box([mid[0], mid[1] + 0.6, mid[2]], [0.014, 1.2, 0.014], steel);
+    if (prop === "pulley") {
+      // Long enough that its end stays out of view from above too. Its shadow would only cross the floor.
+      const up = shadowAt === null ? 3.2 : 1.2;
+      box([mid[0], mid[1] + up / 2, mid[2]], [0.014, up, 0.014], steel);
+    }
     heldWeights(prop, rig, load, (piece, local) => {
       // A portrait or a bodyweight lift never needs the equipment pack.
       if (!this.requestedIron && !ironPack()) {

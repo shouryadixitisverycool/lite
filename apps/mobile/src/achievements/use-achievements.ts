@@ -95,3 +95,40 @@ export function useReachedBefore(workoutId: Uuid, readKey: unknown): Reached[] {
   }, [readKey, store, ownerId, workoutId]);
   return reached;
 }
+
+/** Long enough for Home to draw, and for a run of syncs to end in one read. */
+const READ_AFTER_MS = 500;
+
+/**
+ * Your achievements, read after Home has drawn since they go through your whole
+ * history. `readKey` is new each time Home reads. Null until the first read
+ * lands, and before the first sync is done.
+ */
+export function useLateAchievements(
+  readKey: unknown,
+): readonly Achievement[] | null {
+  const { store, ownerId } = useAppStore();
+  const [list, setList] = useState<readonly Achievement[] | null>(null);
+  useEffect(() => {
+    if (!readKey) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      store
+        .read(async (db) =>
+          (await firstSyncDone(db))
+            ? readAchievements(db, { ownerId, nowMs: Date.now() })
+            : null,
+        )
+        .then(
+          (l) => current && setList(l),
+          // Home is fine without them, and an old count may no longer be true.
+          () => current && setList(null),
+        );
+    }, READ_AFTER_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [store, ownerId, readKey]);
+  return list;
+}

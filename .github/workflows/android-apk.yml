@@ -264,6 +264,9 @@ jobs:
       # Gradle never caches the native builds, so ccache keeps their compiled
       # objects. It looks each one up by the content of its sources, headers,
       # flags and compiler, so an old cache only costs time. Only main saves.
+      # A changed patch starts a new cache: pnpm puts the patch's hash in the
+      # package's folder name, and a cached precompiled header points into the old
+      # folder, which stops the build.
       # Tags never restore or use it: a release compiles all of its C++ itself.
       - name: Restore ccache
         id: ccache
@@ -271,8 +274,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ccache
-          key: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-${{ hashFiles('pnpm-lock.yaml', 'patches/**', 'apps/mobile/app.json', 'apps/mobile/plugins/**') }}
-          restore-keys: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-
+          key: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-${{ hashFiles('patches/**') }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.json', 'apps/mobile/plugins/**') }}
+          restore-keys: ccache-${{ runner.os }}-${{ steps.android-sdk.outputs.ndk_version }}-${{ hashFiles('patches/**') }}-
 
       # The build works without ccache, so a failed or stuck install must not stop it.
       - name: Set up ccache

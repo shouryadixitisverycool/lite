@@ -37,6 +37,8 @@ export interface EntryView {
 
 export interface WorkoutView {
   id: Uuid;
+  /** The routine it was started from. */
+  routineId: Uuid | null;
   title: string;
   notes: string | null;
   startedAt: string;
@@ -67,12 +69,13 @@ export async function readActiveWorkout(
 ): Promise<WorkoutView | null> {
   const workout = await db.get<{
     id: Uuid;
+    routineId: Uuid | null;
     title: string;
     notes: string | null;
     startedAt: string;
     private: number;
   }>(
-    `SELECT id, title, notes, started_at AS startedAt, private FROM workouts
+    `SELECT id, routine_id AS routineId, title, notes, started_at AS startedAt, private FROM workouts
      WHERE owner_id = ? AND finished_at IS NULL
      ORDER BY started_at_ms DESC, id DESC LIMIT 1`,
     [ownerId],

@@ -20,11 +20,13 @@ import {
 import { Button } from "@/ui/button";
 import { FailedRead } from "@/ui/message-page";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** What you and your friends did in one month, with names (docs/UI.md, "Recaps"). In the friends' order, not ranked. */
 export default function GroupRecapScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const app = useAppStore();
   const router = useRouter();
   const removedIds = useHiddenFriends();
@@ -112,7 +114,7 @@ export default function GroupRecapScreen() {
   const most = mostOf(recap, app.ownerId, app.weightUnit);
   const max = Math.max(...members.map((m) => m.recap.totals.workouts));
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={[styles.screen, end]}>
       {header}
       {recap.isEmpty ? (
         <Block first>
@@ -174,7 +176,7 @@ export default function GroupRecapScreen() {
 }
 
 const useStyles = themedStyles(() => ({
-  screen: { paddingBottom: 32 },
+  screen: {},
   message: { padding: 16, gap: 6 },
   action: { marginTop: 12, alignItems: "flex-start" },
   total: { lineHeight: 88 },

@@ -32,6 +32,7 @@ import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
 import { useLargeText } from "@/ui/large-text";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
@@ -44,6 +45,7 @@ import { revealSet } from "@/workout/use-reveal-added";
  */
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const app = useAppStore();
   const router = useRouter();
   const { id, workoutId } = useLocalSearchParams<{
@@ -189,7 +191,7 @@ export default function ExerciseDetailsScreen() {
 
   return (
     <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.screen}>
+      <ScrollView contentContainerStyle={[styles.screen, !canAdd && end]}>
         <ScreenTitle title={custom ? "Your exercise" : "Exercise"} />
         <View style={styles.head}>
           <Text role="title" accessibilityRole="header">
@@ -262,7 +264,7 @@ export default function ExerciseDetailsScreen() {
             testID="exercise-figure"
             person={me()}
             figure={figure}
-            label="Turn your figure around"
+            label="Your figure"
             style={styles.figure}
           >
             <Muscles

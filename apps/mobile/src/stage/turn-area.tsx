@@ -1,47 +1,66 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
+import { stage as iron } from "@/iron/stage";
 import { usePan } from "@/iron/use-pan";
 import { Pressable } from "@/ui/pressable";
 import { people } from "./engine";
+import { useDoubleTap, useTurnActions, useTurnDrag } from "./use-turning";
 
-/** Radians a point of drag turns someone. */
-const TURN = 0.0125;
-
-/** A finger's hold on a figure: drag to turn them, tap to see the other side. */
+/**
+ * A finger's hold on what's in 3D. A drag turns it any way and it stays there.
+ * A double tap takes it back to the angle it started at.
+ */
 export function TurnArea({
-  id,
+  of = "people",
   label,
+  scrolls = false,
   style,
 }: {
-  /** The figure's. */
-  id: string;
-  /** What a tap does, for a screen reader. */
+  of?: "people" | "equipment";
+  /** What it shows, for a screen reader. */
   label: string;
+  /** The page scrolls, so a drag has to start sideways to turn it. */
+  scrolls?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const last = useRef(0);
+  const hold = useMemo(
+    () => (of === "people" ? people.hold() : iron.turning),
+    [of],
+  );
+  const turn = useTurnDrag(hold);
   const drag = usePan({
     // Only the distance matters here, not where the finger is.
     origin: useRef({ x: 0, y: 0 }),
-    axis: "x",
-    onStart: ({ dx }) => {
-      last.current = dx;
-    },
-    onMove: ({ dx }) => {
-      people.spinBy(id, (dx - last.current) * TURN);
-      last.current = dx;
-    },
-    onEnd: ({ vx }, cancelled) => {
-      people.release(id, cancelled ? 0 : vx * 1000 * TURN);
-    },
+    axis: scrolls ? "x" : "any",
+    ...turn,
   });
+  const tapped = useDoubleTap(() => hold.home());
+  const { actions, seen, act } = useTurnActions(hold);
   return (
     <View {...drag} style={style}>
       <Pressable
         style={StyleSheet.absoluteFill}
-        onPress={() => people.flip(id)}
-        accessibilityRole="button"
+        // A finger on it stops a glide.
+        onPressIn={() => hold.stop()}
+        onPress={(e) => tapped(e.nativeEvent.pageX, e.nativeEvent.pageY)}
+        accessibilityRole="adjustable"
         accessibilityLabel={label}
+        accessibilityValue={{ text: seen }}
+        accessibilityActions={[
+          { name: "increment" },
+          { name: "decrement" },
+          ...actions,
+        ]}
+        onAccessibilityAction={(e) => {
+          const { actionName } = e.nativeEvent;
+          const name =
+            actionName === "increment"
+              ? "turnRight"
+              : actionName === "decrement"
+                ? "turnLeft"
+                : actionName;
+          act({ ...e, nativeEvent: { ...e.nativeEvent, actionName: name } });
+        }}
       />
     </View>
   );

@@ -17,11 +17,13 @@ import { shortDateLabel } from "@/history/logic";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** One achievement: how far along it is, and every step with the day it was reached. A reached step opens its workout. */
 export default function AchievementScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const router = useRouter();
   const { weightUnit } = useAppStore();
   const { id, userId } = useLocalSearchParams<{
@@ -86,7 +88,7 @@ export default function AchievementScreen() {
       params: { id: workoutId },
     });
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={[styles.screen, end]}>
       {header}
       <View
         style={styles.head}
@@ -168,7 +170,7 @@ export default function AchievementScreen() {
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { paddingBottom: 32 },
+  screen: {},
   message: { padding: 16 },
   head: {
     flexDirection: "row",

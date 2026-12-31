@@ -113,6 +113,7 @@ export default function AddFriendSheet() {
           met={friend !== null}
           ground={c.surface}
           height={190}
+          scrolls
         />
         {friend && <Text style={styles.success}>{nowFriends(friend)}</Text>}
         <View style={styles.who}>

@@ -65,6 +65,7 @@ import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
 
@@ -82,6 +83,7 @@ const CLOCK_MS = 30_000;
  */
 export default function FriendProfileScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
@@ -268,7 +270,7 @@ export default function FriendProfileScreen() {
 
   return (
     <ScrollView
-      contentContainerStyle={styles.screen}
+      contentContainerStyle={[styles.screen, end]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -816,7 +818,7 @@ function WorkoutRow({
 }
 
 const useStyles = themedStyles((c) => ({
-  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12, paddingBottom: 32 },
+  screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   menu: {
     minWidth: 48,
     minHeight: 48,

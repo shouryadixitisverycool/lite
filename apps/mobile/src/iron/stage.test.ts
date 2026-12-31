@@ -320,4 +320,21 @@ describe("stage", () => {
       expect(slider.x).toBe(3);
     }
   });
+
+  it("says where a flick ended up", () => {
+    const stage = new Stage();
+    stage.use({ upload: () => ({}), draw: () => {} } as never);
+    let heard = "";
+    stage.turning.watch(() => {
+      heard = stage.turning.seen();
+    });
+    stage.turning.by(0.1, 0);
+    stage.turning.let(8, 0);
+    const first = heard;
+    for (let i = 0; i < 120; i++) stage.advance(1 / 60);
+    expect(heard).not.toBe(first);
+    expect(heard).toBe(stage.turning.seen());
+    stage.reset();
+    expect(heard).toBe("start angle");
+  });
 });

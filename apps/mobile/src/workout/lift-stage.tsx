@@ -13,12 +13,18 @@ import {
   useRef,
   useState,
 } from "react";
-import { type NativeTouchEvent, useWindowDimensions, View } from "react-native";
+import {
+  type NativeTouchEvent,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { rigFor, usesRack } from "@/iron/load";
 import { useLoader } from "@/iron/loader";
 import type { NodeSpec } from "@/iron/stage";
 import { me } from "@/stage/people";
 import { StageBox, warmUp } from "@/stage/stage-box";
+import { TurnArea } from "@/stage/turn-area";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { themedStyles, useColors } from "@/ui/theme";
 import { fingersLeft } from "./fingers";
@@ -259,8 +265,14 @@ export function LiftStage({
       >
         {figure ? (
           <FigureControls lift={on} locked={padBusy || parting !== null} />
+        ) : parting || padBusy ? null : idle ? (
+          <TurnArea
+            of="equipment"
+            label="Your weights"
+            style={StyleSheet.absoluteFill}
+          />
         ) : (
-          !parting && !padBusy && !idle && loader.controls
+          loader.controls
         )}
       </StageBox>
     </View>
