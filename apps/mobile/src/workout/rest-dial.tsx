@@ -6,6 +6,7 @@ import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
+import { announce } from "./announce";
 import { MAX_REST_S } from "./rest-settings";
 import { spokenTime, timeLabel } from "./stopwatch";
 
@@ -46,6 +47,7 @@ export function RestDial({
     if (next < 0 || next > MAX_REST_S) return Haptic.reject();
     Haptic.tick();
     onChange(next);
+    announce(next === 0 ? "off" : spokenTime(next));
   };
   return (
     <View>
@@ -76,7 +78,7 @@ export function RestDial({
         onPass={setPassing}
         onPick={(s) => {
           setPassing(null);
-          if (s !== seconds) onChange(s);
+          if (s !== null && s !== seconds) onChange(s);
         }}
       />
     </View>
@@ -110,8 +112,8 @@ function Ruler({
   seconds: number;
   /** Each time a drag goes past. */
   onPass: (seconds: number) => void;
-  /** The one it stops on. */
-  onPick: (seconds: number) => void;
+  /** The one it stops on. Null when it passed none, or something cut it off. */
+  onPick: (seconds: number | null) => void;
 }) {
   const styles = useStyles();
   const still = useReduceMotion() !== false;
@@ -119,7 +121,12 @@ function Ruler({
   const [x] = useState(() => new Animated.Value((-shown / STEP) * TICK));
   const latest = useRef({ seconds: shown, onPass, onPick, still });
   latest.current = { seconds: shown, onPass, onPick, still };
-  const drag = useRef<{ from: number; last: number; at: number } | null>(null);
+  const drag = useRef<{
+    from: number;
+    last: number;
+    passed: boolean;
+    at: number;
+  } | null>(null);
 
   const settle = (to: number) => {
     const toValue = (-to / STEP) * TICK;
@@ -145,17 +152,20 @@ function Ruler({
       const next = at(raw);
       if (!drag.current || next === drag.current.last) return;
       drag.current.last = next;
+      drag.current.passed = true;
       Haptic.tick();
       latest.current.onPass(next);
     };
     return {
+      testID: "rest-drag",
       maxPointers: 1,
       activeOffsetX: [-4, 4] as [number, number],
       failOffsetY: [-14, 14] as [number, number],
       onActivate: () => {
         x.stopAnimation();
         const from = latest.current.seconds;
-        drag.current = { from, last: from, at: Date.now() };
+        // From 1:40 it's at 1:45 already, and past the ruler's end it's at the end. Neither is a pick yet.
+        drag.current = { from, last: at(from), passed: false, at: Date.now() };
       },
       onUpdate: (e: { translationX: number }) => {
         if (!drag.current) return;
@@ -165,16 +175,21 @@ function Ruler({
         x.setValue((-held / STEP) * TICK);
         go(raw);
       },
-      onDeactivate: (e: { translationX: number; velocityX: number }) => {
+      onDeactivate: (e: {
+        canceled: boolean;
+        translationX: number;
+        velocityX: number;
+      }) => {
         if (!drag.current) return;
         // A flick carries on a little. A finger that stopped first gets the time it stopped on.
         const flicked = Date.now() - drag.current.at < 60;
         const thrown = e.translationX + (flicked ? e.velocityX * 0.12 : 0);
-        go(drag.current.from - (thrown / TICK) * STEP);
-        const { last } = drag.current;
+        if (!e.canceled) go(drag.current.from - (thrown / TICK) * STEP);
+        const { from, last, passed } = drag.current;
+        const picks = passed && !e.canceled;
         drag.current = null;
-        settle(last);
-        latest.current.onPick(last);
+        settle(picks ? last : from);
+        latest.current.onPick(picks ? last : null);
       },
     };
   }, [x]);

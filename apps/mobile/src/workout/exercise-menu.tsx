@@ -1,5 +1,10 @@
-import { type ComponentProps, useState } from "react";
-import { View } from "react-native";
+import {
+  type ComponentProps,
+  type ComponentRef,
+  useRef,
+  useState,
+} from "react";
+import { type ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
@@ -7,6 +12,7 @@ import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
+import { announce } from "./announce";
 import { NotesInput } from "./components";
 import { RestDial } from "./rest-dial";
 import { RestSheet } from "./rest-sheet";
@@ -39,8 +45,8 @@ export function ExerciseMenu({
   /** Null: the default. */
   rest: number | null;
   defaultRest: number;
-  /** Resolves to false when it couldn't save. */
-  onRest: (seconds: number | null) => Promise<boolean>;
+  /** Resolves once `rest` has it, or it couldn't save. */
+  onRest: (seconds: number | null) => Promise<unknown>;
   notes: Notes;
   onDetails: () => void;
   onMove: (direction: -1 | 1) => void;
@@ -52,6 +58,8 @@ export function ExerciseMenu({
   const floats = useAppearance().nav === "one-ui";
   const [typing, setTyping] = useState(false);
   const [writing, setWriting] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const noteY = useRef(0);
   // What you picked here, which `rest` can be behind while it saves.
   const [picked, setPicked] = useState<{ rest: number | null } | null>(null);
   const own = picked ? picked.rest : rest;
@@ -59,9 +67,12 @@ export function ExerciseMenu({
   const pick = (next: number | null) => {
     const now = { rest: next };
     setPicked(now);
-    void onRest(next).then((saved) => {
-      if (!saved) setPicked((p) => (p === now ? null : p));
-    });
+    // From then on `rest` has it, and what another phone changes after it.
+    void onRest(next).then(() => setPicked((p) => (p === now ? null : p)));
+  };
+  const step = (by: -1 | 1) => {
+    onMove(by);
+    announce(`${index + 1 + by} of ${count}`);
   };
   /** Closes first, so what it does can ask something or open a screen. */
   const go = (then: () => void) => () => {
@@ -96,6 +107,11 @@ export function ExerciseMenu({
       }}
     >
       <SheetScroll
+        ref={scroll}
+        // The keyboard leaves less room, and on a small phone the note is below it.
+        onLayout={() => {
+          if (writing) scroll.current?.scrollTo({ y: noteY.current });
+        }}
         style={styles.scroll}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
@@ -119,7 +135,11 @@ export function ExerciseMenu({
           <RestDial
             seconds={seconds}
             onChange={pick}
-            onType={() => setTyping(true)}
+            onType={() => {
+              // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
+              setWriting(false);
+              setTyping(true);
+            }}
           />
           {own === null ? (
             <View style={styles.under}>
@@ -139,7 +159,13 @@ export function ExerciseMenu({
           )}
         </View>
         {writing ? (
-          <NoteBox notes={notes} />
+          <View
+            onLayout={(e) => {
+              noteY.current = e.nativeEvent.layout.y;
+            }}
+          >
+            <NoteBox notes={notes} />
+          </View>
         ) : (
           <Pressable
             haptic="tap"
@@ -159,19 +185,14 @@ export function ExerciseMenu({
         )}
         <View style={styles.foot}>
           <View style={styles.move}>
-            <Arrow by={-1} off={index <= 0} name={name} onMove={onMove} />
+            <Arrow by={-1} off={index <= 0} name={name} onMove={step} />
             <View style={styles.place}>
               <Text style={styles.moveText}>Move exercise</Text>
               <Text role="small" accessibilityLiveRegion="polite">
                 {index + 1} of {count}
               </Text>
             </View>
-            <Arrow
-              by={1}
-              off={index >= count - 1}
-              name={name}
-              onMove={onMove}
-            />
+            <Arrow by={1} off={index >= count - 1} name={name} onMove={step} />
           </View>
           <Pressable
             haptic="tap"

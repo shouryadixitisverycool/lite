@@ -357,6 +357,10 @@ export function WorkoutScreen({
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const addingDrop = useRef(false);
+  // The routine's rest that a pick is saving, for this workout.
+  const savingRest = useRef<{ entryId: Uuid; seconds: number | null } | null>(
+    null,
+  );
   // The order a move is saving.
   const order = useRef<Uuid[] | null>(null);
   const pad = useRef<PadHandle>(null);
@@ -464,12 +468,19 @@ export function WorkoutScreen({
     restForEntry(entry, restSettings.exercises);
   /** A rest from the routine changes for this workout only. Default drops both. */
   const pickRest = async (entry: EntryView, seconds: number | null) => {
-    if (seconds === null || entry.restSeconds === null)
+    // A second pick can come before the first one is read back.
+    const saving = savingRest.current;
+    const routine =
+      saving?.entryId === entry.id ? saving.seconds : entry.restSeconds;
+    if (seconds === null || routine === null)
       setExerciseRest(entry.exerciseId, seconds);
-    return (
-      entry.restSeconds === null ||
-      write((tx) => edits.entryMeta(tx, entry.id, { restSeconds: seconds }))
+    if (routine === null) return;
+    const now = { entryId: entry.id, seconds };
+    savingRest.current = now;
+    await write((tx) =>
+      edits.entryMeta(tx, entry.id, { restSeconds: seconds }),
     );
+    if (savingRest.current === now) savingRest.current = null;
   };
   const saveLastingNote = (entry: EntryView, text: string) =>
     write((tx) => edits.lastingNote(tx, entry.exerciseId, text));
@@ -711,11 +722,12 @@ export function WorkoutScreen({
 
   const move = (entryId: Uuid, direction: -1 | 1) => {
     // A second tap can come before the first one is read back.
-    const next = moveEntry(
-      order.current ?? view.entries.map((e) => e.id),
-      entryId,
-      direction,
-    );
+    const ids = view.entries.map((e) => e.id);
+    const saving = order.current;
+    // Unless another phone added or removed one meanwhile.
+    const same =
+      saving?.length === ids.length && ids.every((id) => saving.includes(id));
+    const next = moveEntry(same ? saving : ids, entryId, direction);
     if (!next) return;
     order.current = next;
     void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {

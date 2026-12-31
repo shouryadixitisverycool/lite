@@ -657,6 +657,33 @@ describe("active workout", () => {
     expect(row("SELECT count(*) AS n FROM exercise_notes")).toEqual({ n: 0 });
   });
 
+  it("moves an exercise down and back up while the menu stays open", async () => {
+    const order = () =>
+      db()
+        .prepare(
+          "SELECT id FROM exercise_entries WHERE workout_id = ? ORDER BY position",
+        )
+        .all(ACTIVE);
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${BENCH_NAME} options` }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: `Move ${BENCH_NAME} down` }),
+    );
+    expect(await screen.findByText("2 of 2")).toBeTruthy();
+    await waitFor(() =>
+      expect(order()).toEqual([{ id: ROW_ENTRY }, { id: BENCH_ENTRY }]),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: `Move ${BENCH_NAME} up` }),
+    );
+    expect(await screen.findByText("1 of 2")).toBeTruthy();
+    await waitFor(() =>
+      expect(order()).toEqual([{ id: BENCH_ENTRY }, { id: ROW_ENTRY }]),
+    );
+  });
+
   describe("a note that stays with the exercise", () => {
     const lasting = () =>
       row("SELECT text FROM exercise_notes WHERE exercise_id = ?", BENCH);
@@ -727,7 +754,7 @@ describe("active workout", () => {
       const typing = await write();
       await fireEvent(typing, "focus");
       await fireEvent.changeText(typing, "Seat 4");
-      await fireEvent.press(screen.getByRole("link", { name: /./ }));
+      await fireEvent.press(screen.getByRole("link", { name: BENCH_NAME }));
       const field = await screen.findByPlaceholderText(
         "Add a note, like seat height",
       );
@@ -4525,6 +4552,79 @@ describe("active workout", () => {
           expect(saves).toBe(2);
         });
 
+        /** Drags the ruler, where 18 points are 15 seconds and left is more. */
+        const dragRest = async (dx: number, cancel = false) => {
+          const finger = createGestureController("rest-drag");
+          await act(async () => {
+            finger.begin({});
+            finger.activate({ translationX: 0, velocityX: 0 });
+            finger.update({ translationX: dx, velocityX: 0 });
+            if (cancel) finger.cancel({ translationX: dx, velocityX: 0 });
+            else finger.end({ translationX: dx, velocityX: 0 });
+          });
+        };
+
+        it("saves the time a drag on the ruler stops on, and nothing when it's cut off", async () => {
+          await open();
+          await menu();
+          await dragRest(-36);
+          await waitFor(() => expect(rests()).toEqual({ [BENCH]: 120 }));
+          await dragRest(-36, true);
+          expect(
+            screen.getByRole("button", { name: "Rest, 2 minutes" }),
+          ).toBeTruthy();
+          expect(rests()).toEqual({ [BENCH]: 120 });
+        });
+
+        it.each([
+          ["longer than the ruler", 600, -5, "Rest, 10 minutes"],
+          [
+            "longer than the ruler, dragged for more",
+            600,
+            -90,
+            "Rest, 10 minutes",
+          ],
+          ["between two marks", 100, -5, "Rest, 1 minute 40 seconds"],
+        ])(
+          "keeps a rest %s when a drag passes no mark",
+          async (_, seconds, dx, name) => {
+            set({ exercises: { [BENCH]: seconds } });
+            await open();
+            await menu();
+            await dragRest(dx);
+            expect(screen.getByRole("button", { name })).toBeTruthy();
+            expect(rests()).toEqual({ [BENCH]: seconds });
+          },
+        );
+
+        it("closes the note's box for the pad, with what you typed saved to the right note", async () => {
+          await open();
+          await menu();
+          await press("Add note");
+          await fireEvent.press(
+            screen.getByRole("tab", { name: "Today only" }),
+          );
+          await fireEvent.changeText(
+            screen.getByLabelText("Note for today"),
+            "Strap on",
+          );
+          await press(/^Rest, /);
+          await press("2");
+          await press("0");
+          await press("0");
+          await press("Done");
+          expect(
+            await screen.findByRole("button", { name: "Note, Strap on" }),
+          ).toBeTruthy();
+          expect(screen.queryByLabelText("Note for every time")).toBeNull();
+          expect(
+            row("SELECT notes FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+          ).toEqual({ notes: "Strap on" });
+          expect(row("SELECT count(*) AS n FROM exercise_notes")).toEqual({
+            n: 0,
+          });
+        });
+
         it("starts no rest after an exercise set to Off", async () => {
           set({ exercises: { [BENCH]: 0 } });
           await open();
@@ -5604,7 +5704,9 @@ describe("active workout", () => {
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("Dumbbell Bicep Curl options");
-      await fireEvent.press(screen.getByRole("link", { name: /./ }));
+      await fireEvent.press(
+        screen.getByRole("link", { name: "Dumbbell Bicep Curl" }),
+      );
       await fireEvent.press(
         await screen.findByRole("button", { name: "Edit" }),
       );
@@ -5631,7 +5733,7 @@ describe("active workout", () => {
       net.server.workouts = [active()];
       await open();
       await press(`${BENCH_NAME} options`);
-      await fireEvent.press(screen.getByRole("link", { name: /./ }));
+      await fireEvent.press(screen.getByRole("link", { name: BENCH_NAME }));
       await fireEvent.press(
         await screen.findByRole("button", { name: "Edit" }),
       );
@@ -6878,7 +6980,7 @@ describe("active workout", () => {
       const played = recordHaptics();
       // Opening the menu taps. The item that opens a screen adds nothing.
       await button(`${BENCH_NAME} options`);
-      await fireEvent.press(screen.getByRole("link", { name: /./ }));
+      await fireEvent.press(screen.getByRole("link", { name: BENCH_NAME }));
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/exercises/${BENCH}`),
       );

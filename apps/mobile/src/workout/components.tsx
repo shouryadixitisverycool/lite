@@ -1,7 +1,6 @@
 import { MAX_NOTES_LENGTH, MAX_TITLE_LENGTH } from "@lite/core";
 import {
   type ComponentRef,
-  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -31,8 +30,6 @@ export interface SheetAction {
   disabled?: boolean;
   /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
   haptic?: PressHaptic;
-  /** Overrides the spoken label, e.g. to name the exercise. */
-  accessibilityLabel?: string;
 }
 
 /** The menu's switch between "Make private" and "Share with friends", for a finished workout. */
@@ -79,50 +76,46 @@ export function ActionSheet({
       {/* Long lists, like the rest picker, scroll instead of running off a small screen. */}
       <SheetScroll style={styles.actions}>
         {actions.map((a) => (
-          <Fragment key={a.label}>
-            <Pressable
-              haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
-              feedback="dim"
-              disabled={a.disabled}
-              onPress={() => {
-                onClose();
-                a.onPress();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={a.accessibilityLabel ?? a.label}
-              accessibilityHint={a.hint}
-              accessibilityState={{
-                disabled: a.disabled === true,
-                selected: a.selected === true,
-              }}
-              style={[styles.action, a.disabled && styles.disabled]}
-            >
-              {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
-              <View style={styles.flex}>
+          <Pressable
+            key={a.label}
+            haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
+            feedback="dim"
+            disabled={a.disabled}
+            onPress={() => {
+              onClose();
+              a.onPress();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={a.label}
+            accessibilityHint={a.hint}
+            accessibilityState={{
+              disabled: a.disabled === true,
+              selected: a.selected === true,
+            }}
+            style={[styles.action, a.disabled && styles.disabled]}
+          >
+            {a.mark && <View style={styles.actionMark}>{a.mark}</View>}
+            <View style={styles.flex}>
+              <Text
+                style={[
+                  styles.actionText,
+                  a.danger && styles.danger,
+                  a.selected && styles.selectedText,
+                ]}
+              >
+                {a.label}
+              </Text>
+              {a.hint ? (
                 <Text
-                  style={[
-                    styles.actionText,
-                    a.danger && styles.danger,
-                    a.selected && styles.selectedText,
-                  ]}
+                  style={[styles.actionHint, a.selected && styles.selectedText]}
                 >
-                  {a.label}
+                  {a.hint}
                 </Text>
-                {a.hint ? (
-                  <Text
-                    style={[
-                      styles.actionHint,
-                      a.selected && styles.selectedText,
-                    ]}
-                  >
-                    {a.hint}
-                  </Text>
-                ) : null}
-              </View>
-              {a.icon && <Icon name={a.icon} size="small" />}
-              {a.selected && <Icon name="check" />}
-            </Pressable>
-          </Fragment>
+              ) : null}
+            </View>
+            {a.icon && <Icon name={a.icon} size="small" />}
+            {a.selected && <Icon name="check" />}
+          </Pressable>
         ))}
       </SheetScroll>
       <Pressable

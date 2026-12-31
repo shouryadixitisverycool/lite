@@ -1,0 +1,40 @@
+import { expect, it, jest } from "@jest/globals";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { ExerciseMenu } from "./exercise-menu";
+
+it("shows a pick at once, and later what another phone changes", async () => {
+  let saved = () => {};
+  const onRest = jest.fn(
+    (_: number | null) =>
+      new Promise<void>((resolve) => {
+        saved = resolve;
+      }),
+  );
+  const note = { value: "", onCommit: async () => true };
+  const menu = (rest: number) => (
+    <ExerciseMenu
+      name="Squat"
+      index={0}
+      count={2}
+      rest={rest}
+      defaultRest={90}
+      onRest={onRest}
+      notes={{ always: note, today: note }}
+      onDetails={() => {}}
+      onMove={() => {}}
+      onRemove={() => {}}
+      onClose={() => {}}
+    />
+  );
+  await render(menu(180));
+  const less = () =>
+    fireEvent.press(screen.getByRole("button", { name: "15 seconds less" }));
+  await less();
+  await less();
+  // Neither has saved, and the second counts from the first.
+  expect(onRest.mock.calls).toEqual([[165], [150]]);
+  await screen.rerender(menu(150));
+  await act(async () => saved());
+  await screen.rerender(menu(240));
+  expect(screen.getByRole("button", { name: "Rest, 4 minutes" })).toBeTruthy();
+});
