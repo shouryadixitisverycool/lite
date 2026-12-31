@@ -29,7 +29,7 @@ A deleted row becomes a tombstone on the server. Its ID can never be used again:
 | `exerciseEntry` | Yes | Only entries with at least one completed set |
 | `set` | Yes | Only sets with `completedAt` set. The other side of a [split set](#split-sets) only once it's logged. |
 | `customExercise` | Yes | Only with a visible workout that has a completed set of it. Needed to show the name. |
-| `exerciseNote`, `exerciseSetting` | Yes | No |
+| `exerciseNote`, `exerciseSetting`, `inboxMark` | Yes | No |
 | `routine`, `routineFolder` | Yes | No |
 | `bodyWeight` | Yes | No |
 | `reaction`, `comment` | Yes, while they can see the workout | Everyone who can see the workout it's on: the workout's owner and the owner's friends. Whether they're friends with the author doesn't matter. See [social.md](social.md#who-sees-what). |
@@ -278,6 +278,22 @@ It only decides how new entries and sets start. The app writes the result on the
 The ID is `uuidv5(NS_EXERCISE_SETTING, ownerId + ":" + exerciseId)`. Like an [`exerciseNote`](#exercisenote), it can't be deleted, the last one sent wins, the server rejects any other ID as `invalid`, only its owner ever gets it, and a change doesn't move the counter friends see.
 
 `core` always sends both fields. It needs version 7, and [waits for a server update](../sync-protocol.md#a-server-older-than-the-app) on an older one. The app that made it uses it meanwhile. A client that gets a `doneAs` it doesn't know acts as if there were no setting.
+
+### inboxMark
+
+How far a user has read their notifications, so a second phone doesn't show them as new again. The notifications don't sync: each app works them out from the workouts, reactions, comments and friends it already has. One row per user and key.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `key` | string, 1 to 100 letters, digits, `-` and `:` | yes | Immutable. What the mark is about: `all`, or one notification as `<kind>:<id>`. The server doesn't read anything into it. |
+| `seenAt` | timestamp | | Everything up to then has been read |
+| `clearedAt` | timestamp | | Everything up to then has been swiped away |
+
+The later time always wins, field by field, whatever order the ops arrive in. A phone that was offline can't make something new again. A time ahead of the server's clock becomes the server's time. Neither field can be sent as `null`. Pull gives `null` for one that was never set.
+
+Send the time of the newest notification that was on screen, never the phone's own clock. Something that arrives while the list is open then stays new. For `all`, only count times the server set: those of reactions, comments and new friends. Some notifications can happen only once, like a friend's PR in a finished workout. Their time comes from a phone's clock and can be ahead of the server's, so it must not go into `all`, and for their own keys any time at all in `seenAt` or `clearedAt` counts.
+
+The ID is `uuidv5(NS_INBOX_MARK, ownerId + ":" + key)`. Like an [`exerciseNote`](#exercisenote), it can't be deleted, the server rejects any other ID as `invalid`, only its owner ever gets it, and a change doesn't move the counter friends see. It needs version 8.
 
 ### bodyWeight
 

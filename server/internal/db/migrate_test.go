@@ -398,6 +398,55 @@ func TestMigrationExerciseSettingsKeepsOldRows(t *testing.T) {
 	}
 }
 
+func TestMigrationInboxKeepsOldRowsAndWrites(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "inbox" })
+	if at < 0 {
+		t.Fatal("no inbox migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := func(n int) string { return fmt.Sprintf("00000000-0000-7000-8000-%012d", n) }
+	for n, name := range []string{"sam", "ria", "dan"} {
+		exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, $2, 'hash')`, id(n), name)
+	}
+	befriend := `INSERT INTO friendships (user_id, friend_id, created_at) VALUES ($1, $2, now()), ($2, $1, now())`
+	exec(befriend, id(0), id(1))
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	// Nobody hears now about an invite accepted long ago, and the previous
+	// release can still add a friendship.
+	exec(befriend, id(0), id(2))
+	var rows, invited int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE invited) FROM friendships`).Scan(&rows, &invited); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 4 || invited != 0 {
+		t.Fatalf("%d friendships with %d invited, want 4 and 0", rows, invited)
+	}
+
+	// One mark per user and key.
+	add := `INSERT INTO inbox_marks (id, owner_id, rev, updated_at, key, seen_at) VALUES ($1, $2, 3, now(), 'all', now())`
+	exec(add, id(10), id(0))
+	exec(add, id(11), id(1))
+	if _, err := pool.Exec(ctx, add, id(12), id(0)); err == nil {
+		t.Fatal("a second mark with the same key was stored")
+	}
+}
+
 // TestMigrationSplitSetsKeepsOldRowsAndWrites upgrades a database that has a
 // set and a routine, then writes like the previous release, which doesn't know
 // the new columns.
