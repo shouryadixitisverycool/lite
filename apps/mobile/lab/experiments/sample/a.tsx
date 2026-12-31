@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StreakLine, WeekStrip } from "@/history/components";
 import { weekStrip } from "@/history/logic";
+import { WeekStrip } from "@/home/week-strip";
 import { Text, useColors } from "@/ui/theme";
 import { useSwitch } from "../../state";
 import { useHome } from "./use-home";
@@ -12,6 +12,7 @@ export default function SampleA() {
   const warm = useSwitch("tone") === "warm";
   const { data, nowMs } = useHome();
   if (!data) return null;
+  const streak = data.streak.currentStreakWeeks;
   return (
     <View
       style={{
@@ -23,11 +24,8 @@ export default function SampleA() {
       }}
     >
       <Text role="title">{warm ? "Good to see you" : "This week"}</Text>
-      <WeekStrip days={weekStrip(data.trainedDays, nowMs)} />
-      <StreakLine
-        current={data.streak.currentStreakWeeks}
-        longest={data.streak.longestStreakWeeks}
-      />
+      <WeekStrip days={weekStrip(data.trainedDays, nowMs)} rows={[]} />
+      {streak > 1 && <Text>{streak} weeks in a row</Text>}
     </View>
   );
 }

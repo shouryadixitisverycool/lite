@@ -27,11 +27,13 @@ import {
 } from "@/recap/logic";
 import { FailedRead } from "@/ui/message-page";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** Your month, or your year when the link has no month (docs/UI.md, "Recaps"). */
 export default function RecapScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const app = useAppStore();
   const router = useRouter();
   const params = useLocalSearchParams<{ year?: string; month?: string }>();
@@ -94,7 +96,7 @@ export default function RecapScreen() {
       </View>
     );
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={[styles.screen, end]}>
       {header}
       {recap.isEmpty ? (
         <Block first>
@@ -204,7 +206,7 @@ export default function RecapScreen() {
 }
 
 const useStyles = themedStyles(() => ({
-  screen: { paddingBottom: 32 },
+  screen: {},
   message: { padding: 16, gap: 6 },
   stats: { flexDirection: "row", flexWrap: "wrap", rowGap: 16, columnGap: 12 },
   stat: { flexBasis: "45%", flexGrow: 1, minWidth: 0 },

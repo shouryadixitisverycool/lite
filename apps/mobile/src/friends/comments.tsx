@@ -203,7 +203,14 @@ export function UnpostedComments({
   ));
 }
 
-/** The comment box at the bottom of a workout. Nothing on a private one, or once you've written all the server takes. */
+/** False on a private workout, and once you've written all the comments the server takes. */
+export const canComment = (social: WorkoutSocialView | null): boolean =>
+  social !== null &&
+  !social.isPrivate &&
+  social.comments.filter((c) => c.isSelf).length <
+    MAX_COMMENTS_PER_PERSON_PER_WORKOUT;
+
+/** The comment box at the bottom of a workout. Nothing where you can't comment. */
 export function CommentBar({
   social,
   onChanged,
@@ -231,9 +238,7 @@ export function CommentBar({
     };
   }, []);
   const sending = useRef(false);
-  const mine = social.comments.filter((c) => c.isSelf).length;
-  if (social.isPrivate || mine >= MAX_COMMENTS_PER_PERSON_PER_WORKOUT)
-    return null;
+  if (!canComment(social)) return null;
   // As core counts them, so an emoji is one.
   const length = Array.from(text.trim()).length;
   const tooLong = length > MAX_COMMENT_LENGTH;

@@ -1,6 +1,6 @@
 import { usePathname, useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
-import { HomeScreen } from "@/history/home-screen";
+import { HomeScreen } from "@/home/home-screen";
 import { useActiveWorkout } from "@/workout/active-workout";
 
 /** Home. A running workout opens on top of it at launch, and the in-progress bar returns to it. */
