@@ -7472,7 +7472,8 @@ describe("active workout", () => {
     await fireEvent.press(await screen.findByTestId("workout-bar"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     const stack = router.getRouterState()?.routes[0]?.state as
-      { routes: { name: string }[] } | undefined;
+      | { routes: { name: string }[] }
+      | undefined;
     expect(stack?.routes.map((r) => r.name)).toEqual([
       "index",
       "friends",
