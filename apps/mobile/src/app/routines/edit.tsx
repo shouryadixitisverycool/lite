@@ -152,9 +152,9 @@ export default function RoutineEditorScreen() {
   const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
   const lastTarget = useRef<DraftExercise | undefined>(undefined);
   const sheetSeq = useRef(0);
-  // The set whose menu is open, or a null key to add one.
+  // The set whose menu is open, or a null key to add one. The exercise is as it was then.
   const [menuSet, setMenuSet] = useState<{
-    exerciseKey: string;
+    exercise: DraftExercise;
     setKey: string | null;
   } | null>(null);
   const { spot: setSpot, open: openBeside, close: closeBeside } = useBeside();
@@ -285,11 +285,11 @@ export default function RoutineEditorScreen() {
   );
   const openSetMenu = useCallback(
     (
-      exerciseKey: string,
+      exercise: DraftExercise,
       setKey: string | null,
       button: ViewInstance | null,
     ) => {
-      setMenuSet({ exerciseKey, setKey });
+      setMenuSet({ exercise, setKey });
       openBeside(button);
     },
     [openBeside],
@@ -562,7 +562,7 @@ export default function RoutineEditorScreen() {
   const closeSheet = () => setSheet(null);
   const shownSheet = sheet ?? lastSheet.current;
   const menuExercise = draft.exercises.find(
-    (e) => e.key === menuSet?.exerciseKey,
+    (e) => e.key === menuSet?.exercise.key,
   );
   // What an exercise's sheet is about. A closing sheet keeps what it showed,
   // because the exercise or set may have just been removed.
@@ -822,6 +822,7 @@ export default function RoutineEditorScreen() {
           menuSet && menuExercise
             ? setMenuOf({
                 exercise: menuExercise,
+                before: menuSet.exercise.sets,
                 setKey: menuSet.setKey,
                 name: exerciseName(menuExercise.exerciseId),
                 canSplit: setFields(

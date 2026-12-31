@@ -1139,6 +1139,45 @@ describe("active workout", () => {
     );
   });
 
+  it("takes a type back when you tap the old one before the new one is saved", async () => {
+    await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Set 3, Normal" }),
+    );
+    // Both taps land before the screen draws the first one.
+    const [drop, normal] = ["Drop set", "Normal"].map((name) =>
+      screen.getByRole("tab", { name }),
+    );
+    if (!drop || !normal) throw new Error("no types");
+    const tap = { stopPropagation: () => {} };
+    await act(async () => {
+      drop.props.onClick(tap);
+      normal.props.onClick(tap);
+    });
+    await act(() => jest.advanceTimersByTimeAsync(50));
+    expect(row("SELECT type FROM sets WHERE id = ?", SET_EMPTY)).toEqual({
+      type: "normal",
+    });
+  });
+
+  it("says which drop its menu is for", async () => {
+    await open();
+    const press = async (role: "button" | "checkbox", name: string) =>
+      fireEvent.press(await screen.findByRole(role, { name }));
+    await press("button", "Set 1, Normal");
+    expect(screen.queryByRole("header", { name: "Set 1" })).toBeNull();
+    await press("button", "Add drop");
+    await screen.findByRole("checkbox", { name: "Set 1, drop 1 done" });
+    const hold = (name: RegExp) =>
+      fireEvent(screen.getByRole("button", { name }), "longPress");
+    await hold(/^Set 1, \d/);
+    expect(screen.getByRole("header", { name: "Set 1" })).toBeTruthy();
+    await press("button", "Close");
+    await hold(/^Set 1, drop 1, .*×/);
+    expect(screen.getByRole("header", { name: "Set 1, drop 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete drop 1" })).toBeTruthy();
+  });
+
   it("starts a new drop from last time's", async () => {
     const last = lastWeek();
     last.entries[0]?.sets.splice(1, 1, {

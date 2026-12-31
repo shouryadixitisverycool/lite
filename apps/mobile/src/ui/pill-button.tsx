@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import { Icon, type IconName } from "./icon";
+import { useLargeText } from "./large-text";
 import { Pressable, type PressHaptic } from "./pressable";
 import { Text, themedStyles } from "./theme";
 
@@ -30,6 +31,7 @@ export function PillButton({
   accessibilityLabel?: string;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <Pressable
       haptic={haptic}
@@ -43,7 +45,7 @@ export function PillButton({
     >
       <View style={[styles.pill, value !== undefined && styles.apart]}>
         {icon && <Icon name={icon} size="small" />}
-        <Text style={styles.text} numberOfLines={1}>
+        <Text style={styles.text} numberOfLines={large ? 2 : 1}>
           {label}
         </Text>
         {value ? <Text role="small">{value}</Text> : null}
@@ -100,7 +102,7 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 2,
     paddingHorizontal: 16,
   },
-  text: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
+  text: { flexShrink: 1, textAlign: "center", fontSize: 14, fontWeight: "600" },
   roundTouch: { width: 48, height: 48, margin: -4, padding: 4 },
   round: {
     flex: 1,
