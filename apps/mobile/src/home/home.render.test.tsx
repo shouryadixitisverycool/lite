@@ -33,6 +33,7 @@ import { forgetStills } from "@/stage/stills";
 import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
 import { glyphs } from "@/ui/icon-glyphs";
+import { PALETTES } from "@/ui/palettes";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import {
   BENCH,
@@ -274,6 +275,16 @@ describe("Home", () => {
     await act(async () => glFailed(new Error("no GL")));
     all();
     for (const page of [2, 1, 0]) await swipeTo(page);
+  });
+
+  it("draws the flat bar's name on the page's own colour", async () => {
+    await t.routine("Push", [3], [[BENCH, [kg(17.5, 5)]]]);
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    glFailed(new Error("no GL"));
+    await open();
+    expect(
+      StyleSheet.flatten(screen.getByText("15 kg bar").props.style),
+    ).toMatchObject({ backgroundColor: PALETTES.lite.light.background });
   });
 
   it("opens a running workout on the lift you're on, and has no second way back to it", async () => {
