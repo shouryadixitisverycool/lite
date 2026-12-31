@@ -13,7 +13,7 @@ export interface Experiment {
   title: string;
   /** What's new in it, in a few plain words. The lab shows this instead of a branch name. */
   whatsNew?: string;
-  /** The user picked a version, so the lab no longer offers it for review. Its link and notes still work. */
+  /** For a pick the user made without the lab's button, like in a chat. It leaves the list, as other picks do. */
   picked?: true;
   /** The screen the versions stand in for: its file in `src/app`, without `.tsx`. */
   route: string;
