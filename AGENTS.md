@@ -2,7 +2,7 @@
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the setup, the checks for each part of the repo and the pull request rules. Read it first. This file lists what agents tend to miss.
 
-Before you change a screen, read [docs/UI.md](docs/UI.md). Before you change sync, read [docs/sync-protocol.md](docs/sync-protocol.md).
+Before you change a screen, read all of [docs/LOOK.md](docs/LOOK.md). It's one page on how lite looks. Then read the part of [docs/UI.md](docs/UI.md) about that screen. Before you change sync, read [docs/sync-protocol.md](docs/sync-protocol.md).
 
 ## Checks that can mislead you
 

@@ -11,6 +11,7 @@ on:
       - "apps/mobile/**"
       - "packages/**"
       - "scripts/lab/**"
+      - "scripts/look/**"
       - "scripts/review-board/**"
       - "patches/**"
       - "package.json"
@@ -37,6 +38,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # Lint compares with the commit before.
       - uses: ./.github/actions/pnpm-install
       # tsc's incremental state (tsBuildInfoFile in each tsconfig). tsc
       # re-checks whatever changed by content hash and rebuilds from scratch
@@ -55,7 +58,11 @@ jobs:
           restore-keys: |
             tsc-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
             tsc-${{ runner.os }}-
+      # LOOK_BASE is main without this change, so the list of look exceptions
+      # can't grow.
       - name: Lint
+        env:
+          LOOK_BASE: HEAD^1
         run: pnpm lint
       # Same as pnpm typecheck, with core and mobile side by side.
       - name: Typecheck
@@ -81,6 +88,8 @@ jobs:
         run: pnpm -r --parallel --if-present test
       - name: Test the UI lab's scripts
         run: node --test scripts/lab/*.test.mjs
+      - name: Test the look check
+        run: node --test scripts/look/*.test.mjs
 
   # The APK has the same check in android-apk.yml.
   demo:

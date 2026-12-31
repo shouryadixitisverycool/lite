@@ -2,19 +2,11 @@
 
 lite. Status: draft for review, 2026-12-15.
 
-This file says how the app's screens behave. [ARCHITECTURE.md](ARCHITECTURE.md) says how the UI code is laid out (the kit in `apps/mobile/src/ui/`, color tokens, no `Platform.OS` in screens), and the [sync protocol](sync-protocol.md) says what gets stored and sent. Behaviour here applies to iOS and Android. Lines marked "Android" or "iOS" are for that platform's kit files only.
+This file says how the app's screens behave. [LOOK.md](LOOK.md) has the rules for how they look: words and numbers, sizes, colours, space and which kit parts to use. [ARCHITECTURE.md](ARCHITECTURE.md) says how the UI code is laid out (the kit in `apps/mobile/src/ui/`, color tokens, no `Platform.OS` in screens), and the [sync protocol](sync-protocol.md) says what gets stored and sent. Behaviour here applies to iOS and Android. Lines marked "Android" or "iOS" are for that platform's kit files only.
 
 The decisions come from a research pass over 15 workout apps: Flexify, Hevy and Kenko, which dixit named, plus Strong, Ischys, LiftLog, LibreFit, Alpha Progression, GymMane, Setgraph, Liftin', Gravl, Fitbod, Liftosaur and JEFIT. App names below say where an idea comes from.
 
 The goal is an app that's minimal and still powerful. Two things decide most cases. Logging a planned set takes one tap. The network is never on the path of logging (see ARCHITECTURE.md, "Local-first logging").
-
-## Dates, times and numbers
-
-- Clock times are 24-hour with two digits for the hour: "09:05". Lengths of time aren't: "1:30".
-- Dates have the day before the month: "18 Dec", with the year when it isn't this one.
-- A friend's workout says "Today", "Yesterday" or "3 days ago" for up to 6 days, then its date.
-- Counts and volumes from 1,000 have commas (`groupDigits`). Weights don't. Don't use `toLocaleString`, since Hermes' Intl support varies by build.
-- An estimated one-rep max is always called "Estimated max", never "e1RM" or "1RM". It shows to the nearest 0.5 kg or 1 lb on every screen (`roundOneRm`). Only the text is rounded, never what lite stores or compares.
 
 ## The set row
 
@@ -59,28 +51,22 @@ The button at the header's right end opens it as a popover, from the top:
 
 ## Accent and ink
 
-The theme's `accent` (`palettes.ts`) means training: work you did, how far along you are, and the button that moves you on. In Lite, the default theme, it's orange. `ink`, near black in light mode and near white in dark, means a choice or a control. Each theme changes the colours and none of the jobs.
+[LOOK.md](LOOK.md) says what each is for. This is where they go. In Lite, the default theme, `accent` (`palettes.ts`) is orange. `ink` is near black in light mode and near white in dark. Each theme changes the colours and none of the jobs.
 
 - Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the docked bar's selected tab. The floating bar's button is accent too.
 - `ink`: selected chips, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
 - The pill of a segmented control is neither. It's `surface` on a `secondary` track in light mode and a lighter grey in dark (`pillColor`), so a row of choices stays quieter than the chart or list it changes. The chosen label is `text` and the others are `muted`.
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. Those colours stay inside the 3D. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
-- Never make text or a thin icon accent. On Lite's light background its contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
-- Errors stay red.
-- Two accent buttons never sit side by side. On Routines only the routines planned for today have an accent Start. Every other Start is a secondary button, and so are New routine and New folder above the cards.
+- On Lite's light background the accent's contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
+- On Routines, two routines planned for today both have an accent Start. New routine and New folder above the cards are secondary buttons, like every other Start.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
 
 ## When something fails
 
-- An alert's title says what failed. The line under it says what is still safe or what to do next, and only if that's true there. With nothing useful to add, the title stands alone.
-- Never show a raw error. `notifyFailure` in `apps/mobile/src/settings/failure.ts` shows the alert and sends the error to the phone's log. When core or the server gives a known reason, show that reason.
-- A page with nothing to show, because something is missing or a read failed, uses `MessagePage` in `apps/mobile/src/ui/message-page.tsx`: a heading with no full stop, at most one line, and one button.
 - When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
-## Text sizes
-
-Text uses the sizes in `apps/mobile/src/ui/type.ts`. A few display numbers and headings, emoji and labels inside pictures have a size of their own, fitted to their box. The invite link and success message on Add friend, and the names under the figures on Friends, are 15.
+## Large text
 
 Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 
@@ -341,21 +327,21 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 
 ## Touch feedback: `Pressable`
 
-- Everything tappable uses the kit's `Pressable`. It responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
+- `Pressable` responds as the finger lands, on the native driver, without waiting for the action. The haptic waits for the tap, so a scroll that starts on a button is silent.
 - Buttons, chips, icon buttons, pad keys and cards dim to 70% and shrink to 97%, then spring back. Full-width rows and the deck's numbers only dim.
-- A row that looks like one target responds anywhere on it. In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
-- One choice out of a few that changes what's below it uses the kit's `Segmented` (`src/ui/segmented.tsx`): a rounded track, 40 tall in a 48 touch area, with a pill on the choice. The look follows T3 Code's usage tab. The pill slides there in 220 ms, on the native driver. With "Remove animations" on it's there at once.
+- In Settings, Zen's sheet and the Hevy import, a tap on a switch's text flips it (`SwitchRow`), and a screen reader hears one switch, with the subtitle as its hint. On the exercise leaderboard, the whole name row opens and closes the search. A row whose button does something of its own, like Allow or Revoke, responds only on the button. "Add as friend" on Add friend still responds only on its switch.
+- `Segmented` (`src/ui/segmented.tsx`) is a rounded track, 40 tall in a 48 touch area, with a pill on the choice. The look follows T3 Code's usage tab. The pill slides there in 220 ms, on the native driver. With "Remove animations" on it's there at once.
   - The choices share the width evenly. When a label needs more than its share, such as "Estimated max" on a narrow phone, each choice gets what its label needs.
   - Labels that don't fit in one row, as with large text, stack in the same track. They never shrink or lose words.
-- Every bottom sheet uses the kit's `BottomSheet`. It dims the whole screen the same, and Android's back, a tap outside or dragging it down closes it. All three do the same thing, on a sheet that drags.
+- `BottomSheet` dims the whole screen the same, and Android's back, a tap outside or dragging it down closes it. All three do the same thing, on a sheet that drags.
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
   - `drags={false}` is for a sheet where a slip would lose something typed, or that needs an answer. It has no grabber. New folder and Rename folder never drag, and neither does "Still going?". A number pad sheet doesn't drag once you've typed on it, and Add friend doesn't while there's something in its invite field, or from the tap that makes an invite link or a sign-up code. If making it fails, it drags again.
-- A small menu for a button at the top right uses the kit's `Popover` (`src/ui/popover.tsx`): a card that springs out of that button over a lightly dimmed screen. The running workout's menu is one.
+- `Popover` (`src/ui/popover.tsx`) is a card that springs out of that button over a lightly dimmed screen. The running workout's menu is one.
   - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button.
   - A tap outside or Android's back closes it, and screen readers find "Close" on the dim. It doesn't drag and has no Cancel. With reduced motion it doesn't grow.
   - Its rows are pills, `PillButton` and `RoundButton` (`src/ui/pill-button.tsx`), as tall as a `Segmented`: 40 to see in a 48 touch area, 8 apart and 12 from the card's edge. With large text, two that share a row stack.
-- Every yes or no question uses `confirmAction`, which asks in that same sheet. Never use `Alert.alert` for one. It looks like another app, and in a browser it does nothing. `Alert.alert` is only for a message with one OK button.
+- `confirmAction` asks a yes or no question in that same sheet. `Alert.alert` would look like another app, and in a browser it does nothing.
 - The title says what will happen, as a question. Add one short line only for a consequence the title doesn't say. Then come Cancel and a button that names the action, in red if it deletes or removes something.
 - Only the action button means yes. Cancel, back, a tap outside, dragging the sheet down, leaving the screen and being signed out all mean no. A question too tall for the screen scrolls, and drags from its top.
 - An open sheet steps aside while a question is up, then comes back. State it must keep lives outside it.
@@ -519,6 +505,7 @@ ARCHITECTURE.md describes the screen. From the research:
 
 - Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
 - Someone training has an accent ring around their feet while the app is connected (see "Training now" below) and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
+- A friend's workout says "Today", "Yesterday" or "3 days ago" for up to 6 days, then its date.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag sideways to turn them.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
 - Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From the Friends page in Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
