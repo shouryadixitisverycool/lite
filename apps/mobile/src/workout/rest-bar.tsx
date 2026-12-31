@@ -152,10 +152,12 @@ export function RestBar(props: {
           {state.label}
         </Text>
         <Text
-          maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : BESIDE_TIME}
+          maxFontSizeMultiplier={
+            small && !other ? BESIDE_SMALL_TIME : BESIDE_TIME
+          }
           style={[
             // Against the button, so a longer time doesn't move it.
-            !small && styles.toButton,
+            small ? styles.shrinks : styles.toButton,
             styles.invertedText,
           ]}
         >
@@ -186,7 +188,7 @@ export function RestBar(props: {
     return strip(
       other ? (
         <View style={sides}>
-          <View style={[times, small && styles.wraps]}>
+          <View style={times}>
             {label}
             {second(true)}
           </View>
@@ -492,8 +494,6 @@ const useStyles = themedStyles((c) => ({
     paddingLeft: 16,
     paddingRight: 16 - BUTTON_PAD,
   },
-  // On the narrowest phones the small time goes under the big one.
-  wraps: { flexWrap: "wrap" },
   times: { flexDirection: "row", alignItems: "center", gap: 8 },
   // `maxWidth` and not `flexShrink`: Yoga starts a lone child that grows and shrinks at width 0,
   // so the buttons would never wrap and would cover the times.
