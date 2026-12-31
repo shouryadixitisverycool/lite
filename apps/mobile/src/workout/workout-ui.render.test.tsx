@@ -7504,12 +7504,7 @@ describe("active workout", () => {
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
-    // The one in the menu. The other is the button in the line above.
-    await fireEvent.press(
-      screen
-        .getAllByRole("button", { name: "Share with friends" })
-        .at(-1) as never,
-    );
+    await fireEvent.press(screen.getByRole("tab", { name: "Friends see it" }));
     await waitFor(() =>
       expect(screen.queryByText("Only you can see this")).toBeNull(),
     );

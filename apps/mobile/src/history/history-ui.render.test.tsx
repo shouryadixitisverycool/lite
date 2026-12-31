@@ -35,6 +35,7 @@ import {
   AccessibilityInfo,
   Alert,
   AppState,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -1047,7 +1048,7 @@ describe("home, history and progress", () => {
     const options = () =>
       screen.getByRole("button", { name: "Workout options" }).props
         .accessibilityState?.disabled;
-    // Or a second tap could save it twice.
+    // Or you could delete it while it saves.
     expect(options()).toBe(true);
     mockReadGate = null;
     await act(async () => release());
@@ -1084,8 +1085,19 @@ describe("home, history and progress", () => {
     await openMenu();
     // It can't measure a button in the phone's own header.
     expect(measure).not.toHaveBeenCalled();
-    expect(top()).toBeLessThan(200);
+    // The header is 56 here.
+    expect(top()).toBe(60);
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    // The browser can measure the page, which starts under the header.
+    const { OS } = Platform;
+    Platform.OS = "web";
+    try {
+      await openMenu();
+      expect(top()).toBe(204);
+      await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    } finally {
+      Platform.OS = OS;
+    }
     await act(() => expoRouter.push(`/history/${push.id}?done=1`));
     await screen.findByRole("button", { name: "Done" });
     await fireEvent.press(
