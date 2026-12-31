@@ -120,8 +120,13 @@ export function Card({
 export function Words({ style, ...props }: ViewProps) {
   const styles = useStyles();
   // On a phone `flexBasis` alone squeezed the words and split them, instead of wrapping.
-  const minWidth = 110 * useTextScale();
-  return <View {...props} style={[styles.words, { minWidth }, style]} />;
+  const least = 110 * useTextScale();
+  return (
+    <View
+      {...props}
+      style={[styles.words, { flexBasis: least, minWidth: least }, style]}
+    />
+  );
 }
 
 /** Rows in a card with other things, out to its sides. */
@@ -207,5 +212,5 @@ const useStyles = themedStyles((c) => ({
     padding: 12,
     backgroundColor: c.secondary,
   },
-  words: { flexGrow: 1, flexShrink: 1, flexBasis: 140, maxWidth: "100%" },
+  words: { flexGrow: 1, flexShrink: 1, maxWidth: "100%" },
 }));

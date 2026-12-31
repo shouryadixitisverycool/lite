@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, View } from "react-native";
+import { Animated, Platform, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -276,8 +276,12 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
-  // Right to left would swap `left` but not the drag's `translateX`.
-  ruler: { height: 56, overflow: "hidden", direction: "ltr" },
+  ruler: {
+    height: 56,
+    overflow: "hidden",
+    // Right to left would swap `left` but not the drag's `translateX`. The web refuses this style.
+    ...(Platform.OS !== "web" && { direction: "ltr" }),
+  },
   ticks: { position: "absolute", top: 8, left: "50%" },
   tick: {
     position: "absolute",
