@@ -268,7 +268,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
-- Neither takes any space until it has text. The exercise's menu in a workout has "Add note for this workout" under "This workout" and "Add exercise note" under "Exercise", or "Edit" once there is one. Clearing the text removes it.
+- Neither takes any space until it has text. You write both under Note in the exercise's menu, where "Every time" or "Today only" picks which one. Closing the menu saves. Once there is one, you can also edit it on the page. Clearing the text removes it.
 - The exercise's page always has the field for the lasting note, under the name. You don't need Edit for it.
 - Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
@@ -388,7 +388,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
 - Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
 - A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30, or any time up to an hour typed in Settings.
-- "Rest timer" in the exercise's menu, under "This workout", picks its rest: Default, Off, a preset, or Other for any time up to an hour. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. Default drops both.
+- The exercise's menu has its rest as one big number. Minus and plus change it by 15 seconds, and the ruler under it goes from Off to 5 minutes. Tap the number to type any time up to an hour. A drag on the ruler saves once, when you let go. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. "Back to default" drops both.
 - Settings lists the remembered rests under "Rest by exercise", once there is one. Picking Default removes it. Signing out, or in to another account, forgets them all.
 - The remembered rests and the default stay on this phone, so other phones don't sync them. The watch gets them in the workout state the phone builds, and updates when you change a pick or the default during a workout.
 - "Start after each set" off means no rests and no rest strip. Turning it off ends the running rest, and the watch gets no rest while it is off.

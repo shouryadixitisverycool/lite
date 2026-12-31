@@ -20,8 +20,6 @@ import { PrMark } from "./pr-mark";
 export interface SheetAction {
   label: string;
   onPress: () => void;
-  /** The heading over this action and the ones after it with the same one. */
-  section?: string;
   /** A second line, like "A working set". */
   hint?: string;
   /** Before the label, in a column of its own. */
@@ -80,18 +78,8 @@ export function ActionSheet({
       {children}
       {/* Long lists, like the rest picker, scroll instead of running off a small screen. */}
       <SheetScroll style={styles.actions}>
-        {actions.map((a, i) => (
+        {actions.map((a) => (
           <Fragment key={a.label}>
-            {a.section !== undefined &&
-              a.section !== actions[i - 1]?.section && (
-                <Text
-                  role="small"
-                  accessibilityRole="header"
-                  style={styles.section}
-                >
-                  {a.section}
-                </Text>
-              )}
             <Pressable
               haptic={a.haptic ?? (a.selected === undefined ? "tap" : "tick")}
               feedback="dim"
@@ -439,38 +427,24 @@ export function NotesInput({
   value,
   placeholder,
   label,
-  focusRequest = 0,
   autoFocus = false,
   onCommit,
-  onBlur,
   drafts,
 }: {
   value: string;
   placeholder: string;
   label: string;
-  /** Bump it to put the cursor in the field, e.g. from an "Edit notes" menu item. */
-  focusRequest?: number;
   /** For one that only appears when you ask to write. */
   autoFocus?: boolean;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
-  /** After the field saved (or had nothing to save) on losing focus, with the text it holds. */
-  onBlur?: (draft: string) => void;
   drafts?: Drafts;
 }) {
   const styles = useStyles();
   const c = useColors();
-  const ref = useRef<ComponentRef<typeof TextInput>>(null);
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
   const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (focusRequest === 0) return;
-    // After the sheet that asked has finished closing, or focus goes nowhere.
-    const t = setTimeout(() => ref.current?.focus(), 350);
-    return () => clearTimeout(t);
-  }, [focusRequest]);
   return (
     <TextInput
-      ref={ref}
       value={field.draft}
       onChangeText={field.setDraft}
       onFocus={() => {
@@ -480,7 +454,6 @@ export function NotesInput({
       onBlur={() => {
         setFocused(false);
         field.onBlur();
-        onBlur?.(field.draft);
       }}
       autoFocus={autoFocus}
       multiline
@@ -509,7 +482,6 @@ const useStyles = themedStyles((c, dark) => ({
     borderBottomWidth: 1,
     borderBottomColor: c.line,
   },
-  section: { marginTop: 12 },
   actionMark: { minWidth: 28, alignItems: "center" },
   actionText: { fontSize: 16, fontWeight: "600" },
   actionHint: { fontSize: 14, color: c.muted, marginTop: 1 },
