@@ -3420,7 +3420,13 @@ const useStyles = themedStyles((c, dark) => ({
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
   header: { paddingHorizontal: 4, paddingTop: 12, paddingBottom: 16 },
-  headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
+  // The gap keeps Finish out of the menu's round corner, which starts where the title's row ends.
+  headerLarge: {
+    paddingHorizontal: 4,
+    paddingTop: 4,
+    paddingBottom: 8,
+    gap: 8,
+  },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
   // The buttons share the line with the sets while both fit.
   headerUnder: {
