@@ -40,7 +40,12 @@ Every app in the research shows the same row: last time's values greyed out, and
 - One exercise is open at a time, and it opens and closes like a drawer. Opening another one closes the first in the same movement. A second tap on the open one's name closes it, so every exercise can be closed. The deck keeps its set then, and logging goes on as before. The chevron points up while an exercise is open, and turns with the drawer. An exercise's details are the first line of its menu.
 - A logged set's check is the accent colour. See "Accent and ink" for what else is.
 - A logged set that set a record shows a PR mark: a small accent square with an up arrow. Only a logged set can carry it.
-- The header counts sets in words ("24 min, 5 of 10 sets"). When sync is failing and logged sets wait in the outbox, it adds "3 not synced yet". UI v1 dropped the Material 3 wavy indicator.
+- The line under the workout's name (`header-status.tsx`) has a clock and the time, a small ring and the sets ("5/10"), and a lock while the workout is private. The ring fills with the accent on a `line` track, and the icons and text are `muted`. Everything on it grows with the text. A screen reader hears one sentence: "24 minutes, 5 of 10 sets done, private".
+  - From an hour the time is "1 h 05", with two digits for the minutes. Every time under 10 hours takes the width of "59 min", so the sets don't move as it counts.
+  - Without sets there is no ring and no count, and the sentence says "no sets yet".
+  - Where the line doesn't fit beside Zen and Finish, which is below about 406 wide at normal text size, it goes under them, across the screen.
+  - The ring turns to its new place in 250 ms. With "Remove animations" on it's there at once.
+- When sync is failing and logged sets wait in the outbox, the header says "3 not synced yet" on a line of its own. UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
 ## The running workout's menu
@@ -425,7 +430,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - Holding Finish opens the same sheet with "Who can see it": Friends, or Only me. That's for this workout only. It starts on what the workout is now, and the choice saves with Finish. "Keep going" drops it. Screen readers offer it as an action on Finish.
 - The running workout's menu has "Friends see it" and "Only me" side by side. A finished workout's menu has "Make private", or "Share with friends" when it's private. Both take one tap with no confirm, because either can be undone.
 - Hiding takes the workout away from friends who already saw it, once their phones sync. So the app says who can see it now, and never that nobody saw it.
-- While a private workout runs, the header adds "private" after the sets. A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
+- While a private workout runs, the header has a lock after the sets, which a screen reader calls "private". A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
 
 ## A finished workout
