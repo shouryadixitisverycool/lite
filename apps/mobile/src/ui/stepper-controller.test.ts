@@ -296,6 +296,17 @@ describe("a flush during the drag after a tap", () => {
     expect(ctl.valueGrams).toBe(57_500);
     expect(commits).toEqual([57_500]);
   });
+
+  it("drops what the finger adds after it if the stepper goes", () => {
+    const { ctl, commits } = setup(50_000);
+    ctl.tap(2.5);
+    ctl.hold(5);
+    ctl.flush();
+    vi.advanceTimersByTime(550);
+    expect(ctl.valueGrams).toBeGreaterThan(57_500);
+    ctl.dispose();
+    expect(commits).toEqual([57_500]);
+  });
 });
 
 describe("accessibility steps", () => {
