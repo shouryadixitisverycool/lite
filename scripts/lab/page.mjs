@@ -644,16 +644,21 @@ const bigButton = (name, words, onclick, pressed) => {
   return node;
 };
 
-/** Everything to review but the one on screen, from every lab. */
-function otherThings() {
+/** Everything to review, from every lab. The one on screen comes first, and is marked. */
+function everything() {
   const newsOf = ({ whatsNew, versions: all }) =>
     whatsNew ??
     (all.includes("before")
       ? "A change to this screen"
       : `${all.length - 1} to compare with the app`);
+  const open = experiment();
+  const row = bigButton(open.title, newsOf(open), closeMenu);
+  row.setAttribute("aria-current", "true");
+  row.querySelector("b").append(el("span", { className: "chip" }, "Open now"));
   return [
+    row,
     ...forReview()
-      .filter((e) => e !== experiment())
+      .filter((e) => e !== open)
       .map((e) => bigButton(e.title, newsOf(e), () => review(e.id))),
     ...lab.others.flatMap(({ url, experiments }) =>
       experiments.map((e) =>
@@ -690,7 +695,7 @@ function renderMenu() {
   const { title, whatsNew, error } = experiment();
   const now = version();
   const current = phones.find((p) => p.v === now) ?? phones[0];
-  const others = otherThings();
+  const things = everything();
 
   const versionRows = versions().flatMap((v) => [
     bigButton(
@@ -741,8 +746,17 @@ function renderMenu() {
       el("h1", {}, title),
       whatsNew ? el("p", {}, whatsNew) : null,
       error ? el("p", {}, `index.ts doesn't load: ${error}`) : null,
-      others.length
-        ? fold("others", `Review something else (${others.length})`, ...others)
+      things.length > 1
+        ? fold(
+            "things",
+            el(
+              "span",
+              {},
+              `Review something else (${things.length - 1})`,
+              el("span", { className: "quiet" }, `Open now: ${title}`),
+            ),
+            ...things,
+          )
         : null,
 
       el("h2", {}, isChange() ? "Before and after" : "Versions"),
