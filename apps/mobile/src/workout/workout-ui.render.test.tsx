@@ -2208,7 +2208,9 @@ describe("active workout", () => {
         await press("Set 1, Normal");
         await press("Delete set");
         await answerSheet("Delete");
-        await screen.findByText(new RegExp(` ${1 + left} of ${6 + left} sets`));
+        await screen.findByLabelText(
+          new RegExp(` ${1 + left} of ${6 + left} sets done`),
+        );
         await act(() => jest.advanceTimersByTimeAsync(100));
         expect(screen.getByRole("button", { name: PRESS_NAME })).toBeTruthy();
       }

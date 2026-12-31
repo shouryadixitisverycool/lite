@@ -3532,7 +3532,7 @@ const useStyles = themedStyles((c, dark) => ({
   headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
   // Under the title's first letter, past the arrow.
-  headerBelow: { paddingLeft: 48, paddingRight: 12 },
+  headerBelow: { paddingTop: 4, paddingLeft: 48, paddingRight: 12 },
   // The buttons share the line with the sets while both fit.
   headerUnder: {
     flexDirection: "row",
