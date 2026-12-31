@@ -32,12 +32,17 @@ function List({ start }: { start: OrderItem[] }) {
 }
 
 /** Drags a row by its handle. Every row is 60 high, with 8 between them. */
-async function drag(key: string, dy: number, cancel = false) {
+async function drag(
+  key: string,
+  dy: number,
+  cancel = false,
+  by: "grip" | "hold" = "grip",
+) {
   for (const row of screen.getAllByTestId(/^row-/))
     await fireEvent(row, "layout", {
       nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 60 } },
     });
-  const finger = createGestureController(`grip-${key}`);
+  const finger = createGestureController(`${by}-${key}`);
   await act(async () => {
     finger.begin({});
     finger.activate({ translationY: 0, absoluteY: 100 });
@@ -136,8 +141,34 @@ it("saves a drop that fits what another phone did meanwhile", async () => {
   ]);
   // One went, so the superset is down to one.
   expect(await dragOver("a", [a, b, x])).toEqual([["b", "a", "x"]]);
-  // The held one went.
-  expect(await dragOver("a", [b, c, x])).toEqual([["b", "c", "x"]]);
+});
+
+it("lets go of one that another phone takes out", async () => {
+  const [a, b, x] = [item("a"), item("b"), item("x")];
+  await render(shared([a, b, x]));
+  onOrder.mockClear();
+  const finger = createGestureController("grip-a");
+  await act(async () => {
+    finger.begin({});
+    finger.activate({ translationY: 0, absoluteY: 100 });
+    finger.update({ translationY: 80, absoluteY: 180 });
+  });
+  // Its row is gone, so no gesture says that it's over.
+  await screen.rerender(shared([b, x]));
+  await screen.rerender(shared([b, x, item("new")]));
+  expect(screen.getByLabelText("NEW, 3 sets, 3 of 3")).toBeTruthy();
+  expect(onOrder).not.toHaveBeenCalled();
+  await drag("b", 60);
+  expect(onOrder.mock.calls).toEqual([[["x", "b", "new"]]]);
+});
+
+it("picks up only the one you hold in a superset, and all of it by its top", async () => {
+  await render(<List start={[item("x"), item("a", 1), item("b", 1)]} />);
+  onOrder.mockClear();
+  await drag("b", -70, false, "hold");
+  expect(onOrder.mock.lastCall).toEqual([["x", "b", "a"]]);
+  await drag("superset-a", -70, false, "hold");
+  expect(onOrder.mock.lastCall).toEqual([["b", "a", "x"]]);
 });
 
 it("goes back with Android's back", async () => {

@@ -1502,7 +1502,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("15 seconds more"));
     await fireEvent.press(await findButton("Back to yours, 3:00"));
     expect(screen.getByText("Your rest for this exercise")).toBeTruthy();
-    expect(button(`Rest for ${DB_BENCH}, Default`)).toBeTruthy();
+    expect(button(`Rest for ${DB_BENCH}, 3:00`)).toBeTruthy();
   });
 
   it("sets an exercise's rest to off, to a typed time and back to the default", async () => {

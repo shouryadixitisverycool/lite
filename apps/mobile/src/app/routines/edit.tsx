@@ -729,6 +729,10 @@ export default function RoutineEditorScreen() {
                   badSets={mine?.badSets ?? NO_BAD_SETS}
                   badNotes={mine?.badNotes ?? false}
                   badRest={mine?.badRest ?? false}
+                  usualRest={restForEntry(
+                    { exerciseId: e.exerciseId, restSeconds: null },
+                    restSettings.exercises,
+                  )}
                   onChange={changeExercise}
                   onMenu={openMenu}
                   onSetMenu={openSetMenu}

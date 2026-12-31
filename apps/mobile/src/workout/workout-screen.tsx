@@ -1830,7 +1830,8 @@ export function WorkoutScreen({
         <ExerciseMenu
           key={sheetEntry.id}
           name={nameOf(sheetEntry.exerciseId)}
-          index={sheetIndex}
+          // Where you dragged it to, also before that's saved.
+          index={newOrder?.indexOf(sheetEntry.id) ?? sheetIndex}
           count={view.entries.length}
           rest={restOf(sheetEntry)}
           defaultRest={restSettings.defaultSeconds}

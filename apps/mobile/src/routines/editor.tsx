@@ -65,6 +65,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badSets,
   badNotes,
   badRest,
+  usualRest,
   onChange,
   onMenu,
   onSetMenu,
@@ -82,6 +83,8 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badNotes: boolean;
   /** Its rest is out of range (only a pulled routine can do that). */
   badRest: boolean;
+  /** The rest a workout uses when the routine has none for it, if that's your own for this exercise. */
+  usualRest: number | null;
   onChange: (next: DraftExercise) => void;
   /** Its rest, moving it and removing it. The rest chip opens it too. */
   onMenu: (key: string) => void;
@@ -94,6 +97,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 }) {
   const styles = useStyles();
   const large = useLargeText();
+  const rest = exercise.restSeconds ?? usualRest;
   const columns = setFields(kind);
   const assisted = isAssisted(kind);
   // Weights that are "added" while there's no number to go by.
@@ -161,11 +165,11 @@ export const ExerciseBlock = memo(function ExerciseBlock({
       <View style={styles.chips}>
         <Chip
           label={
-            exercise.restSeconds === null
+            rest === null
               ? "Default rest"
-              : `Rest ${restLabel(exercise.restSeconds).toLowerCase()}`
+              : `Rest ${restLabel(rest).toLowerCase()}`
           }
-          accessibilityLabel={`Rest for ${name}, ${restLabel(exercise.restSeconds)}`}
+          accessibilityLabel={`Rest for ${name}, ${restLabel(rest)}`}
           trailingIcon="keyboard_arrow_down"
           invalid={badRest}
           haptic="tap"
