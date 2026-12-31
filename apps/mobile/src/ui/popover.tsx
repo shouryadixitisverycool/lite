@@ -56,27 +56,45 @@ export interface Beside {
  */
 export function useBeside() {
   const [spot, setSpot] = useState<Beside | null>(null);
-  const waits = useRef<{ remove(): void } | null>(null);
+  /** Forgets a place that's still on its way. */
+  const cancel = useRef(() => {});
   const close = useCallback(() => {
-    waits.current?.remove();
-    waits.current = null;
+    cancel.current();
     setSpot(null);
   }, []);
-  useEffect(() => () => waits.current?.remove(), []);
+  useEffect(() => () => cancel.current(), []);
   const open = useCallback(
     (button: ViewInstance | null) => {
       close();
+      let wanted = true;
+      cancel.current = () => {
+        wanted = false;
+      };
       const measure = () =>
-        button?.measureInWindow((x, y, w, h) =>
-          setSpot({ left: x, right: x + w, top: y, bottom: y + h }),
-        );
-      if (!Keyboard.isVisible()) return measure();
+        button?.measureInWindow((x, y, w, h) => {
+          if (wanted) setSpot({ left: x, right: x + w, top: y, bottom: y + h });
+        });
+      // The browser never says it's up, so it's told to go either way.
+      if (!Keyboard.isVisible()) {
+        Keyboard.dismiss();
+        return measure();
+      }
       // The page can move as the keyboard goes.
-      waits.current = Keyboard.addListener("keyboardDidHide", () => {
-        waits.current?.remove();
-        waits.current = null;
+      const look = () => {
+        stop();
         requestAnimationFrame(measure);
-      });
+      };
+      const hidden = Keyboard.addListener("keyboardDidHide", look);
+      // In case it never says it went.
+      const late = setTimeout(look, 600);
+      const stop = () => {
+        hidden.remove();
+        clearTimeout(late);
+      };
+      cancel.current = () => {
+        wanted = false;
+        stop();
+      };
       Keyboard.dismiss();
     },
     [close],
@@ -168,7 +186,16 @@ export function Popover({
           accessibilityRole="button"
           accessibilityLabel="Close"
         />
-        <Card spot={last.current} most={width}>
+        <Card
+          // Another button's card picks its own side, also in the browser, where the last one is still fading.
+          key={
+            "left" in last.current
+              ? `${last.current.left},${last.current.top}`
+              : "top"
+          }
+          spot={last.current}
+          most={width}
+        >
           {children}
         </Card>
       </KeyboardAvoidingView>

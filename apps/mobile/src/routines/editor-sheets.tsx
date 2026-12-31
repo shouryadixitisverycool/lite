@@ -97,12 +97,15 @@ export function RestForm({
 /** What a planned set's menu has in it. Null once the set is gone. */
 export function setMenuOf({
   exercise,
+  before,
   setKey,
   name,
   canSplit,
   onSets,
 }: {
   exercise: DraftExercise;
+  /** Its sets when the menu opened. A drop has no sides, so trying it and going back would lose the right one. */
+  before: DraftExercise["sets"];
   /** Null to add one. */
   setKey: string | null;
   name: string;
@@ -132,7 +135,7 @@ export function setMenuOf({
     name,
     types: typeActions(
       number,
-      (type) => onSets(changeSetType(sets, setKey, type)),
+      (type) => onSets(changeSetType(before, setKey, type)),
       { current: set.type },
     ),
     more:

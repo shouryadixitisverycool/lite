@@ -317,4 +317,33 @@ describe("beside its button", () => {
     });
     expect(screen.getByText("Inside")).toBeTruthy();
   });
+
+  it("opens all the same when the keyboard never says it went", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    measures([12, 200, 48, 48]);
+    await render(<MenuBeside />);
+    await fireEvent.press(screen.getByText("Open"));
+    await act(async () => jest.advanceTimersByTime(700));
+    expect(screen.getByText("Inside")).toBeTruthy();
+  });
+
+  it("goes by the last tap when an older one is measured late", async () => {
+    const answers: ((...box: Box) => void)[] = [];
+    jest
+      .spyOn(
+        View.prototype as unknown as {
+          measureInWindow: (done: (...box: Box) => void) => void;
+        },
+        "measureInWindow",
+      )
+      .mockImplementation((done) => void answers.push(done));
+    await render(<MenuBeside />);
+    await fireEvent.press(screen.getByText("Open"));
+    await fireEvent.press(screen.getByText("Open"));
+    await act(async () => answers[1]?.(12, 300, 48, 48));
+    await act(async () => answers[0]?.(12, 200, 48, 48));
+    await layOut(180);
+    expect(card().top).toBe(344);
+  });
 });

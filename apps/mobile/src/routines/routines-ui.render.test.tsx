@@ -1293,6 +1293,22 @@ describe("routines, folders and the tab bar", () => {
     expect(rightSides("Push")).toEqual([]);
   });
 
+  it("keeps a split set's right side when you try Drop and go back", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(button("Split left and right"));
+    const right = () =>
+      screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
+    await fireEvent.changeText(right() as never, "20");
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(tab("Drop set"));
+    expect(right()).toBeNull();
+    await fireEvent.press(tab("Normal"));
+    expect(right()?.props.value).toBe("20");
+  });
+
   it("starts a new exercise split when you do it left, then right", async () => {
     await openRoutines();
     mockSqliteDb

@@ -86,9 +86,8 @@ export const typeActions = (
     ...(current === undefined
       ? { haptic: "none" as const }
       : { selected: type === current }),
-    onPress: () => {
-      if (type !== current) onPick(type);
-    },
+    // Also for the current one. The last pick may still be saving, and this one takes it back.
+    onPress: () => onPick(type),
   }));
 
 const useStyles = themedStyles((c, dark) => ({

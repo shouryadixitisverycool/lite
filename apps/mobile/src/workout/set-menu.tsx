@@ -17,6 +17,8 @@ interface Action {
 export interface SetMenuContent {
   /** "Set 2", or "Add set". */
   title: string;
+  /** Shows the title over the types too, where a row holds more than one set: a set and its drops. */
+  titled?: boolean;
   /** The exercise's name, for a screen reader. */
   name: string;
   /** With one selected they change the set. With none, each adds a set. */
@@ -50,7 +52,7 @@ export function SetMenu({
   if (content) last.current = content;
   const shown = last.current;
   if (!shown) return null;
-  const { title, name, types, more, remove } = shown;
+  const { title, titled, name, types, more, remove } = shown;
   const now = types.find((t) => t.selected);
   /** Closes first, so what it does can ask something. */
   const go = (then: () => void) => () => {
@@ -59,7 +61,7 @@ export function SetMenu({
   };
   return (
     <Popover spot={content && spot} onClose={onClose}>
-      {!now && (
+      {(!now || titled) && (
         <Text role="small" style={styles.title} accessibilityRole="header">
           {title}
         </Text>

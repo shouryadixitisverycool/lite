@@ -1999,6 +1999,7 @@ function contentFor({
       place > 0 || set.type === "normal"
         ? memberName(headLabel, place)
         : (SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set"),
+    titled: group.length > 1,
     name,
     types: typeActions(number, (type) => onType(set.id, type), {
       current: set.type,
