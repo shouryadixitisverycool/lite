@@ -28,6 +28,7 @@ export function RestDial({
   now,
   onChange,
   onType,
+  min = 0,
 }: {
   /** 0 is off. */
   seconds: number;
@@ -36,6 +37,8 @@ export function RestDial({
   onChange: (seconds: number) => void;
   /** Tapping the number. */
   onType: () => void;
+  /** The least you can step or drag to. Above 0, the ruler has no Off. */
+  min?: number;
 }) {
   const styles = useStyles();
   // The time under a finger on the ruler.
@@ -47,7 +50,7 @@ export function RestDial({
       by > 0
         ? (Math.floor(now.current / STEP) + 1) * STEP
         : (Math.ceil(now.current / STEP) - 1) * STEP;
-    if (next < 0 || next > MAX_REST_S) return Haptic.reject();
+    if (next < min || next > MAX_REST_S) return Haptic.reject();
     Haptic.tick();
     onChange(next);
     announce(next === 0 ? "off" : spokenTime(next));
@@ -78,6 +81,7 @@ export function RestDial({
       </View>
       <Ruler
         seconds={shown}
+        min={min}
         onPass={setPassing}
         onPick={(s) => {
           setPassing(null);
@@ -109,10 +113,12 @@ function Round(props: {
 /** Minus and plus do the same for a screen reader, so it skips this. */
 function Ruler({
   seconds,
+  min,
   onPass,
   onPick,
 }: {
   seconds: number;
+  min: number;
   /** Each time a drag goes past. */
   onPass: (seconds: number) => void;
   /** The one it stops on. Null when it passed none, or something cut it off. */
@@ -150,7 +156,7 @@ function Ruler({
   // biome-ignore lint/correctness/useExhaustiveDependencies: `settle` reads refs.
   const config = useMemo(() => {
     const at = (raw: number) =>
-      Math.max(0, Math.min(RULER_END, Math.round(raw / STEP) * STEP));
+      Math.max(min, Math.min(RULER_END, Math.round(raw / STEP) * STEP));
     const go = (raw: number) => {
       const next = at(raw);
       if (!drag.current || next === drag.current.last) return;
@@ -174,7 +180,7 @@ function Ruler({
         if (!drag.current) return;
         drag.current.at = Date.now();
         const raw = drag.current.from - (e.translationX / TICK) * STEP;
-        const held = Math.max(-5, Math.min(RULER_END + 5, raw));
+        const held = Math.max(min - 5, Math.min(RULER_END + 5, raw));
         x.setValue((-held / STEP) * TICK);
         go(raw);
       },
@@ -195,7 +201,7 @@ function Ruler({
         latest.current.onPick(picks ? last : null);
       },
     };
-  }, [x]);
+  }, [x, min]);
   const pan = usePanGesture(config);
   const [width, setWidth] = useState(0);
   const half = Math.max(EDGE + FADE + 1, width / 2);
@@ -244,7 +250,7 @@ function Ruler({
                     style={styles.tickText}
                     numberOfLines={1}
                   >
-                    {t === 0 ? "Off" : `${t / 60} min`}
+                    {t === 0 ? (min > 0 ? "0" : "Off") : `${t / 60} min`}
                   </Text>
                 )}
               </Animated.View>

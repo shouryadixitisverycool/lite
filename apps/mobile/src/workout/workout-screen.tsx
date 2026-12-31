@@ -1343,17 +1343,15 @@ export function WorkoutScreen({
       {showTrouble && trouble === "rejected" && (
         <Pressable
           feedback="dim"
-          onPress={() =>
-            router.push({ pathname: "/settings", params: { errors: "1" } })
-          }
+          onPress={() => router.push("/settings/account")}
           hitSlop={4}
           accessibilityRole="link"
-          accessibilityLabel="Your server refused to sync. Check Sync in Settings"
-          accessibilityHint="Opens Settings"
+          accessibilityLabel="Your server refused to sync. Check your account"
+          accessibilityHint="Opens your account in Settings"
           style={styles.syncLink}
         >
           <Text role="small" style={styles.syncTrouble}>
-            Your server refused to sync. Check Sync in Settings
+            Your server refused to sync. Check your account
           </Text>
           <Icon name="chevron_right" size="small" color="error" />
         </Pressable>

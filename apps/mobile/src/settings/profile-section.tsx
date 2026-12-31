@@ -1,15 +1,15 @@
-import { MAX_DISPLAY_NAME_LENGTH, type WeightUnit } from "@lite/core";
-import { useRef, useState } from "react";
-import { TextInput, View } from "react-native";
+import { MAX_DISPLAY_NAME_LENGTH } from "@lite/core";
+import { useState } from "react";
+import { View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
-import { Chip } from "@/ui/chip";
-import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
-import { Block, Divider, Section } from "./components";
+import { TextField } from "@/ui/text-field";
+import { Text, themedStyles } from "@/ui/theme";
 import { useMounted } from "./hooks";
+import { Card, Field } from "./page";
 import { saveProfile } from "./profile";
 
-/** Display name and weight unit. Both write a profile patch that syncs to your other devices. */
+/** Your display name, a profile patch that syncs to your other devices. */
 export function ProfileSection({
   savedName,
   onSaved,
@@ -20,7 +20,6 @@ export function ProfileSection({
   onSaved: () => Promise<void>;
 }) {
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const mounted = useMounted();
   const saved = savedName ?? app.session.user.username;
@@ -29,14 +28,9 @@ export function ProfileSection({
   const [nameBusy, setNameBusy] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
-  // The unit tapped while its write is in flight, so the chip moves at once.
-  const [pendingUnit, setPendingUnit] = useState<WeightUnit | null>(null);
-  const [unitError, setUnitError] = useState<string | null>(null);
-  const unitTicket = useRef(0);
 
   const value = draft ?? saved;
   const changed = draft !== null && draft.trim() !== saved;
-  const unit = pendingUnit ?? app.weightUnit;
 
   const saveName = async () => {
     if (!changed || nameBusy) return;
@@ -58,28 +52,10 @@ export function ProfileSection({
     setJustSaved(true);
   };
 
-  const pickUnit = async (next: WeightUnit) => {
-    if (next === unit) return;
-    const ticket = ++unitTicket.current;
-    setPendingUnit(next);
-    setUnitError(null);
-    const r = await saveProfile(app, { weightUnit: next });
-    // Only the latest tap decides what the chips show.
-    if (!mounted.current || ticket !== unitTicket.current) return;
-    setPendingUnit(null);
-    if (!r.ok) return setUnitError(r.message);
-    void onSaved();
-  };
-
   return (
-    <Section title="Profile">
-      <Block>
-        <Text style={styles.label}>Name your friends see</Text>
-        <TextInput
-          style={styles.input}
-          placeholderTextColor={c.muted}
-          selectionColor={c.selection}
-          cursorColor={c.primary}
+    <Card>
+      <Field name="Name your friends see" error={nameError}>
+        <TextField
           value={value}
           onChangeText={(t) => {
             setDraft(t);
@@ -91,87 +67,37 @@ export function ProfileSection({
           autoCapitalize="words"
           autoCorrect={false}
           returnKeyType="done"
+          invalid={nameError !== null}
           accessibilityLabel="Display name"
         />
-        {nameError ? (
-          <Text style={styles.error} accessibilityRole="alert">
-            {nameError}
-          </Text>
-        ) : null}
-        {changed || nameBusy ? (
-          <View style={styles.actions}>
-            <Button
-              label="Save name"
-              kind="primary"
-              busy={nameBusy}
-              onPress={() => void saveName()}
-            />
-            <Button
-              label="Cancel"
-              kind="plain"
-              disabled={nameBusy}
-              onPress={() => {
-                setDraft(null);
-                setNameError(null);
-              }}
-            />
-          </View>
-        ) : justSaved ? (
-          <Text style={styles.saved} accessibilityLiveRegion="polite">
-            Saved. Friends see it after the next sync.
-          </Text>
-        ) : null}
-      </Block>
-      <Divider />
-      <Block>
-        <View style={styles.unitRow}>
-          <Text style={styles.title}>Weight unit</Text>
-          <View style={styles.chips} accessibilityLabel="Weight unit">
-            {(["kg", "lb"] as const).map((u) => (
-              <Chip
-                key={u}
-                label={u}
-                selected={unit === u}
-                accessibilityLabel={u === "kg" ? "Kilograms" : "Pounds"}
-                onPress={() => void pickUnit(u)}
-              />
-            ))}
-          </View>
+      </Field>
+      {changed || nameBusy ? (
+        <View style={styles.actions}>
+          <Button
+            label="Save name"
+            kind="primary"
+            busy={nameBusy}
+            onPress={() => void saveName()}
+          />
+          <Button
+            label="Cancel"
+            kind="plain"
+            disabled={nameBusy}
+            onPress={() => {
+              setDraft(null);
+              setNameError(null);
+            }}
+          />
         </View>
-        <Text style={styles.muted}>Logged sets keep the same weight.</Text>
-        {unitError ? (
-          <Text style={styles.error} accessibilityRole="alert">
-            {unitError}
-          </Text>
-        ) : null}
-      </Block>
-    </Section>
+      ) : justSaved ? (
+        <Text role="small" accessibilityLiveRegion="polite">
+          Saved. Friends see it after the next sync.
+        </Text>
+      ) : null}
+    </Card>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  label: { fontSize: 13, color: c.muted },
-  input: {
-    minHeight: 48,
-    borderRadius: 8,
-    paddingHorizontal: 14,
-    fontFamily: fonts.regular,
-    fontSize: 16,
-    color: c.text,
-    backgroundColor: c.background,
-  },
-  title: { flexShrink: 1, fontSize: 16, fontWeight: "500" },
-  muted: { fontSize: 13, color: c.muted },
-  error: { fontSize: 14, color: c.error },
-  saved: { fontSize: 13, color: c.text },
-  actions: { flexDirection: "row", gap: 8, alignItems: "center" },
-  // With large text the chips go under the title.
-  unitRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  chips: { flexDirection: "row", gap: 6 },
+const useStyles = themedStyles(() => ({
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 }));

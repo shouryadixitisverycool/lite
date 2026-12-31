@@ -78,6 +78,10 @@ export type PushState =
   | { kind: "error"; message: string }
   | { kind: "ready"; allowed: boolean; categories: PushSettings["categories"] };
 
+// Settings and its Friends page each have the hook, so they share this: a page that
+// reads the server right after a switch on the other waits for that save.
+let saving: Promise<void> = Promise.resolve();
+
 /** What the notification settings show and do. */
 export function usePushSettings() {
   const app = useAppStore();
@@ -90,8 +94,8 @@ export function usePushSettings() {
 
   const load = useCallback(() => {
     if (!PushNative.supported) return;
-    void accountApi(app.session)
-      .getPushSettings()
+    void saving
+      .then(() => accountApi(app.session).getPushSettings())
       .then((r) => {
         if (!mounted.current) return;
         if (!r.ok) {
@@ -134,7 +138,6 @@ export function usePushSettings() {
     if (allowed) await app.push.refresh(true);
   };
 
-  const saving = useRef<Promise<void>>(Promise.resolve());
   /** Switches at once, and shows what the server has if it refuses. */
   const setCategory = (category: PushCategory, on: boolean) => {
     setState((p) =>
@@ -143,14 +146,14 @@ export function usePushSettings() {
         : p,
     );
     // One at a time, so the last tap is also the last one saved.
-    saving.current = saving.current.then(async () => {
+    saving = saving.then(async () => {
       const r = await accountApi(app.session).setPushCategory(category, on);
       if (r.ok || !mounted.current) return;
-      // After the saves already waiting, or it could read the server before them.
-      void saving.current.then(load);
+      // It waits for the saves after this one.
+      load();
       notify("Couldn't change notifications", r.message);
     });
-    return saving.current;
+    return saving;
   };
 
   return { state, reload: load, allow, setCategory };

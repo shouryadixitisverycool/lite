@@ -33,7 +33,13 @@ export function Segmented<T extends string>({
   onChange,
   label,
 }: {
-  options: readonly { value: T; label: string; icon?: IconName }[];
+  options: readonly {
+    value: T;
+    label: string;
+    icon?: IconName;
+    /** What a screen reader says for a short label: "Pounds" for lb. */
+    spoken?: string;
+  }[];
   value: T;
   onChange: (value: T) => void;
   /** What the choice is, for screen readers: "Time range". */
@@ -110,7 +116,7 @@ export function Segmented<T extends string>({
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={o.label}
+            accessibilityLabel={o.spoken ?? o.label}
             style={[
               styles.segment,
               fit.current !== "stacked" && styles[fit.current],
