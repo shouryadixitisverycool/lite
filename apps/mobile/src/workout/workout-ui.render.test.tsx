@@ -603,6 +603,7 @@ describe("active workout", () => {
         notes: "Shoulder felt fine",
       }),
     );
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
 
     // Bench is first, so it can only move down.
     await fireEvent.press(
@@ -7440,6 +7441,10 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
     expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
+    await fireEvent.press(screen.getByRole("tab", { name: "Friends see it" }));
+    await waitFor(() => expect(isPrivate()).toEqual({ private: 0 }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
+    await waitFor(() => expect(isPrivate()).toEqual({ private: 1 }));
 
     await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));

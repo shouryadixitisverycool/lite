@@ -1405,7 +1405,7 @@ export function WorkoutScreen({
   // Large text leaves the title no room beside the buttons, so they go under it.
   const header = largeText ? (
     <View style={styles.headerLarge}>
-      <View style={styles.headerTop}>
+      <View ref={menu.row} style={styles.headerTop}>
         {leaveButton}
         <View style={styles.grow}>{titleField}</View>
         {menuButton}
@@ -1417,13 +1417,15 @@ export function WorkoutScreen({
     </View>
   ) : (
     <View style={styles.header}>
-      {leaveButton}
-      <View style={styles.grow}>
-        {titleField}
-        {status}
+      <View ref={menu.row} style={styles.headerTop}>
+        {leaveButton}
+        <View style={styles.grow}>
+          {titleField}
+          {status}
+        </View>
+        {headerButtons}
+        {menuButton}
       </View>
-      {headerButtons}
-      {menuButton}
     </View>
   );
 
@@ -3508,15 +3510,7 @@ const useStyles = themedStyles((c, dark) => ({
   syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingLeft: 4,
-    paddingRight: 4,
-    paddingTop: 12,
-    paddingBottom: 16,
-  },
+  header: { paddingHorizontal: 4, paddingTop: 12, paddingBottom: 16 },
   headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
   // The buttons share the line with the sets while both fit.

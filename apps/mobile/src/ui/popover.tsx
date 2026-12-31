@@ -1,6 +1,8 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import {
   Animated,
+  I18nManager,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable as NativePressable,
@@ -11,7 +13,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useTurn } from "./bottom-sheet";
+import { useTurn, WindowBottomInset } from "./bottom-sheet";
 import { floatingCard } from "./floating-card";
 import { useQuestion } from "./question";
 import { useReduceMotion } from "./reduce-motion";
@@ -21,28 +23,41 @@ import { themedStyles } from "./theme";
 const EDGE = 8;
 /** How far the card reaches over its button's touch area, so it sits close to the icon. */
 const OVERLAP = 4;
+/** Between the card and the row its button is in. */
+const GAP = 4;
 
-/** Where a popover's top right corner goes, in the window. */
+/** Where a popover's top right corner goes, in the window. Right to left it's the top left one, and React Native swaps `right` itself. */
 export interface Spot {
   top: number;
   right: number;
 }
 
-/** A popover's place under the button that opens it. `button` is that button's ref. */
+/**
+ * A popover's place under the button that opens it. `button` is that button's
+ * ref. Give `row` to the row it's in when something beside it is taller, so the
+ * card doesn't cut through that.
+ */
 export function usePopover() {
   const button = useRef<ViewInstance>(null);
+  const row = useRef<ViewInstance>(null);
   const { width } = useWindowDimensions();
   const [spot, setSpot] = useState<Spot | null>(null);
   return {
     button,
+    row,
     spot,
-    open: () =>
-      button.current?.measureInWindow((x, y, w, h) =>
-        setSpot({
-          top: y + h - OVERLAP,
-          right: Math.max(EDGE, width - x - w),
-        }),
-      ),
+    open: () => {
+      // The modal's window only hears of a keyboard that opens after it.
+      Keyboard.dismiss();
+      button.current?.measureInWindow((x, y, w, h) => {
+        const right = Math.max(EDGE, I18nManager.isRTL ? x : width - x - w);
+        const top = y + h - OVERLAP;
+        if (!row.current) return setSpot({ top, right });
+        row.current.measureInWindow((_x, rowY, _w, rowH) =>
+          setSpot({ top: Math.max(top, rowY + rowH + GAP), right }),
+        );
+      });
+    },
     close: () => setSpot(null),
   };
 }
@@ -97,7 +112,8 @@ export function Popover({
 function Card({ spot, children }: { spot: Spot; children: ReactNode }) {
   const styles = useStyles();
   const { height: windowHeight, width } = useWindowDimensions();
-  const { bottom, top } = useSafeAreaInsets();
+  const { bottom: own, top } = useSafeAreaInsets();
+  const inset = useContext(WindowBottomInset) ?? own;
   /** What the keyboard leaves. */
   const [room, setRoom] = useState(windowHeight);
   const [height, setHeight] = useState(0);
@@ -115,6 +131,8 @@ function Card({ spot, children }: { spot: Spot; children: ReactNode }) {
     run.start();
     return () => run.stop();
   }, [still, grow]);
+  // The keyboard covers the system bar, so its room isn't kept free twice.
+  const bottom = Math.max(0, inset - Math.max(0, windowHeight - room));
   const highest = top + EDGE;
   const lowest = room - bottom - EDGE - height;
   return (
@@ -130,8 +148,9 @@ function Card({ spot, children }: { spot: Spot; children: ReactNode }) {
           {
             top: Math.max(highest, Math.min(spot.top, lowest)),
             right: spot.right,
-            maxHeight: room - highest - bottom - EDGE,
+            maxHeight: Math.max(0, room - highest - bottom - EDGE),
             maxWidth: width - spot.right - EDGE,
+            transformOrigin: I18nManager.isRTL ? "top left" : "top right",
             opacity: grow,
             transform: [
               {
@@ -168,7 +187,6 @@ const useStyles = themedStyles((c, dark) => ({
     // 12 inside, so the corners follow the pills' 20.
     borderRadius: 24,
     overflow: "hidden",
-    transformOrigin: "top right",
   },
   content: { padding: 12, gap: 8 },
 }));

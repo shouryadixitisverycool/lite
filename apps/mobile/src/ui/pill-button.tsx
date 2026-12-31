@@ -46,7 +46,7 @@ export function PillButton({
         <Text style={styles.text} numberOfLines={1}>
           {label}
         </Text>
-        {value && <Text role="small">{value}</Text>}
+        {value ? <Text role="small">{value}</Text> : null}
       </View>
     </Pressable>
   );
@@ -92,7 +92,13 @@ const useStyles = themedStyles((c) => ({
     gap: 4,
     backgroundColor: c.secondary,
   },
-  apart: { justifyContent: "space-between", paddingHorizontal: 16 },
+  // With large text a long value goes under the label.
+  apart: {
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    alignContent: "center",
+    paddingHorizontal: 16,
+  },
   text: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
   roundTouch: { width: 48, height: 48, margin: -4, padding: 4 },
   round: {

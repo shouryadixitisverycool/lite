@@ -1,7 +1,19 @@
-import { expect, it, jest } from "@jest/globals";
+import { afterEach, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
-import { Popover, usePopover } from "./popover";
+import {
+  AccessibilityInfo,
+  Animated,
+  Dimensions,
+  I18nManager,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { WindowBottomInset } from "./bottom-sheet";
+import { ConfirmHost } from "./confirm-sheet";
+import { Popover, type Spot, usePopover } from "./popover";
+import { Pressable } from "./pressable";
 import { addQuestionHost, confirmAction, dropQuestion } from "./question";
 
 const card = () =>
@@ -23,13 +35,28 @@ it("sits under its button, and closes on a tap outside and on back", async () =>
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
-function Menu() {
+type Box = [x: number, y: number, width: number, height: number];
+
+/** What the button and its row answer, in the order `usePopover` asks. */
+const measures = (...boxes: Box[]) => {
+  const spy = jest.spyOn(
+    View.prototype as unknown as {
+      measureInWindow: (done: (...box: Box) => void) => void;
+    },
+    "measureInWindow",
+  );
+  for (const box of boxes) spy.mockImplementationOnce((done) => done(...box));
+};
+
+function Menu({ inRow = false }: { inRow?: boolean }) {
   const menu = usePopover();
   return (
     <>
-      <Pressable ref={menu.button} onPress={menu.open}>
-        <Text>Open</Text>
-      </Pressable>
+      <View ref={inRow ? menu.row : undefined}>
+        <Pressable ref={menu.button} onPress={menu.open}>
+          <Text>Open</Text>
+        </Pressable>
+      </View>
       <Popover spot={menu.spot} onClose={menu.close}>
         <Text>Inside</Text>
       </Popover>
@@ -37,25 +64,98 @@ function Menu() {
   );
 }
 
+const { width, height } = Dimensions.get("window");
+const { OS } = Platform;
+const { isRTL } = I18nManager;
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+  Platform.OS = OS;
+  I18nManager.isRTL = isRTL;
+});
+
 it("opens under the button it measures, lined up with its right edge", async () => {
-  const { width } = Dimensions.get("window");
-  const measure = jest
-    .spyOn(
-      View.prototype as unknown as {
-        measureInWindow: (done: (...at: number[]) => void) => void;
-      },
-      "measureInWindow",
-    )
-    .mockImplementation((done) => done(width - 60, 30, 48, 48));
-  try {
-    await render(<Menu />);
-    expect(screen.queryByText("Inside")).toBeNull();
-    await fireEvent.press(screen.getByText("Open"));
-    // 4 over the button's touch area.
-    expect(card()).toMatchObject({ top: 74, right: 12 });
-  } finally {
-    measure.mockRestore();
-  }
+  measures([width - 60, 30, 48, 48]);
+  await render(<Menu />);
+  expect(screen.queryByText("Inside")).toBeNull();
+  await fireEvent.press(screen.getByText("Open"));
+  // 4 over the button's touch area.
+  expect(card()).toMatchObject({ top: 74, right: 12 });
+});
+
+it("clears a row that's taller than its button", async () => {
+  measures([width - 60, 30, 48, 48], [4, 20, width - 8, 70]);
+  await render(<Menu inRow />);
+  await fireEvent.press(screen.getByText("Open"));
+  expect(card()).toMatchObject({ top: 94, right: 12 });
+});
+
+it("keeps its width right to left, where the button is at the left", async () => {
+  I18nManager.isRTL = true;
+  measures([4, 30, 44, 48]);
+  await render(<Menu />);
+  await fireEvent.press(screen.getByText("Open"));
+  // React Native turns `right` into `left` there.
+  expect(card()).toMatchObject({
+    right: 8,
+    maxWidth: width - 16,
+    transformOrigin: "top left",
+  });
+});
+
+it("keeps the system bar free once, and not over the keyboard", async () => {
+  await render(
+    <WindowBottomInset.Provider value={48}>
+      <Popover spot={{ top: 60, right: 12 }} onClose={() => {}}>
+        <Text>Inside</Text>
+      </Popover>
+    </WindowBottomInset.Provider>,
+  );
+  const room = (h: number) =>
+    fireEvent(screen.getByTestId("popover").parent as never, "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width, height: h } },
+    });
+  await room(height);
+  expect(card().maxHeight).toBe(height - 8 - 48 - 8);
+  await room(height - 300);
+  expect(card().maxHeight).toBe(height - 300 - 8 - 8);
+});
+
+it("doesn't grow with reduced motion", async () => {
+  jest
+    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+    .mockResolvedValue(true);
+  measures([width - 60, 30, 48, 48]);
+  // The button has asked the system by the time the menu opens.
+  await render(<Menu />);
+  const spring = jest.spyOn(Animated, "spring");
+  await fireEvent.press(screen.getByText("Open"));
+  expect(screen.getByText("Inside")).toBeTruthy();
+  expect(spring).not.toHaveBeenCalled();
+});
+
+it("on iOS, leaves before a question it asked opens", async () => {
+  Platform.OS = "ios";
+  jest.useFakeTimers();
+  const pass = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+  const show = (spot: Spot | null) => (
+    <>
+      <Popover spot={spot} onClose={() => {}}>
+        <Text>Inside</Text>
+      </Popover>
+      <ConfirmHost />
+    </>
+  );
+  await render(show({ top: 60, right: 12 }));
+  await pass(1000);
+  expect(screen.getByText("Inside")).toBeTruthy();
+  await screen.rerender(show(null));
+  await act(async () => void confirmAction({ title: "Sure?", confirm: "Yes" }));
+  await pass(400);
+  expect(screen.queryByText("Sure?")).toBeNull();
+  await pass(200);
+  expect(screen.getByText("Sure?")).toBeTruthy();
+  await act(async () => dropQuestion());
 });
 
 it("moves up when it would run off the bottom", async () => {
