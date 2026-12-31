@@ -441,6 +441,7 @@ export function NotesInput({
   label,
   autoFocus = false,
   onCommit,
+  onWriting,
   drafts,
 }: {
   value: string;
@@ -448,6 +449,8 @@ export function NotesInput({
   label: string;
   /** For one that only appears when you ask to write. */
   autoFocus?: boolean;
+  /** True once you're in it, and false when you leave it blank. For one that goes away while it's empty. */
+  onWriting?: (writing: boolean) => void;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
   drafts?: Drafts;
 }) {
@@ -461,11 +464,13 @@ export function NotesInput({
       onChangeText={field.setDraft}
       onFocus={() => {
         setFocused(true);
+        onWriting?.(true);
         field.onFocus();
       }}
       onBlur={() => {
         setFocused(false);
         field.onBlur();
+        if (field.draft.trim() === "") onWriting?.(false);
       }}
       autoFocus={autoFocus}
       multiline
