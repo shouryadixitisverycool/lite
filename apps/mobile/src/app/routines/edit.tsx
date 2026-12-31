@@ -29,6 +29,7 @@ import {
   ScrollView,
   type ScrollViewInstance,
   View,
+  type ViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -46,17 +47,14 @@ import {
 import { useRoutineList } from "@/routines/data";
 import { ExerciseBlock, useNote } from "@/routines/editor";
 import {
-  AddSetActions,
   FolderActions,
   ReorderForm,
   RestForm,
-  SetTypeActions,
+  setMenuOf,
 } from "@/routines/editor-sheets";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
 import {
-  addSetOfType,
   changedFields,
-  changeSetType,
   checkDraft,
   type DraftExercise,
   type DraftProblem,
@@ -65,12 +63,10 @@ import {
   move,
   newExercise,
   type RoutineDraft,
-  removeSet,
   type SetColumn,
   sameDraft,
   setFields,
   sideOf,
-  splitSets,
   validationMessage,
 } from "@/routines/logic";
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
@@ -83,9 +79,11 @@ import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { MessagePage } from "@/ui/message-page";
+import { useBeside } from "@/ui/popover";
 import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { SetMenu } from "@/workout/set-menu";
 import { hasDoneAs } from "@/workout/sides-logic";
 
 type Loaded =
@@ -103,8 +101,6 @@ const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
 
 type EditorSheet =
-  | { kind: "setType"; exerciseKey: string; setKey: string }
-  | { kind: "addSet"; exerciseKey: string }
   | { kind: "rest"; exerciseKey: string }
   | { kind: "exercise"; exerciseKey: string }
   | { kind: "reorder"; exerciseKey: string }
@@ -156,6 +152,12 @@ export default function RoutineEditorScreen() {
   const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
   const lastTarget = useRef<DraftExercise | undefined>(undefined);
   const sheetSeq = useRef(0);
+  // The set whose menu is open, or a null key to add one.
+  const [menuSet, setMenuSet] = useState<{
+    exerciseKey: string;
+    setKey: string | null;
+  } | null>(null);
+  const { spot: setSpot, open: openBeside, close: closeBeside } = useBeside();
   const openSheet = useCallback((s: EditorSheet) => {
     // A keyboard that's already up would cover the sheet's lower buttons.
     Keyboard.dismiss();
@@ -165,7 +167,7 @@ export default function RoutineEditorScreen() {
   if (sheet) lastSheet.current = sheet;
   const [folderError, setFolderError] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
-  const keyboard = useKeyboardRoom(scroll, sheet !== null);
+  const keyboard = useKeyboardRoom(scroll, sheet !== null || menuSet !== null);
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
   const note = useNote(draft.notes);
@@ -281,14 +283,16 @@ export default function RoutineEditorScreen() {
       })),
     [change],
   );
-  const openSetType = useCallback(
-    (exerciseKey: string, setKey: string) =>
-      openSheet({ kind: "setType", exerciseKey, setKey }),
-    [openSheet],
-  );
-  const openAddSet = useCallback(
-    (exerciseKey: string) => openSheet({ kind: "addSet", exerciseKey }),
-    [openSheet],
+  const openSetMenu = useCallback(
+    (
+      exerciseKey: string,
+      setKey: string | null,
+      button: ViewInstance | null,
+    ) => {
+      setMenuSet({ exerciseKey, setKey });
+      openBeside(button);
+    },
+    [openBeside],
   );
   const openRest = useCallback(
     (exerciseKey: string) => openSheet({ kind: "rest", exerciseKey }),
@@ -557,6 +561,9 @@ export default function RoutineEditorScreen() {
   const empty = draft.exercises.length === 0;
   const closeSheet = () => setSheet(null);
   const shownSheet = sheet ?? lastSheet.current;
+  const menuExercise = draft.exercises.find(
+    (e) => e.key === menuSet?.exerciseKey,
+  );
   // What an exercise's sheet is about. A closing sheet keeps what it showed,
   // because the exercise or set may have just been removed.
   const target =
@@ -676,8 +683,7 @@ export default function RoutineEditorScreen() {
                   onChange={changeExercise}
                   onMenu={openMenu}
                   onRest={openRest}
-                  onSetType={openSetType}
-                  onAddSet={openAddSet}
+                  onSetMenu={openSetMenu}
                 />
               </View>
             );
@@ -789,52 +795,6 @@ export default function RoutineEditorScreen() {
             onClose={closeSheet}
           />
         )}
-        {shownSheet?.kind === "setType" && target && (
-          <SetTypeActions
-            exercise={target}
-            setKey={shownSheet.setKey}
-            name={exerciseName(target.exerciseId)}
-            onPick={(type) => {
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: changeSetType(target.sets, shownSheet.setKey, type),
-              });
-            }}
-            canSplit={setFields(
-              items.get(target.exerciseId)?.kind ?? "weightReps",
-            ).includes("reps")}
-            onSplit={(split) => {
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: splitSets(target.sets, shownSheet.setKey, split),
-              });
-            }}
-            onRemove={() => {
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: removeSet(target.sets, shownSheet.setKey),
-              });
-            }}
-            onClose={closeSheet}
-          />
-        )}
-        {shownSheet?.kind === "addSet" && target && (
-          <AddSetActions
-            exercise={target}
-            onPick={(type) => {
-              Haptic.tap();
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: addSetOfType(target.sets, type),
-              });
-            }}
-            onClose={closeSheet}
-          />
-        )}
         {shownSheet?.kind === "newFolder" && (
           <NameForm
             key={shownSheet.seq}
@@ -856,6 +816,26 @@ export default function RoutineEditorScreen() {
           />
         )}
       </Sheet>
+      <SetMenu
+        spot={setSpot}
+        content={
+          menuSet && menuExercise
+            ? setMenuOf({
+                exercise: menuExercise,
+                setKey: menuSet.setKey,
+                name: exerciseName(menuExercise.exerciseId),
+                canSplit: setFields(
+                  items.get(menuExercise.exerciseId)?.kind ?? "weightReps",
+                ).includes("reps"),
+                onSets: (sets) => changeExercise({ ...menuExercise, sets }),
+              })
+            : null
+        }
+        onClose={() => {
+          closeBeside();
+          setMenuSet(null);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

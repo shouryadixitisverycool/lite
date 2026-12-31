@@ -35,6 +35,7 @@ import {
   Alert,
   AppState,
   type AppStateStatus,
+  DeviceEventEmitter,
   Dimensions,
   Keyboard,
   ScrollView,
@@ -1054,7 +1055,7 @@ describe("routines, folders and the tab bar", () => {
 
     // Set 1 is a warm-up, set 3 goes, and the barbell rests 2 minutes.
     await fireEvent.press(button(`${BENCH} set 1, Normal`));
-    await fireEvent.press(await findButton("Warm-up"));
+    await fireEvent.press(tab("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 1, Warm-up`)).toBeTruthy());
     // The arrow beside "Add set" adds one of a type. A warm-up joins the first.
     await fireEvent.press(
@@ -1063,7 +1064,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 2, Warm-up`)).toBeTruthy());
     await fireEvent.press(button(`${BENCH} set 2, Warm-up`));
-    expect(await screen.findByText(`${BENCH}, Warm-up`)).toBeTruthy();
+    expect(tab("Warm-up").props.accessibilityState.selected).toBe(true);
     await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button(`Remove the last set from ${BENCH}`));
     await fireEvent.press(button(`Add a note for ${BENCH}`));
@@ -1321,9 +1322,9 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button(/^Push, /));
     await screen.findByLabelText("Routine name");
     await fireEvent.press(button(`${BENCH} set 3, Normal`));
-    await fireEvent.press(await findButton("Drop set"));
-    await fireEvent.press(button(`${BENCH} set 3, Drop set`));
-    await findButton("Remove set");
+    expect(button("Split left and right")).toBeTruthy();
+    await fireEvent.press(tab("Drop set"));
+    expect(button("Remove set")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Split left and right" }),
     ).toBeNull();
@@ -1406,21 +1407,24 @@ describe("routines, folders and the tab bar", () => {
     expect(screen.getByText("Weight must be a number.")).toBeTruthy();
   });
 
-  it("closes the keyboard before any sheet opens", async () => {
+  it("closes the keyboard before any sheet or menu opens", async () => {
     await openRoutines();
     await fireEvent.press(button(/^Push, /));
     await screen.findByLabelText("Routine name");
-    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {
+      DeviceEventEmitter.emit("keyboardDidHide");
+    });
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
     for (const [opener, close] of [
       [/^Folder, /, "Cancel"],
       [new RegExp(`^Rest for ${BENCH}`), "Cancel"],
-      [new RegExp(`^${BENCH} set 1, `), "Cancel"],
+      [new RegExp(`^${BENCH} set 1, `), "Close"],
       [`Options for ${BENCH}`, "Cancel"],
     ] as const) {
       dismiss.mockClear();
       await fireEvent.press(button(opener));
       expect(dismiss).toHaveBeenCalledTimes(1);
-      await fireEvent.press(button(close));
+      await fireEvent.press(await findButton(close));
     }
   });
 

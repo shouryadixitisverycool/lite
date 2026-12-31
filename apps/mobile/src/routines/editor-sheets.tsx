@@ -1,21 +1,27 @@
-import type { RoutineFolderView, SetType, Uuid } from "@lite/core";
+import type { RoutineFolderView, Uuid } from "@lite/core";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, type ScrollViewInstance, View } from "react-native";
 import { SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
+import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { setNumber } from "@/workout/logic";
+import type { SetMenuContent } from "@/workout/set-menu";
 import { typeActions } from "@/workout/set-type";
 import { SheetActions } from "./components";
 import {
+  addSetOfType,
+  changeSetType,
   type DraftExercise,
   type RoutineDraft,
+  removeSet,
   restLabel,
   restOptions,
   setTypeName,
+  splitSets,
 } from "./logic";
 
 /** The routine's folder, or a new one. */
@@ -88,76 +94,60 @@ export function RestForm({
   );
 }
 
-export function SetTypeActions({
+/** What a planned set's menu has in it. Null once the set is gone. */
+export function setMenuOf({
   exercise,
   setKey,
   name,
   canSplit,
-  onPick,
-  onSplit,
-  onRemove,
-  onClose,
+  onSets,
 }: {
   exercise: DraftExercise;
-  setKey: string;
+  /** Null to add one. */
+  setKey: string | null;
   name: string;
   /** Counted in reps. A drop set stays even all the same. */
   canSplit: boolean;
-  onPick: (type: string) => void;
-  /** For this set and the later ones. */
-  onSplit: (split: boolean) => void;
-  onRemove: () => void;
-  onClose: () => void;
-}) {
-  const index = exercise.sets.findIndex((s) => s.key === setKey);
-  const set = exercise.sets[index];
+  onSets: (sets: DraftExercise["sets"]) => void;
+}): SetMenuContent | null {
+  const { sets } = exercise;
+  const types = sets.map((s) => s.type);
+  if (setKey === null)
+    return {
+      title: "Add set",
+      name,
+      types: typeActions(setNumber(types, types.length), (type) => {
+        Haptic.tap();
+        onSets(addSetOfType(sets, type));
+      }),
+      remove: null,
+    };
+  const index = sets.findIndex((s) => s.key === setKey);
+  const set = sets[index];
   if (!set) return null;
-  const number = setNumber(
-    exercise.sets.map((s) => s.type),
-    index,
-  );
   // The badge's own number, which leaves warm-ups out.
-  const which = set.type === "normal" ? `set ${number}` : setTypeName(set.type);
-  return (
-    <SheetActions
-      title={`${name}, ${which}`}
-      onClose={onClose}
-      actions={[
-        ...typeActions(number, onPick, { current: set.type }),
-        ...(canSplit && set.type !== "drop"
-          ? [
-              {
-                label: set.split
-                  ? "Join left and right"
-                  : "Split left and right",
-                onPress: () => onSplit(!set.split),
-              },
-            ]
-          : []),
-        { label: "Remove set", destructive: true, onPress: onRemove },
-      ]}
-    />
-  );
-}
-
-/** The types to add a set of. */
-export function AddSetActions({
-  exercise,
-  onPick,
-  onClose,
-}: {
-  exercise: DraftExercise;
-  onPick: (type: SetType) => void;
-  onClose: () => void;
-}) {
-  const types = exercise.sets.map((s) => s.type);
-  return (
-    <SheetActions
-      title="Add set"
-      onClose={onClose}
-      actions={typeActions(setNumber(types, types.length), onPick)}
-    />
-  );
+  const number = setNumber(types, index);
+  return {
+    title: set.type === "normal" ? `Set ${number}` : setTypeName(set.type),
+    name,
+    types: typeActions(
+      number,
+      (type) => onSets(changeSetType(sets, setKey, type)),
+      { current: set.type },
+    ),
+    more:
+      canSplit && set.type !== "drop"
+        ? {
+            // For this set and the later ones.
+            label: set.split ? "Join left and right" : "Split left and right",
+            onPress: () => onSets(splitSets(sets, setKey, !set.split)),
+          }
+        : null,
+    remove: {
+      label: "Remove set",
+      onPress: () => onSets(removeSet(sets, setKey)),
+    },
+  };
 }
 
 /**

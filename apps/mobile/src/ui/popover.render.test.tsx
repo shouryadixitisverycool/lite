@@ -1,8 +1,10 @@
-import { afterEach, expect, it, jest } from "@jest/globals";
+import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { useRef } from "react";
 import {
   AccessibilityInfo,
   Animated,
+  DeviceEventEmitter,
   Dimensions,
   I18nManager,
   Keyboard,
@@ -10,10 +12,11 @@ import {
   StyleSheet,
   Text,
   View,
+  type ViewInstance,
 } from "react-native";
 import { WindowBottomInset } from "./bottom-sheet";
 import { ConfirmHost } from "./confirm-sheet";
-import { Popover, type Spot, usePopover } from "./popover";
+import { Popover, type Spot, useBeside, usePopover } from "./popover";
 import { Pressable } from "./pressable";
 import { addQuestionHost, confirmAction, dropQuestion } from "./question";
 
@@ -77,6 +80,22 @@ function InHeader() {
         <Text>Inside</Text>
       </Popover>
     </View>
+  );
+}
+
+/** Its button can be anywhere on the page. */
+function MenuBeside() {
+  const menu = useBeside();
+  const button = useRef<ViewInstance>(null);
+  return (
+    <>
+      <Pressable ref={button} onPress={() => menu.open(button.current)}>
+        <Text>Open</Text>
+      </Pressable>
+      <Popover spot={menu.spot} onClose={menu.close}>
+        <Text>Inside</Text>
+      </Popover>
+    </>
   );
 }
 
@@ -224,4 +243,78 @@ it("steps aside while a question is up", async () => {
   } finally {
     removeHost();
   }
+});
+
+describe("beside its button", () => {
+  /** Opens it from a button there, with a card that tall. */
+  const open = async (box: Box, tall: number) => {
+    measures(box);
+    await render(<MenuBeside />);
+    await fireEvent.press(screen.getByText("Open"));
+    await layOut(tall);
+  };
+  const layOut = (tall: number) =>
+    fireEvent(screen.getByTestId("popover"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 320, height: tall } },
+    });
+
+  it("goes under it, from its left edge", async () => {
+    await open([12, 200, 48, 48], 180);
+    expect(card()).toMatchObject({
+      top: 244,
+      left: 12,
+      width: 320,
+      transformOrigin: "top left",
+    });
+  });
+
+  it("lines up with its right edge at the right of the screen", async () => {
+    await open([width - 60, 200, 48, 48], 180);
+    expect(card()).toMatchObject({
+      left: width - 12 - 320,
+      transformOrigin: "top right",
+    });
+  });
+
+  it("goes over it with no room under it, and stays there as it grows", async () => {
+    await open([12, height - 120, 48, 48], 180);
+    const over = { bottom: 116, transformOrigin: "bottom left" };
+    expect(card()).toMatchObject(over);
+    expect(card().top).toBeUndefined();
+    await layOut(60);
+    expect(card()).toMatchObject(over);
+  });
+
+  it("moves up over it when neither side has room", async () => {
+    await open([12, height / 2, 48, 48], height - 100);
+    expect(card().top).toBe(height - 8 - (height - 100));
+  });
+
+  it("is where its button is right to left too", async () => {
+    I18nManager.isRTL = true;
+    await open([width - 60, 200, 48, 48], 180);
+    // React Native turns `right` into `left` there.
+    expect(card()).toMatchObject({
+      right: width - 12 - 320,
+      transformOrigin: "top right",
+    });
+    expect(card().left).toBeUndefined();
+  });
+
+  it("waits for the keyboard to go before it looks where its button is", async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    measures([12, 200, 48, 48]);
+    await render(<MenuBeside />);
+    await fireEvent.press(screen.getByText("Open"));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    await act(async () => jest.advanceTimersByTime(100));
+    expect(screen.queryByText("Inside")).toBeNull();
+    await act(async () => {
+      DeviceEventEmitter.emit("keyboardDidHide");
+      jest.advanceTimersByTime(20);
+    });
+    expect(screen.getByText("Inside")).toBeTruthy();
+  });
 });

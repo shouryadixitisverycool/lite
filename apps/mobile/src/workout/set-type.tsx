@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import {
   type KnownSetType,
@@ -6,6 +7,7 @@ import {
   SET_TYPES,
 } from "@/history/logic";
 import { Icon } from "@/ui/icon";
+import type { PressHaptic } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { setLabels } from "./logic";
 
@@ -40,8 +42,21 @@ export function SetMark({
   );
 }
 
+/** One type in a set's menu. */
+export interface SetTypeAction {
+  label: string;
+  /** What fits under its mark. */
+  short: string;
+  hint: string;
+  mark: ReactNode;
+  /** Left out when picking it adds a set. */
+  selected?: boolean;
+  haptic?: PressHaptic;
+  onPress: () => void;
+}
+
 /**
- * The set types for a sheet, each with its mark. `number` is what a normal set here is called.
+ * The set types for a menu, each with its mark. `number` is what a normal set here is called.
  * `drops: false` leaves out Drop, for a set with none to go on. `warmups: false` leaves out
  * Warm-up, for a set with drops under it.
  */
@@ -53,13 +68,14 @@ export const typeActions = (
     drops = true,
     warmups = true,
   }: { current?: string; drops?: boolean; warmups?: boolean } = {},
-) =>
+): SetTypeAction[] =>
   SET_TYPES.filter(
     (type) =>
       type === current ||
       ((drops || type !== "drop") && (warmups || type !== "warmup")),
   ).map((type) => ({
     label: SET_TYPE_LABELS[type],
+    short: type === "drop" ? "Drop" : SET_TYPE_LABELS[type],
     hint: SET_TYPE_HINTS[type],
     mark: (
       <SetMark
@@ -70,7 +86,9 @@ export const typeActions = (
     ...(current === undefined
       ? { haptic: "none" as const }
       : { selected: type === current }),
-    onPress: () => onPick(type),
+    onPress: () => {
+      if (type !== current) onPick(type);
+    },
   }));
 
 const useStyles = themedStyles((c, dark) => ({

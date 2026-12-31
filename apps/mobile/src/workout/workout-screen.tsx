@@ -44,6 +44,7 @@ import {
   ScrollView,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -77,7 +78,7 @@ import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
-import { usePopover } from "@/ui/popover";
+import { useBeside, usePopover } from "@/ui/popover";
 import { Pop, Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
@@ -88,11 +89,9 @@ import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
 import {
-  ActionSheet,
   type Drafts,
   NotesInput,
   PrBanner,
-  type SheetAction,
   TitleInput,
   useDrafts,
 } from "./components";
@@ -167,6 +166,7 @@ import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepSlider } from "./rep-slider";
 import { RestBar, RestPresets } from "./rest-bar";
 import { WorkoutFinishedError } from "./set-actions";
+import { SetMenu, type SetMenuContent } from "./set-menu";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
 import { type StageView, useStageView } from "./stage-view";
@@ -359,6 +359,11 @@ export function WorkoutScreen({
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
   const menu = usePopover(largeText ? 0 : undefined);
+  const setMenu = useBeside();
+  const closeSetMenu = () => {
+    setMenu.close();
+    setSheet(null);
+  };
   const drafts = useDrafts();
   // Lasting notes aren't part of the workout, so discarding it still saves them.
   const lastingDrafts = useDrafts();
@@ -1174,11 +1179,11 @@ export function WorkoutScreen({
     }).then((ok) => ok && go());
   };
 
-  const content: SheetContent | null = (() => {
+  const setMenuContent: SetMenuContent | null = (() => {
     if (!sheetEntry) return null;
     const name = nameOf(sheetEntry.exerciseId);
     if (sheet?.kind === "set")
-      return setSheetContent({
+      return contentFor({
         entry: sheetEntry,
         setId: sheet.setId,
         name,
@@ -1192,8 +1197,8 @@ export function WorkoutScreen({
       const parent = dropTarget(sheetEntry.sets);
       return {
         title: "Add set",
-        subtitle: name,
-        actions: typeActions(
+        name,
+        types: typeActions(
           setNumber(types, types.length),
           (type) =>
             void (type === "drop" && parent
@@ -1205,6 +1210,7 @@ export function WorkoutScreen({
               parent !== null && !isTimed(exerciseOf(sheetEntry.exerciseId)),
           },
         ),
+        remove: null,
       };
     }
     return null;
@@ -1595,9 +1601,10 @@ export function WorkoutScreen({
                   lastingDrafts.flush();
                   setSheet({ kind: "entry", entryId: entry.id });
                 }}
-                onSetMenu={(setId) =>
-                  setSheet({ kind: "set", entryId: entry.id, setId })
-                }
+                onSetMenu={(setId, button) => {
+                  setSheet({ kind: "set", entryId: entry.id, setId });
+                  setMenu.open(button);
+                }}
                 onCycleType={(set) => {
                   Haptic.tick();
                   // Never into a drop, which would join the set above, or into a warm-up with drops.
@@ -1614,9 +1621,10 @@ export function WorkoutScreen({
                 onPick={(part) => void pick({ entryId: entry.id, ...part })}
                 onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
-                onAddMenu={() =>
-                  setSheet({ kind: "addSet", entryId: entry.id })
-                }
+                onAddMenu={(button) => {
+                  setSheet({ kind: "addSet", entryId: entry.id });
+                  setMenu.open(button);
+                }}
               />
             );
             const closed = () => (
@@ -1798,12 +1806,10 @@ export function WorkoutScreen({
         onDiscard={discard}
         onClose={menu.close}
       />
-      <ActionSheet
-        visible={content !== null}
-        title={content?.title ?? ""}
-        subtitle={content?.subtitle ?? null}
-        actions={content?.actions ?? []}
-        onClose={() => setSheet(null)}
+      <SetMenu
+        spot={setMenu.spot}
+        content={setMenuContent}
+        onClose={closeSetMenu}
       />
       {sheet?.kind === "entry" && sheetEntry && (
         <ExerciseMenu
@@ -1961,13 +1967,7 @@ function FinishSheet(props: {
   );
 }
 
-interface SheetContent {
-  title: string;
-  subtitle: string | null;
-  actions: SheetAction[];
-}
-
-function setSheetContent({
+function contentFor({
   entry,
   setId,
   name,
@@ -1983,7 +1983,7 @@ function setSheetContent({
   onType: (setId: Uuid, type: SetType) => void;
   onAddDrop: (set: SetRow) => void;
   onDelete: (set: SetRow) => void;
-}): SheetContent | null {
+}): SetMenuContent | null {
   const set = entry.sets.find((s) => s.id === setId);
   // The set was deleted, e.g. by Finish on another phone.
   if (!set) return null;
@@ -1999,40 +1999,26 @@ function setSheetContent({
       place > 0 || set.type === "normal"
         ? memberName(headLabel, place)
         : (SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set"),
-    subtitle: name,
-    actions: [
-      ...typeActions(
-        number,
-        (type) => {
-          if (set.type !== type) onType(set.id, type);
-        },
-        {
-          current: set.type,
-          // A drop needs a working set above it, and a weight to drop.
-          drops: !timed && !!above && !isWarmup(above[0]),
-          warmups: !hasDrops(entry, set),
-        },
-      ),
-      ...(timed || isWarmup(head)
-        ? []
-        : [
-            {
-              label: "Add drop",
-              haptic: "none" as const,
-              onPress: () => onAddDrop(set),
-            },
-          ]),
-      {
-        label:
-          place > 0
-            ? `Delete drop ${place}`
-            : group.length > 1
-              ? "Delete set, keep its drops"
-              : "Delete set",
-        danger: true,
-        onPress: () => onDelete(set),
-      },
-    ],
+    name,
+    types: typeActions(number, (type) => onType(set.id, type), {
+      current: set.type,
+      // A drop needs a working set above it, and a weight to drop.
+      drops: !timed && !!above && !isWarmup(above[0]),
+      warmups: !hasDrops(entry, set),
+    }),
+    more:
+      timed || isWarmup(head)
+        ? null
+        : { label: "Add drop", icon: "add", onPress: () => onAddDrop(set) },
+    remove: {
+      label:
+        place > 0
+          ? `Delete drop ${place}`
+          : group.length > 1
+            ? "Delete set, keep its drops"
+            : "Delete set",
+      onPress: () => onDelete(set),
+    },
   };
 }
 
@@ -2212,7 +2198,8 @@ function OpenEntry(props: {
   onAddDrop(set: SetRow): void;
   onClose(): void;
   onMenu(): void;
-  onSetMenu(setId: Uuid): void;
+  /** Opens it beside `button`. */
+  onSetMenu(setId: Uuid, button: ViewInstance | null): void;
   onCycleType(set: SetRow): void;
   drafts: Drafts;
   lastingDrafts: Drafts;
@@ -2221,10 +2208,11 @@ function OpenEntry(props: {
   onPick(part: Part): void;
   onToggle(set: SetRow, side: SideName | null): void;
   onAddSet(): void;
-  /** Opens the types, to add a set of another one. */
-  onAddMenu(): void;
+  /** Opens the types beside `button`, to add a set of another one. */
+  onAddMenu(button: ViewInstance | null): void;
 }) {
   const styles = useStyles();
+  const caret = useRef<ViewInstance>(null);
   const { entry, deck, showSet } = props;
   // The exercise that just closed keeps its drop button in view.
   const above = entry.sets.some((s) => s.id === props.dropOn)
@@ -2352,18 +2340,20 @@ function OpenEntry(props: {
           onPress={props.onAddSet}
           onLongPress={() => {
             Haptic.tap();
-            props.onAddMenu();
+            props.onAddMenu(caret.current);
           }}
         />
-        <IconButton
-          icon="keyboard_arrow_down"
-          label={
-            timed
-              ? "Add a warm-up or failure set"
-              : "Add a warm-up, drop or failure set"
-          }
-          onPress={props.onAddMenu}
-        />
+        <View ref={caret} collapsable={false}>
+          <IconButton
+            icon="keyboard_arrow_down"
+            label={
+              timed
+                ? "Add a warm-up or failure set"
+                : "Add a warm-up, drop or failure set"
+            }
+            onPress={() => props.onAddMenu(caret.current)}
+          />
+        </View>
       </View>
     </View>
   );
@@ -2397,7 +2387,7 @@ function SetRowView(props: {
   justTicked: string | null;
   onLayout(e: LayoutChangeEvent): void;
   onValueLayout(key: string, e: LayoutChangeEvent): void;
-  onMenu(setId: Uuid): void;
+  onMenu(setId: Uuid, button: ViewInstance | null): void;
   onCycleType(set: SetRow): void;
   onPick(part: Part): void;
   onToggle(set: SetRow, side: SideName | null): void;
@@ -2406,6 +2396,7 @@ function SetRowView(props: {
 }) {
   const styles = useStyles();
   const { app, members, sets, label, assisted } = props;
+  const number = useRef<ViewInstance>(null);
   const inDeck = members.findIndex((m) => partKey(m.part) === props.deck);
   const deckPart = members[inDeck]?.part;
   const open = sets.findIndex((s) => !isDone(s));
@@ -2431,11 +2422,14 @@ function SetRowView(props: {
       {/* Over the row, so selecting a set moves nothing in it. */}
       {inDeck >= 0 && <View pointerEvents="none" style={styles.inDeck} />}
       <Pressable
+        ref={number}
         haptic="tap"
-        onPress={() => props.onMenu(mySet.id)}
+        onPress={() => props.onMenu(mySet.id, number.current)}
         // A drop has nothing to cycle to that keeps it in its set.
         onLongPress={() =>
-          mine > 0 ? props.onMenu(mySet.id) : props.onCycleType(mySet)
+          mine > 0
+            ? props.onMenu(mySet.id, number.current)
+            : props.onCycleType(mySet)
         }
         accessibilityRole="button"
         accessibilityLabel={
@@ -2500,7 +2494,7 @@ function SetRowView(props: {
             }
             onMenu={() => {
               Haptic.tap();
-              props.onMenu(m.set.id);
+              props.onMenu(m.set.id, number.current);
             }}
           />
         ))}
@@ -2538,7 +2532,7 @@ function SetRowView(props: {
   );
 }
 
-/** The weight and reps of a set, one side of it or a drop. A tap opens it in the deck, holding it opens its sheet. */
+/** The weight and reps of a set, one side of it or a drop. A tap opens it in the deck, holding it opens its menu. */
 function SetValue(props: {
   app: AppStore;
   assisted: boolean;
