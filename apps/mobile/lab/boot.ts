@@ -17,6 +17,14 @@ if (isBefore !== (labState().v === "before"))
     labState() as Record<string, string>,
   ).toString();
 
+// expo-router asks the browser to say "Leave site?" while a design has unsaved changes. Nothing real is lost here, and
+// the design's own question still comes. This runs first, so the router never hears of it.
+window.addEventListener(
+  "beforeunload",
+  (event) => event.stopImmediatePropagation(),
+  { capture: true },
+);
+
 const textScale = Number(labState().text) || 1;
 
 // react-native-web always says 1 here, and passes this same object to every listener. Ours is the first.
