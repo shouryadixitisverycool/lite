@@ -114,8 +114,10 @@ export function DevicesSection() {
       setRevoking(null);
       if (gone) remove(device.id);
     }
-    // Also after you leave the page: that phone is still signed in.
-    if (!gone) notify(`Couldn't revoke ${name}`, r.message);
+    // Also after you leave the page: that phone is still signed in. Not after you
+    // sign out, when it's no longer about your account.
+    if (!gone && (mounted.current || r.kind !== "unauthorized"))
+      notify(`Couldn't revoke ${name}`, r.message);
   };
 
   const { serverUrl, user } = app.session;

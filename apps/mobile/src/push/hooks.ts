@@ -92,12 +92,15 @@ export function usePushSettings() {
       : { kind: "unavailable", reason: "platform" },
   );
 
+  const lastLoad = useRef(0);
   const load = useCallback(() => {
     if (!PushNative.supported) return;
+    const mine = ++lastLoad.current;
     void saving
       .then(() => accountApi(app.session).getPushSettings())
       .then((r) => {
-        if (!mounted.current) return;
+        // A slow reply must not replace a newer one.
+        if (!mounted.current || mine !== lastLoad.current) return;
         if (!r.ok) {
           return setState(
             r.kind === "not_found"
@@ -152,7 +155,9 @@ export function usePushSettings() {
       // It waits for the saves after this one.
       if (mounted.current) load();
       // Also after you leave the page, or the switch would be back without a word.
-      notify("Couldn't change notifications", r.message);
+      // Not after you sign out, when it's no longer about your account.
+      if (mounted.current || r.kind !== "unauthorized")
+        notify("Couldn't change notifications", r.message);
     });
     return saving;
   };

@@ -276,7 +276,8 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
-  ruler: { height: 56, overflow: "hidden" },
+  // Right to left would swap `left` but not the drag's `translateX`.
+  ruler: { height: 56, overflow: "hidden", direction: "ltr" },
   ticks: { position: "absolute", top: 8, left: "50%" },
   tick: {
     position: "absolute",

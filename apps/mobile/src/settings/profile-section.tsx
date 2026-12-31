@@ -5,6 +5,7 @@ import { useAppStore } from "@/data/app-store";
 import { Button } from "@/ui/button";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
+import { notify } from "./confirm";
 import { useMounted } from "./hooks";
 import { Card, Field } from "./page";
 import { saveProfile } from "./profile";
@@ -38,7 +39,10 @@ export function ProfileSection({
     setNameError(null);
     const submitted = value;
     const r = await saveProfile(app, { displayName: submitted });
-    if (!mounted.current) return;
+    if (!mounted.current) {
+      if (!r.ok) notify("Couldn't save your name", "Try again.");
+      return;
+    }
     if (!r.ok) {
       setNameBusy(false);
       return setNameError(r.message);

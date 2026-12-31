@@ -27,18 +27,13 @@ import {
   waitFor,
   within,
 } from "expo-router/testing-library";
-import {
-  AccessibilityInfo,
-  Alert,
-  AppState,
-  Dimensions,
-  StyleSheet,
-} from "react-native";
+import { AccessibilityInfo, Alert, AppState } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import * as profile from "./profile";
 
 const mockSecureStore = new Map<string, string>();
 const mockKvStore = new Map<string, string>();
@@ -262,6 +257,7 @@ function installFakeServer() {
       status: 200,
       enabled: true,
       failPatch: false,
+      signedOut: false,
       categories: {
         friendStarted: true,
         friendFinished: true,
@@ -408,6 +404,7 @@ function installFakeServer() {
       }
       if (url.pathname === "/v1/push/categories" && method === "PATCH") {
         if (server.hold) await server.hold;
+        if (server.push.signedOut) return json(401, { error: "unauthorized" });
         if (server.push.failPatch) return json(503, { error: "unavailable" });
         Object.assign(server.push.categories, JSON.parse(init?.body ?? "{}"));
         return json(200, {});
@@ -1353,6 +1350,78 @@ describe("settings and Hevy import", () => {
           "Couldn't revoke iPad Air",
         ),
       );
+    });
+
+    it("says nothing about a switch that fails because you signed out", async () => {
+      await open("/settings/friends");
+      const pr = await screen.findByRole("switch", {
+        name: "A friend hits a PR",
+      });
+      const release = holdServer();
+      net.server.push.signedOut = true;
+      await fireEvent.press(pr);
+      await waitFor(() =>
+        expect(net.calls).toContain("PATCH /v1/push/categories"),
+      );
+      net.server.hold = null;
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Sign out" }),
+      );
+      await answer("Sign out?", "Sign out");
+      await waitFor(() => expect(mockSecureStore.has("session")).toBe(false));
+      await release();
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(alertSpy).not.toHaveBeenCalled();
+    });
+
+    it("says a profile change failed after you leave its page", async () => {
+      await open("/settings");
+      let fail = () => {};
+      jest.spyOn(profile, "saveProfile").mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            fail = () => resolve({ ok: false, message: "Couldn't save." });
+          }),
+      );
+      await act(async () => router.push("/settings/friends"));
+      await fireEvent.press(
+        await screen.findByRole("tab", { name: "Only me" }),
+      );
+      await act(async () => router.back());
+      await act(async () => fail());
+      expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+        "Couldn't save that setting",
+      );
+
+      await act(async () => router.push("/settings/account"));
+      await fireEvent.changeText(
+        await screen.findByLabelText("Display name"),
+        "Sam",
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
+      await act(async () => router.back());
+      await act(async () => fail());
+      expect(alertSpy.mock.calls.at(-1)?.[0]).toBe("Couldn't save your name");
+    });
+
+    it("keeps the newest answer when an older one comes last", async () => {
+      const release = holdServer();
+      await open("/settings");
+      const loads = () => net.calls.filter((c) => c === "GET /v1/push").length;
+      await waitFor(() => expect(loads()).toBeGreaterThan(0));
+      const before = loads();
+      net.server.hold = null;
+      await act(async () => router.push("/settings/zen"));
+      await act(async () => router.back());
+      const row = "Friends. They see new workouts, 5 alerts";
+      expect(await screen.findByRole("button", { name: row })).toBeTruthy();
+      expect(loads()).toBeGreaterThan(before);
+      // What the held answer says when it comes at last.
+      net.server.push.categories.friendPr = false;
+      await release();
+      await act(async () => jest.advanceTimersByTime(1000));
+      expect(screen.getByRole("button", { name: row })).toBeTruthy();
     });
 
     it("says on Settings what the Friends page has set, also after a change there", async () => {

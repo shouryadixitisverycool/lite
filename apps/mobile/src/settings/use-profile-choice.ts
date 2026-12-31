@@ -1,6 +1,7 @@
 import type { WeightUnit } from "@lite/core";
 import { useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
+import { notify } from "./confirm";
 import { useMounted } from "./hooks";
 import { type ProfileFields, saveProfile } from "./profile";
 
@@ -31,7 +32,11 @@ export function useProfileChoice<T extends WeightUnit | boolean>({
     const r = await saveProfile(app, fields(next));
     if (r.ok) await onSaved();
     // Only the latest tap decides what shows.
-    if (!mounted.current || mine !== ticket.current) return;
+    if (mine !== ticket.current) return;
+    if (!mounted.current) {
+      if (!r.ok) notify("Couldn't save that setting", "Try again.");
+      return;
+    }
     setPending(null);
     if (!r.ok) setError(r.message);
   };
