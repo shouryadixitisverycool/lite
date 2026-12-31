@@ -20,20 +20,25 @@ const (
 	ActivityPR       ActivityKind = "friendPr"
 	ActivityReaction ActivityKind = "reaction"
 	ActivityComment  ActivityKind = "comment"
+	// ActivityAnswer is a comment on a workout, for the others who commented on it.
+	ActivityAnswer ActivityKind = "answer"
+	// ActivityJoined is someone accepting an invite, for whoever made it.
+	ActivityJoined ActivityKind = "joined"
 )
 
-// Activity is one thing that happened, taken from an applied operation.
+// Activity is one thing that happened: an applied operation, or an accepted invite.
 type Activity struct {
 	Kind      ActivityKind
 	ActorID   uuid.UUID
-	WorkoutID uuid.UUID
-	// SubjectID is what can alert only once: the comment, or the workout for
-	// every other kind.
+	WorkoutID uuid.UUID // uuid.Nil for ActivityJoined
+	// SubjectID is what can alert only once: the comment, the user whose invite
+	// it was, or the workout for every other kind.
 	SubjectID  uuid.UUID
-	OccurredAt time.Time // the phone's clock, or the server's for a comment
+	OccurredAt time.Time // the phone's clock, or the server's for a comment or an invite
 }
 
-// ActivitySink receives what a push did, after its transaction commits. It
+// ActivitySink receives what a push did, or who accepted an invite, after the
+// transaction commits. It
 // runs on the request goroutine, so it must return at once and can't fail.
 type ActivitySink interface {
 	RecordActivity([]Activity)
@@ -132,14 +137,27 @@ func (l *activityLog) add(userID uuid.UUID, op *parsedOp, state *pushState, now 
 		record(ActivityReaction, r.workoutID, at)
 	case EntityComment:
 		c := state.comments[op.id]
-		if c == nil || c.targetOwnerID == userID {
+		if c == nil {
 			return
 		}
 		if _, existed := l.known[op.id]; existed {
 			return // the same comment sent again
 		}
 		// The server's time, like the comment's own createdAt.
-		l.list = append(l.list, Activity{Kind: ActivityComment, ActorID: userID, WorkoutID: c.workoutID, SubjectID: c.id, OccurredAt: now})
+		a := Activity{Kind: ActivityAnswer, ActorID: userID, WorkoutID: c.workoutID, SubjectID: c.id, OccurredAt: now}
+		l.list = append(l.list, a)
+		if c.targetOwnerID != userID {
+			a.Kind = ActivityComment
+			l.list = append(l.list, a)
+		}
+	}
+}
+
+// RecordJoined tells inviterID's phones that userID accepted their invite. Call
+// it after the friendship is committed.
+func (s *Service) RecordJoined(userID, inviterID uuid.UUID) {
+	if s.activity != nil {
+		s.activity.RecordActivity([]Activity{{Kind: ActivityJoined, ActorID: userID, SubjectID: inviterID, OccurredAt: s.now()}})
 	}
 }
 

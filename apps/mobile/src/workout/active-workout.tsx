@@ -27,6 +27,7 @@ import { Haptic } from "@/ui/haptic";
 import {
   acknowledgeRestChange,
   cancelStartAlarm,
+  endRestAlerts,
   hideRestNotification,
   onRestChange,
   readRestChange,
@@ -47,6 +48,7 @@ import {
   applyRestChange,
   changeMain,
   endRests,
+  freshRests,
   loadRests,
   NO_RESTS,
   passRests,
@@ -54,6 +56,7 @@ import {
   type SavedRests,
   saveRests,
   splitRests,
+  staleAt,
   turnTo,
 } from "./saved-rest";
 import { loadStopwatch, saveStopwatch } from "./saved-stopwatch";
@@ -268,10 +271,13 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       workoutId: Uuid,
       timer: RestTimer | null,
       { id: setId, upNext, ...set }: RestingSet,
-    ) =>
+    ) => {
+      // Before a drop there's no new rest to end the other side's alert.
+      endRestAlerts();
       updateRests((now) =>
         restsAfterLog(now, { ...set, workoutId, setId, timer }, upNext),
-      ),
+      );
+    },
     [updateRests],
   );
   const changeRest = useCallback(
@@ -295,7 +301,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       updateRests((now) => turnTo(now, entryId, side)),
     [updateRests],
   );
-  // Stop and "+1 min" on a notification, also from while the app was closed.
+  // Skip, Done and "+1 min" on a notification, also from while the app was closed.
   useEffect(() => {
     if (!restLoaded) return;
     const apply = () => {
@@ -431,6 +437,24 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   // even when the same sync brought the next one.
   const rests =
     savedRests.rests[0]?.workoutId === workout?.id ? savedRests : NO_RESTS;
+  // You walked off. A sleeping phone stops the timer's clock too, so it's checked again when you come back.
+  const nextStaleAt = Math.min(...rests.rests.map(staleAt));
+  useEffect(() => {
+    if (nextStaleAt === Number.POSITIVE_INFINITY) return;
+    let id: ReturnType<typeof setTimeout> | undefined;
+    const check = () => {
+      clearTimeout(id);
+      const left = nextStaleAt - Date.now();
+      if (left > 0) id = setTimeout(check, left);
+      else updateRests((now) => freshRests(now, Date.now()));
+    };
+    check();
+    const sub = AppState.addEventListener("change", check);
+    return () => {
+      clearTimeout(id);
+      sub.remove();
+    };
+  }, [nextStaleAt, updateRests]);
   const { main, other } = useMemo(() => splitRests(rests), [rests]);
   const rest = main?.timer ?? null;
   const restSetId = main?.setId ?? null;
@@ -512,7 +536,6 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
             <RestAlerts
               key={side ?? "even"}
               side={side}
-              upNext={mine === main}
               timer={mine?.timer ?? null}
               direction={restDirection}
               label={mine?.label ?? ""}
@@ -614,18 +637,17 @@ function StopwatchAlerts({
 /**
  * One for each side, and one for an even set.
  *
- * Keeps the lock-screen notification and its alarm on this timer, on any screen,
- * and plays one haptic per phase change while the app is in front. When it isn't,
- * the alarm alerts instead. A new or adjusted timer, or a new direction, only
- * moves the notification and the alarm. Its own element, so the 250 ms tick
- * re-renders nothing else.
+ * Keeps the lock-screen notification and its alarm on this timer, on any screen.
+ * They alert once when the rest ends, in front or not. A platform without them
+ * plays a haptic while the app is in front. A new or adjusted timer, or a new
+ * direction, only moves the notification and the alarm. Its own element, so the
+ * 250 ms tick re-renders nothing else.
  *
  * Unmounting leaves both alone, because closing the app mustn't end the rest.
  * Signing out ends it in AppStoreProvider.
  */
 function RestAlerts({
   side,
-  upNext,
   timer,
   direction,
   label,
@@ -633,8 +655,6 @@ function RestAlerts({
   keepScreenOn,
 }: {
   side: SideName | null;
-  /** You wait for this one. The other side only says when it's ready, not when its rest is over. */
-  upNext: boolean;
   timer: RestTimer | null;
   direction: RestDirection;
   label: string;
@@ -647,18 +667,14 @@ function RestAlerts({
     const id = setInterval(tick, 250);
     return () => clearInterval(id);
   }, [timer]);
-  const phase = timer ? restState(timer, Date.now()).phase : undefined;
+  const now = Date.now();
+  const phase = timer ? restState(timer, now).phase : undefined;
 
   const inFrontSince = useInFrontSince();
 
   // Undefined until the first run, which also clears what an ended rest left on the lock screen.
   const shown = useRef<
-    | {
-        timer: RestTimer;
-        phase: RestPhase;
-        direction: RestDirection;
-        upNext: boolean;
-      }
+    | { timer: RestTimer; phase: RestPhase; direction: RestDirection }
     | null
     | undefined
   >(undefined);
@@ -669,43 +685,31 @@ function RestAlerts({
       return;
     }
     const prev = shown.current;
-    const phaseChanged = prev?.timer === timer && prev.phase !== phase;
-    if (
-      prev?.timer === timer &&
-      !phaseChanged &&
-      prev.direction === direction &&
-      prev.upNext === upNext
-    )
+    const isOver =
+      prev?.timer === timer && prev.phase === "resting" && phase === "over";
+    if (prev?.timer === timer && !isOver && prev.direction === direction)
       return;
-    // Something else re-rendered this in the background. The alarm announces the phase, maybe late.
-    if (phaseChanged && inFrontSince.current === Number.POSITIVE_INFINITY)
-      return;
-    const changedAt =
-      phase === "ready" ? timer.endsAt : timer.endsAt + timer.readyMs;
-    const began = phaseChanged && changedAt >= inFrontSince.current;
-    shown.current = { timer, phase, direction, upNext };
-    const vibrates = showRestNotification(
-      timer,
-      direction,
-      label,
-      began,
-      side,
-      upNext,
-    );
-    const alerts = upNext || phase === "ready";
-    if (began && haptics && !vibrates && alerts) Haptic.phase();
-  }, [timer, phase, direction, label, haptics, inFrontSince, side, upNext]);
+    // Something else re-rendered this in the background. The alarm announces the end, maybe late.
+    if (isOver && inFrontSince.current === Number.POSITIVE_INFINITY) return;
+    const ended = isOver && timer.endsAt >= inFrontSince.current;
+    shown.current = { timer, phase, direction };
+    const handled = showRestNotification(timer, direction, label, ended, side);
+    if (ended && haptics && !handled) Haptic.phase();
+  }, [timer, phase, direction, label, haptics, inFrontSince, side]);
   // Coming back ends an alert that still rings, and sets the alarm again in case it may be exact now.
   useEffect(() => {
     if (!timer) return;
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active")
-        showRestNotification(timer, direction, label, false, side, upNext);
+      if (state !== "active") return;
+      // The next tick would find a rest that ended meanwhile, and show it again on top of this alert.
+      const { phase } = restState(timer, Date.now());
+      shown.current = { timer, phase, direction };
+      showRestNotification(timer, direction, label, false, side);
     });
     return () => sub.remove();
-  }, [timer, direction, label, side, upNext]);
-  // Over has no end, so there the screen may turn off.
-  return keepScreenOn && phase && phase !== "over" ? (
+  }, [timer, direction, label, side]);
+  // For as long again once it's over. Then you walked off, so the screen may turn off.
+  return keepScreenOn && timer && now < timer.endsAt + timer.readyMs ? (
     <ScreenOn tag={side ?? "rest"} />
   ) : null;
 }

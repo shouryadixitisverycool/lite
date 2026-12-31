@@ -192,6 +192,11 @@ type revExerciseSetting struct {
 	row ExerciseSetting
 }
 
+type revInboxMark struct {
+	rev int64
+	row InboxMark
+}
+
 type revReaction struct {
 	rev int64
 	row Reaction
@@ -212,6 +217,7 @@ type ownerChunk struct {
 	reactions        []revReaction
 	exerciseNotes    []revExerciseNote
 	exerciseSettings []revExerciseSetting
+	inboxMarks       []revInboxMark
 }
 
 // pullQuerier is satisfied by both *pgxpool.Conn and pgx.Tx so pull helpers
@@ -245,7 +251,7 @@ func beginPullSnapshot(ctx context.Context, q pullQuerier, userID uuid.UUID) (pu
 		 LEFT JOIN sync_state ss ON ss.user_id = u.id
 		 WHERE sm.id = 1`, userID)
 	b.Queue(
-		`SELECT f.friend_id, f.created_at, f.since_rev, COALESCE(p.display_name, u.username), COALESCE(ss.friend_rev, 0)
+		`SELECT f.friend_id, f.created_at, f.since_rev, f.invited, COALESCE(p.display_name, u.username), COALESCE(ss.friend_rev, 0)
 		 FROM friendships f
 		 JOIN users u ON u.id = f.friend_id
 		 LEFT JOIN profiles p ON p.user_id = f.friend_id
@@ -291,9 +297,10 @@ func beginPullSnapshot(ctx context.Context, q pullQuerier, userID uuid.UUID) (pu
 		var fid uuid.UUID
 		var since time.Time
 		var sinceRev *int64
+		var invited bool
 		var dname string
 		var friendRev int64
-		if err := friendRows.Scan(&fid, &since, &sinceRev, &dname, &friendRev); err != nil {
+		if err := friendRows.Scan(&fid, &since, &sinceRev, &invited, &dname, &friendRev); err != nil {
 			friendRows.Close()
 			return pullSnapshot{}, err
 		}
@@ -306,6 +313,7 @@ func beginPullSnapshot(ctx context.Context, q pullQuerier, userID uuid.UUID) (pu
 			Self:         false,
 			DisplayName:  dname,
 			FriendsSince: &ts,
+			Invited:      &invited,
 		})
 		snap.tip[fid] = friendRev
 	}
@@ -323,7 +331,7 @@ func beginPullSnapshot(ctx context.Context, q pullQuerier, userID uuid.UUID) (pu
 // reactions and comments, never who may see what.
 func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawCursor string, limit int) (PullResponse, error) {
 	social, notes := protocol >= ProtocolSocial, protocol >= ProtocolNotes
-	settings := protocol >= ProtocolExerciseSettings
+	settings, inbox := protocol >= ProtocolExerciseSettings, protocol >= ProtocolInbox
 	if limit <= 0 {
 		limit = DefaultPullLimit
 	}
@@ -360,6 +368,9 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 	}
 	if settings {
 		resp.ExerciseSettings = []ExerciseSetting{}
+	}
+	if inbox {
+		resp.InboxMarks = []InboxMark{}
 	}
 
 	conn, err := s.pool.Acquire(ctx)
@@ -400,6 +411,11 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 
 	epoch := snap.epoch
 	owners := snap.owners
+	if !inbox {
+		for i := range owners {
+			owners[i].Invited = nil
+		}
+	}
 	friends := snap.friends
 	tip := snap.tip
 	resp.ServerTime = Timestamp(snap.serverTime)
@@ -477,7 +493,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 		isSelf := ow.Self
 		for cur[ow.UserID] < tip[ow.UserID] && rowCount < limit {
 			c := cur[ow.UserID]
-			chunk, err := queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, settings, friends[ow.UserID].since, c, 0)
+			chunk, err := queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, settings, inbox, friends[ow.UserID].since, c, 0)
 			if err != nil {
 				return PullResponse{}, err
 			}
@@ -493,7 +509,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 					nextCur = hi - 1
 				} else {
 					// One single rev holds more than N rows; fetch the whole rev with no limit.
-					chunk, err = queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, settings, friends[ow.UserID].since, 0, hi)
+					chunk, err = queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, settings, inbox, friends[ow.UserID].since, 0, hi)
 					if err != nil {
 						return PullResponse{}, err
 					}
@@ -606,6 +622,10 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 				resp.ExerciseSettings = append(resp.ExerciseSettings, n.row)
 				rowCount++
 			}
+			for _, n := range chunk.inboxMarks {
+				resp.InboxMarks = append(resp.InboxMarks, n.row)
+				rowCount++
+			}
 
 			cur[ow.UserID] = nextCur
 		}
@@ -695,7 +715,7 @@ func keepShared(ctx context.Context, q pullQuerier, edited []revCustomExercise) 
 // The owner reads by rev. Friends read by friend_rev, which counts only what
 // they can see. A workout they can't see comes back as deleted, and only if it
 // went away after the friendship began (since).
-func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf, social, notes, settings bool, since, afterRev, exactRev int64) (ownerChunk, error) {
+func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf, social, notes, settings, inbox bool, since, afterRev, exactRev int64) (ownerChunk, error) {
 	b := &pgx.Batch{}
 	var chunk ownerChunk
 
@@ -752,6 +772,12 @@ func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf
 			b.Queue(
 				`SELECT id, owner_id, rev, updated_at, exercise_id, done_as
 				 FROM exercise_settings WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+				owner, bound, entityLimit)
+		}
+		if inbox {
+			b.Queue(
+				`SELECT id, owner_id, rev, updated_at, key, seen_at, cleared_at
+				 FROM inbox_marks WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
 				owner, bound, entityLimit)
 		}
 	} else {
@@ -819,6 +845,12 @@ func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf
 		// 9. Exercise settings
 		if settings {
 			if err := scanChunkExerciseSettings(br, &chunk.exerciseSettings); err != nil {
+				return ownerChunk{}, err
+			}
+		}
+		// 10. Inbox marks
+		if inbox {
+			if err := scanChunkInboxMarks(br, &chunk.inboxMarks); err != nil {
 				return ownerChunk{}, err
 			}
 		}
@@ -1019,6 +1051,26 @@ func scanChunkExerciseSettings(br pgx.BatchResults, dst *[]revExerciseSetting) e
 	return rows.Err()
 }
 
+func scanChunkInboxMarks(br pgx.BatchResults, dst *[]revInboxMark) error {
+	rows, err := br.Query()
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var n revInboxMark
+		var updatedAt time.Time
+		var seenAt, clearedAt *time.Time
+		if err := rows.Scan(&n.row.ID, &n.row.OwnerID, &n.rev, &updatedAt, &n.row.Key, &seenAt, &clearedAt); err != nil {
+			rows.Close()
+			return err
+		}
+		n.row.UpdatedAt = Timestamp(updatedAt)
+		n.row.SeenAt, n.row.ClearedAt = tsPtr(seenAt), tsPtr(clearedAt)
+		*dst = append(*dst, n)
+	}
+	return rows.Err()
+}
+
 // findCutRev checks whether any query in chunk hit its N+1 limit and returns
 // the smallest last rev among all cut queries.
 func findCutRev(c ownerChunk) (cut bool, hi int64) {
@@ -1051,6 +1103,9 @@ func findCutRev(c ownerChunk) (cut bool, hi int64) {
 	}
 	if len(c.exerciseSettings) > EntityChunkSize {
 		check(c.exerciseSettings[len(c.exerciseSettings)-1].rev)
+	}
+	if len(c.inboxMarks) > EntityChunkSize {
+		check(c.inboxMarks[len(c.inboxMarks)-1].rev)
 	}
 	return cut, hi
 }
@@ -1100,11 +1155,16 @@ func filterChunkBeforeRev(c ownerChunk, hi int64) ownerChunk {
 			out.exerciseSettings = append(out.exerciseSettings, x)
 		}
 	}
+	for _, x := range c.inboxMarks {
+		if x.rev < hi {
+			out.inboxMarks = append(out.inboxMarks, x)
+		}
+	}
 	return out
 }
 
 func chunkTotalRows(c ownerChunk) int {
-	n := len(c.workouts) + len(c.customExercises) + len(c.routines) + len(c.routineFolders) + len(c.bodyWeights) + len(c.reactions) + len(c.exerciseNotes) + len(c.exerciseSettings)
+	n := len(c.workouts) + len(c.customExercises) + len(c.routines) + len(c.routineFolders) + len(c.bodyWeights) + len(c.reactions) + len(c.exerciseNotes) + len(c.exerciseSettings) + len(c.inboxMarks)
 	if c.profile != nil {
 		n++
 	}

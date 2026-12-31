@@ -37,6 +37,7 @@ type syncEnv struct {
 	hub  *live.Hub
 	srv  *httptest.Server
 	rec  *notifyRecorder
+	sink *activityRecorder
 }
 
 // notifyRecorder passes everything to the hub and remembers NotifyPush calls,
@@ -60,6 +61,32 @@ func (n *notifyRecorder) take() map[uuid.UUID]bool {
 	defer n.mu.Unlock()
 	out := n.nudges
 	n.nudges = map[uuid.UUID]bool{}
+	return out
+}
+
+// activityRecorder keeps what the push service would hear about.
+type activityRecorder struct {
+	mu   sync.Mutex
+	list []syncsvc.Activity
+}
+
+func (a *activityRecorder) RecordActivity(list []syncsvc.Activity) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.list = append(a.list, list...)
+}
+
+// joined returns who accepted whose invite since the last call.
+func (a *activityRecorder) joined() [][2]uuid.UUID {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var out [][2]uuid.UUID
+	for _, x := range a.list {
+		if x.Kind == syncsvc.ActivityJoined {
+			out = append(out, [2]uuid.UUID{x.ActorID, x.SubjectID})
+		}
+	}
+	a.list = nil
 	return out
 }
 
@@ -92,7 +119,8 @@ func newSyncEnv(t *testing.T) *syncEnv {
 		t.Fatal(err)
 	}
 	rec := &notifyRecorder{Hub: hub, nudges: map[uuid.UUID]bool{}}
-	ssvc := syncsvc.New(pool, syncsvc.Options{Notifier: rec})
+	sink := &activityRecorder{}
+	ssvc := syncsvc.New(pool, syncsvc.Options{Notifier: rec, Activity: sink})
 	e := &env{t: t, pool: pool, acc: acc}
 	e.now.Store(time.Unix(1_800_000_000, 0).UnixNano())
 	api := New(log, pool, Options{
@@ -105,7 +133,7 @@ func newSyncEnv(t *testing.T) *syncEnv {
 	e.h = api.Handler()
 	srv := httptest.NewServer(e.h)
 	t.Cleanup(srv.Close)
-	return &syncEnv{env: e, sync: ssvc, hub: hub, srv: srv, rec: rec}
+	return &syncEnv{env: e, sync: ssvc, hub: hub, srv: srv, rec: rec, sink: sink}
 }
 
 func (e *syncEnv) registerUser(username string) (userID uuid.UUID, deviceID uuid.UUID, tok string) {
