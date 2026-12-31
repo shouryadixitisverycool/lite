@@ -407,6 +407,8 @@ export function TitleInput({
         onContentSizeChange={showStart}
         onSubmitEditing={field.onBlur}
         returnKeyType="done"
+        // Android opens its spelling popup when you tap a word it doesn't know, and titles are full of those.
+        autoCorrect={false}
         maxLength={MAX_TITLE_LENGTH}
         accessibilityLabel="Workout title"
         placeholder="Workout"

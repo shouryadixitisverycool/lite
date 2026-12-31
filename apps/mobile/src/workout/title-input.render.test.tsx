@@ -93,6 +93,11 @@ describe("TitleInput", () => {
     expect(cover()).toBeTruthy();
   });
 
+  it("keeps Android's spelling popup away", async () => {
+    await render(show("LegsQ"));
+    expect(title().props.autoCorrect).toBe(false);
+  });
+
   it("shows the start of a rename from another device", async () => {
     await render(show());
     setSelection.mockClear();
