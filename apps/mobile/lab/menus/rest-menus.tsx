@@ -6,8 +6,8 @@ import { PillButton } from "@/ui/pill-button";
 import { Text, themedStyles } from "@/ui/theme";
 import { RestDial } from "@/workout/rest-dial";
 import { RestSheet } from "@/workout/rest-sheet";
+import { DefaultLine } from "./default-line";
 import { Pop } from "./pop";
-import { DefaultLine } from "./rest";
 import { MenuSheet } from "./sheet";
 
 /** A sheet with the dial. Tapping its number swaps the sheet for the number pad. */
