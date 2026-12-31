@@ -149,7 +149,7 @@ Checked 2026-12-13.
 
 Plan:
 
-- Seed the library from free-exercise-db JSON. Map its muscle names to one fixed muscle list in `core`.
+- Seed the library from free-exercise-db JSON, without its step-by-step instructions, which no screen shows. Map its muscle names to one fixed muscle list in `core`.
 - For visuals, draw a body diagram with the exercise's primary and secondary muscles highlighted, from an openly licensed body SVG. Every exercise gets a visual this way, and it works offline at a few KB.
 - Add wger photos where one exists and its license allows it.
 - Anyone can attach their own photo or video to an exercise on their server.

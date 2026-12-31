@@ -2,7 +2,7 @@ import { REACTION_EMOJI, type ReactionEmoji } from "@lite/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
 import { spaceUnit } from "@/history/logic";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
@@ -426,63 +426,6 @@ export function Note({
   );
 }
 
-/** One choice out of a few, as a row of chips that fill the width. Selected is filled in `ink`. */
-export function Segmented<T extends string>({
-  options,
-  value,
-  onChange,
-  label,
-}: {
-  options: readonly { value: T; label: string; icon?: IconName }[];
-  value: T;
-  onChange: (value: T) => void;
-  /** What the choice is, for screen readers: "Time range". */
-  label: string;
-}) {
-  const styles = useStyles();
-  const large = useLargeText();
-  return (
-    <View
-      style={[styles.segmented, large && styles.segmentedLarge]}
-      accessibilityLabel={label}
-    >
-      {options.map((o) => {
-        const on = o.value === value;
-        return (
-          <Pressable
-            haptic="tick"
-            key={o.value}
-            onPress={() => onChange(o.value)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            accessibilityLabel={o.label}
-            style={[
-              styles.segment,
-              large ? styles.segmentLarge : styles.segmentEven,
-              on && styles.segmentOn,
-            ]}
-          >
-            {o.icon && (
-              <Icon
-                name={o.icon}
-                size="small"
-                color={on ? "onPrimary" : "text"}
-              />
-            )}
-            <Text
-              style={[styles.segmentText, on && styles.segmentOnText]}
-              numberOfLines={large ? undefined : 1}
-              adjustsFontSizeToFit={!large}
-            >
-              {o.label}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
 /** A full-width tappable row between dividers, with a chevron. */
 export function LinkRow({
   title,
@@ -543,27 +486,6 @@ const useStyles = themedStyles((c, dark) => ({
   // Each as wide as its own words, on the next line when the row is full.
   statRowLarge: { flexWrap: "wrap", columnGap: 24, rowGap: 8 },
   stat: { flex: 1, gap: 0 },
-  segmented: { flexDirection: "row", gap: 8 },
-  segmentEven: { flex: 1 },
-  segment: {
-    flexDirection: "row",
-    gap: 6,
-    minHeight: 40,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 6,
-    // Unselected follows the secondary button: outlined in light, filled in dark.
-    borderWidth: 1.5,
-    borderColor: dark ? c.secondary : c.text,
-    backgroundColor: dark ? c.secondary : undefined,
-  },
-  // As wide as its label or wider, on the next line when the row is full.
-  segmentedLarge: { flexWrap: "wrap" },
-  segmentLarge: { flexGrow: 1, paddingHorizontal: 12 },
-  segmentOn: { backgroundColor: c.primary, borderColor: c.primary },
-  segmentText: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
-  segmentOnText: { color: c.onPrimary },
   linkRow: {
     flexDirection: "row",
     alignItems: "center",
