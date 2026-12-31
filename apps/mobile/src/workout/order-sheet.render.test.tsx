@@ -89,16 +89,90 @@ it("loses none when another phone pulls a superset apart", async () => {
   expect(onOrder.mock.lastCall).toEqual([["a", "b", "c"]]);
 });
 
-it("says where two quick moves end on iOS", async () => {
-  const say = jest
-    .spyOn(AccessibilityInfo, "announceForAccessibility")
-    .mockImplementation(() => {});
-  const os = jest.replaceProperty(Platform, "OS", "ios");
-  await render(<List start={[item("a"), item("b"), item("c")]} />);
-  // Sheets take turns there.
-  await screen.findByLabelText("A, 3 sets");
-  await moveTo("A", "down");
-  await moveTo("A", "down");
-  expect(say.mock.calls).toEqual([["2 of 3"], ["3 of 3"]]);
-  os.restore();
+/** The list as it comes from a workout that another phone can change. */
+const shared = (items: OrderItem[]) => (
+  <OrderSheet
+    visible
+    items={items}
+    marked="a"
+    onOrder={onOrder}
+    onBack={() => {}}
+    onClose={() => {}}
+  />
+);
+
+it("shows both halves of a bigger superset that another phone pulls apart", async () => {
+  const [a, b, c, d] = ["a", "b", "c", "d"].map((k) => item(k, 1));
+  if (!a || !b || !c || !d) throw Error();
+  await render(shared([a, b, c, d, item("x")]));
+  await screen.rerender(shared([c, d, item("x"), a, b]));
+  await moveTo("X", "up");
+  expect(onOrder.mock.lastCall).toEqual([["x", "c", "d", "a", "b"]]);
 });
+
+it("saves a drop that fits what another phone did meanwhile", async () => {
+  const [a, b, c, x] = [item("a"), item("b", 1), item("c", 1), item("x")];
+  const dragOver = async (key: string, then: OrderItem[]) => {
+    await render(shared([a, b, c, x]));
+    for (const row of screen.getAllByTestId(/^row-/))
+      await fireEvent(row, "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 60 } },
+      });
+    const finger = createGestureController(`hold-${key}`);
+    await act(async () => {
+      finger.begin({});
+      finger.activate({ translationY: 0, absoluteY: 100 });
+      finger.update({ translationY: 80, absoluteY: 180 });
+    });
+    await screen.rerender(shared(then));
+    await act(async () => finger.end({}));
+    const saved = onOrder.mock.lastCall;
+    await screen.unmount();
+    return saved;
+  };
+  // One came in.
+  expect(await dragOver("a", [a, b, c, x, item("new")])).toEqual([
+    ["b", "c", "a", "x", "new"],
+  ]);
+  // One went, so the superset is down to one.
+  expect(await dragOver("a", [a, b, x])).toEqual([["b", "a", "x"]]);
+  // The held one went.
+  expect(await dragOver("a", [b, c, x])).toEqual([["b", "c", "x"]]);
+});
+
+it("goes back with Android's back", async () => {
+  const [onBack, onClose] = [jest.fn(), jest.fn()];
+  await render(
+    <OrderSheet
+      visible
+      items={[item("a"), item("b")]}
+      marked="a"
+      onOrder={onOrder}
+      onBack={onBack}
+      onClose={onClose}
+    />,
+  );
+  await screen.findByLabelText("A, 3 sets, 1 of 2");
+  await fireEvent(screen.root as never, "requestClose");
+  expect(onBack).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it.each(["ios", "android"] as const)(
+  "says where two quick moves end on %s",
+  async (platform) => {
+    const say = jest
+      .spyOn(AccessibilityInfo, "announceForAccessibility")
+      .mockImplementation(() => {});
+    const os = jest.replaceProperty(Platform, "OS", platform);
+    await render(<List start={[item("a"), item("b"), item("c")]} />);
+    // Sheets take turns there.
+    await screen.findByLabelText("A, 3 sets, 1 of 3");
+    say.mockClear();
+    await moveTo("A", "down");
+    await moveTo("A", "down");
+    expect(say.mock.calls).toEqual([["2 of 3"], ["3 of 3"]]);
+    os.restore();
+    say.mockRestore();
+  },
+);

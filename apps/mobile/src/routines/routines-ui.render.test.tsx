@@ -1016,6 +1016,11 @@ describe("routines, folders and the tab bar", () => {
     );
     await fireEvent.press(button("Create"));
     expect(await findButton("Folder, PPL")).toBeTruthy();
+    // It opens at the list again, not at the name.
+    await fireEvent.press(button("Folder, PPL"));
+    expect(await findButton("New folder")).toBeTruthy();
+    expect(screen.queryByLabelText("Folder name")).toBeNull();
+    await fireEvent.press(await findButton("PPL"));
 
     // The note field opens from its chip.
     expect(screen.queryByLabelText("Routine notes")).toBeNull();
@@ -1380,6 +1385,21 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRow("Push").exercises.map((e) => e.exerciseId)).toEqual([
       exerciseId(BENCH),
     ]);
+  });
+
+  it("goes back to the rest you picked for the exercise in a workout", async () => {
+    mockKvStore.set(
+      "restSettings",
+      JSON.stringify({ exercises: { [exerciseId(DB_BENCH)]: 180 } }),
+    );
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button(`Options for ${DB_BENCH}`));
+    await fireEvent.press(await findButton("15 seconds more"));
+    await fireEvent.press(await findButton("Back to yours, 3:00"));
+    expect(screen.getByText("Your rest for this exercise")).toBeTruthy();
+    expect(button(`Rest for ${DB_BENCH}, Default`)).toBeTruthy();
   });
 
   it("sets an exercise's rest to off, to a typed time and back to the default", async () => {

@@ -8,6 +8,7 @@ import {
   readDoneAs,
   readRoutine,
   resolveExerciseName,
+  restForEntry,
   type Uuid,
   updateRoutine,
 } from "@lite/core";
@@ -151,7 +152,8 @@ export default function RoutineEditorScreen() {
     open: openFolders,
     close: closeFolders,
   } = useBeside();
-  const defaultRest = useActiveWorkout().restSettings.defaultSeconds;
+  const { restSettings } = useActiveWorkout();
+  const [folderOpens, setFolderOpens] = useState(0);
   const scroll = useRef<ScrollViewInstance>(null);
   const keyboard = useKeyboardRoom(
     scroll,
@@ -565,6 +567,14 @@ export default function RoutineEditorScreen() {
   }
   const target = lastTarget.current;
   const own = target?.exercise.restSeconds ?? null;
+  // What a workout uses when the routine has no rest for it.
+  const usualRest =
+    target &&
+    restForEntry(
+      { exerciseId: target.exercise.exerciseId, restSeconds: null },
+      restSettings.exercises,
+    );
+  const defaultRest = usualRest ?? restSettings.defaultSeconds;
   if (menuExercise && menuSets.current?.spot !== setSpot)
     menuSets.current = { spot: setSpot, sets: menuExercise.sets };
 
@@ -615,7 +625,10 @@ export default function RoutineEditorScreen() {
                 trailingIcon="keyboard_arrow_down"
                 invalid={problemsFor("folder").length > 0}
                 haptic="tap"
-                onPress={() => openFolders(folderChip.current)}
+                onPress={() => {
+                  setFolderOpens((n) => n + 1);
+                  openFolders(folderChip.current);
+                }}
               />
             </View>
             {!note.shown && (
@@ -739,6 +752,7 @@ export default function RoutineEditorScreen() {
             <DefaultLine
               own={own !== null}
               defaultSeconds={defaultRest}
+              usual={usualRest != null}
               onDefault={() =>
                 changeExercise({ ...target.exercise, restSeconds: null })
               }
@@ -776,6 +790,8 @@ export default function RoutineEditorScreen() {
       )}
       <Popover spot={folderSpot} onClose={closeFolders}>
         <FolderPicker
+          // Starts at the list each time.
+          key={folderOpens}
           folders={folders}
           folderId={draft.folderId}
           busy={actions.busy !== null}

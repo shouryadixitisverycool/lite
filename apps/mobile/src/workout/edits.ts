@@ -24,6 +24,7 @@ import {
 } from "@lite/core";
 import type { AppStore } from "@/data/app-store";
 import { headType } from "./logic";
+import { keepOrder } from "./order-logic";
 import { nextLayout } from "./parts";
 import { setsInOrder } from "./set-actions";
 
@@ -101,7 +102,8 @@ export function workoutEdits(app: App) {
       discardWorkout(tx, writer, db, { ownerId, workoutId }),
     removeEntry: (tx: SyncStoreTx, entryId: Uuid) =>
       removeExerciseEntry(tx, writer, db, { ownerId, entryId }),
-    reorder: (
+    /** Another phone can have added or removed one since you saw them, so this fits the order to what's there. */
+    reorder: async (
       tx: SyncStoreTx,
       workoutId: Uuid,
       orderedEntryIds: readonly Uuid[],
@@ -109,7 +111,13 @@ export function workoutEdits(app: App) {
       reorderExerciseEntries(tx, writer, {
         ownerId,
         workoutId,
-        orderedEntryIds,
+        orderedEntryIds: keepOrder(
+          orderedEntryIds,
+          (await tx.listEntriesByWorkout(workoutId))
+            .filter((e) => e.ownerId === ownerId)
+            .sort((a, b) => a.position - b.position)
+            .map((e) => e.id),
+        ),
         db,
       }),
     /** Notes and the rest override (null for the app default, 0 for no timer). */
