@@ -3201,6 +3201,35 @@ describe("active workout", () => {
       expect(inView()).toBe("the weight");
     });
 
+    /** How far up and down a finger goes before it drags. */
+    const starts = (id: string) => {
+      const { activeOffsetYStart: up, activeOffsetYEnd: down } =
+        getByGestureTestId(id).config as Record<string, number>;
+      return [up, down];
+    };
+
+    it("only drags the way it can go", async () => {
+      await open();
+      expect(starts("deck-drag")).toEqual([-100_000, 7]);
+      await press("Show fewer controls");
+      await later(1500);
+      expect(starts("card-drag")).toEqual([-10, 100_000]);
+    });
+
+    it("drags both ways as it slides", async () => {
+      slides();
+      await open();
+      await later(100);
+      jest
+        .spyOn(Animated, "spring")
+        .mockImplementation(
+          () => ({ start() {}, stop() {}, reset() {} }) as never,
+        );
+      await press("Show fewer controls");
+      expect(starts("deck-drag")).toEqual([-7, 7]);
+      expect(starts("card-drag")).toEqual([-10, 16]);
+    });
+
     it("closes and opens on a tap on the grabber", async () => {
       await open();
       const grabber = () =>

@@ -37,6 +37,8 @@ const FAR = 80;
 /** How far a finger goes before it drags. On the card it may be a tap on the check that slipped. */
 const STRIP_STARTS: [number, number] = [-7, 7];
 const CARD_STARTS: [number, number] = [-10, 16];
+/** Further than any finger goes. */
+const NEVER = 1e5;
 const FAILS_X: [number, number] = [-16, 16];
 /** By then you see the one that comes, so taps are for it. The card only shows near the end. */
 const FRONT_MS = { panel: 120, card: 220 };
@@ -82,6 +84,8 @@ export interface DeckDrawer {
   /** Where the keyboard starts on the screen. Null while it's down. */
   keyboardTop: number | null;
   slide: Slide | null;
+  /** Where a finger can start to take it. At rest it only goes the one way, and the other way would start a slide you don't see. */
+  ways: "up" | "down" | "both";
   open: boolean;
   /** Which of the two takes the taps. */
   front: "panel" | "card";
@@ -128,6 +132,10 @@ export function useDeckDrawer({
     setHeld(false);
   }
   const moving = !still && (held || settled !== open);
+  // Not under a finger, whose drag is already on.
+  const way = slide ? "both" : open ? "down" : "up";
+  const [ways, setWays] = useState<DeckDrawer["ways"]>(way);
+  if (!held && ways !== way) setWays(way);
   const reader = useScreenReader() === true;
   const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
   useEffect(() => {
@@ -245,6 +253,7 @@ export function useDeckDrawer({
     docked: settled && !slide && (keyboardTop !== null || reader),
     keyboardTop,
     slide,
+    ways,
     open,
     front,
     panelRef,
@@ -311,14 +320,16 @@ function useDrag(
 ) {
   const latest = useRef(deck);
   latest.current = deck;
-  const { drag } = deck;
-  const { testID, enabled, starts } = o;
+  const { drag, ways } = deck;
+  const { testID, enabled } = o;
+  const up = ways === "down" ? -NEVER : o.starts[0];
+  const down = ways === "up" ? NEVER : o.starts[1];
   const config = useMemo(
     () => ({
       testID,
       enabled,
       maxPointers: 1,
-      activeOffsetY: starts,
+      activeOffsetY: [up, down],
       // Sideways is for the rest of the screen, like going back.
       failOffsetX: FAILS_X,
       ...(Platform.OS === "web"
@@ -336,7 +347,7 @@ function useDrag(
       onActivate: () => latest.current.grab(),
       onDeactivate: (e: DragEnd) => latest.current.letGo(e),
     }),
-    [testID, enabled, starts, drag],
+    [testID, enabled, up, down, drag],
   );
   // biome-ignore lint/suspicious/noExplicitAny: its type has no place for a native `Animated.event`
   return usePanGesture(config as any);
