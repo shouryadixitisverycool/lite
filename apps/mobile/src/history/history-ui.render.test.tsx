@@ -1037,9 +1037,21 @@ describe("home, history and progress", () => {
       "Push A",
     );
     await openMenu();
+    let release = () => {};
+    mockReadGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await fireEvent.press(
       screen.getByRole("button", { name: "Save as routine" }),
     );
+    const options = () =>
+      screen.getByRole("button", { name: "Workout options" }).props
+        .accessibilityState?.disabled;
+    // Or a second tap could save it twice.
+    expect(options()).toBe(true);
+    mockReadGate = null;
+    await act(async () => release());
+    await waitFor(() => expect(options()).toBe(false));
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
         "Saved as routine",
@@ -1054,6 +1066,51 @@ describe("home, history and progress", () => {
     expect(
       db().prepare("SELECT title FROM workouts WHERE id = ?").get(push.id),
     ).toEqual({ title: "Push A" });
+  });
+
+  it("opens the menu under the header, or under its own button after Finish", async () => {
+    const { push } = seedHistory();
+    const measure = jest
+      .spyOn(
+        View.prototype as unknown as {
+          measureInWindow: (done: (...box: number[]) => void) => void;
+        },
+        "measureInWindow",
+      )
+      .mockImplementation((done) => done(300, 200, 48, 48));
+    const top = () =>
+      StyleSheet.flatten(screen.getByTestId("popover").props.style).top;
+    await open(`/history/${push.id}`);
+    await openMenu();
+    // It can't measure a button in the phone's own header.
+    expect(measure).not.toHaveBeenCalled();
+    expect(top()).toBeLessThan(200);
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    await act(() => expoRouter.push(`/history/${push.id}?done=1`));
+    await screen.findByRole("button", { name: "Done" });
+    await fireEvent.press(
+      screen
+        .getAllByRole("button", { name: "Workout options" })
+        .at(-1) as never,
+    );
+    expect(top()).toBe(252);
+  });
+
+  it("has no routine to save from a workout without a logged set", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    db()
+      .prepare(
+        "UPDATE sets SET completed_at = NULL WHERE entry_id IN (SELECT id FROM exercise_entries WHERE workout_id = ?)",
+      )
+      .run(push.id);
+    await act(() => expoRouter.push(`/history/${push.id}`));
+    await openMenu();
+    expect(screen.getByRole("button", { name: "Delete workout" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Save as routine" }),
+    ).toBeNull();
   });
 
   it("hides a workout from friends in its menu, marks it, and shares it again", async () => {

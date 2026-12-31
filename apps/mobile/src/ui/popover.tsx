@@ -6,6 +6,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Pressable as NativePressable,
+  Platform,
   ScrollView,
   StyleSheet,
   useWindowDimensions,
@@ -36,16 +37,19 @@ export interface Spot {
  * A popover's place under the button that opens it. `button` is that button's
  * ref. Give `row` to the row it's in when something beside it is taller, so the
  * card doesn't cut through that. Another row right under that one needs a `gap`
- * of 0, or its top edge shows.
+ * of 0, or its top edge shows. `page` goes on the root of a screen whose button
+ * is in the stack's own header.
  */
 export function usePopover(gap = GAP) {
   const button = useRef<ViewInstance>(null);
   const row = useRef<ViewInstance>(null);
+  const page = useRef<ViewInstance>(null);
   const { width } = useWindowDimensions();
   const [spot, setSpot] = useState<Spot | null>(null);
   return {
     button,
     row,
+    page,
     spot,
     open: () => {
       // The modal's window only hears of a keyboard that opens after it.
@@ -62,7 +66,10 @@ export function usePopover(gap = GAP) {
     /** For a button at the right end of the stack's own header, which can't say for sure where its buttons are. `y` is where the header ends. */
     openUnderHeader: (y: number) => {
       Keyboard.dismiss();
-      setSpot({ top: y + gap, right: EDGE });
+      const under = (top: number) => setSpot({ top: top + gap, right: EDGE });
+      if (Platform.OS !== "web") return under(y);
+      // The demo has a bar of its own over the header, so the page says where it starts.
+      page.current?.measureInWindow((_x, top) => under(top));
     },
     close: () => setSpot(null),
   };

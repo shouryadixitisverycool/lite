@@ -367,6 +367,7 @@ export default function SelfWorkoutScreen() {
 
   return (
     <View
+      ref={menu.page}
       style={[styles.screen, afterFinish && { paddingTop: insets.top + 12 }]}
     >
       {header}

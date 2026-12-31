@@ -65,6 +65,21 @@ function Menu({ inRow = false }: { inRow?: boolean }) {
   );
 }
 
+/** Its button is in the stack's own header. */
+function InHeader() {
+  const menu = usePopover();
+  return (
+    <View ref={menu.page}>
+      <Pressable onPress={() => menu.openUnderHeader(64)}>
+        <Text>Open</Text>
+      </Pressable>
+      <Popover spot={menu.spot} onClose={menu.close}>
+        <Text>Inside</Text>
+      </Popover>
+    </View>
+  );
+}
+
 const { width, height } = Dimensions.get("window");
 const { OS } = Platform;
 const { isRTL } = I18nManager;
@@ -92,6 +107,20 @@ it("clears a row that's taller than its button", async () => {
   await render(<Menu inRow />);
   await fireEvent.press(screen.getByText("Open"));
   expect(card()).toMatchObject({ top: 94, right: 12 });
+});
+
+it("opens under the stack's header, and in the browser where the page starts", async () => {
+  // The demo's bar is 40 tall.
+  measures([0, 104, width, height - 104]);
+  const dismiss = jest.spyOn(Keyboard, "dismiss");
+  await render(<InHeader />);
+  await fireEvent.press(screen.getByText("Open"));
+  expect(card()).toMatchObject({ top: 68, right: 8 });
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+  Platform.OS = "web";
+  await fireEvent.press(screen.getByText("Open"));
+  expect(card()).toMatchObject({ top: 108, right: 8 });
 });
 
 it("keeps its width right to left, where the button is at the left", async () => {
