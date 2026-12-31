@@ -173,7 +173,7 @@ test("inviting, accepting and lifting stay on the page", async (t) => {
   await page.goto(`${origin + basePath}/add-friend`);
   await page.getByText("Create invite link").click();
   await page.getByText("The demo has no server.").first().waitFor();
-  await page.getByText("New to lite").click();
+  await page.getByRole("tab", { name: "New to lite" }).click();
   await page.getByText("Create sign-up invite").click();
 
   await page.goto(
