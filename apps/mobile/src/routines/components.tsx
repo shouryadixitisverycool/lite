@@ -1,5 +1,5 @@
 import type { RoutineFolderView, RoutineSummary, Weekday } from "@lite/core";
-import { type ComponentProps, useRef, useState } from "react";
+import { type ComponentProps, useRef } from "react";
 import { TextInput, View, type ViewInstance } from "react-native";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
