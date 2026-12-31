@@ -3040,10 +3040,11 @@ function Deck(props: {
   useEffect(() => {
     if (storedReps !== null) endLiveReps(key, storedReps, true);
   }, [key, storedReps]);
-  // Reps still moving mustn't outlive this deck either. The closed one never moves them.
+  // Reps still moving mustn't outlive this deck either, or a slider whose save failed. The closed deck never moves them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `repSlider` counts those sliders.
   useEffect(
     () => (small ? undefined : () => endLiveReps(key, 0, false)),
-    [small, key],
+    [small, key, repSlider],
   );
   const helps =
     help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;

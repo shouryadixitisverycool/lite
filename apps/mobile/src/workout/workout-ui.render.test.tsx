@@ -522,20 +522,19 @@ function sliderTouch(name: "Reps" | "Weight") {
     act(async () =>
       track().props.onLayout({ nativeEvent: { layout: { width: 350 } } }),
     );
-  const slide = (
+  const drag = (
     from: number,
     to: number,
     end = "onResponderRelease",
     down = 0,
-  ) =>
-    act(async () => {
-      track().props.onStartShouldSetResponder(touch(from, from));
-      track().props.onResponderGrant(touch(from, from));
-      if (to !== from)
-        track().props.onResponderMove(touch(to, from, 10 + down));
-      if (end) track().props[end](touch(to, from));
-    });
-  return { layOut, slide };
+  ) => {
+    track().props.onStartShouldSetResponder(touch(from, from));
+    track().props.onResponderGrant(touch(from, from));
+    if (to !== from) track().props.onResponderMove(touch(to, from, 10 + down));
+    if (end) track().props[end](touch(to, from));
+  };
+  const slide = (...a: Parameters<typeof drag>) => act(async () => drag(...a));
+  return { layOut, slide, drag };
 }
 
 const row = (sql: string, ...params: string[]) =>
@@ -1380,6 +1379,32 @@ describe("active workout", () => {
       expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
       await later(50);
       expect(reps()).toBe(6);
+    });
+
+    it("shows the saved reps when a save fails under the next pull", async () => {
+      await open();
+      const { layOut, drag } = sliderTouch("Reps");
+      await layOut();
+      db().exec(
+        "CREATE TRIGGER full BEFORE UPDATE OF reps ON sets BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+      );
+      // Together, so the second pull starts before the first one's save fails.
+      await act(async () => {
+        drag(100, 140);
+        drag(100, 120, "");
+      });
+      await waitFor(() =>
+        expect(alertSpy).toHaveBeenCalledWith(
+          "Couldn't save",
+          expect.anything(),
+        ),
+      );
+      await later(50);
+      expect(screen.getByRole("button", { name: "Reps 5" })).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: /^Set 2, 90 × 5/ }),
+      ).toBeTruthy();
+      db().exec("DROP TRIGGER full");
     });
 
     it("saves a tap when the system takes the next touch", async () => {
