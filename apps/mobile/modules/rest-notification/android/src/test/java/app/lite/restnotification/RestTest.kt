@@ -169,6 +169,9 @@ class RestTest {
     assertEquals(sound, sound.forRinger(playsSounds = false))
     val ringing = both.copy(keepRinging = true)
     assertEquals(ringing, ringing.forRinger(playsSounds = false))
+    // Once it doesn't repeat, it's like the first.
+    assertEquals(both, ringing.forRinger(playsSounds = true, repeats = false))
+    assertEquals(AlertSettings(), ringing.forRinger(playsSounds = false, repeats = false))
   }
 
   @Test

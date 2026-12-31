@@ -80,7 +80,7 @@ internal object RestAlerts {
     // Still resting after the alarm means the phone's clock was set back.
     if (rest.phase(now) != Rest.Phase.OVER) return update(context, side, rest, alert = false)
     val inFront = app?.get()?.lifecycleState == LifecycleState.RESUMED
-    val alerts = alerts(context).let { if (repeats) it else it.copy(keepRinging = false) }
+    val alerts = alerts(context, repeats)
     val announce = alerts.announce(inFront, posted[side]?.shows(rest, now) == true)
     if (announce == Announce.NOTHING) return
     // First, because it makes the channel.
@@ -88,8 +88,8 @@ internal object RestAlerts {
     if (alerts.buzzes(channelVibrates(context, alerts))) Buzz.play(context, *alerts.pattern)
   }
 
-  private fun alerts(context: Context) = RestStore(context, Side.EVEN).alerts
-    .forRinger(playsSounds = ringerMode(context) == AudioManager.RINGER_MODE_NORMAL)
+  private fun alerts(context: Context, repeats: Boolean = true) = RestStore(context, Side.EVEN).alerts
+    .forRinger(playsSounds = ringerMode(context) == AudioManager.RINGER_MODE_NORMAL, repeats)
 
   private fun ringerMode(context: Context) = context.getSystemService(AudioManager::class.java).ringerMode
 

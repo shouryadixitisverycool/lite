@@ -161,10 +161,13 @@ internal data class AlertSettings(
 
   /**
    * On vibrate, Android vibrates for a sound it can't play, on top of [Buzz]. So there the channel
-   * without the sound is used.
+   * without the sound is used. An alert that `repeats` isn't for someone who just opened the app.
    */
-  fun forRinger(playsSounds: Boolean) =
-    if (playsSounds || !vibration || keepRinging) this else copy(sound = false)
+  fun forRinger(playsSounds: Boolean, repeats: Boolean = true): AlertSettings = when {
+    !repeats -> copy(keepRinging = false).forRinger(playsSounds)
+    playsSounds || !vibration || keepRinging -> this
+    else -> copy(sound = false)
+  }
 
   /**
    * What the notification does when the rest ends. JS and the alarm can both report it, and the
