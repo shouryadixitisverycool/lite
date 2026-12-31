@@ -49,6 +49,7 @@ import {
 } from "@/ui/stepper-controller";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
+import { useOnLeave } from "@/ui/use-on-leave";
 import { signed, sizeAs, spokenSize } from "./help";
 import { helpWords } from "./help-pill";
 import { groupSets, type Hint, hintReps, lastLogged, progress } from "./logic";
@@ -921,6 +922,8 @@ function Amount(props: {
   const steps = ref.current;
   useEffect(() => steps.sync(stored), [steps, stored]);
   useEffect(() => () => steps.dispose(), [steps]);
+  // React Native holds back the end of a short press, up to 130 ms after it began.
+  useOnLeave(steps.release);
   // A screen reader's tap comes without a finger down.
   const held = useRef(false);
 

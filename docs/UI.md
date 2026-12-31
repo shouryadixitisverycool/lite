@@ -222,7 +222,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 - The unit comes right after the number, at 5 as at 102.5. A short number's touch area is wider than what you see, so its box never is.
 - Tapping either number opens lite's own number pad, never the system keyboard. The reps slider is under them (see below). While the pad is open you can't load plates, and a touch on the 3D closes it. On a screen shorter than 720 the pad takes the 3D's place.
 - While the weight still moves, or while you type it, the big number, the set's row and the picture of the weight all show it (`live-numbers.ts`), so they always agree. An empty pad counts as 0. A number that can't be saved leaves the row and the picture on the saved weight.
-- The weight saves once the plates have been still for 450 ms, and before the set is ticked. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
+- The weight saves once the plates have been still for 450 ms, before the set is ticked, and at once when you leave the app. Each write is an outbox op, so ten plates must not become ten ops. If a save fails, the bar goes back to the saved weight.
 - Opening a set never changes its weight. What your plates can't make is kept until you change the load. Changing your bars or plates never changes a weight either.
 
 ### Picking reps: `RepSlider`
@@ -240,7 +240,7 @@ What you load depends on the exercise's equipment (`rigFor` in `src/iron/load.ts
 When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 
 - A drag-and-hold slider with five positions: big step down, small step down, rest, small step up, big step up. For a barbell that's -5, -2.5, •, +2.5, +5.
-- A tap on a step adds it once, or takes it off. The middle does nothing. Taps save together, 450 ms after the last one, or at once when you log the set or move on. A tick waits for a weight or reps still being saved, here and in Zen. If that save fails, the set isn't logged and the old number comes back.
+- A tap on a step adds it once, or takes it off. The middle does nothing. Taps save together, 450 ms after the last one, or at once when you log the set, move on or leave the app. A tick waits for a weight or reps still being saved, here and in Zen. If that save fails, the set isn't logged and the old number comes back.
 - Holding repeats the step. The first repeat comes after 500 ms, and the gaps shrink to 100 ms over about 2 s of holding. On release the slider springs back to the middle.
 - The first tap on a number selects it (its slider comes, for the weight or the reps). In the one row during a rest, the first tap opens the pad. The second tap opens lite's own number pad in place of the stepper, never the system keyboard. Android's back closes the pad and keeps the number. Leaving the workout saves it too, or stays with a message if the number can't be saved.
 - The small step depends on equipment (Flexify): 2.5 kg for a barbell, 2 kg for dumbbells, 5 kg for machines. The big step is twice the small one.
@@ -431,7 +431,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag sideways to turn yourself. Without 3D only the names are there.
 - A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
-- You edit the title in place, here and while the workout runs. A title too long for its line shows its start until you tap it, and again when you leave it.
+- You edit the title in place, here and while the workout runs. A title too long for its line ends in "…" until you tap it, and again when you leave it.
 - Its menu has Make private, Save as routine and Delete workout. Right after Finish the screen has no header, so the menu sits beside the title.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
@@ -562,7 +562,7 @@ The workout with everything else off the screen: one set at a time, read from th
   - If Android ends lite, or lite crashes, an alarm ends it within 5 minutes, or about 9 while the phone sleeps. A restart of the phone ends it after the first unlock.
   - Force-stopping lite in Android's settings leaves it on, because Android then cancels the alarm. Opening lite ends it, or turning the mode off in the phone's quick settings.
 - **The screen is the rest strip.** When the accent covers the screen, it's your turn. Done clears it, and the accent rises from the bottom while you rest, up to the top when the rest is over. A timed set with a planned time drains to empty at that time, and the clock counts on. The text is drawn in the colours of both sides and cut at the edge. The status bar's icons turn black or white, whichever reads better on what's behind them, the accent or the background.
-- **Your turn.** The exercise and its lasting note, a mark for each set, "Rest over +0:12" after a rest, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps.
+- **Your turn.** The exercise and its lasting note, a mark for each set, "Rest over +0:12" after a rest, the weight and reps, and Done. Tap the weight or the reps for minus and plus, in the deck's steps. A step saves when you let go, or at once when you leave the app.
 - **Rest.** The time, the next set, and "Add 2.5 kg each side" when it's on the same barbell with other plates. The next exercise's name shows from the start of the rest. A tap anywhere shows -15 s, +15 s, Skip and "Undo last set" for five seconds. With rests off, Done goes to the next set. Done waits half a second before it takes a tap for a new set, because it shows up under a thumb that was on Skip. With "Alert me" on Until I stop it, a "Stop ringing" button shows once the rest is over, until you tap it or log the set.
 - **Timed sets.** Start, the five second countdown, the time "of 1:00", and Done.
 - **All sets done.** How many sets, how many new records, and Finish, which opens the usual finish sheet. A set and its drops count as one.
