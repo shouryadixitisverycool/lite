@@ -3633,6 +3633,18 @@ describe("active workout", () => {
     });
   });
 
+  // On the web a bottom, also an undefined one over it, centres the chevron over all the sets.
+  it("puts the open exercise's chevron beside its name", async () => {
+    await open();
+    const place = (id: string) =>
+      StyleSheet.flatten(
+        screen.getByTestId(`drawer-${id}`, { includeHiddenElements: true })
+          .parent?.props.style,
+      );
+    expect(place(BENCH_ENTRY)).toMatchObject({ top: 8 });
+    expect(place(BENCH_ENTRY)).not.toHaveProperty("bottom");
+  });
+
   it("keeps a drop's row in view when the deck opens", async () => {
     await open();
     const { scrollTo } = (
@@ -3981,6 +3993,31 @@ describe("active workout", () => {
     );
     expect(await screen.findByText(/97.5 kg × 5/)).toBeTruthy();
     await act(async () => forgetGlFailure());
+  });
+
+  it("saves a tap on the flat stepper at once when you leave the app", async () => {
+    const slide = await openFlat();
+    const weight = () =>
+      row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)?.weight_g;
+    await slide(245, 245);
+    expect(weight()).toBe(90_000);
+    await appState("background");
+    await later(50);
+    expect(weight()).toBe(92_500);
+    await act(async () => forgetGlFailure());
+  });
+
+  it("saves a plate at once when you leave the app", async () => {
+    await open();
+    const weight = () =>
+      row("SELECT weight_g FROM sets WHERE id = ?", SET_HEAVY)?.weight_g;
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Add 5 kg each side" }),
+    );
+    expect(weight()).toBe(90_000);
+    await appState("background");
+    await later(50);
+    expect(weight()).toBe(100_000);
   });
 
   it("drops a weight still held on the flat stepper when the set is logged", async () => {
@@ -5701,6 +5738,34 @@ describe("active workout", () => {
       );
       expect(await screen.findByLabelText(/ 0 of 2 sets done/)).toBeTruthy();
       expect(rowOf(/^Left, resting /)).toBeTruthy();
+    });
+
+    it("brings the right side's own numbers back when you try Drop and pick another type", async () => {
+      await start();
+      await press("Set 2, Normal");
+      // Changed after the screen drew the set, like a number still saving.
+      row("UPDATE sets SET other_reps = 5 WHERE id = ? RETURNING id", CURL_2);
+      await fireEvent.press(screen.getByRole("tab", { name: "Drop set" }));
+      await waitFor(() => expect(stored(CURL_2)).toMatchObject({ side: null }));
+      await fireEvent.press(screen.getByRole("tab", { name: "Failure" }));
+      await waitFor(() =>
+        expect(stored(CURL_2)).toMatchObject({ side: "left", otherReps: 5 }),
+      );
+    });
+
+    it("saves a number still on the pad before a set's menu can join its sides", async () => {
+      await start();
+      await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press(/Reps \d/);
+      await press("5");
+      await press("Set 1, Normal");
+      await fireEvent.press(
+        await screen.findByRole("tab", { name: "Failure" }),
+      );
+      await waitFor(() =>
+        expect(stored(CURL_1)).toMatchObject({ side: "left", otherReps: 5 }),
+      );
     });
 
     it("keeps a side's rest when you untick a drop of its set", async () => {
@@ -8166,6 +8231,16 @@ describe("active workout", () => {
         );
       },
     );
+
+    it("saves a step at once when you leave the app before the press has ended", async () => {
+      await openZen();
+      await press("Weight 90 kg");
+      await fireEvent(await button("2.5 kg more"), "pressIn");
+      expect(stored(SET_HEAVY)).toMatchObject({ g: 90_000 });
+      await appState("background");
+      await tick(50);
+      expect(stored(SET_HEAVY)).toMatchObject({ g: 92_500 });
+    });
 
     it("shows the reps for the weight you're stepping to before it's saved", async () => {
       const last = lastWeek();

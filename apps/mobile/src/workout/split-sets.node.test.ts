@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import {
+  chooseSetSides,
   createLocalWriter,
   type DoneAs,
   LIBRARY_EXERCISES,
@@ -94,6 +95,7 @@ async function setup() {
     (await run((tx) => tx.getEntry(entryId)))?.sides;
   const read = () => store.read((d) => readActiveWorkout(d, ME));
   return {
+    db,
     run,
     writer,
     actions,
@@ -271,6 +273,35 @@ describe("trying another type in a set's menu", () => {
       reps: 8,
       ...planned,
     });
+  });
+
+  it("gives the logged sets the records they had before Drop", async () => {
+    const t = await setup();
+    const old = await t.start(CURL);
+    await t.log(old.setId, null, 20, 8, 1);
+    await t.run((tx) => t.actions.finishWorkout(tx, old.workoutId, at(2)));
+
+    const { entryId, setId } = await t.start(CURL, at(10));
+    await t.log(setId, null, 20, 9, 11);
+    const open = await t.add(entryId);
+    await t.run((tx) =>
+      chooseSetSides(tx, t.writer, t.db, {
+        ownerId: ME,
+        setId: open,
+        choice: "both",
+      }),
+    );
+    // Counted once, it only beats the last workout's volume while a set is split.
+    await t.run((tx) => t.edits.setSides(tx, entryId, 1));
+    const records = async () => (await t.get(setId)).prKinds;
+    expect(await records()).toContain("volume");
+    const before = await t.run((tx) => t.edits.setType(tx, open, "drop"));
+    expect(await records()).not.toContain("volume");
+    await t.run((tx) =>
+      t.edits.setType(tx, open, "normal", before ?? undefined),
+    );
+    expect((await t.get(open)).side).toBe("left");
+    expect(await records()).toContain("volume");
   });
 
   it("keeps a joined set joined after Drop, among split ones", async () => {

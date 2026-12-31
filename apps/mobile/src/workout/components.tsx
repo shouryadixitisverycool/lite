@@ -372,31 +372,50 @@ export function TitleInput({
   // After a blur, and after a rename or a reset while nobody is typing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new title moves the cursor
   useEffect(showStart, [showStart, field.draft]);
+  // A text field cuts a long title in the middle of a letter. Until you tap it, plain text over it ends in "…" instead.
+  const covered = !editing && field.draft !== "";
   return (
-    <TextInput
-      ref={ref}
-      value={field.draft}
-      onChangeText={field.setDraft}
-      onFocus={() => {
-        setEditing(true);
-        field.onFocus();
-      }}
-      onBlur={() => {
-        setEditing(false);
-        field.onBlur();
-      }}
-      // On mount the effect can run before Android has the text. Its layout comes after.
-      onContentSizeChange={showStart}
-      onSubmitEditing={field.onBlur}
-      returnKeyType="done"
-      maxLength={MAX_TITLE_LENGTH}
-      accessibilityLabel="Workout title"
-      placeholder="Workout"
-      placeholderTextColor={c.muted}
-      selectionColor={c.selection}
-      cursorColor={c.primary}
-      style={styles.titleInput}
-    />
+    <View>
+      <TextInput
+        ref={ref}
+        value={field.draft}
+        onChangeText={field.setDraft}
+        onFocus={() => {
+          setEditing(true);
+          field.onFocus();
+        }}
+        onBlur={() => {
+          setEditing(false);
+          field.onBlur();
+        }}
+        // On mount the effect can run before Android has the text. Its layout comes after.
+        onContentSizeChange={showStart}
+        onSubmitEditing={field.onBlur}
+        returnKeyType="done"
+        // Android opens its spelling popup when you tap a word it doesn't know, and titles are full of those.
+        autoCorrect={false}
+        maxLength={MAX_TITLE_LENGTH}
+        accessibilityLabel="Workout title"
+        placeholder="Workout"
+        placeholderTextColor={c.muted}
+        selectionColor={c.selection}
+        cursorColor={c.primary}
+        style={[styles.titleInput, covered && styles.titleCovered]}
+      />
+      {covered && (
+        <View
+          style={styles.titleCover}
+          pointerEvents="none"
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Text role="title" numberOfLines={1}>
+            {field.draft}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -502,6 +521,10 @@ const useStyles = themedStyles((c, dark) => ({
     paddingVertical: 2,
     paddingHorizontal: 0,
   },
+  // Android draws a transparent text colour as black. At 0, iOS gives the field no taps and TalkBack skips it.
+  titleCovered: { opacity: 0.015 },
+  // The field's padding, as a place for the view. A text's own place is rounded down, and could sit a pixel higher than the field's.
+  titleCover: { position: "absolute", top: 2, left: 0, right: 0 },
   // `TextField`'s look, so an empty one still reads as a field on `background` and `surface`.
   notesInput: {
     minHeight: 48,
