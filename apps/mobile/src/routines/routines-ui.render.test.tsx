@@ -1525,8 +1525,13 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRows()).toHaveLength(before);
   });
 
-  it("duplicates, moves and deletes routines from the card menu", async () => {
-    await openRoutines();
+  it("edits, duplicates, moves and deletes routines from the card menu", async () => {
+    const router = await openRoutines();
+
+    await fireEvent.press(button("More for Push"));
+    await fireEvent.press(button("Edit Push"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
+    await act(() => expoRouter.back());
 
     await fireEvent.press(button("More for Push"));
     await fireEvent.press(button("Duplicate Push"));
