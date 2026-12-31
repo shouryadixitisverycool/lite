@@ -3,13 +3,14 @@
 import { readFriendNames, type SqlDatabase, type Uuid } from "@lite/core";
 import { useIsFocused } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, StyleSheet } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import type { Scene } from "@/stage/engine";
 import { useGlWorks } from "@/stage/gl-support";
 import { moveOf } from "@/stage/moves";
 import { castCrew } from "@/stage/people";
 import { StageBox } from "@/stage/stage-box";
+import { TurnArea } from "@/stage/turn-area";
 import { useRoom } from "@/stage/use-room";
 import { Haptic } from "@/ui/haptic";
 import { useReduceMotion } from "@/ui/reduce-motion";
@@ -28,6 +29,7 @@ export function PairStage({
   met = false,
   ground,
   height,
+  scrolls = false,
 }: {
   /** Null while nobody is known, which leaves an outline. */
   them: Uuid | null;
@@ -37,6 +39,8 @@ export function PairStage({
   ground?: string;
   /** It gives some of it up when there's no room. */
   height: number;
+  /** The page scrolls, so a drag has to start sideways to turn them. */
+  scrolls?: boolean;
 }) {
   const styles = useStyles();
   const { ownerId } = useAppStore();
@@ -117,7 +121,13 @@ export function PairStage({
       scene={scene}
       {...(ground && { ground })}
       style={[styles.stage, { height }]}
-    />
+    >
+      <TurnArea
+        label={them ? "You and your friend" : "You, and a place for a friend"}
+        scrolls={scrolls}
+        style={StyleSheet.absoluteFill}
+      />
+    </StageBox>
   );
 }
 

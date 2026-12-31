@@ -11,8 +11,10 @@ import {
   loggedSides,
   openSides,
   readSide,
+  type SideChoice,
   type SideName,
   type SplitFields,
+  type StartingSides,
   sidesOf,
   sideUpNext,
 } from "@lite/core";
@@ -111,14 +113,24 @@ export function nextPart(
 }
 
 /**
- * Whether a new set starts split: when the set before it is. Drops and sets with one side don't
- * say. Null when none of them do.
+ * How a set added after these starts. It's like the set before it while that one is still to do,
+ * so a routine's plan carries on. After that it's how the exercise is set, or, with nothing set,
+ * like the last set that wasn't a drop or one-sided. Finish and older apps make one-sided sets of
+ * half-done ones, so an unset exercise doesn't follow those.
  */
-export function followsSplit(
-  sets: readonly (Checkable & { type?: string })[],
-): boolean | null {
-  const last = sets.findLast(
-    (s) => s.type !== "drop" && partsOf(s).length === (s.side ? 2 : 1),
-  );
-  return last ? !!last.side : null;
+export function nextLayout(
+  before: readonly (Checkable & { type?: string })[],
+  start: Pick<StartingSides, "saved" | "layout">,
+): SideChoice {
+  const sets = before.filter((s) => s.type !== "drop");
+  const last = sets.at(-1);
+  if (last && !isLogged(last)) return layoutOf(last);
+  if (start.saved) return start.layout;
+  const told = sets.map(layoutOf).findLast((l) => l === "even" || l === "both");
+  return told ?? start.layout;
+}
+
+function layoutOf({ side = null }: Checkable): SideChoice {
+  if (side === null) return "even";
+  return side === "left" || side === "right" ? "both" : side;
 }

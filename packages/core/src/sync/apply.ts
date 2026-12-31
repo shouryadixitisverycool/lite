@@ -1,5 +1,6 @@
 import {
   EXERCISE_NOTES_PROTOCOL_VERSION,
+  EXERCISE_SETTINGS_PROTOCOL_VERSION,
   MAX_PUSH_OPS,
   PROTOCOL_VERSION,
   SPLIT_SETS_PROTOCOL_VERSION,
@@ -17,6 +18,7 @@ import type {
   PullCustomExercise,
   PullDeletedTombstone,
   PullExerciseNote,
+  PullExerciseSetting,
   PullProfile,
   PullResponse,
   PullRoutine,
@@ -37,6 +39,8 @@ import type {
   StoredBodyWeight,
   StoredCustomExercise,
   StoredExerciseEntry,
+  StoredExerciseNote,
+  StoredExerciseSetting,
   StoredProfile,
   StoredRoutine,
   StoredRoutineFolder,
@@ -220,6 +224,7 @@ export function countPullPageRows(page: PullResponse): PullPageCounts {
   rows += (page.routineFolders ?? []).length;
   rows += (page.bodyWeights ?? []).length;
   rows += (page.exerciseNotes ?? []).length;
+  rows += (page.exerciseSettings ?? []).length;
   rows += (page.deleted ?? []).length;
 
   return { rows, sets };
@@ -719,6 +724,26 @@ export async function applyExerciseNoteRow(
   });
 }
 
+export async function applyExerciseSettingRow(
+  tx: SyncStoreTx,
+  row: PullExerciseSetting,
+  pending: PendingOpSummary,
+): Promise<void> {
+  const existing = await tx.getExerciseSetting(row.id);
+  if (existing && existing.ownerId !== row.ownerId) {
+    throw new Error(`ExerciseSetting ${row.id} owner mismatch`);
+  }
+  const fields = pending.upsertFields.get(row.id);
+  await tx.upsertExerciseSetting({
+    id: row.id,
+    ownerId: row.ownerId,
+    updatedAt: row.updatedAt,
+    exerciseId: row.exerciseId,
+    doneAs: pickField(existing, row.doneAs, fields, "doneAs"),
+    syncError: existing?.syncError ?? false,
+  });
+}
+
 /**
  * Replaces a workout's reactions and comments with the server's copy, by the
  * same pending-op rules as its sets.
@@ -873,20 +898,31 @@ export async function applyPullPageInTx(
   //    plus the workouts and entries those rows belong to.
   //    Your own profile stays until the server's replaces it in step 4. An older server
   //    doesn't send every field, and "Only me" must not turn into "Friends" on the way.
-  //    It doesn't send exercise notes at all, so those stay too. Without an `updatedAt`
-  //    they count as unconfirmed, and stay until a server that knows notes has answered.
+  //    It doesn't send exercise notes or settings at all, so those stay too. Without an `updatedAt`
+  //    they count as unconfirmed, and stay until a server that knows them has answered.
   if (page.reset) {
     const selfId = page.owners.find((o) => o.self)?.userId;
     const own = selfId === undefined ? null : await tx.getProfile(selfId);
     const keptNotes = (await tx.listExerciseNotes()).filter(
       (note) => page.exerciseNotes === undefined || note.updatedAt === null,
     );
+    const keptSettings = (await tx.listExerciseSettings()).filter(
+      (setting) =>
+        page.exerciseSettings === undefined || setting.updatedAt === null,
+    );
     await tx.resetSyncedRows(
-      new Set([...pending.upsertIds, ...keptNotes.map((note) => note.id)]),
+      new Set([
+        ...pending.upsertIds,
+        ...keptNotes.map((note) => note.id),
+        ...keptSettings.map((setting) => setting.id),
+      ]),
     );
     if (own) await tx.upsertProfile(own);
     for (const note of keptNotes) {
       await tx.upsertExerciseNote({ ...note, updatedAt: null });
+    }
+    for (const setting of keptSettings) {
+      await tx.upsertExerciseSetting({ ...setting, updatedAt: null });
     }
   }
 
@@ -950,23 +986,55 @@ export async function applyPullPageInTx(
   for (const note of page.exerciseNotes ?? []) {
     await applyExerciseNoteRow(tx, note, pending);
   }
-  // The pull is complete, so the server doesn't have the notes still unconfirmed:
-  // it lost them in a restore. Queue them only now, so its own text wins if it has one.
-  if (page.exerciseNotes !== undefined && !page.hasMore) {
+  for (const setting of page.exerciseSettings ?? []) {
+    await applyExerciseSettingRow(tx, setting, pending);
+  }
+  // The pull is complete, so the server doesn't have the rows still unconfirmed:
+  // it lost them in a restore. Queue them only now, so its own wins if it has one.
+  if (!page.hasMore) {
     const selfId = page.owners.find((o) => o.self)?.userId;
-    for (const note of await tx.listExerciseNotes()) {
-      // One the server refused stays an error, not a new try at every pull.
-      if (note.updatedAt !== null || note.syncError) continue;
-      if (note.ownerId !== selfId || pending.rowIds.has(note.id)) continue;
-      await tx.appendOutbox({
+    // One the server refused stays an error, not a new try at every pull.
+    const isLost = (row: StoredExerciseNote | StoredExerciseSetting) =>
+      row.updatedAt === null &&
+      !row.syncError &&
+      row.ownerId === selfId &&
+      !pending.rowIds.has(row.id);
+    const queue = (
+      entity: "exerciseNote" | "exerciseSetting",
+      rowId: Uuid,
+      fields: Record<string, unknown>,
+      minProtocol: number,
+    ) =>
+      tx.appendOutbox({
         opId: options.generateId(),
-        entity: "exerciseNote",
-        rowId: note.id,
+        entity,
+        rowId,
         kind: "upsert",
-        fields: { exerciseId: note.exerciseId, text: note.text },
+        fields,
         createdAt: options.nowMs,
-        minProtocol: EXERCISE_NOTES_PROTOCOL_VERSION,
+        minProtocol,
       });
+    if (page.exerciseNotes !== undefined) {
+      for (const note of (await tx.listExerciseNotes()).filter(isLost)) {
+        const { exerciseId, text } = note;
+        await queue(
+          "exerciseNote",
+          note.id,
+          { exerciseId, text },
+          EXERCISE_NOTES_PROTOCOL_VERSION,
+        );
+      }
+    }
+    if (page.exerciseSettings !== undefined) {
+      for (const row of (await tx.listExerciseSettings()).filter(isLost)) {
+        const { exerciseId, doneAs } = row;
+        await queue(
+          "exerciseSetting",
+          row.id,
+          { exerciseId, doneAs },
+          EXERCISE_SETTINGS_PROTOCOL_VERSION,
+        );
+      }
     }
   }
   await tx.upsertPeople(page.people ?? []);
@@ -1037,6 +1105,13 @@ async function applyCurrentSnapshot(
       break;
     case "exerciseNote":
       await applyExerciseNoteRow(tx, current as PullExerciseNote, pending);
+      break;
+    case "exerciseSetting":
+      await applyExerciseSettingRow(
+        tx,
+        current as PullExerciseSetting,
+        pending,
+      );
       break;
     case "reaction":
     case "comment":

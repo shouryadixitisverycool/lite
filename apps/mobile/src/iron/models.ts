@@ -196,15 +196,14 @@ export function buildModel(m: Model | HeldModel): MeshData {
         add("handle", origin, [(d * gap) / 0.46, grip, grip]);
         add("head", [d * gap, 0, 0], [d * w, r, r]);
         const label = held ? m.label : m.weight > 0 ? String(m.weight) : "";
-        if (held || d === 1)
-          stamp(
-            label,
-            [d * (gap + 0.966 * w), 0, 0],
-            r * 0.73,
-            r * 1.17,
-            light,
-            d < 0 ? "left" : "right",
-          );
+        stamp(
+          label,
+          [d * (gap + 0.966 * w), 0, 0],
+          r * 0.73,
+          r * 1.17,
+          light,
+          d < 0 ? "left" : "right",
+        );
       }
       break;
     }

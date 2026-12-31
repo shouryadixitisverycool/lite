@@ -4,10 +4,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { openTab, TAB_ICONS } from "@/ui/app-tab-bar";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
+import { SwapIcon } from "@/ui/swap-icon";
 import { TABS, type TabKey } from "@/ui/tab-paths";
 import { themedStyles } from "@/ui/theme";
-import { useActiveWorkout, useOpenWorkout } from "./active-workout";
-import { useStartWorkout } from "./use-start-workout";
+import { useStartButton } from "./start-button";
 
 /** From the bar to the system's own bar, or to the edge of the screen. */
 export const BELOW = 8;
@@ -23,14 +23,48 @@ export const FLOATING_MAX = PILL_MAX + 12 + HEIGHT;
 /** The in-progress card, with its border. */
 const CARD = 58;
 
+/** What the card alone covers before it's measured, on a screen with no tabs. */
+export const cardRoom = (inset: number) => CARD + BELOW + inset;
+
 /** The room a screen keeps for the bar before it's measured, with the in-progress card or without. */
 export const floatingRoom = (inset: number, card: boolean) =>
   ABOVE + (card ? CARD + GAP : 0) + HEIGHT + BELOW + inset;
 
+/** Where the in-progress card floats on a screen with no tabs: at the bottom, as wide as it is above them. */
+export function FloatingCard({
+  bottomInset,
+  onRoom,
+  children,
+}: {
+  bottomInset: number;
+  /** Told how much of the screen it covers. */
+  onRoom: (room: number) => void;
+  children: ReactNode;
+}) {
+  const styles = useStyles();
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={[
+        styles.over,
+        {
+          paddingBottom: BELOW + bottomInset,
+          paddingLeft: 16 + insets.left,
+          paddingRight: 16 + insets.right,
+        },
+      ]}
+      pointerEvents="box-none"
+      testID="floating-card"
+      onLayout={(e) => onRoom(e.nativeEvent.layout.height)}
+    >
+      {children}
+    </View>
+  );
+}
+
 /**
  * The One UI bar: the four tabs as icons on a pill that floats over the
- * screen, and a button beside it that starts a workout or goes back to the
- * running one. The in-progress bar floats above it, passed as `children`.
+ * screen, and the start button beside it (`useStartButton`). The in-progress bar floats above it, passed as `children`.
  */
 export function FloatingBar({
   active,
@@ -46,9 +80,7 @@ export function FloatingBar({
 }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const { workout } = useActiveWorkout();
-  const start = useStartWorkout();
-  const openWorkout = useOpenWorkout();
+  const start = useStartButton();
   return (
     <View
       style={[
@@ -92,18 +124,30 @@ export function FloatingBar({
           })}
         </View>
         <Pressable
-          haptic={workout ? "none" : "tap"}
-          // Until the first read lands it isn't known which of the two it is.
-          disabled={workout === undefined}
+          haptic={start.haptic}
+          // Until the first read lands it isn't known what it does.
+          disabled={start.icon === null}
           accessibilityRole="button"
-          accessibilityLabel={workout ? "Back to workout" : "Start workout"}
-          onPress={workout ? openWorkout : () => void start()}
+          accessibilityLabel={start.spoken}
+          accessibilityActions={
+            start.longPressLabel
+              ? [{ name: "longpress", label: start.longPressLabel }]
+              : undefined
+          }
+          onAccessibilityAction={(e) => {
+            if (e.nativeEvent.actionName === "longpress") start.onLongPress?.();
+          }}
+          onPress={start.onPress}
+          onLongPress={start.onLongPress}
+          onPressIn={start.onPressIn}
+          onPressOut={start.onPressOut}
           testID="floating-action"
           style={styles.action}
         >
-          <Icon name={workout ? "keyboard_arrow_up" : "add"} color="onAccent" />
+          <SwapIcon name={start.icon} color="onAccent" />
         </Pressable>
       </View>
+      {start.sheet}
     </View>
   );
 }

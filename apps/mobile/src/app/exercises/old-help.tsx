@@ -35,6 +35,7 @@ import { Icon } from "@/ui/icon";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 
 const setsWord = (n: number) => `${n} ${n === 1 ? "set" : "sets"}`;
@@ -86,6 +87,7 @@ async function readItems(
  */
 export default function OldHelpScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const app = useAppStore();
   const { id } = useLocalSearchParams<{ id: string }>();
   const catalog = useExerciseCatalog();
@@ -122,6 +124,7 @@ export default function OldHelpScreen() {
   const sets = data ?? [];
   // Sync can take a ticked set away.
   const picked = sets.filter((s) => ticked.has(s.key));
+  const pinned = picked.length > 0 || changed > 0;
   const all = sets.length > 0 && picked.length === sets.length;
 
   const run = async (write: () => Promise<void>) => {
@@ -184,7 +187,7 @@ export default function OldHelpScreen() {
       <FlatList
         data={sets}
         keyExtractor={(s) => s.key}
-        contentContainerStyle={styles.list}
+        contentContainerStyle={[styles.list, !pinned && end]}
         ListHeaderComponent={
           <View style={styles.head}>
             <View style={styles.flexible}>
@@ -224,7 +227,7 @@ export default function OldHelpScreen() {
           />
         )}
       />
-      {(picked.length > 0 || changed > 0) && (
+      {pinned && (
         <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
           {picked.length > 0 ? (
             <Button

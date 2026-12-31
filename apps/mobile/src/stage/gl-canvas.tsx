@@ -5,7 +5,7 @@ import { AppState, StyleSheet } from "react-native";
 import type { Director } from "./director";
 
 /** From our patch to expo-gl, for Android. */
-const whenDrawn = requireOptionalNativeModule<{
+export const whenDrawn = requireOptionalNativeModule<{
   whenDrawnAsync?: (contextId: number) => Promise<number>;
 }>("ExpoGL")?.whenDrawnAsync;
 

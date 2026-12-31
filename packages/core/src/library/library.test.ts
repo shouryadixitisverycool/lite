@@ -103,7 +103,7 @@ describe("taxonomy", () => {
 
 describe("seeded exercise library", () => {
   it("has valid schema, unique UUIDs, and canonical taxonomy across all entries", () => {
-    expect(EXERCISE_LIBRARY_VERSION).toBe(2);
+    expect(EXERCISE_LIBRARY_VERSION).toBe(3);
     expect(ALL_LIBRARY_EXERCISES.length).toBeGreaterThanOrEqual(880);
     expect(LIBRARY_EXERCISES.length).toBe(ALL_LIBRARY_EXERCISES.length);
 
@@ -125,7 +125,8 @@ describe("seeded exercise library", () => {
         expect(isMuscle(m)).toBe(true);
         expect(ex.primaryMuscles).not.toContain(m);
       }
-      expect(Array.isArray(ex.instructions)).toBe(true);
+      // The app shows no steps, and their text was most of the file.
+      expect(ex).not.toHaveProperty("instructions");
     }
   });
 
@@ -319,7 +320,6 @@ describe("searchExercises", () => {
         equipment: "bodyweight",
         primaryMuscles: ["lower_back"],
         secondaryMuscles: ["chest"],
-        instructions: [],
         source: "custom",
         archived: false,
         hidden: false,
@@ -332,7 +332,6 @@ describe("searchExercises", () => {
         equipment: "barbell",
         primaryMuscles: ["chest"],
         secondaryMuscles: ["triceps"],
-        instructions: [],
         source: "custom",
         archived: false,
         hidden: false,
@@ -345,7 +344,6 @@ describe("searchExercises", () => {
         equipment: "cable",
         primaryMuscles: ["lats"],
         secondaryMuscles: [],
-        instructions: [],
         source: "custom",
         archived: false,
         hidden: false,
@@ -358,7 +356,6 @@ describe("searchExercises", () => {
         equipment: "cable",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
         source: "custom",
         archived: false,
         hidden: false,
@@ -371,7 +368,6 @@ describe("searchExercises", () => {
         equipment: "machine",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
         source: "custom",
         archived: false,
         hidden: false,
@@ -384,7 +380,6 @@ describe("searchExercises", () => {
         equipment: "bodyweight",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
         source: "custom",
         archived: false,
         hidden: false,
@@ -475,7 +470,6 @@ describe("searchExercises", () => {
       equipment: "ez_bar",
       primaryMuscles: ["lower_back"],
       secondaryMuscles: ["hamstrings"],
-      instructions: [],
       source: "custom",
       archived: false,
       hidden: false,
@@ -533,7 +527,6 @@ describe("searchExercises", () => {
         equipment: "barbell",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
         source: "library",
         archived: false,
         hidden: true,

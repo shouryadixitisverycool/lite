@@ -29,6 +29,13 @@ export type Sides = 1 | 2;
  */
 export type SetSide = "left" | "right" | "leftOnly" | "rightOnly";
 
+/**
+ * How you do an exercise. `once` and `each` log both sides as one set, and
+ * their volume counts once or twice. `leftRight` logs each side on its own.
+ * `left` and `right` train only that side.
+ */
+export type DoneAs = "once" | "each" | "leftRight" | "left" | "right";
+
 export type SyncEntity =
   | "profile"
   | "workout"
@@ -40,7 +47,8 @@ export type SyncEntity =
   | "bodyWeight"
   | "reaction"
   | "comment"
-  | "exerciseNote";
+  | "exerciseNote"
+  | "exerciseSetting";
 
 export type DeletableEntity =
   | "workout"
@@ -228,6 +236,15 @@ export interface PullExerciseNote {
   exerciseId: Uuid;
   /** Null once cleared. */
   text: string | null;
+}
+
+/** How you do an exercise. Friends never get it. */
+export interface PullExerciseSetting {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp;
+  exerciseId: Uuid;
+  doneAs: DoneAs;
 }
 
 /** Nested in its workout. */
@@ -435,6 +452,12 @@ export interface ExerciseNoteFields {
   text: string | null;
 }
 
+/** Always whole, like a note. */
+export interface ExerciseSettingFields {
+  exerciseId: Uuid;
+  doneAs: DoneAs;
+}
+
 export interface EntityPatchMap {
   profile: ProfilePatch;
   workout: WorkoutPatch;
@@ -447,6 +470,7 @@ export interface EntityPatchMap {
   reaction: ReactionPatch;
   comment: CommentPatch;
   exerciseNote: ExerciseNoteFields;
+  exerciseSetting: ExerciseSettingFields;
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +504,7 @@ export type SyncOp =
   | UpsertOp<"reaction">
   | UpsertOp<"comment">
   | UpsertOp<"exerciseNote">
+  | UpsertOp<"exerciseSetting">
   | DeleteOp;
 
 export interface PushRequest {
@@ -493,7 +518,8 @@ export type PushCurrentSnapshot =
   | PullRoutine
   | PullRoutineFolder
   | PullBodyWeight
-  | PullExerciseNote;
+  | PullExerciseNote
+  | PullExerciseSetting;
 
 export interface PushOpAppliedResult {
   opId: Uuid;
@@ -547,6 +573,8 @@ export interface PullResponse {
   bodyWeights: PullBodyWeight[];
   /** Missing on servers older than EXERCISE_NOTES_PROTOCOL_VERSION. */
   exerciseNotes?: PullExerciseNote[];
+  /** Missing on servers older than EXERCISE_SETTINGS_PROTOCOL_VERSION. */
+  exerciseSettings?: PullExerciseSetting[];
   /** Names for the authors of reactions and comments on this page. */
   people: PullPerson[];
   deleted: PullDeletedTombstone[];

@@ -14,6 +14,7 @@ import { COME_BACK, notifyFailure } from "@/settings/failure";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { Button } from "@/ui/button";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 
 const PAGE_SIZE = 20;
@@ -35,6 +36,7 @@ type Row =
 /** Every finished workout with a logged set, newest first, a page at a time. */
 export default function HistoryScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const c = useColors();
   const app = useAppStore();
   const router = useRouter();
@@ -201,7 +203,7 @@ export default function HistoryScreen() {
       <FlatList
         data={rows}
         keyExtractor={(r) => r.key}
-        contentContainerStyle={styles.screen}
+        contentContainerStyle={[styles.screen, end]}
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         ListEmptyComponent={
@@ -262,7 +264,7 @@ export default function HistoryScreen() {
 }
 
 const useStyles = themedStyles(() => ({
-  screen: { paddingHorizontal: 16, paddingBottom: 40 },
+  screen: { paddingHorizontal: 16 },
   month: { marginTop: 20, marginBottom: 2 },
   empty: { alignItems: "flex-start", gap: 16, paddingVertical: 24 },
   emptyAction: { alignSelf: "stretch" },

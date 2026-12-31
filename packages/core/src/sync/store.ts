@@ -1,5 +1,6 @@
 import {
   EXERCISE_NOTES_PROTOCOL_VERSION,
+  EXERCISE_SETTINGS_PROTOCOL_VERSION,
   MAX_COMMENT_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_NOTES_LENGTH,
@@ -11,9 +12,11 @@ import {
   SPLIT_SETS_PROTOCOL_VERSION,
   WEEKDAYS_PROTOCOL_VERSION,
 } from "../protocol/constants.ts";
+import { normalizeDoneAs } from "../protocol/done-as.ts";
 import {
   createUuidv7Generator,
   exerciseNoteId,
+  exerciseSettingId,
   reactionId,
   workoutReactionId,
 } from "../protocol/ids.ts";
@@ -31,6 +34,7 @@ import type {
   CommentCreateFields,
   CustomExerciseCreateFields,
   DeletableEntity,
+  DoneAs,
   EntityPatchMap,
   ExerciseEntryCreateFields,
   ExerciseKind,
@@ -192,6 +196,17 @@ export interface StoredExerciseNote {
   updatedAt: Timestamp | null;
   exerciseId: Uuid;
   text: string | null;
+  syncError: boolean;
+}
+
+/** How you do an exercise. One per exercise, with `exerciseSettingId` as its ID. */
+export interface StoredExerciseSetting {
+  id: Uuid;
+  ownerId: Uuid;
+  updatedAt: Timestamp | null;
+  exerciseId: Uuid;
+  /** A newer server may send one this build doesn't know. Read it with `normalizeDoneAs`. */
+  doneAs: DoneAs;
   syncError: boolean;
 }
 
@@ -411,6 +426,11 @@ export interface SyncStoreTx {
   listExerciseNotes(): Promise<StoredExerciseNote[]>;
   upsertExerciseNote(row: StoredExerciseNote): Promise<void>;
 
+  // How each exercise is done
+  getExerciseSetting(id: Uuid): Promise<StoredExerciseSetting | null>;
+  listExerciseSettings(): Promise<StoredExerciseSetting[]>;
+  upsertExerciseSetting(row: StoredExerciseSetting): Promise<void>;
+
   // Reactions
   getReaction(id: Uuid): Promise<StoredReaction | null>;
   upsertReaction(row: StoredReaction): Promise<void>;
@@ -571,6 +591,15 @@ export interface LocalWriter {
     tx: SyncStoreTx,
     exerciseId: Uuid,
     text: string | null,
+  ): Promise<OutboxEntry>;
+  /**
+   * Stores how you do an exercise. Use `setExerciseDoneAs` in
+   * workout/exercise-settings.ts, which also changes the running workout.
+   */
+  setExerciseSetting(
+    tx: SyncStoreTx,
+    exerciseId: Uuid,
+    doneAs: DoneAs,
   ): Promise<OutboxEntry>;
   deleteRow(
     tx: SyncStoreTx,
@@ -834,6 +863,7 @@ const FIELD_PROTOCOLS: Partial<
 /** Entities that came after protocol 1's. All their ops wait for that version. */
 const ENTITY_PROTOCOLS: Partial<Record<SyncEntity, number>> = {
   exerciseNote: EXERCISE_NOTES_PROTOCOL_VERSION,
+  exerciseSetting: EXERCISE_SETTINGS_PROTOCOL_VERSION,
 };
 
 /** The oldest server version that takes an upsert with these fields, or undefined for any. */
@@ -1600,6 +1630,23 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         syncError: existing?.syncError ?? false,
       });
       return enqueueUpsert(tx, "exerciseNote", id, { exerciseId, text });
+    },
+
+    async setExerciseSetting(tx, exerciseId, doneAs) {
+      if (normalizeDoneAs(doneAs) === null) {
+        throw new RangeError(`Invalid doneAs: ${String(doneAs)}`);
+      }
+      const id = exerciseSettingId(ownerId, exerciseId);
+      const existing = await tx.getExerciseSetting(id);
+      await tx.upsertExerciseSetting({
+        id,
+        ownerId,
+        updatedAt: existing?.updatedAt ?? null,
+        exerciseId,
+        doneAs,
+        syncError: existing?.syncError ?? false,
+      });
+      return enqueueUpsert(tx, "exerciseSetting", id, { exerciseId, doneAs });
     },
 
     async createReaction(tx, id, fields, targetOwnerId = null) {

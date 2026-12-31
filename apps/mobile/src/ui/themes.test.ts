@@ -10,6 +10,7 @@ import {
   DEFAULT_APPEARANCE,
   paletteOf,
   parseAppearance,
+  pillColor,
   shownTheme,
   systemPalettes,
   themesFor,
@@ -45,6 +46,12 @@ function pairs(p: Palette): [name: string, ratio: number, least: number][] {
   ];
 }
 
+/** The chosen label on its pill, and the pill on its track. */
+const pill = (p: Palette, scheme: Scheme) => {
+  const color = pillColor(p, scheme === "dark");
+  return { text: contrast(p.text, color), track: contrast(color, p.secondary) };
+};
+
 const tooLow = (p: Palette) =>
   pairs(p)
     .filter(([, ratio, least]) => ratio < least)
@@ -69,6 +76,15 @@ describe("the fixed themes", () => {
         const low = tooLow(palettes[scheme]);
         expect(low.map((l) => l.replace(/ [\d.]+$/, ""))).toEqual(known);
       });
+
+  it("shows the pill of a segmented control, with a label that reads", () => {
+    for (const theme of Object.values(PALETTES))
+      for (const scheme of SCHEMES) {
+        const { text, track } = pill(theme[scheme], scheme);
+        expect(text).toBeGreaterThanOrEqual(4.5);
+        expect(track).toBeGreaterThanOrEqual(1.2);
+      }
+  });
 
   it("tells your side from a friend's in Compare", () => {
     for (const theme of Object.values(PALETTES))
@@ -181,6 +197,7 @@ describe("Material You", () => {
         const p = materialPalette(material(hue, chroma, scheme), scheme);
         expect(tooLow(p)).toEqual([]);
         expect(sides(p)).toBeGreaterThanOrEqual(SIDES_APART);
+        expect(pill(p, scheme).text).toBeGreaterThanOrEqual(4.5);
       });
 
   it("mends colours a phone maker washed out", () => {

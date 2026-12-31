@@ -1,14 +1,17 @@
 import {
-  chooseSetSides,
+  chooseSides,
+  type DoneAs,
   deleteSet,
   discardWorkout,
+  isAnySideLogged,
+  readStartingSides,
   removeExerciseEntry,
   reorderExerciseEntries,
   resolveDefaultSides,
   type SetType,
-  type SideChoice,
   type Sides,
   type SyncStoreTx,
+  setExerciseDoneAs,
   setSetType,
   setWorkoutPrivate,
   type Uuid,
@@ -17,6 +20,7 @@ import {
 } from "@lite/core";
 import type { AppStore } from "@/data/app-store";
 import { headType } from "./logic";
+import { nextLayout } from "./parts";
 import { setsInOrder } from "./set-actions";
 
 type App = Pick<AppStore, "writer" | "db" | "ownerId">;
@@ -52,6 +56,20 @@ export function workoutEdits(app: App) {
       sides: sides === byDefault ? null : sides,
       db,
     });
+  };
+  /** Gives an open set that was a drop the sides of the sets around it. Drops have none. */
+  const layOut = async (tx: SyncStoreTx, setId: Uuid) => {
+    const set = await tx.getSet(setId);
+    const entry = set && (await tx.getEntry(set.entryId));
+    if (!set || !entry || set.type === "drop" || isAnySideLogged(set)) return;
+    const sets = await setsInOrder(tx, entry.id);
+    const before = sets.slice(
+      0,
+      sets.findIndex((s) => s.id === setId),
+    );
+    const start = await readStartingSides(tx, db, entry);
+    const patch = chooseSides(set, nextLayout(before, start));
+    if (Object.keys(patch).length > 0) await writer.patchSet(tx, setId, patch);
   };
   return {
     /** Title and notes, on an active or finished workout. Blank notes clear them. */
@@ -89,6 +107,9 @@ export function workoutEdits(app: App) {
     lastingNote: (tx: SyncStoreTx, exerciseId: Uuid, text: string) =>
       writer.setExerciseNote(tx, exerciseId, cleanNotes(text)),
     setSides,
+    /** Sets how you do an exercise, for new sets and the open ones of a running workout. */
+    doneAs: (tx: SyncStoreTx, exerciseId: Uuid, doneAs: DoneAs) =>
+      setExerciseDoneAs(tx, writer, db, { ownerId, exerciseId, doneAs }),
     /** Deletes a set or one drop. A set's first drop takes its place, so its drops don't join the set above. */
     deleteSet: async (tx: SyncStoreTx, setId: Uuid) => {
       const set = await tx.getSet(setId);
@@ -100,40 +121,21 @@ export function workoutEdits(app: App) {
           ? next.id
           : null;
       const result = await deleteSet(tx, writer, db, { ownerId, setId });
-      if (set && promoted)
+      if (set && promoted) {
         await setSetType(tx, writer, db, {
           ownerId,
           setId: promoted,
           type: headType(set.type),
         });
+        await layOut(tx, promoted);
+      }
       return result;
     },
-    /**
-     * Splits a set, joins it, or makes it one-sided (`chooseSetSides`). With `backToOne`, an
-     * exercise with no split set left counts once again. Resolves true when a first split turned
-     * the exercise to ×2, for the caller to pass as `backToOne` later.
-     */
-    chooseSides: async (
-      tx: SyncStoreTx,
-      setId: Uuid,
-      choice: SideChoice,
-      backToOne = false,
-    ): Promise<boolean> => {
-      const { turnedToBothSides } = await chooseSetSides(tx, writer, db, {
-        ownerId,
-        setId,
-        choice,
-      });
-      if (backToOne && choice === "even") {
-        const set = await tx.getSet(setId);
-        const sets = set ? await setsInOrder(tx, set.entryId) : [];
-        if (set && !sets.some((s) => s.side !== null))
-          await setSides(tx, set.entryId, 1);
-      }
-      return turnedToBothSides;
+    setType: async (tx: SyncStoreTx, setId: Uuid, type: SetType) => {
+      const wasDrop = (await tx.getSet(setId))?.type === "drop";
+      await setSetType(tx, writer, db, { ownerId, setId, type });
+      if (wasDrop) await layOut(tx, setId);
     },
-    setType: (tx: SyncStoreTx, setId: Uuid, type: SetType) =>
-      setSetType(tx, writer, db, { ownerId, setId, type }),
   };
 }
 

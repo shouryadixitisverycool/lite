@@ -346,6 +346,58 @@ func TestMigrationExerciseNotesKeepsOldRowsAndWrites(t *testing.T) {
 	}
 }
 
+func TestMigrationExerciseSettingsKeepsOldRows(t *testing.T) {
+	pool := newPool(t)
+	ctx := context.Background()
+	ms, err := Migrations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := slices.IndexFunc(ms, func(m Migration) bool { return m.Name == "exercise_settings" })
+	if at < 0 {
+		t.Fatal("no exercise_settings migration")
+	}
+	if err := apply(ctx, pool, ms[:at], quiet); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		sam     = "00000000-0000-7000-8000-000000000001"
+		workout = "00000000-0000-7000-8000-000000000002"
+		press   = "00000000-0000-7000-8000-000000000003"
+	)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO users (id, username, password_hash) VALUES ($1, 'sam', 'hash')`, sam)
+	exec(`INSERT INTO workouts (id, owner_id, rev, updated_at, title, started_at, source) VALUES ($1, $2, 2, now(), 'Push', now(), 'app')`, workout, sam)
+	exec(`INSERT INTO exercise_entries (id, owner_id, workout_id, updated_at, exercise_id, position, sides)
+	      VALUES ('00000000-0000-7000-8000-000000000004', $1, $2, now(), $3, 0, 2)`, sam, workout, press)
+	if err := apply(ctx, pool, ms[:at+1], quiet); err != nil {
+		t.Fatalf("migrate over existing rows: %v", err)
+	}
+	// What past workouts count stays on them, and nobody gets a setting they didn't choose.
+	var sides, settings int
+	if err := pool.QueryRow(ctx, `SELECT (SELECT sides FROM exercise_entries), (SELECT count(*) FROM exercise_settings)`).Scan(&sides, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if sides != 2 || settings != 0 {
+		t.Fatalf("sides %d and %d settings, want 2 and 0", sides, settings)
+	}
+
+	// One known setting per user and exercise.
+	add := `INSERT INTO exercise_settings (id, owner_id, rev, updated_at, exercise_id, done_as) VALUES ($1, $2, 3, now(), $3, $4)`
+	if _, err := pool.Exec(ctx, add, "00000000-0000-7000-8000-000000000005", sam, press, "both"); err == nil {
+		t.Fatal("an unknown value was stored")
+	}
+	exec(add, "00000000-0000-7000-8000-000000000006", sam, press, "left")
+	if _, err := pool.Exec(ctx, add, "00000000-0000-7000-8000-000000000007", sam, press, "once"); err == nil {
+		t.Fatal("a second setting on the same exercise was stored")
+	}
+}
+
 // TestMigrationSplitSetsKeepsOldRowsAndWrites upgrades a database that has a
 // set and a routine, then writes like the previous release, which doesn't know
 // the new columns.

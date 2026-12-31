@@ -1,14 +1,17 @@
 import {
+  type DoneAs,
   type LocalWriter,
   readCustomExercises,
   readRecentExerciseIds,
   type SqlDatabase,
   type StoredCustomExercise,
   type SyncStoreTx,
+  setExerciseDoneAs,
   type Uuid,
   updateCustomExercise as updateInCore,
 } from "@lite/core";
 import type { AppStore } from "@/data/app-store";
+import { doneAsFor, hasDoneAs } from "../workout/sides-logic";
 import { type CustomExerciseDraft, createFields, patchFields } from "./logic";
 
 /** How many recently logged exercises to read. The picker shows fewer, but search uses them all to rank. */
@@ -33,20 +36,28 @@ export async function readExerciseCatalog(
 }
 
 /** Creates a custom exercise. Its id is the caller's, so the caller can add it to a workout in the same transaction. */
-export function createCustomExercise(
-  writer: LocalWriter,
+export async function createCustomExercise(
+  { writer, db, ownerId }: Pick<AppStore, "writer" | "db" | "ownerId">,
   tx: SyncStoreTx,
   id: Uuid,
   draft: CustomExerciseDraft,
   name: string,
-) {
-  return writer.createCustomExercise(tx, id, createFields(draft, name));
+  /** Null when you didn't pick how you do it. */
+  picked: DoneAs | null = null,
+): Promise<void> {
+  const doneAs = doneAsFor(draft.kind, picked ?? "once");
+  await writer.createCustomExercise(tx, id, createFields(draft, name, doneAs));
+  if (picked && hasDoneAs(draft.kind))
+    await setExerciseDoneAs(tx, writer, db, {
+      ownerId,
+      exerciseId: id,
+      doneAs,
+    });
 }
 
 /**
  * Saves the changed fields. Does nothing, and queues no op, when nothing
- * changed. New `sides` recompute the exercise's PRs in every workout. `db` is
- * the store's own connection.
+ * changed. `db` is the store's own connection.
  */
 export async function updateCustomExercise(
   { writer, db, ownerId }: Pick<AppStore, "writer" | "db" | "ownerId">,

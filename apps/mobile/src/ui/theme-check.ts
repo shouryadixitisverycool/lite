@@ -4,7 +4,12 @@ import { processColor, StyleSheet } from "react-native";
 import { changeAppearance } from "./appearance";
 import { contrast } from "./color-math";
 import { ICON_FONT } from "./icon-glyphs";
-import { DEFAULT_APPEARANCE, systemPalettes, themesFor } from "./themes";
+import {
+  DEFAULT_APPEARANCE,
+  pillColor,
+  systemPalettes,
+  themesFor,
+} from "./themes";
 import { WALLPAPER } from "./wallpaper-colors";
 
 const SYSTEM = systemPalettes(WALLPAPER);
@@ -12,6 +17,7 @@ const SYSTEM = systemPalettes(WALLPAPER);
 const LOOKS = themesFor(SYSTEM).flatMap(({ id, name, palettes }) =>
   (["light", "dark"] as const).map((mode) => ({
     name: `${name}, ${mode}`,
+    mode,
     choice: { ...DEFAULT_APPEARANCE, mode, [mode]: id },
     palette: palettes[mode],
   })),
@@ -84,11 +90,12 @@ function isShade(color: string): boolean {
  */
 export async function themeFaults(): Promise<string[]> {
   const faults: string[] = [];
-  for (const { name, choice, palette } of LOOKS) {
+  for (const { name, mode, choice, palette } of LOOKS) {
     await act(async () => changeAppearance(choice));
     const quiet = [palette.background, palette.surface, palette.secondary];
     const own = new Set(Object.values(palette));
     own.add(`${palette.text}40`); // Selected text on Android.
+    own.add(pillColor(palette, mode === "dark"));
     const found = new Map<string, string>();
     colorsUnder(screen.toJSON() as Node, found);
     // Zen has only `onAccent` when the accent covers the screen.

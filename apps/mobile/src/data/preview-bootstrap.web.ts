@@ -25,6 +25,17 @@ const PREVIEW_ROW_ENTRY_ID: Uuid = "00000000-0000-7000-8000-00000000e003";
 const previewSetId = (n: number): Uuid =>
   `00000000-0000-7000-8000-00000000e1${n.toString(16).padStart(2, "0")}`;
 
+type PreviewSeed = (
+  tx: SyncStoreTx,
+  ownerId: Uuid,
+  nowMs: number,
+) => Promise<void>;
+let ownSeed: PreviewSeed | null = null;
+/** The UI lab (apps/mobile/lab) starts the preview with data of its own. */
+export const setPreviewSeed = (seed: PreviewSeed): void => {
+  ownSeed = seed;
+};
+
 type PreviewMode = "active" | "idle" | null;
 
 function readPreviewMode(): PreviewMode {
@@ -357,7 +368,7 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
 export async function bootstrapWebPreview(
   local: LocalDb,
 ): Promise<PreviewBootstrap | null> {
-  const mode = readPreviewMode();
+  const mode = ownSeed ? "idle" : readPreviewMode();
   if (!mode) return null;
 
   const nowMs = parsePreviewNow(
@@ -383,10 +394,11 @@ export async function bootstrapWebPreview(
       updatedAt: new Date(nowMs).toISOString(),
       syncError: false,
     });
-    if (new URLSearchParams(window.location.search).get("friends") !== "none")
-      await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs, true);
     // Nothing will sync, so what's seeded is the whole history. Recaps wait for this.
     await tx.setMetadata({ firstSyncDone: true });
+    if (ownSeed) return ownSeed(tx, PREVIEW_USER_ID, nowMs);
+    if (new URLSearchParams(window.location.search).get("friends") !== "none")
+      await seedFakeFriends(tx, PREVIEW_USER_ID, nowMs, true);
     await seedPreviewRoutines(tx, PREVIEW_USER_ID, nowMs);
     if (mode === "active") {
       await seedPreviewActiveWorkout(tx, PREVIEW_USER_ID, nowMs);

@@ -9,6 +9,8 @@ export function Button({
   label,
   onPress,
   onLongPress,
+  onPressIn,
+  onPressOut,
   kind = "secondary",
   busy = false,
   disabled = false,
@@ -22,11 +24,14 @@ export function Button({
   accessibilityHint,
   longPressLabel,
   maxFontSizeMultiplier,
+  numberOfLines,
 }: {
   label: string;
   onPress: () => void;
   /** A shortcut. What it does also needs a control you can see. */
-  onLongPress?: () => void;
+  onLongPress?: (() => void) | undefined;
+  onPressIn?: () => void;
+  onPressOut?: () => void;
   kind?: ButtonKind;
   busy?: boolean;
   disabled?: boolean;
@@ -45,9 +50,11 @@ export function Button({
   accessibilityLabel?: string;
   accessibilityHint?: string | undefined;
   /** What holding does. Screen readers offer it as an action only with this. */
-  longPressLabel?: string;
+  longPressLabel?: string | undefined;
   /** Only where a longer label would push something more important away. */
   maxFontSizeMultiplier?: number;
+  /** For a label with a name in it, which can be very long. */
+  numberOfLines?: number;
 }) {
   const styles = useStyles();
   const c = useColors();
@@ -58,6 +65,8 @@ export function Button({
       haptic={haptic}
       onPress={onPress}
       onLongPress={onLongPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
       accessibilityActions={
         onLongPress && longPressLabel
           ? [{ name: "longpress", label: longPressLabel }]
@@ -93,6 +102,7 @@ export function Button({
       ) : (
         <Text
           maxFontSizeMultiplier={maxFontSizeMultiplier}
+          numberOfLines={numberOfLines}
           style={[
             styles.text,
             kind === "primary" && styles.primaryText,
@@ -130,7 +140,7 @@ const useStyles = themedStyles((c, dark) => ({
   // A short label still has 48 to tap.
   flush: { minWidth: 48, paddingRight: 0, alignItems: "flex-end" },
   disabled: { opacity: 0.5 },
-  text: { fontSize: 16, fontWeight: "600" },
+  text: { fontSize: 16, fontWeight: "600", textAlign: "center" },
   primaryText: { color: c.onAccent },
   plainText: { color: c.primary },
   dangerText: { color: c.error },

@@ -148,6 +148,18 @@ CREATE TABLE exercise_notes (
 );
 CREATE INDEX exercise_notes_owner_rev ON exercise_notes (owner_id, rev);
 
+-- 0012. How a user does an exercise. Only its owner may read it.
+CREATE TABLE exercise_settings (
+  id          uuid PRIMARY KEY,          -- made from owner_id and exercise_id
+  owner_id    uuid NOT NULL REFERENCES users (id),
+  rev         bigint NOT NULL,
+  updated_at  timestamptz NOT NULL,
+  exercise_id uuid NOT NULL,
+  done_as     text NOT NULL CHECK (done_as IN ('once', 'each', 'leftRight', 'left', 'right')),
+  UNIQUE (owner_id, exercise_id)
+);
+CREATE INDEX exercise_settings_owner_rev ON exercise_settings (owner_id, rev);
+
 -- Two rows per friendship.
 CREATE TABLE friendships (
   user_id    uuid NOT NULL REFERENCES users (id),
@@ -235,6 +247,7 @@ SELECT * FROM routines         WHERE owner_id = $x AND rev > $c ORDER BY rev LIM
 SELECT * FROM routine_folders  WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM body_weights     WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201;
 SELECT * FROM exercise_notes   WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201; -- self only, version 5
+SELECT * FROM exercise_settings WHERE owner_id = $x AND rev > $c ORDER BY rev LIMIT 201; -- self only, version 7
 -- self, versions 1 and 2 only, without those on private workouts:
 SELECT * FROM reactions        WHERE owner_id = $x AND rev > $c
   AND (SELECT NOT private FROM workouts w WHERE w.id = workout_id) ORDER BY rev LIMIT 201;
@@ -306,5 +319,6 @@ These follow `server/internal/db/migrations/README.md`.
 - `0008_private_by_default.sql` only adds a defaulted column. The previous release ignores it, so after a rollback a workout from a phone that leaves `private` out is shared again. The current app sends `private: true` itself.
 - `0009_exercise_notes.sql` only adds a table. The previous release never reads it, and phones keep their notes and hold new edits until the server is updated again.
 - `0010_split_sets.sql` only adds nullable and defaulted columns. After a rollback the previous release answers with the first side and rejects the new fields, so the app holds them until the server is updated again.
+- `0012_exercise_settings.sql` only adds a table. The previous release never reads it, and phones keep their settings and hold new edits until the server is updated again.
 - Never rename a column that a wire field maps to. Add the new one, write both, and drop the old one a release later.
 - The foreign keys from `sets` and `exercise_entries` to `workouts` work because the parent is created first, in the same push or an earlier one. The outbox order guarantees that. Tombstones are rows, so nothing is ever physically deleted out from under a foreign key.
