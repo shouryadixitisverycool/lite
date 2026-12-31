@@ -3,7 +3,11 @@ import { Pressable } from "@/ui/pressable";
 import { themedStyles } from "@/ui/theme";
 
 /** Drawn here because the app's icon font has no bin. The app version adds Material's `delete` to the font. */
-export function BinButton(props: { spoken: string; onPress: () => void }) {
+export function BinButton(props: {
+  spoken: string;
+  small?: boolean;
+  onPress: () => void;
+}) {
   const styles = useStyles();
   return (
     <Pressable
@@ -11,7 +15,7 @@ export function BinButton(props: { spoken: string; onPress: () => void }) {
       onPress={props.onPress}
       accessibilityRole="button"
       accessibilityLabel={props.spoken}
-      style={styles.button}
+      style={[styles.button, props.small && styles.small]}
     >
       <View style={styles.handle} />
       <View style={styles.lid} />
@@ -32,6 +36,7 @@ const useStyles = themedStyles((c) => ({
     justifyContent: "center",
     backgroundColor: c.secondary,
   },
+  small: { width: 48, height: 48 },
   handle: { width: 6, height: 2, backgroundColor: c.text },
   lid: { width: 16, height: 2, backgroundColor: c.text },
   can: {

@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect } from "react";
 import { View } from "react-native";
 import { themedStyles } from "@/ui/theme";
+import { BinButton } from "../../menus/bin";
 import { WorkoutPage } from "../../menus/page";
 import { Popover, PopoverLine, useSpot } from "../../menus/sheet";
 import { addLift, discard, workout } from "../../menus/store";
@@ -37,16 +38,18 @@ export default function WorkoutMenuB() {
           }}
         />
         <View style={styles.who}>
-          <WhoSees />
+          <View style={styles.sees}>
+            <WhoSees />
+          </View>
+          <BinButton
+            small
+            spoken="Discard workout"
+            onPress={() => {
+              menu.close();
+              void discard();
+            }}
+          />
         </View>
-        <PopoverLine
-          label="Discard workout"
-          quiet
-          onPress={() => {
-            menu.close();
-            void discard();
-          }}
-        />
       </Popover>
     </WorkoutPage>
   );
@@ -54,9 +57,13 @@ export default function WorkoutMenuB() {
 
 const useStyles = themedStyles(() => ({
   who: {
-    width: 288,
+    width: 320,
     maxWidth: "100%",
     paddingHorizontal: 12,
     paddingVertical: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
+  sees: { flex: 1, minWidth: 0 },
 }));

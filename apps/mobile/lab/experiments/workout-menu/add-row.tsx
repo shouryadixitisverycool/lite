@@ -47,7 +47,7 @@ export function AddRow({ onExercise }: { onExercise: () => void }) {
 
 const useStyles = themedStyles((c) => ({
   box: {
-    width: 288,
+    width: 320,
     maxWidth: "100%",
     paddingHorizontal: 12,
     paddingVertical: 4,
