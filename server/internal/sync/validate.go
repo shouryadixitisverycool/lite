@@ -28,6 +28,7 @@ const (
 	EntityComment         = "comment"
 	EntityExerciseNote    = "exerciseNote"
 	EntityExerciseSetting = "exerciseSetting"
+	EntityInboxMark       = "inboxMark"
 )
 
 // Operation kinds on the wire.
@@ -40,7 +41,7 @@ func isValidEntity(e string) bool {
 	switch e {
 	case EntityProfile, EntityWorkout, EntityExerciseEntry, EntitySet,
 		EntityCustomExercise, EntityRoutine, EntityRoutineFolder, EntityBodyWeight, EntityReaction, EntityComment,
-		EntityExerciseNote, EntityExerciseSetting:
+		EntityExerciseNote, EntityExerciseSetting, EntityInboxMark:
 		return true
 	default:
 		return false
@@ -54,6 +55,22 @@ func isDeletableEntity(e string) bool {
 	default:
 		return false
 	}
+}
+
+// isValidInboxKey allows what the app builds keys from: a kind, colons and IDs.
+// The server never looks inside one, so a newer app can add kinds.
+func isValidInboxKey(s string) bool {
+	if s == "" || len(s) > maxInboxKeyLen {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == ':'
+		if !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func isValidDoneAs(s string) bool {

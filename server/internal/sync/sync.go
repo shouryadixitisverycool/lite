@@ -34,6 +34,10 @@ const (
 	// ProtocolExerciseSettings is the first protocol version with how an
 	// exercise is done.
 	ProtocolExerciseSettings = 7
+	// ProtocolInbox is the first protocol version with read marks for
+	// notifications, and with who invited whom.
+	ProtocolInbox  = 8
+	maxInboxKeyLen = 100
 	// MaxCommentsPerWorkout caps one person's comments on one workout,
 	// deleted ones included.
 	MaxCommentsPerWorkout = 50
@@ -70,6 +74,14 @@ var nsExerciseSetting = uuid.MustParse("4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c05")
 // ExerciseSettingID is the only ID owner's setting of an exercise may have.
 func ExerciseSettingID(owner, exerciseID uuid.UUID) uuid.UUID {
 	return uuid.NewSHA1(nsExerciseSetting, []byte(owner.String()+":"+exerciseID.String()))
+}
+
+// nsInboxMark is NS_INBOX_MARK in packages/core/src/protocol/ids.ts.
+var nsInboxMark = uuid.MustParse("d5b0c6e2-3f47-4a1e-8c29-7b6e0f94a318")
+
+// InboxMarkID is the only ID owner's mark on key may have.
+func InboxMarkID(owner uuid.UUID, key string) uuid.UUID {
+	return uuid.NewSHA1(nsInboxMark, []byte(owner.String()+":"+key))
 }
 
 // Domain errors mapped by HTTP handlers.

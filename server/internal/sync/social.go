@@ -255,8 +255,8 @@ func (s *Service) AcceptInvite(ctx context.Context, callerID uuid.UUID, token st
 		// tombstones from before. friend_rev itself doesn't move, or other
 		// friends would see that something happened.
 		if _, err := tx.Exec(ctx,
-			`INSERT INTO friendships (user_id, friend_id, created_at, since_rev)
-			 SELECT v.a, v.b, $3, s.friend_rev
+			`INSERT INTO friendships (user_id, friend_id, created_at, since_rev, invited)
+			 SELECT v.a, v.b, $3, s.friend_rev, v.a = $2
 			 FROM (VALUES ($1::uuid, $2::uuid), ($2, $1)) AS v (a, b)
 			 JOIN sync_state s ON s.user_id = v.b`,
 			callerID, inviterID, now); err != nil {

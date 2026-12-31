@@ -103,6 +103,9 @@ type Owner struct {
 	Self         bool       `json:"self"`
 	DisplayName  string     `json:"displayName"`
 	FriendsSince *Timestamp `json:"friendsSince"`
+	// Invited says that this friend accepted the caller's invite. Left out for
+	// clients before ProtocolInbox, and for the caller.
+	Invited *bool `json:"invited,omitempty"`
 }
 
 // Profile is the caller's own profile on the wire. A friend's is never sent:
@@ -292,6 +295,17 @@ type ExerciseSetting struct {
 	DoneAs     string    `json:"doneAs"`
 }
 
+// InboxMark is how far a user has read their notifications on the wire. Private
+// to its owner.
+type InboxMark struct {
+	ID        uuid.UUID  `json:"id"`
+	OwnerID   uuid.UUID  `json:"ownerId"`
+	UpdatedAt Timestamp  `json:"updatedAt"`
+	Key       string     `json:"key"`
+	SeenAt    *Timestamp `json:"seenAt"`
+	ClearedAt *Timestamp `json:"clearedAt"`
+}
+
 // Reaction is a set reaction in the top-level list that clients before
 // ProtocolSocial read.
 type Reaction struct {
@@ -325,12 +339,14 @@ type PullResponse struct {
 	ExerciseNotes []ExerciseNote `json:"exerciseNotes,omitzero"`
 	// Left out for clients before ProtocolExerciseSettings.
 	ExerciseSettings []ExerciseSetting `json:"exerciseSettings,omitzero"`
-	Reactions        []Reaction        `json:"reactions"`
-	Deleted          []Tombstone       `json:"deleted"`
-	People           []Person          `json:"people,omitzero"`
-	Cursor           string            `json:"cursor"`
-	HasMore          bool              `json:"hasMore"`
-	Reset            bool              `json:"reset"`
+	// Left out for clients before ProtocolInbox.
+	InboxMarks []InboxMark `json:"inboxMarks,omitzero"`
+	Reactions  []Reaction  `json:"reactions"`
+	Deleted    []Tombstone `json:"deleted"`
+	People     []Person    `json:"people,omitzero"`
+	Cursor     string      `json:"cursor"`
+	HasMore    bool        `json:"hasMore"`
+	Reset      bool        `json:"reset"`
 }
 
 // FriendInvite is returned by POST /v1/invites.
