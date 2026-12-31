@@ -89,12 +89,7 @@ import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
-import {
-  type Drafts,
-  NotesInput,
-  TitleInput,
-  useDrafts,
-} from "./components";
+import { type Drafts, NotesInput, TitleInput, useDrafts } from "./components";
 import {
   DeckArrow,
   DeckFrame,
