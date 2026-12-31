@@ -20,14 +20,16 @@ export function SetMark({
   type,
   caret = false,
   boxed = false,
+  strong = caret || type !== "normal",
 }: {
   label: string;
   type: string;
   caret?: boolean;
   boxed?: boolean;
+  /** In ink, and larger. */
+  strong?: boolean;
 }) {
   const styles = useStyles();
-  const strong = caret || type !== "normal";
   return (
     <View style={[caret && styles.caret, boxed && styles.box]}>
       {type === "drop" ? (
@@ -79,6 +81,7 @@ export const typeActions = (
     hint: SET_TYPE_HINTS[type],
     mark: (
       <SetMark
+        strong
         type={type}
         label={type === "normal" ? number : (setLabels([type])[0] ?? "")}
       />

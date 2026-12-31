@@ -1302,6 +1302,7 @@ describe("routines, folders and the tab bar", () => {
       screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
     await fireEvent.changeText(right() as never, "20");
     await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    expect(await themeFaults()).toEqual([]);
     await fireEvent.press(tab("Drop set"));
     expect(right()).toBeNull();
     await fireEvent.press(tab("Normal"));
