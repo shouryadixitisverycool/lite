@@ -4210,20 +4210,50 @@ describe("active workout", () => {
     );
   });
 
-  it("keeps counting up from the set when a preset replaces the rest", async () => {
+  it("keeps counting up from the set when the dial changes the rest", async () => {
     mockKvStore.set("restDirection", "up");
     await open();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByRole("button", { name: /^Resting for / });
     await tick(20_000);
     await fireEvent.press(restTime(/^Resting for 0:2[01]$/));
-    await fireEvent.press(
-      screen.getByRole("button", { name: "Rest 2 minutes" }),
-    );
+    // 1:10 is left, and the dial opens at the next quarter.
+    expect(
+      screen.getByRole("button", { name: "Rest, 1 minute 15 seconds" }),
+    ).toBeTruthy();
+    // The strip under the sheet has one too.
+    const more = () =>
+      screen.getAllByRole("button", { name: "15 seconds more" })[1] as never;
+    for (let i = 0; i < 3; i++) await fireEvent.press(more());
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     await tick(110_000);
     expect(restTime(/^Resting for 2:1[01]$/)).toBeTruthy();
     await tick(15_000);
     expect(screen.getByLabelText(/^Ready, rested for 2:2[567]$/)).toBeTruthy();
+  });
+
+  it("closes the rest's dial once the rest is over, and opens it afresh for the next", async () => {
+    await open();
+    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    await screen.findByRole("button", { name: /^Resting 1:/ });
+    await fireEvent.press(restTime(/^Resting 1:/));
+    expect(screen.getByText("From now")).toBeTruthy();
+    // Also while you type.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Rest, 1 minute 30 seconds" }),
+    );
+    await tick(95_000);
+    expect(screen.getByLabelText(/^Ready/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Skip rest" }));
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Rest 3 minutes" }),
+    );
+    expect(screen.queryByText("From now")).toBeNull();
+    await fireEvent.press(restTime(/^Resting /));
+    expect(
+      screen.getByRole("button", { name: "Rest, 3 minutes" }),
+    ).toBeTruthy();
   });
 
   describe("rest alerts", () => {
@@ -4268,7 +4298,7 @@ describe("active workout", () => {
       haptics().mockClear();
     });
 
-    it("moves the alarm with −15, +15 and a preset, and cancels it on Skip", async () => {
+    it("moves the alarm with −15, +15 and the dial, and cancels it on Skip", async () => {
       await open();
       await logSet2();
       const first = shown();
@@ -4290,8 +4320,10 @@ describe("active workout", () => {
 
       await fireEvent.press(restTime(/^Resting 1:/));
       await fireEvent.press(
-        screen.getByRole("button", { name: "Rest 3 minutes" }),
+        screen.getByRole("button", { name: "Rest, 1 minute 30 seconds" }),
       );
+      for (const name of ["3", "0", "0", "Done", "Close"])
+        await fireEvent.press(screen.getByRole("button", { name }));
       expect(shown().endsAt).toBeGreaterThanOrEqual(NOW + 3 * MIN);
       expect(shown().startedAt).toBe(first.startedAt);
       expect(saved().timer.endsAt).toBe(shown().endsAt);
@@ -4764,16 +4796,29 @@ describe("active workout", () => {
           await openMore();
           await press("Rest by exercise. 2 with their own");
           await press(`${ROW_NAME}, Off`);
-          await press("1:00");
+          expect(
+            screen.getByRole("button", { name: "Rest, off" }),
+          ).toBeTruthy();
+          // It stays open, so each tap counts.
+          await press("15 seconds more");
+          await press("15 seconds more");
+          await waitFor(() => expect(rests()[ROW]).toBe(30));
+          // The number types any other time.
+          await press("Rest, 30 seconds");
+          for (const key of ["1", "0", "0"]) await press(key);
+          await press("Done");
+          await press("Close");
           await screen.findByRole("button", { name: `${ROW_NAME}, 1:00` });
           await press(`${BENCH_NAME}, 2:15`);
-          await press("Default (1:30)");
+          await press("Back to default, 1:30");
+          // That was all, so the sheet is gone too.
+          expect(screen.queryByText("Rest after each set")).toBeNull();
           await waitFor(() => expect(rests()).toEqual({ [ROW]: 60 }));
           expect(
             screen.queryByRole("button", { name: `${BENCH_NAME}, 2:15` }),
           ).toBeNull();
           await press(`${ROW_NAME}, 1:00`);
-          await press("Default (1:30)");
+          await press("Back to default, 1:30");
           await act(async () => expoRouter.back());
           await screen.findByRole("switch", { name: AWAKE });
           expect(

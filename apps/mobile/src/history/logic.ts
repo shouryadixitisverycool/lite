@@ -244,20 +244,6 @@ export function nextSetType(type: string): KnownSetType {
   return SET_TYPES[(i + 1) % SET_TYPES.length] ?? "normal";
 }
 
-/** Rest choices for an exercise. Null means the app default, 0 means no timer. */
-export const REST_OPTIONS: readonly (number | null)[] = [
-  null,
-  0,
-  30,
-  60,
-  90,
-  120,
-  150,
-  180,
-  240,
-  300,
-];
-
 /** "Default (1:30)", "Off", "45 s", "2:30". */
 export function restLabel(seconds: number | null, defaultSeconds = 90): string {
   if (seconds === null) return `Default (${restClock(defaultSeconds)})`;

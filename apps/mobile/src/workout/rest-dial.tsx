@@ -10,7 +10,8 @@ import { announce } from "./announce";
 import { MAX_REST_S } from "./rest-settings";
 import { spokenTime, timeLabel } from "./stopwatch";
 
-const STEP = 15;
+/** Seconds. */
+export const STEP = 15;
 const TICK = 18;
 /** Half a label at its largest. A tick this close to the ruler's edge is gone, so no label is ever cut. */
 const EDGE = 28;

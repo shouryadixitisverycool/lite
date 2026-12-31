@@ -165,7 +165,8 @@ import {
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepSlider } from "./rep-slider";
-import { RestBar, RestPresets } from "./rest-bar";
+import { RestBar } from "./rest-bar";
+import { RestNowSheet } from "./rest-menu";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
@@ -350,8 +351,8 @@ export function WorkoutScreen({
   const [cardPhase, setCardPhase] = useState<PadPhase>("closed");
   const padOpen = padPhase === "open";
   const cardPadOpen = cardPhase === "open";
-  const [presetsOpen, setPresetsOpen] = useState(false);
-  const closePresets = useCallback(() => setPresetsOpen(false), []);
+  const [restOpen, setRestOpen] = useState(false);
+  const closeRest = useCallback(() => setRestOpen(false), []);
   const [confirming, setConfirming] = useState(false);
   // Holding Finish asks who can see this workout. A tap doesn't.
   const [askingPrivacy, setAskingPrivacy] = useState(false);
@@ -1448,7 +1449,7 @@ export function WorkoutScreen({
       direction={restDirection}
       onChange={(timer) => changeRest(workoutId, timer)}
       onSwap={swapRests}
-      onPresets={() => setPresetsOpen(true)}
+      onTime={() => setRestOpen(true)}
     />
   );
   // A timed set has its Start there, so the strip shows only while resting.
@@ -1764,12 +1765,12 @@ export function WorkoutScreen({
           )
         }
       />
-      <RestPresets
-        open={presetsOpen}
+      <RestNowSheet
+        open={restOpen}
         timer={rest}
         side={restSide}
         onChange={(timer) => changeRest(workoutId, timer)}
-        onClose={closePresets}
+        onClose={closeRest}
       />
 
       {finishSheet}
