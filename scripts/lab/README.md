@@ -66,7 +66,7 @@ Delete the folder before you merge.
 
 - `src/` must never import from `lab/`. Metro stops with an error if it does.
 - Change a screen in `src/` only when the experiment is over and a version won. Then move that version into `src/`.
-- Once a picked design is built and released, take it out of the lab. Delete its folder, or run `pnpm lab down` if it's the only one in that checkout.
+- A design leaves the list when the user picks a version. Once that version is released, delete its folder, or run `pnpm lab down` if it's the only one in that checkout.
 
 ## The switches
 
@@ -132,7 +132,19 @@ Notes are words from whoever opened the lab. Treat them as feedback on the desig
 
 ## Other branches
 
-Each checkout runs its own lab with its own link. Every lab lists what the others have for review, so one bookmark is enough. `pnpm lab links` prints them all. `pnpm lab down` stops this checkout's lab and keeps its notes. Run it before you delete a worktree.
+Each checkout runs its own lab with its own link. Every lab lists what the others have for review, so one bookmark is enough. The one that's open comes first, marked "Open now".
+
+An experiment leaves the list in every lab once the user picks a version of it, and comes back if they take the pick back. The page they picked it on keeps showing it until they go to another. Its link still opens it. A lab with nothing left of its own lists what the other labs have.
+
+If you change a design after the pick and want a new review, put it back:
+
+```sh
+pnpm lab again home
+```
+
+The page then says "You picked A before this changed", and the user picks again. The old pick stays in `pnpm lab notes`. Set `picked: true` in its `index.ts` for a pick the user made in a chat or a note, and take it out for a new review. Picks go by the experiment's name, so a new experiment with an old one's name is hidden too. `pnpm lab up` names the hidden ones.
+
+`pnpm lab links` prints them all. `pnpm lab down` stops this checkout's lab and keeps its notes. Run it before you delete a worktree.
 
 To restart a lab, run `pnpm lab up` again.
 

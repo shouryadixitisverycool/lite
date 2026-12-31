@@ -19,14 +19,14 @@ An operation changes one row:
 | Field | Notes |
 |---|---|
 | `opId` | UUIDv7. The server applies each `opId` at most once per user. |
-| `entity` | `profile`, `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `customExercise`, `bodyWeight`, `exerciseNote`, `exerciseSetting`, `reaction`, `comment` |
+| `entity` | `profile`, `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `customExercise`, `bodyWeight`, `exerciseNote`, `exerciseSetting`, `inboxMark`, `reaction`, `comment` |
 | `id` | The row's ID |
 | `kind` | `upsert` or `delete` |
 | `fields` | For `upsert`, the fields to set. Omitted for `delete`. |
 
 `upsert` creates the row if the ID is new and patches it otherwise. `delete` turns the row into a tombstone. Deleting an ID the server has never seen, or one that's already a tombstone, is `applied` and writes nothing. The first happens when the row's create was rejected. The second happens when two devices delete the same row.
 
-Only some entities can be deleted: `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `bodyWeight`, `comment`. A `delete` on `profile`, `customExercise`, `exerciseNote`, `exerciseSetting` or `reaction` is `invalid`. An exercise uses `archived`, a note `text: null` and a reaction `removed` instead. A setting stays, and the profile can't be deleted through sync.
+Only some entities can be deleted: `workout`, `exerciseEntry`, `set`, `routine`, `routineFolder`, `bodyWeight`, `comment`. A `delete` on `profile`, `customExercise`, `exerciseNote`, `exerciseSetting`, `inboxMark` or `reaction` is `invalid`. An exercise uses `archived`, a note `text: null` and a reaction `removed` instead. Settings and inbox marks stay, and the profile can't be deleted through sync.
 
 ### Why field patches
 
@@ -121,10 +121,10 @@ Checks run in this order. The first failure gives the code.
 |---|---|---|
 | 1 | `too_large` | `fields` over 16 KiB |
 | 2 | `invalid` | Shape only, no database: unknown `entity` or `kind`, `id` or a parent reference (`workoutId`, `entryId`, `setId`) not a UUID, `fields` missing or not an object on an `upsert`, a `delete` on an entity that can't be deleted |
-| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction or comment on a workout you can't see: private, deleted, not a friend's, or not there at all. All of these give the same message. Deleting a comment when you're neither its author nor the workout's owner. A `profile` op whose `id` isn't the caller's user ID. Not for an `exerciseNote` or an `exerciseSetting`: someone else's gets the same `not_found` or `invalid` as a missing one, because friends can work out its ID. |
+| 3 | `forbidden` | The row exists and belongs to another user. A parent (`workoutId`, `entryId`) belongs to another user. A reaction or comment on a workout you can't see: private, deleted, not a friend's, or not there at all. All of these give the same message. Deleting a comment when you're neither its author nor the workout's owner. A `profile` op whose `id` isn't the caller's user ID. Not for an `exerciseNote`, an `exerciseSetting` or an `inboxMark`: someone else's gets the same `not_found` or `invalid` as a missing one, because friends can work out its ID. |
 | 4 | `deleted` | Checked top down: the workout, then the entry, then the row itself. The first tombstone found is reported in `deletedEntity` and `deletedId`. `delete` and `reaction` ops skip this check. For a `comment`, only the comment's own tombstone counts, because a deleted workout is already `forbidden`. |
 | 5 | `not_found` | An `upsert` whose ID is new and doesn't include every required field, or a parent that doesn't exist (for a reaction or comment, that's `forbidden`). A `profile` upsert when the caller has no profile row (sign-up creates it). A `delete` skips this check. |
-| 6 | `invalid` | Field values: unknown field, wrong type, out of range, changing an immutable field, parent mismatch (a set's `workoutId` doesn't match its entry's), a reaction to a deleted or incomplete set or to your own workout, a reaction whose ID doesn't match its author and target, an exercise note whose ID doesn't match its owner and exercise, a 51st comment by one person on one workout |
+| 6 | `invalid` | Field values: unknown field, wrong type, out of range, changing an immutable field, parent mismatch (a set's `workoutId` doesn't match its entry's), a reaction to a deleted or incomplete set or to your own workout, a reaction whose ID doesn't match its author and target, an exercise note or setting whose ID doesn't match its owner and exercise, an inbox mark whose ID doesn't match its owner and key, a 51st comment by one person on one workout |
 
 An `upsert` for a new ID with every required field is a create. A new ID without them is `not_found` (except `profile`, which is never created through sync). There's no other case.
 
@@ -180,7 +180,7 @@ Leave out `cursor` for a first sync.
   "serverTime": "2026-12-15T09:40:01.250Z",
   "owners": [
     { "userId": "a1...", "self": true,  "displayName": "Sam", "friendsSince": null },
-    { "userId": "b2...", "self": false, "displayName": "Ria", "friendsSince": "2026-12-14T18:00:00.000Z" }
+    { "userId": "b2...", "self": false, "displayName": "Ria", "friendsSince": "2026-12-14T18:00:00.000Z", "invited": true }
   ],
   "profile": { "id": "a1...", "displayName": "Sam", "weightUnit": "kg", "privateByDefault": false, "updatedAt": "..." },
   "workouts": [
@@ -204,6 +204,7 @@ Leave out `cursor` for a first sync.
   "bodyWeights": [ ... ],
   "exerciseNotes": [ { "id": "...", "ownerId": "a1...", "updatedAt": "...", "exerciseId": "...", "text": "Seat 4" } ],
   "exerciseSettings": [ { "id": "...", "ownerId": "a1...", "updatedAt": "...", "exerciseId": "...", "doneAs": "leftRight" } ],
+  "inboxMarks": [ { "id": "...", "ownerId": "a1...", "updatedAt": "...", "key": "all", "seenAt": "...", "clearedAt": null } ],
   "reactions": [],
   "deleted": [ { "entity": "workout", "id": "...", "ownerId": "b2..." } ],
   "cursor": "eyJ2IjoxLCJvIjp7...",
@@ -212,14 +213,15 @@ Leave out `cursor` for a first sync.
 }
 ```
 
-- `owners` is always present and always the full list: you, then every current friend, in every response, including empty ones. It's how the client learns about new friends and ex-friends. A response without `owners` is a server bug. The client discards it and treats it like a `500`.
+- `owners` is always present and always the full list: you, then every current friend, in every response, including empty ones. It's how the client learns about new friends and ex-friends. For a friend, `invited` is true if they accepted your invite or signed up with your code, and false if you accepted theirs or became friends before the server knew. Only version 8 gets it, and never on yourself. A response without `owners` is a server bug. The client discards it and treats it like a `500`.
 - `profile` is your own profile if it changed since the cursor, else `null`. It's the only source for your `weightUnit` and `privateByDefault`. Friends' names come from `owners`.
 - `people` names the author of every reaction and comment on the page, friend or not. Version 3 always gets the key, as an empty list when there are none, and the client treats a page without it like one without `owners`. Versions 1 and 2 never get it.
 - `exerciseNotes` holds your own [notes on exercises](data-model.md#exercisenote). Version 5 always gets the key. Older versions never do.
 - `exerciseSettings` holds [how you do an exercise](data-model.md#exercisesetting), only your own. Version 7 always gets the key. Older versions never do.
+- `inboxMarks` holds [how far you've read your notifications](data-model.md#inboxmark), only your own. Version 8 always gets the key. Older versions never do.
 - The top-level `reactions` list is only for versions 1 and 2. Version 3 gets reactions inside their workout, and this list is empty.
 - Each entity list holds rows that changed since the cursor. Entries and sets have no `ownerId`, `workoutId`, `entryId` or `updatedAt` on the wire. Reactions and comments have an `ownerId`, their author. They're nested under their workout, and the workout's `updatedAt` covers them.
-- `deleted` holds tombstones: `workout`, `routine`, `routineFolder`, `bodyWeight`. For a friend, a `workout` tombstone also means the workout went private. Custom exercises and exercise notes are never deleted. Entries, sets, reactions and comments never appear here because they travel inside their workout.
+- `deleted` holds tombstones: `workout`, `routine`, `routineFolder`, `bodyWeight`. For a friend, a `workout` tombstone also means the workout went private. Custom exercises, exercise notes, exercise settings and inbox marks are never deleted. Entries, sets, reactions and comments never appear here because they travel inside their workout.
 - `serverTime` is the server's clock. The client keeps `serverTime - deviceTime` as its clock offset and uses it anywhere it compares a server timestamp with now (the 3-hour training-now window).
 - Clients ignore unknown top-level keys and unknown fields on any row, so newer servers can add them.
 
@@ -250,7 +252,7 @@ Rows with `sync_error = 1` are never deleted by replacement or by a `reset`. The
 | A friend's workout that was deleted or made private | As a tombstone in `deleted`, only if friends could see it before and it went away after you became friends |
 | A friend's custom exercise | Only if a workout you can see has a completed set of it |
 | A reaction or comment | If you can see the workout it's on, whoever wrote it |
-| A friend's routines, folders, body weight, exercise notes, `weightUnit`, `privateByDefault` | Never |
+| A friend's routines, folders, body weight, exercise notes, exercise settings, inbox marks, `weightUnit`, `privateByDefault` | Never |
 | A friend's history from before you were friends | Yes, all of it that isn't private |
 | Anything else from a non-friend | Never. This includes ex-friends and pending invites. |
 
@@ -289,7 +291,7 @@ A chunk always ends on a `rev` boundary, and `cursor[X]` only ever moves to a `r
 
 Why there are no gaps: a push holds its owner's counter lock until commit. So if the snapshot can see `rev` N for an owner, it can see every row with `rev` ≤ N for that owner. Nothing can commit later with a lower rev.
 
-A friend's hidden changes (routines, body weight, exercise notes, private workouts) don't move their `friend_rev`, so your pull stays on the fast path and you can't tell that anything happened.
+A friend's hidden changes (routines, body weight, exercise notes, exercise settings, inbox marks, private workouts) don't move their `friend_rev`, so your pull stays on the fast path and you can't tell that anything happened.
 
 If the server can't parse the cursor, or its `v` is unknown, it answers as if no cursor was sent and sets `"reset": true` on the first page.
 
@@ -323,7 +325,7 @@ A new install, a sign-in on a second device, or a `reset: true` all do the same 
 
 ## Conflicts
 
-The rule: for each field of each row, the value is the one from the last applied operation that set it. "Last" means highest `rev`, and within one push, later in the array. A delete beats every write, before or after it. A row can't come back from a tombstone.
+The rule: for each field of each row, the value is the one from the last applied operation that set it. "Last" means highest `rev`, and within one push, later in the array. A delete beats every write, before or after it. A row can't come back from a tombstone. The one exception is an [`inboxMark`](data-model.md#inboxmark), which keeps the later time of each field whatever the order.
 
 The server doesn't detect conflicts or report them. Clients don't show conflict UI in month one.
 

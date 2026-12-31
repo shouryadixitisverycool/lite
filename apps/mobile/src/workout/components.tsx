@@ -8,13 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { Animated, Platform, TextInput, View } from "react-native";
+import { Platform, TextInput, View } from "react-native";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Icon, type IconName } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
-import { useReduceMotion } from "@/ui/reduce-motion";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
-import { PrMark } from "./pr-mark";
 
 export interface SheetAction {
   label: string;
@@ -129,88 +127,6 @@ export function ActionSheet({
         <Text style={styles.cancelText}>Cancel</Text>
       </Pressable>
     </BottomSheet>
-  );
-}
-
-/**
- * The PR moment (docs/UI.md, "The PR moment"): a banner that drops in over
- * the workout. The screen shows it only after a live tap on this device
- * earned a PR, never after a pull or a recompute.
- */
-export function PrBanner({
-  title,
-  name,
-  detail,
-  onDismiss,
-}: {
-  title: string;
-  /** The exercise. A long one is cut short, so the numbers under it always show. */
-  name: string;
-  detail: string;
-  onDismiss: () => void;
-}) {
-  const styles = useStyles();
-  const reduce = useReduceMotion() !== false;
-  const enter = useRef(new Animated.Value(reduce ? 1 : 0)).current;
-  useEffect(() => {
-    if (reduce) {
-      enter.setValue(1);
-      return;
-    }
-    const anim = Animated.spring(enter, {
-      toValue: 1,
-      stiffness: 220,
-      damping: 16,
-      mass: 1,
-      useNativeDriver: true,
-    });
-    anim.start();
-    return () => anim.stop();
-  }, [reduce, enter]);
-  return (
-    <Animated.View
-      style={[
-        styles.banner,
-        {
-          opacity: enter,
-          transform: [
-            {
-              translateY: enter.interpolate({
-                inputRange: [0, 1],
-                outputRange: [-24, 0],
-              }),
-            },
-            {
-              scale: enter.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.96, 1],
-              }),
-            },
-          ],
-        },
-      ]}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="assertive"
-    >
-      <PrMark />
-      <View style={styles.flex}>
-        <Text style={styles.bannerTitle}>{title}</Text>
-        <Text role="small" numberOfLines={1}>
-          {name}
-        </Text>
-        {detail ? <Text role="small">{detail}</Text> : null}
-      </View>
-      <Pressable
-        haptic="tap"
-        onPress={onDismiss}
-        hitSlop={10}
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss PR"
-        style={styles.dismiss}
-      >
-        <Icon name="close" color="muted" />
-      </Pressable>
-    </Animated.View>
   );
 }
 
@@ -387,31 +303,50 @@ export function TitleInput({
   // After a blur, and after a rename or a reset while nobody is typing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new title moves the cursor
   useEffect(showStart, [showStart, field.draft]);
+  // A text field cuts a long title in the middle of a letter. Until you tap it, plain text over it ends in "…" instead.
+  const covered = !editing && field.draft !== "";
   return (
-    <TextInput
-      ref={ref}
-      value={field.draft}
-      onChangeText={field.setDraft}
-      onFocus={() => {
-        setEditing(true);
-        field.onFocus();
-      }}
-      onBlur={() => {
-        setEditing(false);
-        field.onBlur();
-      }}
-      // On mount the effect can run before Android has the text. Its layout comes after.
-      onContentSizeChange={showStart}
-      onSubmitEditing={field.onBlur}
-      returnKeyType="done"
-      maxLength={MAX_TITLE_LENGTH}
-      accessibilityLabel="Workout title"
-      placeholder="Workout"
-      placeholderTextColor={c.muted}
-      selectionColor={c.selection}
-      cursorColor={c.primary}
-      style={styles.titleInput}
-    />
+    <View>
+      <TextInput
+        ref={ref}
+        value={field.draft}
+        onChangeText={field.setDraft}
+        onFocus={() => {
+          setEditing(true);
+          field.onFocus();
+        }}
+        onBlur={() => {
+          setEditing(false);
+          field.onBlur();
+        }}
+        // On mount the effect can run before Android has the text. Its layout comes after.
+        onContentSizeChange={showStart}
+        onSubmitEditing={field.onBlur}
+        returnKeyType="done"
+        // Android opens its spelling popup when you tap a word it doesn't know, and titles are full of those.
+        autoCorrect={false}
+        maxLength={MAX_TITLE_LENGTH}
+        accessibilityLabel="Workout title"
+        placeholder="Workout"
+        placeholderTextColor={c.muted}
+        selectionColor={c.selection}
+        cursorColor={c.primary}
+        style={[styles.titleInput, covered && styles.titleCovered]}
+      />
+      {covered && (
+        <View
+          style={styles.titleCover}
+          pointerEvents="none"
+          aria-hidden
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Text role="title" numberOfLines={1}>
+            {field.draft}
+          </Text>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -486,30 +421,6 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
   },
   cancelText: { fontSize: 16, fontWeight: "600" },
-  banner: {
-    position: "absolute",
-    top: 8,
-    left: 16,
-    right: 16,
-    zIndex: 10,
-    elevation: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderRadius: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    backgroundColor: c.surface,
-    // Light mode outlines the banner, since its surface is white on a near-white list.
-    ...(dark ? {} : { borderWidth: 1, borderColor: c.line }),
-  },
-  bannerTitle: { fontSize: 16, fontWeight: "600" },
-  dismiss: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   titleInput: {
     fontFamily: fonts.semiBold,
     fontSize: 24,
@@ -517,6 +428,10 @@ const useStyles = themedStyles((c, dark) => ({
     paddingVertical: 2,
     paddingHorizontal: 0,
   },
+  // Android draws a transparent text colour as black. At 0, iOS gives the field no taps and TalkBack skips it.
+  titleCovered: { opacity: 0.015 },
+  // The field's padding, as a place for the view. A text's own place is rounded down, and could sit a pixel higher than the field's.
+  titleCover: { position: "absolute", top: 2, left: 0, right: 0 },
   // `TextField`'s look, so an empty one still reads as a field on `background` and `surface`.
   notesInput: {
     minHeight: 48,

@@ -33,7 +33,8 @@ const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
  * so a rest is always one tap away. While resting it shows the time, −15, +15 and
  * Skip, which are icons in the small strip. Tapping the time opens the dial (`RestNowSheet`).
  * The time is what's left, or with `direction` "up" the time since the set was
- * logged. Ready and over turn the strip solid accent. Once over, Skip says Done.
+ * logged. Once the rest is over the strip turns solid accent, the time counts up from
+ * the end as "+0:12", and the one button left is Done.
  *
  * While both sides of a split set rest, the big time is the side you do next. The
  * other one is small, and tapping it swaps them. It can also rest alone, when
@@ -128,77 +129,74 @@ export function RestBar(props: {
       false,
     );
 
-  if (state.phase !== "resting") {
-    const ready = state.phase === "ready";
+  if (state.phase === "over") {
     const label = (
       <>
         <Text
           role="timer"
           numberOfLines={1}
-          style={[small && styles.timeSmall, styles.invertedText]}
-          accessibilityLabel={
-            spokenSide +
-            (up
-              ? `${ready ? "Ready" : "Rest over"}, rested for ${state.label}`
-              : ready
-                ? "Ready"
-                : `Rest over ${state.label}`)
-          }
+          adjustsFontSizeToFit
+          style={[
+            styles.shrinks,
+            small && styles.timeSmall,
+            styles.invertedText,
+          ]}
+          accessibilityLabel={`${spokenSide}${side ? "rest" : "Rest"} over ${state.label}`}
         >
           {side && (
             <Text style={[letter, styles.invertedText]}>
               {SIDE_LETTERS[side]}{" "}
             </Text>
           )}
-          {ready && !up ? "0:00" : state.label}
+          {state.label}
         </Text>
         <Text
-          maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : undefined}
-          style={[!small && !large && styles.grow, styles.invertedText]}
+          maxFontSizeMultiplier={
+            small && !other ? BESIDE_SMALL_TIME : BESIDE_TIME
+          }
+          style={[
+            // Against the button, so a longer time doesn't move it.
+            small ? styles.shrinks : styles.toButton,
+            styles.invertedText,
+          ]}
         >
-          {ready ? "Ready" : "Rest over"}
+          Rest over
         </Text>
       </>
     );
-    // Once the rest is over there is nothing left to skip.
-    const spoken = ready ? "Skip rest" : "Done resting";
-    const skip = small ? (
+    const done = small ? (
       <SmallButton
-        {...(ready ? { icon: "skip_next" } : { label: "Done" })}
-        spoken={spoken}
+        icon="check"
+        spoken="Done resting"
         onAccent
         onPress={() => onChange(null)}
       />
     ) : (
       <Pressable
         haptic="tap"
-        style={styles.skip}
+        style={styles.done}
         onPress={() => onChange(null)}
         accessibilityRole="button"
-        accessibilityLabel={spoken}
+        accessibilityLabel="Done resting"
       >
-        <Text style={styles.skipText}>{ready ? "Skip" : "Done"}</Text>
+        <Text style={styles.doneText} maxFontSizeMultiplier={BESIDE_TIME}>
+          Done
+        </Text>
       </Pressable>
     );
     return strip(
       other ? (
         <View style={sides}>
-          <View style={[times, styles.wraps]}>
+          <View style={times}>
             {label}
             {second(true)}
           </View>
-          {small ? <View style={styles.buttonsSmall}>{skip}</View> : skip}
+          {small ? <View style={styles.buttonsSmall}>{done}</View> : done}
         </View>
       ) : (
         <View style={row}>
-          {small || large ? (
-            <View style={[styles.over, small && styles.overSmall]}>
-              {label}
-            </View>
-          ) : (
-            label
-          )}
-          {skip}
+          {small ? <View style={styles.overSmall}>{label}</View> : label}
+          {done}
         </View>
       ),
       true,
@@ -341,7 +339,7 @@ function OtherRest(props: {
       ]}
       maxFontSizeMultiplier={small ? BESIDE_SMALL_TIME : BESIDE_TIME}
     >
-      {SIDE_LETTERS[side]} {resting ? state.label : "Ready"}
+      {SIDE_LETTERS[side]} {state.label}
     </Text>
   );
   return (
@@ -349,7 +347,7 @@ function OtherRest(props: {
       haptic="tick"
       onPress={props.onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${SIDE_NAMES[side]}, ${resting ? `resting ${direction === "up" ? "for " : ""}${state.label}` : "ready"}`}
+      accessibilityLabel={`${SIDE_NAMES[side]}, ${resting ? `resting ${direction === "up" ? "for " : ""}` : "rest over "}${state.label}`}
       accessibilityHint="Does this side next"
       style={
         small
@@ -404,7 +402,7 @@ function SmallButton(props: {
   );
 }
 
-/** Moves only this timer's end. The ready window keeps its length. */
+/** Moves only this timer's end. */
 export const shiftRest = (timer: RestTimer, s: number): RestTimer => ({
   ...timer,
   endsAt: timer.endsAt + s * 1000,
@@ -453,8 +451,6 @@ const useStyles = themedStyles((c) => ({
     paddingLeft: 16,
     paddingRight: 16 - BUTTON_PAD,
   },
-  // On the narrowest phones the small time goes under the big one.
-  wraps: { flexWrap: "wrap" },
   times: { flexDirection: "row", alignItems: "center", gap: 8 },
   // `maxWidth` and not `flexShrink`: Yoga starts a lone child that grows and shrinks at width 0,
   // so the buttons would never wrap and would cover the times.
@@ -466,15 +462,13 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
   },
   buttonsSmall: { marginLeft: "auto", flexDirection: "row" },
-  // Large text puts the words under the time when both don't fit beside the button.
-  over: {
+  overSmall: {
     flex: 1,
+    minHeight: 48,
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    columnGap: 8,
+    gap: 8,
   },
-  overSmall: { minHeight: 48, alignContent: "center" },
   // Well under the 44 of the set's own numbers above it.
   timeSmall: { fontSize: 28, lineHeight: 34 },
   timeButtonSmall: {
@@ -495,6 +489,9 @@ const useStyles = themedStyles((c) => ({
     backgroundColor: c.secondary,
   },
   otherText: { fontSize: 16, fontWeight: "600", fontVariant: ["tabular-nums"] },
+  // Wide enough for "over", so a long time on a narrow phone shrinks before the word breaks.
+  toButton: { flex: 1, minWidth: 40, textAlign: "right" },
+  shrinks: { flexShrink: 1 },
   toEnd: { marginLeft: "auto" },
   buttonSmall: {
     minHeight: 48,
@@ -522,7 +519,7 @@ const useStyles = themedStyles((c) => ({
   // As tall as with the track, so nothing moves when the rest is over.
   inverted: { backgroundColor: c.accent, paddingTop: TRACK },
   invertedText: { color: c.onAccent },
-  skip: {
+  done: {
     minHeight: 48,
     minWidth: 48,
     paddingHorizontal: 20,
@@ -532,5 +529,5 @@ const useStyles = themedStyles((c) => ({
     borderWidth: 1.5,
     borderColor: c.onAccent,
   },
-  skipText: { fontSize: 16, fontWeight: "600", color: c.onAccent },
+  doneText: { fontSize: 16, fontWeight: "600", color: c.onAccent },
 }));

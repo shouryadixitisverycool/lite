@@ -50,7 +50,8 @@ const at = {
     ),
   ),
 };
-const forReview = () => lab.experiments.filter((e) => !e.example);
+/** A picked one is still there for whoever has its link. */
+const forReview = () => lab.experiments.filter((e) => !e.example && !e.picked);
 const experiment = () =>
   lab.experiments.find((e) => e.id === at.exp) ?? forReview()[0];
 const versions = () => experiment().versions;
@@ -327,6 +328,17 @@ function pinOn(phone, x, y) {
   phone.box.append(pin);
 }
 
+const field = $("writer").querySelector("textarea");
+/** What you're typing outlives a reload, and a visit to another lab. */
+const TYPED = "labTyped";
+const keepTyped = () => window.sessionStorage.setItem(TYPED, field.value);
+field.value = window.sessionStorage.getItem(TYPED) ?? "";
+field.addEventListener("input", keepTyped);
+function clearTyped() {
+  field.value = "";
+  keepTyped();
+}
+
 let draft = null;
 /** Set when there was news while you were writing. */
 let late = false;
@@ -353,23 +365,22 @@ function startNote(phone) {
       .filter(Boolean)
       .join(", ");
     $("writer").hidden = false;
-    $("writer").querySelector("textarea").focus();
+    field.focus();
   });
   phone.box.append(aim);
 }
 $("cancel").onclick = () => {
-  $("writer").querySelector("textarea").value = "";
+  clearTyped();
   stopWriting();
 };
 $("writer").onsubmit = async (e) => {
   e.preventDefault();
-  const field = $("writer").querySelector("textarea");
   const save = $("writer").querySelector("[type=submit]");
   if (!draft || !field.value.trim() || save.disabled) return;
   save.disabled = true;
   try {
     await post("notes", { ...draft, text: field.value });
-    field.value = "";
+    clearTyped();
     stopWriting();
     toast("Sent. You can follow it under Your notes.");
   } catch (error) {
@@ -552,6 +563,9 @@ function noteRow(card) {
 
 // ---- Controls
 
+/** An agent can ask for a new look at something you picked. Then that pick is over. */
+const isPick = (card) => Boolean(card?.pick && !card.again);
+
 function verdictButtons(phone) {
   const card = verdictOf(phone.v);
   const send = (change) => async () => {
@@ -569,20 +583,29 @@ function verdictButtons(phone) {
     { className: "row" },
     button("Like", status("approved"), card?.status === "approved"),
     button("Dislike", status("rejected"), card?.status === "rejected"),
-    button("Pick this one", send({ pick: !card?.pick }), Boolean(card?.pick)),
+    button("Pick this one", send({ pick: !isPick(card) }), isPick(card)),
   );
 }
 
 /** Whether a like, a dislike or a pick is still there, and not taken back. */
 const hasSay = (card) =>
-  card.pick || ["approved", "rejected"].includes(card.status);
+  isPick(card) || ["approved", "rejected"].includes(card.status);
 
 /** "You picked A", how far that has come, and what happens next. */
 function verdictRows(v) {
   const card = verdictOf(v);
   const feeling = { approved: "like", rejected: "don't like" }[card?.status];
-  if (!card?.pick && !feeling) return [];
   const name = nameOf(v, experiment());
+  if (card?.pick && card.again)
+    return [
+      el(
+        "p",
+        {},
+        el("b", {}, `You picked ${name} before this changed.`),
+        " Have another look and pick again.",
+      ),
+    ];
+  if (!card?.pick && !feeling) return [];
   const next = isChange()
     ? { current: "keeps this change", before: "takes this change out" }[v]
     : v === "current"
@@ -644,23 +667,37 @@ const bigButton = (name, words, onclick, pressed) => {
   return node;
 };
 
-/** Everything to review but the one on screen, from every lab. */
+const newsOf = ({ whatsNew, versions: all }) =>
+  whatsNew ??
+  (all.includes("before")
+    ? "A change to this screen"
+    : `${all.length - 1} to compare with the app`);
+
+/** The one on screen, marked. It stays after you pick it, until you go to another. */
+function openRow() {
+  const open = experiment();
+  const row = bigButton(open.title, newsOf(open), closeMenu);
+  row.setAttribute("aria-current", "true");
+  for (const words of ["Open now", open.picked && "Picked"].filter(Boolean))
+    row.querySelector("b").append(el("span", { className: "chip" }, words));
+  return row;
+}
+
+/** What else still needs a pick, in every lab. */
 function otherThings() {
-  const newsOf = ({ whatsNew, versions: all }) =>
-    whatsNew ??
-    (all.includes("before")
-      ? "A change to this screen"
-      : `${all.length - 1} to compare with the app`);
+  const open = experiment();
   return [
     ...forReview()
-      .filter((e) => e !== experiment())
+      .filter((e) => e !== open)
       .map((e) => bigButton(e.title, newsOf(e), () => review(e.id))),
     ...lab.others.flatMap(({ url, experiments }) =>
-      experiments.map((e) =>
-        bigButton(e.title, newsOf(e), () => {
-          window.location.href = `${url}/lab/?exp=${e.id}`;
-        }),
-      ),
+      experiments
+        .filter((e) => !e.picked)
+        .map((e) =>
+          bigButton(e.title, newsOf(e), () => {
+            window.location.href = `${url}/lab/?exp=${e.id}`;
+          }),
+        ),
     ),
   ];
 }
@@ -687,10 +724,10 @@ function switchRow([key, { label, values }]) {
 
 function renderMenu() {
   const { scrollTop } = $("menu");
-  const { title, whatsNew, error } = experiment();
+  const { title, whatsNew, error, picked } = experiment();
   const now = version();
   const current = phones.find((p) => p.v === now) ?? phones[0];
-  const others = otherThings();
+  const things = otherThings();
 
   const versionRows = versions().flatMap((v) => [
     bigButton(
@@ -741,9 +778,27 @@ function renderMenu() {
       el("h1", {}, title),
       whatsNew ? el("p", {}, whatsNew) : null,
       error ? el("p", {}, `index.ts doesn't load: ${error}`) : null,
-      others.length
-        ? fold("others", `Review something else (${others.length})`, ...others)
-        : null,
+      things.length
+        ? fold(
+            "things",
+            el(
+              "span",
+              {},
+              `Review something else (${things.length})`,
+              el(
+                "span",
+                { className: "quiet" },
+                `Open now: ${title}${picked ? ", picked" : ""}`,
+              ),
+            ),
+            openRow(),
+            ...things,
+          )
+        : el(
+            "p",
+            { className: "quiet" },
+            picked ? "Nothing left to review." : "Nothing else to review.",
+          ),
 
       el("h2", {}, isChange() ? "Before and after" : "Versions"),
       ...versionRows,
@@ -908,6 +963,7 @@ function render() {
     $("menu").hidden = true;
     $("shade").hidden = true;
     const things = otherThings();
+    const notes = lab.cards.filter((c) => isNote(c) && !isDone(c));
     $("stage").replaceChildren(
       el(
         "div",
@@ -915,15 +971,18 @@ function render() {
         el(
           "h1",
           {},
-          things.length
-            ? "Pick something to review"
-            : "Nothing to review right now",
+          things.length ? "Pick something to review" : "Nothing left to review",
         ),
         ...things,
+        ...(notes.length
+          ? [el("h2", {}, "Your notes"), ...notes.map(noteRow)]
+          : []),
       ),
     );
     return;
   }
+  // So it stays when you pick it, also if it came by itself on an empty page.
+  at.exp = experiment().id;
   const shown = wide ? versions() : [version()];
   if (
     phones.length !== shown.length ||
@@ -962,6 +1021,8 @@ go(experiment() ? { exp: experiment().id, v: version() } : {});
 const opened = note && lab.cards.find((c) => c.id === note);
 if (opened) void openNote(opened);
 else if (experiment() && !cookie("labHints")) hint();
+else if (field.value.trim())
+  toast("Your unsent note is still here. Press Add note to go on.");
 window.addEventListener("resize", () => {
   for (const phone of phones) place(phone, stateFor(phone.v));
 });

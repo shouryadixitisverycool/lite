@@ -120,6 +120,8 @@ type pushState struct {
 	exerciseNotes map[uuid.UUID]uuid.UUID
 	// The same for their exercise settings.
 	exerciseSettings map[uuid.UUID]uuid.UUID
+	// And for their inbox marks: the key of each.
+	inboxMarks map[uuid.UUID]string
 
 	// counters holds the sync_state rows this push has locked: the caller's,
 	// and those of friends whose workouts it reacts to or comments on.
@@ -149,6 +151,7 @@ func newPushState() *pushState {
 		comments:         make(map[uuid.UUID]*commentState),
 		exerciseNotes:    make(map[uuid.UUID]uuid.UUID),
 		exerciseSettings: make(map[uuid.UUID]uuid.UUID),
+		inboxMarks:       make(map[uuid.UUID]string),
 		counters:         make(map[uuid.UUID]counters),
 		commentCounts:    make(map[uuid.UUID]int),
 		socialWorkouts:   make(map[uuid.UUID]struct{}),
@@ -497,6 +500,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 	commentIDSet := make(map[uuid.UUID]struct{})
 	noteIDSet := make(map[uuid.UUID]struct{})
 	settingIDSet := make(map[uuid.UUID]struct{})
+	markIDSet := make(map[uuid.UUID]struct{})
 	commentedWorkouts := make(map[uuid.UUID]struct{})
 	needProfile := false
 	needFriends := false
@@ -538,6 +542,8 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 			noteIDSet[op.id] = struct{}{}
 		case EntityExerciseSetting:
 			settingIDSet[op.id] = struct{}{}
+		case EntityInboxMark:
+			markIDSet[op.id] = struct{}{}
 		case EntityReaction:
 			needFriends = true
 			reactionIDSet[op.id] = struct{}{}
@@ -578,6 +584,7 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		stepCommentCounts
 		stepExerciseNotes
 		stepExerciseSettings
+		stepInboxMarks
 	)
 	var steps []step
 
@@ -650,6 +657,10 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 		// Leaves out other people's, like the notes above.
 		b.Queue(`SELECT id, exercise_id FROM exercise_settings WHERE id = ANY($1) AND owner_id = $2`, setToSlice(settingIDSet), userID)
 		steps = append(steps, stepExerciseSettings)
+	}
+	if len(markIDSet) > 0 {
+		b.Queue(`SELECT id, key FROM inbox_marks WHERE id = ANY($1) AND owner_id = $2`, setToSlice(markIDSet), userID)
+		steps = append(steps, stepInboxMarks)
 	}
 
 	br := tx.SendBatch(ctx, b)
@@ -886,6 +897,26 @@ func loadPushState(ctx context.Context, tx pgx.Tx, userID uuid.UUID, others []uu
 				_ = br.Close()
 				return nil, err
 			}
+		case stepInboxMarks:
+			rows, err := br.Query()
+			if err != nil {
+				_ = br.Close()
+				return nil, err
+			}
+			for rows.Next() {
+				var id uuid.UUID
+				var key string
+				if err := rows.Scan(&id, &key); err != nil {
+					rows.Close()
+					_ = br.Close()
+					return nil, err
+				}
+				state.inboxMarks[id] = key
+			}
+			if err := rows.Err(); err != nil {
+				_ = br.Close()
+				return nil, err
+			}
 		}
 	}
 	if err := br.Close(); err != nil {
@@ -1093,6 +1124,8 @@ func applyOp(
 		return applyExerciseNoteUpsert(userID, op, state, takeRev, now, batch), nil
 	case EntityExerciseSetting:
 		return applyExerciseSettingUpsert(userID, op, state, takeRev, now, batch), nil
+	case EntityInboxMark:
+		return applyInboxMarkUpsert(userID, op, state, takeRev, now, batch), nil
 	default:
 		return reject(op.raw.OpID, "invalid", "unknown entity"), nil
 	}
@@ -2443,6 +2476,64 @@ func applyExerciseSettingUpsert(userID uuid.UUID, op *parsedOp, state *pushState
 	return OpResult{OpID: op.raw.OpID, Status: "applied"}
 }
 
+// applyInboxMarkUpsert moves a mark forward. The later time always wins, so a
+// phone that was offline can't make something unread again.
+func applyInboxMarkUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) OpResult {
+	key, exists := state.inboxMarks[op.id]
+	if _, ok := op.fields["key"]; !ok && !exists {
+		return reject(op.raw.OpID, "not_found", "inboxMark not found, and key is required to create it")
+	}
+
+	var seenAt, clearedAt *time.Time
+	for k, v := range op.fields {
+		switch k {
+		case "key":
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil || !isValidInboxKey(s) {
+				return reject(op.raw.OpID, "invalid", "key must be 1 to 100 letters, digits, hyphens and colons")
+			}
+			if exists && s != key {
+				return reject(op.raw.OpID, "invalid", "key can't change")
+			}
+			key = s
+		case "seenAt", "clearedAt":
+			t, ok := parseNullableTimestamp(v)
+			if !ok || t == nil {
+				return reject(op.raw.OpID, "invalid", k+" must be a timestamp")
+			}
+			// A phone with a fast clock mustn't hide what hasn't happened yet.
+			if t.After(now) {
+				t = &now
+			}
+			if k == "seenAt" {
+				seenAt = t
+			} else {
+				clearedAt = t
+			}
+		default:
+			return reject(op.raw.OpID, "invalid", fmt.Sprintf("unknown field %q", k))
+		}
+	}
+	// As with a note, nobody may take the ID before its owner does.
+	if op.id != InboxMarkID(userID, key) {
+		return reject(op.raw.OpID, "invalid", "inboxMark.id must be made from the owner and key")
+	}
+
+	rev := takeRev()
+	if !exists {
+		state.inboxMarks[op.id] = key
+		batch.Queue(
+			`INSERT INTO inbox_marks (id, owner_id, rev, updated_at, key, seen_at, cleared_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			op.id, userID, rev, now, key, seenAt, clearedAt)
+	} else {
+		// GREATEST skips nulls.
+		batch.Queue(
+			`UPDATE inbox_marks SET seen_at = GREATEST(seen_at, $1), cleared_at = GREATEST(cleared_at, $2), rev = $3, updated_at = $4 WHERE id = $5`,
+			seenAt, clearedAt, rev, now, op.id)
+	}
+	return OpResult{OpID: op.raw.OpID, Status: "applied"}
+}
+
 func applyReactionUpsert(userID uuid.UUID, op *parsedOp, state *pushState, takeRev func() int64, now time.Time, batch *pgx.Batch) (OpResult, error) {
 	existing, exists := state.reactions[op.id]
 	refuse := func(code, msg string) (OpResult, error) { return reject(op.raw.OpID, code, msg), nil }
@@ -2932,6 +3023,29 @@ func loadCurrentForRejection(ctx context.Context, tx pgx.Tx, userID uuid.UUID, o
 			return nil, err
 		}
 		n.UpdatedAt = Timestamp(updatedAt)
+		cache.rows[key] = n
+		return n, nil
+
+	case EntityInboxMark:
+		key := currentCacheKey{entity: EntityInboxMark, id: id}
+		if v, ok := cache.rows[key]; ok {
+			return v, nil
+		}
+		var n InboxMark
+		var updatedAt time.Time
+		var seenAt, clearedAt *time.Time
+		err := tx.QueryRow(ctx,
+			`SELECT id, owner_id, updated_at, key, seen_at, cleared_at FROM inbox_marks WHERE id = $1 AND owner_id = $2`,
+			id, userID).Scan(&n.ID, &n.OwnerID, &updatedAt, &n.Key, &seenAt, &clearedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			cache.rows[key] = nil
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		n.UpdatedAt = Timestamp(updatedAt)
+		n.SeenAt, n.ClearedAt = tsPtr(seenAt), tsPtr(clearedAt)
 		cache.rows[key] = n
 		return n, nil
 
