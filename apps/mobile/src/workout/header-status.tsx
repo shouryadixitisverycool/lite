@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { Animated, View } from "react-native";
+import { useEffect, useMemo, useRef } from "react";
+import { Animated, PixelRatio, View } from "react-native";
 import { countLabel, groupDigits } from "@/friends/stats";
 import { Icon } from "@/ui/icon";
 import { useTextScale } from "@/ui/large-text";
@@ -7,12 +7,14 @@ import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
 import { spokenTime } from "./stopwatch";
 
-/** Beside 14 text. Even, so each half of the ring is whole. */
+/** Beside 14 text. */
 const RING = 14;
 const STROKE = 3;
+/** How far each half of the ring reaches past the middle, so no line shows where they meet. */
+const OVERLAP = 0.5;
 const FILL_MS = 250;
-/** How wide "59 min" is at 14, the widest time under 10 hours. */
-const TIME = 42;
+/** Just over how wide "59 min" is at 14, the widest time under 10 hours. */
+const TIME = 44;
 
 /** How far a workout is: a clock and the time, a ring and the sets, and a lock while it's private. A screen reader hears it as one sentence. */
 export function HeaderStatus({
@@ -60,7 +62,7 @@ export function HeaderStatus({
       </View>
       {total > 0 && (
         <View style={[styles.part, styles.sets]}>
-          <Ring part={done / total} size={2 * Math.round((RING * scale) / 2)} />
+          <Ring part={done / total} scale={scale} />
           <Text role="small">
             {groupDigits(done)}/{groupDigits(total)}
           </Text>
@@ -77,7 +79,7 @@ export function HeaderStatus({
  * A ring that fills clockwise from the top. Each half of it is a window, and
  * behind the window half a ring in the accent turns into view.
  */
-function Ring({ part, size }: { part: number; size: number }) {
+function Ring({ part, scale }: { part: number; scale: number }) {
   const styles = useStyles();
   const still = useReduceMotion() !== false;
   const turn = useRef(new Animated.Value(part)).current;
@@ -95,36 +97,56 @@ function Ring({ part, size }: { part: number; size: number }) {
     return () => run.stop();
   }, [part, still, turn]);
 
-  const half = size / 2;
+  // Made once, because the turn jumps when it's given new ones. A half is hidden until its turn starts, or its overlap would show.
+  const [right, left] = useMemo(() => {
+    const inputRange = [0, 0.001, 0.5, 0.501, 1];
+    const shown = (outputRange: number[]) =>
+      turn.interpolate({ inputRange, outputRange });
+    const angle = (outputRange: string[]) =>
+      turn.interpolate({ inputRange, outputRange });
+    return [
+      {
+        opacity: shown([0, 1, 1, 1, 1]),
+        transform: [
+          { rotate: angle(["0deg", "0.36deg", "180deg", "180deg", "180deg"]) },
+        ],
+      },
+      {
+        opacity: shown([0, 0, 0, 1, 1]),
+        transform: [
+          { rotate: angle(["0deg", "0deg", "0deg", "0.36deg", "180deg"]) },
+        ],
+      },
+    ];
+  }, [turn]);
+
+  // Whole pixels, so both halves of the ring round to the same size.
+  const half = PixelRatio.roundToNearestPixel((RING * scale) / 2);
+  const size = 2 * half;
+  const over = OVERLAP * scale;
   const box = { width: size, height: size };
-  const window = { width: half, height: size };
+  const window = { width: half + over, height: size };
   // Android draws a border that's even all round as one clean stroke, so half a ring is a whole one cut in two.
   const circle = [
     styles.circle,
     box,
-    { borderRadius: half, borderWidth: (STROKE * size) / RING },
+    { borderRadius: half, borderWidth: STROKE * scale },
   ];
-  /** The window at `left`, and the half ring that starts out of its sight. */
-  const side = (left: number, outputRange: string[]) => {
-    const hidden = half - left;
-    const rotate = turn.interpolate({ inputRange: [0, 0.5, 1], outputRange });
-    return (
-      <View style={[styles.window, window, { left }]}>
-        <Animated.View
-          style={[styles.layer, box, { left: -left, transform: [{ rotate }] }]}
-        >
-          <View style={[styles.window, window, { left: hidden }]}>
-            <View style={[circle, styles.filled, { left: -hidden }]} />
-          </View>
-        </Animated.View>
-      </View>
-    );
-  };
+  /** The window at `x`, and the half ring that starts at `hidden`, out of its sight. */
+  const side = (x: number, hidden: number, turning: typeof right) => (
+    <View style={[styles.window, window, { left: x }]}>
+      <Animated.View style={[styles.layer, box, { left: -x }, turning]}>
+        <View style={[styles.window, window, { left: hidden }]}>
+          <View style={[circle, styles.filled, { left: -hidden }]} />
+        </View>
+      </Animated.View>
+    </View>
+  );
   return (
     <View style={box}>
       <View style={circle} />
-      {side(half, ["0deg", "180deg", "180deg"])}
-      {side(0, ["0deg", "0deg", "180deg"])}
+      {side(half - over, 0, right)}
+      {side(0, half - over, left)}
     </View>
   );
 }
