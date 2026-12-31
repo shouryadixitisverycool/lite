@@ -10,8 +10,8 @@ import { spokenTime } from "./stopwatch";
 /** Beside 14 text. */
 const RING = 14;
 const STROKE = 3;
-/** How far each half of the ring reaches past the middle, so no line shows where they meet. */
-const OVERLAP = 0.5;
+/** How far the ring's left half reaches over the right one, so no line shows where they meet. */
+const OVERLAP = 0.75;
 const FILL_MS = 250;
 /** Just over how wide "59 min" is at 14, the widest time under 10 hours. */
 const TIME = 44;
@@ -97,46 +97,46 @@ function Ring({ part, scale }: { part: number; scale: number }) {
     return () => run.stop();
   }, [part, still, turn]);
 
-  // Made once, because the turn jumps when it's given new ones. A half is hidden until its turn starts, or its overlap would show.
+  // Made once, because the turn jumps when it's given new ones.
   const [right, left] = useMemo(() => {
-    const inputRange = [0, 0.001, 0.5, 0.501, 1];
-    const shown = (outputRange: number[]) =>
-      turn.interpolate({ inputRange, outputRange });
-    const angle = (outputRange: string[]) =>
-      turn.interpolate({ inputRange, outputRange });
+    const inputRange = [0, 0.5, 1];
+    const angle = (outputRange: string[]) => [
+      { rotate: turn.interpolate({ inputRange, outputRange }) },
+    ];
     return [
+      { transform: angle(["0deg", "180deg", "180deg"]) },
       {
-        opacity: shown([0, 1, 1, 1, 1]),
-        transform: [
-          { rotate: angle(["0deg", "0.36deg", "180deg", "180deg", "180deg"]) },
-        ],
-      },
-      {
-        opacity: shown([0, 0, 0, 1, 1]),
-        transform: [
-          { rotate: angle(["0deg", "0deg", "0deg", "0.36deg", "180deg"]) },
-        ],
+        transform: angle(["0deg", "0deg", "180deg"]),
+        // Its overlap would show before the right half is full.
+        opacity: turn.interpolate({
+          inputRange: [0, 0.5, 0.501, 1],
+          outputRange: [0, 0, 1, 1],
+        }),
       },
     ];
   }, [turn]);
 
-  // Whole pixels, so both halves of the ring round to the same size.
+  // Whole pixels, so both halves round to the same size.
   const half = PixelRatio.roundToNearestPixel((RING * scale) / 2);
+  const over = PixelRatio.roundToNearestPixel(OVERLAP * scale);
   const size = 2 * half;
-  const over = OVERLAP * scale;
   const box = { width: size, height: size };
-  const window = { width: half + over, height: size };
   // Android draws a border that's even all round as one clean stroke, so half a ring is a whole one cut in two.
   const circle = [
     styles.circle,
     box,
     { borderRadius: half, borderWidth: STROKE * scale },
   ];
-  /** The window at `x`, and the half ring that starts at `hidden`, out of its sight. */
-  const side = (x: number, hidden: number, turning: typeof right) => (
-    <View style={[styles.window, window, { left: x }]}>
+  /** The window at `x`, and the half ring that starts at `hidden`, out of its sight. Both are `width` wide. */
+  const side = (
+    x: number,
+    hidden: number,
+    width: number,
+    turning: typeof right | typeof left,
+  ) => (
+    <View style={[styles.window, { left: x, width, height: size }]}>
       <Animated.View style={[styles.layer, box, { left: -x }, turning]}>
-        <View style={[styles.window, window, { left: hidden }]}>
+        <View style={[styles.window, { left: hidden, width, height: size }]}>
           <View style={[circle, styles.filled, { left: -hidden }]} />
         </View>
       </Animated.View>
@@ -145,8 +145,8 @@ function Ring({ part, scale }: { part: number; scale: number }) {
   return (
     <View style={box}>
       <View style={circle} />
-      {side(half - over, 0, right)}
-      {side(0, half - over, left)}
+      {side(half, 0, half, right)}
+      {side(0, half - over, half + over, left)}
     </View>
   );
 }
