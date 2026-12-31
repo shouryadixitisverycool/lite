@@ -6688,6 +6688,20 @@ describe("active workout", () => {
       expect(played).toEqual(["success", "tick", "confirm"]);
     });
 
+    it("ticks as you go from one exercise without sets to another", async () => {
+      const mine = active();
+      for (const e of mine.entries) e.sets = [];
+      net.server.workouts = [mine];
+      await open(/ 0 sets|0 of 0/);
+      const played = recordHaptics();
+      // The last one is open.
+      await button(new RegExp(`^${BENCH_NAME}, `));
+      expect(
+        await screen.findByRole("button", { name: BENCH_NAME }),
+      ).toBeExpanded();
+      expect(played).toEqual(["tick"]);
+    });
+
     it("leaves a typed weight's haptic to the check that logs it", async () => {
       await open();
       // Set 2 is planned at 90, and its hint is the set above's 80.

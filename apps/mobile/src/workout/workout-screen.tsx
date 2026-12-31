@@ -634,6 +634,7 @@ export function WorkoutScreen({
   const pick = async (next: Focus) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
+      next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
       (next?.side && next.side !== target.side)
     )
