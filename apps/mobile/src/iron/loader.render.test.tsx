@@ -46,39 +46,44 @@ function Shelf(p: Partial<LoaderProps>) {
   return controls;
 }
 
+/** A finger that comes down at 200 and slides sideways along the shelf. */
+function finger() {
+  let at = 0;
+  let last = 200;
+  return (x: number) => {
+    at += 16;
+    const from = last;
+    last = x;
+    return {
+      nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
+      touchHistory: {
+        touchBank: [
+          {
+            touchActive: true,
+            startPageX: 200,
+            startPageY: 60,
+            startTimeStamp: 0,
+            previousPageX: from,
+            previousPageY: 60,
+            previousTimeStamp: at - 16,
+            currentPageX: x,
+            currentPageY: 60,
+            currentTimeStamp: at,
+          },
+        ],
+        numberActiveTouches: 1,
+        indexOfSingleActiveTouch: 0,
+        mostRecentTimeStamp: at,
+      },
+    };
+  };
+}
+
 describe("loading a weight", () => {
   it("keeps the weight under a finger when a sync adds one to the shelf", async () => {
     const onLive = jest.fn();
     const view = await render(<Shelf ownGrams={[]} onLive={onLive} />);
-    let at = 0;
-    let last = 200;
-    const touch = (x: number) => {
-      at += 16;
-      const from = last;
-      last = x;
-      return {
-        nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
-        touchHistory: {
-          touchBank: [
-            {
-              touchActive: true,
-              startPageX: 200,
-              startPageY: 60,
-              startTimeStamp: 0,
-              previousPageX: from,
-              previousPageY: 60,
-              previousTimeStamp: at - 16,
-              currentPageX: x,
-              currentPageY: 60,
-              currentTimeStamp: at,
-            },
-          ],
-          numberActiveTouches: 1,
-          indexOfSingleActiveTouch: 0,
-          mostRecentTimeStamp: at,
-        },
-      };
-    };
+    const touch = finger();
     const area = () => screen.getByLabelText("Weight").props;
     await act(async () => {
       area().onStartShouldSetResponder(touch(200));
@@ -90,6 +95,31 @@ describe("loading a weight", () => {
     await view.rerender(<Shelf ownGrams={[1_300]} onLive={onLive} />);
     await act(async () => area().onResponderRelease(touch(330)));
     expect(onLive.mock.lastCall).toEqual([picked]);
+    expect(area().accessibilityValue.text).toBe(`${picked / 1000} kg`);
+  });
+
+  it("saves the weight under a finger once when you leave the app mid-slide", async () => {
+    const listen = jest.mocked(AppState.addEventListener);
+    listen.mockClear();
+    const onLive = jest.fn();
+    const onWeight = jest.fn(async () => true);
+    await render(<Shelf onLive={onLive} onWeight={onWeight} />);
+    const touch = finger();
+    const area = () => screen.getByLabelText("Weight").props;
+    await act(async () => {
+      area().onStartShouldSetResponder(touch(200));
+      area().onResponderGrant(touch(200));
+      for (const x of [230, 280, 330]) area().onResponderMove(touch(x));
+    });
+    const picked = onLive.mock.lastCall?.[0] as number;
+    expect(picked).toBeLessThan(20_000);
+    await act(async () => {
+      for (const [, changed] of listen.mock.calls) changed("background");
+    });
+    expect(onWeight.mock.calls).toEqual([[picked]]);
+    await act(async () => area().onResponderTerminate(touch(330)));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(onWeight).toHaveBeenCalledTimes(1);
     expect(area().accessibilityValue.text).toBe(`${picked / 1000} kg`);
   });
 

@@ -284,6 +284,20 @@ describe("taps", () => {
   });
 });
 
+describe("a flush during the drag after a tap", () => {
+  it("saves what's there without adding the held step again", () => {
+    const { ctl, commits } = setup(50_000);
+    ctl.tap(2.5);
+    ctl.hold(5);
+    ctl.flush();
+    expect(commits).toEqual([57_500]);
+    ctl.hold(5);
+    ctl.release();
+    expect(ctl.valueGrams).toBe(57_500);
+    expect(commits).toEqual([57_500]);
+  });
+});
+
 describe("accessibility steps", () => {
   it("commit each step at once", () => {
     const { ctl, commits } = setup(50_000);
