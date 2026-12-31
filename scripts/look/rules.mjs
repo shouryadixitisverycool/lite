@@ -47,16 +47,17 @@ const ENTITIES = {
   centerdot: "·",
   bull: "•",
   mdash: "—",
+  ndash: "–",
   rsaquo: "›",
   raquo: "»",
 };
 /** Calls whose text is read by code or a developer. */
 const NOT_SHOWN =
-  /^(split|replace|replaceAll|includes|indexOf|lastIndexOf|startsWith|endsWith|test|match|matchAll|search|get|has|require)$/;
+  /^(split|replace|replaceAll|includes|indexOf|lastIndexOf|startsWith|endsWith|test|match|matchAll|search|get|set|has|require)$/;
 /** Calls that put their text in front of the user. */
 const SHOWS =
   /^(alert|notify|notifyFailure|confirmAction|announce|announceForAccessibility)$/;
-const STATE_SETTER = /^set[A-Z]/;
+const STATE_SETTER = /^set(?!Timeout$|Interval$|Immediate$)[A-Z]/;
 const ERROR_NAME = /^(e|err|error|ex|exception|cause|reason)$/;
 
 const decode = (text) =>
@@ -212,6 +213,12 @@ function isRound(style, radius, consts) {
 
 /** Text joined by a dot is only a problem where someone can read it. */
 function isShown(node) {
+  // A part of a template goes where the whole template does.
+  const whole = ts.isTemplateHead(node)
+    ? node.parent
+    : ts.isTemplateSpan(node.parent)
+      ? node.parent.parent
+      : node;
   for (let at = node; at.parent; at = at.parent) {
     const up = at.parent;
     if (ts.isCallExpression(up)) {
@@ -220,11 +227,11 @@ function isShown(node) {
       // Only the arguments themselves: a callback given to `replace` can still return text.
       const callee = calleeOf(up) ?? "";
       const isNewText = /^replace/.test(callee) && at === up.arguments[1];
-      if (at === node && NOT_SHOWN.test(callee) && !isNewText) return false;
+      if (at === whole && NOT_SHOWN.test(callee) && !isNewText) return false;
     }
     if (
       ts.isNewExpression(up) &&
-      /(Error|RegExp)$/.test(nameOf(up.expression) ?? "")
+      /(Error|RegExp|^Set|^Map)$/.test(nameOf(up.expression) ?? "")
     )
       return false;
     if (
@@ -234,7 +241,7 @@ function isShown(node) {
       ts.isExportDeclaration(up) ||
       ts.isLiteralTypeNode(up) ||
       (ts.isPropertyAssignment(up) && at === up.name) ||
-      (ts.isJsxAttribute(up) && nameOf(up.name) === "testID")
+      (ts.isJsxAttribute(up) && /^(testID|key)$/.test(nameOf(up.name) ?? ""))
     )
       return false;
     if (ts.isStatement(up) || ts.isFunctionLike(up)) return true;
@@ -291,6 +298,14 @@ function namesKnownError(test, name) {
 /** Whether `test` being false means the same, as in `!(e instanceof Refused)`. */
 function deniesKnownError(test, name) {
   test = bare(test);
+  if (ts.isBinaryExpression(test)) {
+    const denies = (side) => deniesKnownError(side, name);
+    const kind = test.operatorToken.kind;
+    if (kind === ts.SyntaxKind.AmpersandAmpersandToken)
+      return denies(test.left) && denies(test.right);
+    if (kind === ts.SyntaxKind.BarBarToken)
+      return denies(test.left) || denies(test.right);
+  }
   return (
     ts.isPrefixUnaryExpression(test) &&
     test.operator === ts.SyntaxKind.ExclamationToken &&
@@ -329,13 +344,10 @@ function isKnownError(node, name) {
     if (ts.isBlock(up))
       for (const s of up.statements) {
         if (s === at) break;
-        const test = ts.isIfStatement(s) && bare(s.expression);
         if (
-          test &&
-          ts.isPrefixUnaryExpression(test) &&
-          test.operator === ts.SyntaxKind.ExclamationToken &&
+          ts.isIfStatement(s) &&
           leaves(s.thenStatement) &&
-          namesKnownError(test.operand, name)
+          deniesKnownError(s.expression, name)
         )
           return true;
       }
@@ -343,26 +355,38 @@ function isKnownError(node, name) {
   return false;
 }
 
+/** `up` only takes a yes or no from `at`, as in `/gone/.test(at)`, `at.includes("gone")` or `!at`. */
+function asksOnly(up, at) {
+  if (ts.isCallExpression(up) && up.expression !== at) {
+    const callee = calleeOf(up) ?? "";
+    return (
+      callee === "Boolean" ||
+      (NOT_SHOWN.test(callee) && !/^replace/.test(callee))
+    );
+  }
+  if (ts.isPropertyAccessExpression(up) && ts.isCallExpression(up.parent)) {
+    const method = nameOf(up.name) ?? "";
+    return NOT_SHOWN.test(method) && !/^(replace|split|match)/.test(method);
+  }
+  return (
+    isComparison(up) ||
+    (ts.isPrefixUnaryExpression(up) &&
+      up.operator === ts.SyntaxKind.ExclamationToken) ||
+    (ts.isConditionalExpression(up) && at === up.condition)
+  );
+}
+
 /** Whether this node ends up on the screen, and not in the log or in another function. */
 function reachesUser(node) {
   for (let at = node; at.parent; at = at.parent) {
     const up = at.parent;
-    if (
-      ts.isPropertyAccessExpression(up) &&
-      ts.isCallExpression(up.parent) &&
-      NOT_SHOWN.test(nameOf(up.name)) &&
-      !/^(replace|split)/.test(nameOf(up.name))
-    )
-      return false;
+    if (asksOnly(up, at)) return false;
     if (ts.isCallExpression(up) && up.expression !== at) {
       if (isConsole(up)) return false;
       const callee = calleeOf(up);
       if (showsText(up))
         // The second argument is the error itself, for the log.
         return !(callee === "notifyFailure" && up.arguments[1] === at);
-      // `/gone/.test(String(e))` only answers yes or no.
-      if (NOT_SHOWN.test(callee ?? "") && !/^replace/.test(callee))
-        return false;
       // String(e), or a helper that tidies it.
       continue;
     }
@@ -373,9 +397,6 @@ function reachesUser(node) {
           nameOf(up.parent.name) ?? "",
         )
       );
-    // Only a way to choose between two texts.
-    if (isComparison(up)) return false;
-    if (ts.isConditionalExpression(up) && at === up.condition) return false;
     if (ts.isIfStatement(up)) return false;
     // `setState((old) => ({ ...old, error: e.message }))`
     if (
@@ -457,6 +478,14 @@ function rawErrors({ name, body }) {
         /^(String|stringify)$/.test(calleeOf(node) ?? "") &&
         nameOf(bare(node.arguments[0])) === name
       );
+    // `"Failed: " + e`
+    if (
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      ts.isBinaryExpression(node.parent) &&
+      node.parent.operatorToken.kind === ts.SyntaxKind.PlusToken
+    )
+      return true;
     return ts.isTemplateSpan(node) && nameOf(bare(node.expression)) === name;
   };
   const visit = (node) => {
@@ -499,8 +528,7 @@ function holderOf(node) {
     if (
       ts.isStatement(at.parent) ||
       ts.isFunctionLike(at.parent) ||
-      (ts.isConditionalExpression(at.parent) && at === at.parent.condition) ||
-      isComparison(at.parent)
+      asksOnly(at.parent, at)
     )
       return undefined;
   }
@@ -551,7 +579,7 @@ export function findFaults(path, file, sizes) {
     if (sides.length === 1 && !/Top|Bottom/.test(sides[0][0]))
       add("side-stripe", propOf(style, sides[0][0]), sides[0].join(" "));
     // The same drawn as a slim box, in the colour of training or of text. A quiet one is a track or a divider.
-    const [width] = all("width");
+    const width = Math.max(...all("width").filter(Number.isFinite), 0);
     const isLoud = /\.(accent|primary|text|error)\b/.test(
       propOf(style, "backgroundColor")?.initializer.getText(file) ?? "",
     );

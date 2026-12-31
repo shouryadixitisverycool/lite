@@ -103,7 +103,9 @@ test("dots, bullets and dashes don't join text", () => {
   clean('const t = reps ?? "–"; const range = "5–8";');
   clean('// a · b\nconst parts = line.split(" · ");');
   clean('console.warn("a — b"); throw new Error("a — b");');
-  clean('const shown = text === "·"; new RegExp("[·•]"); map.get("a·b");');
+  clean(
+    'const shown = text === "·"; new RegExp("[·•]"); map.get("a·b"); map.set("a·b", 1); map.get(`${a}·${b}`);',
+  );
   fails('const t = notes.replaceAll("\\n", " · ");', "separator ·");
 });
 
@@ -189,6 +191,11 @@ test("a raw error stays off the screen", () => {
   clean('try { f() } catch (e) { Storage.setItem("last", String(e)) }');
   clean('try { f() } catch (e) { setGone(e.message.includes("gone")) }');
   clean("try { f() } catch (e) { setGone(/gone/.test(String(e))) }");
+  clean(
+    'try { f() } catch (e) { const gone = e.message.includes("gone"); setGone(gone); setFailed(!!e.message) }',
+  );
+  fails('try { f() } catch (e) { setError("Failed: " + e) }', "raw-error e");
+  clean("try { f() } catch (e) { setTimeout(() => log(e.message), 500) }");
   clean('try { f() } catch (e) { SecureStore.setItemAsync("x", e.message) }');
   fails(
     "try { f() } catch (e) { setState((old) => ({ ...old, error: e.message })) }",
@@ -208,6 +215,13 @@ test("an error lite made itself may show its reason", () => {
   );
   clean(
     'try { f() } catch (e) { if (!(e instanceof Refused)) notifyFailure("x", e); else setError(e.message) }',
+  );
+  clean(
+    "try { f() } catch (e) { if (!(e instanceof Refused) && !(e instanceof Gone)) return; setError(e.message) }",
+  );
+  fails(
+    "try { f() } catch (e) { if (!(e instanceof Refused) && x) return; setError(e.message) }",
+    "raw-error e.message",
   );
   fails(
     "try { f() } catch (e) { if (e instanceof Refused || e instanceof Error) setError(e.message) }",
