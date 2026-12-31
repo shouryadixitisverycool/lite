@@ -562,11 +562,25 @@ export function WorkoutScreen({
       destructive: true,
     }).then((ok) => ok && discardNow());
 
-  // Plates still settling and a number still on the pad, saved before the deck moves on. False if they can't be.
-  const savePad = async () =>
-    (!stage.current || (await stage.current.save())) &&
-    (!pad.current || (await pad.current.save())) &&
-    (!cardPad.current || cardPad.current.save());
+  // The weights and reps being saved. A tick waits for them, or it would log the old number when one fails.
+  const numberSaves = useRef(new Set<Promise<boolean>>());
+  const trackNumber = (save: Promise<boolean>) => {
+    numberSaves.current.add(save);
+    void save.then(() => numberSaves.current.delete(save));
+    return save;
+  };
+  const writeNumber: Write = (fn) => trackNumber(write(fn));
+  // Saves plates still settling and a number still on the pad, and waits for numbers already being saved. False if any of them fails.
+  const savePad = async () => {
+    // Read first, because one that fails during the waits below is gone from the set by the end.
+    const saves = [...numberSaves.current];
+    return (
+      (!stage.current || (await stage.current.save())) &&
+      (!pad.current || (await pad.current.save())) &&
+      (!cardPad.current || (await cardPad.current.save())) &&
+      (await Promise.all(saves)).every(Boolean)
+    );
+  };
 
   // Sets timed since the screen opened, with that time. A time from a routine or typed in is a plan, so it offers Start and not "Start again".
   const [timedSets, setTimedSets] = useState<ReadonlyMap<Uuid, number>>(
@@ -926,21 +940,22 @@ export function WorkoutScreen({
   const liftKey = liftNow
     ? partKey({ setId: liftNow.id, side: liftSide })
     : null;
+  const saveFlipped = async (grams: number) => {
+    if (!deckSet) return false;
+    // Plates still settling would save over it.
+    if (stage.current && !(await stage.current.save())) return false;
+    const saved = await write((tx) =>
+      app.actions.setWeight(tx, deckSet.id, grams, target.side),
+    );
+    // A step on the flat stepper just before still has the old sign.
+    if (deckKey) endLiveWeight(deckKey, 0, false);
+    return saved;
+  };
   const help = useHelp({
     id: liftKey,
     kind: liftExercise?.kind ?? null,
     grams: liftNow?.weightG ?? liftHint?.weightG ?? null,
-    save: async (grams) => {
-      if (!deckSet) return false;
-      // Plates still settling would save over it.
-      if (stage.current && !(await stage.current.save())) return false;
-      const saved = await write((tx) =>
-        app.actions.setWeight(tx, deckSet.id, grams, target.side),
-      );
-      // A step on the flat stepper just before still has the old sign.
-      if (deckKey) endLiveWeight(deckKey, 0, false);
-      return saved;
-    },
+    save: (grams) => trackNumber(saveFlipped(grams)),
   });
   const lift: Lift | null =
     liftEntry && liftNow && liftKey && !isTimed(liftExercise)
@@ -1303,13 +1318,13 @@ export function WorkoutScreen({
           onCancel={() => void stopTiming()}
           onWeight={async (grams) =>
             deckSet !== undefined &&
-            write((tx) =>
+            writeNumber((tx) =>
               app.actions.setWeight(tx, deckSet.id, grams, target.side),
             )
           }
           onReps={async (reps) =>
             deckSet !== undefined &&
-            write((tx) =>
+            writeNumber((tx) =>
               app.actions.setReps(tx, deckSet.id, reps, target.side),
             )
           }
@@ -1512,7 +1527,7 @@ export function WorkoutScreen({
         in3D={in3D}
         view={{ ...stageView, canSwap }}
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
-        write={write}
+        write={writeNumber}
         justTicked={deckKey === justTicked}
         onToggle={() => void toggle(deckEntry, deckSet, target.side)}
         onPadPhase={onPadPhase}
