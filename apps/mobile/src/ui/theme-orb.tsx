@@ -18,6 +18,7 @@ export function ThemeOrb({
     scheme === "light" ? ["72% 22%", "18% 82%"] : ["28% 78%", "82% 18%"];
   // Fades to a clear version of the same colour. Plain `transparent` is black, which would dirty the edge.
   const light = (at: string, color: string, end: number) =>
+    // look-ok gradient: a picture of the theme, with all its colours in one circle
     `radial-gradient(circle at ${at}, ${color}FF 0%, ${color}B8 28%, ${color}00 ${end}%)`;
   const glow = blend(p.accent, p.glow, 0.75);
   return (

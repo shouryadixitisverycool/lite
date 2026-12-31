@@ -3534,7 +3534,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  // A logged set is accent, like all training (docs/UI.md, "Accent and ink").
+  // A logged set is accent, like all training (docs/LOOK.md).
   cellDone: { backgroundColor: c.accent },
   cellTodo: dark
     ? { backgroundColor: c.secondary }

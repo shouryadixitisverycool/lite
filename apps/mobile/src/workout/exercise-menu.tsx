@@ -88,7 +88,7 @@ export function ExerciseMenu({
   const note = [notes.always.value, notes.today.value]
     .map((text) => text.trim())
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   if (typing)
     return (

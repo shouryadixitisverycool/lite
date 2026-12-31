@@ -64,7 +64,7 @@ describe("the fixed themes", () => {
   for (const [id, palettes] of Object.entries(PALETTES))
     for (const scheme of SCHEMES)
       it(`${id} ${scheme} reads everywhere the app uses it`, () => {
-        // Lite's light orange was always a fill with ink on it, never text (docs/UI.md).
+        // Lite's light orange was always a fill with ink on it, never text (docs/LOOK.md).
         const known =
           id === "lite" && scheme === "light"
             ? [

@@ -5,7 +5,7 @@ import { Text, themedStyles } from "./theme";
 
 /**
  * A page with nothing to show, because something is missing or couldn't be
- * read (docs/UI.md, "When something fails"). The title has no full stop.
+ * read (docs/LOOK.md). The title has no full stop.
  */
 export function MessagePage({
   title,
