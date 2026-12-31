@@ -275,7 +275,8 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
-  | { kind: "set"; entryId: Uuid; setId: Uuid }
+  // The set as it was then, to go back to.
+  | { kind: "set"; entryId: Uuid; setId: Uuid; before: SetRow | undefined }
   | { kind: "addSet"; entryId: Uuid }
   | null;
 
@@ -1127,8 +1128,13 @@ export function WorkoutScreen({
     }
   };
 
-  const changeType = async (entry: EntryView, setId: Uuid, type: SetType) => {
-    if (!(await write((tx) => edits.setType(tx, setId, type)))) return;
+  const changeType = async (
+    entry: EntryView,
+    setId: Uuid,
+    type: SetType,
+    before: SetRow | undefined,
+  ) => {
+    if (!(await write((tx) => edits.setType(tx, setId, type, before)))) return;
     if (type !== "drop") return;
     // It joins the set above. With anything open in the two, that set isn't over.
     const groups = groupSets(entry.sets);
@@ -1188,7 +1194,8 @@ export function WorkoutScreen({
         setId: sheet.setId,
         name,
         timed: isTimed(exerciseOf(sheetEntry.exerciseId)),
-        onType: (setId, type) => void changeType(sheetEntry, setId, type),
+        onType: (setId, type) =>
+          void changeType(sheetEntry, setId, type, sheet.before),
         onAddDrop: (set) => void addDrop(sheetEntry, set),
         onDelete: deleteSet,
       });
@@ -1602,7 +1609,12 @@ export function WorkoutScreen({
                   setSheet({ kind: "entry", entryId: entry.id });
                 }}
                 onSetMenu={(setId, button) => {
-                  setSheet({ kind: "set", entryId: entry.id, setId });
+                  setSheet({
+                    kind: "set",
+                    entryId: entry.id,
+                    setId,
+                    before: entry.sets.find((s) => s.id === setId),
+                  });
                   setMenu.open(button);
                 }}
                 onCycleType={(set) => {

@@ -152,9 +152,9 @@ export default function RoutineEditorScreen() {
   const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
   const lastTarget = useRef<DraftExercise | undefined>(undefined);
   const sheetSeq = useRef(0);
-  // The set whose menu is open, or a null key to add one. The exercise is as it was then.
+  // The set whose menu is open, or a null key to add one.
   const [menuSet, setMenuSet] = useState<{
-    exercise: DraftExercise;
+    exerciseKey: string;
     setKey: string | null;
   } | null>(null);
   const { spot: setSpot, open: openBeside, close: closeBeside } = useBeside();
@@ -167,6 +167,11 @@ export default function RoutineEditorScreen() {
   if (sheet) lastSheet.current = sheet;
   const [folderError, setFolderError] = useState<string | null>(null);
   const scroll = useRef<ScrollViewInstance>(null);
+  // Its exercise's sets when the menu came up, which can be a moment after the tap.
+  const menuSets = useRef<{
+    spot: object | null;
+    sets: DraftExercise["sets"];
+  } | null>(null);
   const keyboard = useKeyboardRoom(scroll, sheet !== null || menuSet !== null);
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
@@ -285,11 +290,11 @@ export default function RoutineEditorScreen() {
   );
   const openSetMenu = useCallback(
     (
-      exercise: DraftExercise,
+      exerciseKey: string,
       setKey: string | null,
       button: ViewInstance | null,
     ) => {
-      setMenuSet({ exercise, setKey });
+      setMenuSet({ exerciseKey, setKey });
       openBeside(button);
     },
     [openBeside],
@@ -562,8 +567,10 @@ export default function RoutineEditorScreen() {
   const closeSheet = () => setSheet(null);
   const shownSheet = sheet ?? lastSheet.current;
   const menuExercise = draft.exercises.find(
-    (e) => e.key === menuSet?.exercise.key,
+    (e) => e.key === menuSet?.exerciseKey,
   );
+  if (menuExercise && menuSets.current?.spot !== setSpot)
+    menuSets.current = { spot: setSpot, sets: menuExercise.sets };
   // What an exercise's sheet is about. A closing sheet keeps what it showed,
   // because the exercise or set may have just been removed.
   const target =
@@ -822,7 +829,7 @@ export default function RoutineEditorScreen() {
           menuSet && menuExercise
             ? setMenuOf({
                 exercise: menuExercise,
-                before: menuSet.exercise.sets,
+                before: menuSets.current?.sets ?? menuExercise.sets,
                 setKey: menuSet.setKey,
                 name: exerciseName(menuExercise.exerciseId),
                 canSplit: setFields(
