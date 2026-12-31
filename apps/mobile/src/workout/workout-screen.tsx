@@ -118,7 +118,14 @@ import { HeaderStatus } from "./header-status";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
-import { endLiveWeight, showLiveWeight, useLiveWeight } from "./live-weight";
+import {
+  endLiveReps,
+  endLiveWeight,
+  showLiveReps,
+  showLiveWeight,
+  useLiveReps,
+  useLiveWeight,
+} from "./live-numbers";
 import {
   countDone,
   countLogged,
@@ -136,7 +143,6 @@ import {
   lastLogged,
   MAX_REPS,
   progress,
-  repStart,
   setLabels,
   setNumber,
   shownWeightG,
@@ -158,7 +164,7 @@ import {
 } from "./parts";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
-import { RepStrip } from "./rep-strip";
+import { RepSlider } from "./rep-slider";
 import { RestBar, RestPresets } from "./rest-bar";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMark, typeActions } from "./set-type";
@@ -578,21 +584,26 @@ export function WorkoutScreen({
 
   // The weights and reps being saved. A tick waits for them, or it would log the old number when one fails.
   const numberSaves = useRef(new Set<Promise<boolean>>());
+  const failedSaves = useRef(0);
   const trackNumber = (save: Promise<boolean>) => {
     numberSaves.current.add(save);
-    void save.then(() => numberSaves.current.delete(save));
+    void save.then((saved) => {
+      numberSaves.current.delete(save);
+      if (!saved) failedSaves.current++;
+    });
     return save;
   };
   const writeNumber: Write = (fn) => trackNumber(write(fn));
   // Saves plates still settling and a number still on the pad, and waits for numbers already being saved. False if any of them fails.
   const savePad = async () => {
-    // Read first, because one that fails during the waits below is gone from the set by the end.
-    const saves = [...numberSaves.current];
+    // Reps can settle by themselves while the weight below saves, and fail before it's done.
+    const failed = failedSaves.current;
     return (
       (!stage.current || (await stage.current.save())) &&
       (!pad.current || (await pad.current.save())) &&
       (!cardPad.current || (await cardPad.current.save())) &&
-      (await Promise.all(saves)).every(Boolean)
+      (await Promise.all(numberSaves.current)).every(Boolean) &&
+      failedSaves.current === failed
     );
   };
 
@@ -2556,13 +2567,14 @@ function SetValue(props: {
   const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
   const weightG = useLiveWeight(partKey(part)) ?? set.weightG;
+  const ownReps = useLiveReps(partKey(part)) ?? set.reps;
   const done = set.completedAt !== null;
   const own = timed
     ? running !== null || !!set.durationS
-    : weightG !== null || set.reps !== null;
+    : weightG !== null || ownReps !== null;
   const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
   const shownG = weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hintReps(hint, weightG);
+  const reps = ownReps ?? hintReps(hint, weightG);
   const value = timed
     ? timeLabel(seconds)
     : valueText(shownG, reps, app, assisted);
@@ -2578,7 +2590,7 @@ function SetValue(props: {
       ? null
       : weightG === null && shownG !== null
         ? "weight"
-        : set.reps === null && reps !== null
+        : ownReps === null && reps !== null
           ? "reps"
           : null;
   const [size, count] = value.split(TIMES);
@@ -2887,7 +2899,7 @@ function Deck(props: {
   const ofSide = part.side ? `${SIDE_NAMES[part.side]} side, ` : "";
   /** The closed deck has no room for a side's letter beside the numbers and the check. */
   const narrow = useWindowDimensions().width < 370;
-  // Without the stepper and the rep counts, a number only has the pad.
+  // Without a slider for each, a number only has the pad.
   const direct = in3D || small;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
@@ -2896,14 +2908,13 @@ function Deck(props: {
   const liveG = useLiveWeight(key);
   const weightG = liveG ?? storedG;
   // The check saves the weight on screen first, so the hint's reps go by that one too.
-  const reps = set.reps ?? hintReps(hint, weightG);
-  // The strip keeps its place here while the pad covers it.
-  const strip = useRef({
-    first: repStart((hintReps(hint, weightG) ?? reps ?? 8) - 2, reps),
-    reps,
-  });
-  // Bumped to remount the stepper, which keeps a dragged weight of its own.
+  const lastReps = hintReps(hint, weightG);
+  const storedReps = set.reps ?? lastReps;
+  const reps = useLiveReps(key) ?? storedReps;
+  // Bumped to remount a slider after a failed save. Each keeps a moving number of its own.
   const [stepper, setStepper] = useState(0);
+  const [repSlider, setRepSlider] = useState(0);
+  const savingReps = useRef(0);
   const stepperRef = useRef<StepperHandle>(null);
   const stepSave = useRef<Promise<boolean> | null>(null);
   const done = set.completedAt !== null;
@@ -2975,8 +2986,15 @@ function Deck(props: {
     if (!saved) setStepper((n) => n + 1);
     return saved;
   }
-  const setReps = (n: number) =>
-    write((tx) => app.actions.setReps(tx, set.id, n, part.side));
+  async function setReps(n: number) {
+    savingReps.current++;
+    const saved = await write((tx) =>
+      app.actions.setReps(tx, set.id, n, part.side),
+    );
+    savingReps.current--;
+    if (!saved) setRepSlider((k) => k + 1);
+    return saved;
+  }
 
   const draftGrams = (text: string) =>
     asStored(unitToGrams(Number(text), unit));
@@ -3019,6 +3037,15 @@ function Deck(props: {
   useEffect(() => {
     if (storedG !== null) endLiveWeight(key, storedG, true);
   }, [key, storedG]);
+  useEffect(() => {
+    if (storedReps !== null) endLiveReps(key, storedReps, true);
+  }, [key, storedReps]);
+  // Reps still moving mustn't outlive this deck either, or a slider whose save failed. The closed deck never moves them.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `repSlider` counts those sliders.
+  useEffect(
+    () => (small ? undefined : () => endLiveReps(key, 0, false)),
+    [small, key, repSlider],
+  );
   const helps =
     help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;
   const spokenWeight =
@@ -3108,13 +3135,7 @@ function Deck(props: {
           feedback="dim"
           onPress={() => press("reps")}
           accessibilityRole="button"
-          // "5 reps" is one of the choices below it.
-          accessibilityLabel={
-            ofSide +
-            (in3D
-              ? `Reps ${shown("reps", reps)}`
-              : `${shown("reps", reps)} ${shown("reps", reps) === "1" ? "rep" : "reps"}`)
-          }
+          accessibilityLabel={`${ofSide}Reps ${shown("reps", reps)}`}
           accessibilityHint={
             direct || field === "reps"
               ? "Opens the number pad"
@@ -3199,11 +3220,26 @@ function Deck(props: {
               }}
             />
           ) : (
-            <RepStrip
-              place={strip}
+            <RepSlider
+              key={repSlider}
+              ref={stepperRef}
               reps={reps}
-              onPick={setReps}
-              onDrag={view.drag}
+              saved={storedReps}
+              lastTime={lastReps}
+              onChange={(n) =>
+                showLiveReps(
+                  key,
+                  // The stored reps are about to change while a save runs.
+                  n === storedReps && savingReps.current === 0 ? null : n,
+                )
+              }
+              onOpenPad={() => press("reps")}
+              onCommit={(n) => {
+                stepSave.current = setReps(n).then((saved) => {
+                  endLiveReps(key, n, saved);
+                  return saved;
+                });
+              }}
             />
           )}
         </View>

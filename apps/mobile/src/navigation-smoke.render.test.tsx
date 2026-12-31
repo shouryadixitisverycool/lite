@@ -476,7 +476,11 @@ describe("navigation render smoke test", () => {
       ),
     );
     expect(screen.getByLabelText(/ 0 of 1 set done/)).toBeTruthy();
-    await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
+    await fireEvent(
+      screen.getByRole("adjustable", { name: "Reps" }),
+      "accessibilityAction",
+      { nativeEvent: { actionName: "increment" } },
+    );
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     expect(await screen.findByLabelText(/ 1 of 1 set done/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
