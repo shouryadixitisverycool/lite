@@ -326,7 +326,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   }, [restLoaded, changeRests]);
   const endRestOf = useCallback(
     (setId: Uuid, side?: SideName | null) =>
-      updateRests((now) => endRests(now, setId, side)),
+      updateRests((now) => endRests(now, setId, Date.now(), side)),
     [updateRests],
   );
   const passRestOn = useCallback(

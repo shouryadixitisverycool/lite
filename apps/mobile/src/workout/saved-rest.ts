@@ -115,10 +115,11 @@ export function changeMain(
   };
 }
 
-/** The rests without the ones a set started, or without the one of this side of it. An even rest is from before the set was split, so it counts for both. */
+/** The rests without the ones a set started, or without the one of this side of it. An even rest is from before the set was split, so it counts for both. A hidden rest that already ended goes with the one that showed. */
 export function endRests(
   saved: SavedRests,
   setId: Uuid,
+  nowMs: number,
   side: SideName | null = null,
 ): SavedRests {
   const rests = saved.rests.filter(
@@ -126,7 +127,15 @@ export function endRests(
       r.setId !== setId ||
       (side !== null && r.side !== null && r.side !== side),
   );
-  return rests.length === saved.rests.length ? saved : { ...saved, rests };
+  if (rests.length === saved.rests.length) return saved;
+  const { main } = splitRests(saved);
+  return {
+    ...saved,
+    rests:
+      saved.single && main && !rests.includes(main)
+        ? rests.filter((r) => nowMs < r.timer.endsAt)
+        : rests,
+  };
 }
 
 /** The rests a set started belong to another one now. */

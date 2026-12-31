@@ -5811,21 +5811,40 @@ describe("active workout", () => {
         noSides();
       });
 
+      it("shows one in Zen too, and undoing its set doesn't bring back a hidden one that ended", async () => {
+        mockKvStore.set(
+          "zen",
+          JSON.stringify({ started: true, quietSeen: true }),
+        );
+        await toRow();
+        await press("Zen mode");
+        await screen.findByRole("button", { name: "Leave Zen" });
+        noSides();
+        // The left one ends after 70 s, the right one after 90.
+        await wait(80_000);
+        await press("Show the rest buttons");
+        await press("Undo last set");
+        await waitFor(() =>
+          expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 0 }),
+        );
+        await wait(1_000);
+        expect(screen.queryByLabelText(/rest(ing| over)/i)).toBeNull();
+        expect(mockKvStore.get("rest")).toBeUndefined();
+      });
+
       it("takes 15 seconds off the one you see, also past the end of the hidden one", async () => {
         await toRow();
-        const shown = () =>
-          Number(
-            /1?:(\d\d)$/.exec(
-              screen.getByLabelText(/^Resting /).props.accessibilityLabel,
-            )?.[1],
-          );
-        expect(rowOf(/^Resting 1:/)).toBeTruthy();
+        const shown = () => {
+          const { accessibilityLabel } =
+            screen.getByLabelText(/^Resting /).props;
+          const [, min, s] = /(\d+):(\d\d)$/.exec(accessibilityLabel) ?? [];
+          return Number(min) * 60 + Number(s);
+        };
         const before = shown();
         await press("15 seconds less");
         await press("15 seconds less");
-        await waitFor(() =>
-          expect((before + 60 - 30) % 60).toBeGreaterThanOrEqual(shown()),
-        );
+        await waitFor(() => expect(shown()).toBeLessThanOrEqual(before - 30));
+        expect(shown()).toBeGreaterThan(before - 35);
         noSides();
         await wait(62_000);
         expect(screen.getByLabelText(/^Rest over \+0:/)).toBeTruthy();
@@ -7453,8 +7472,7 @@ describe("active workout", () => {
     await fireEvent.press(await screen.findByTestId("workout-bar"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     const stack = router.getRouterState()?.routes[0]?.state as
-      | { routes: { name: string }[] }
-      | undefined;
+      { routes: { name: string }[] } | undefined;
     expect(stack?.routes.map((r) => r.name)).toEqual([
       "index",
       "friends",

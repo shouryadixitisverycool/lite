@@ -200,11 +200,11 @@ describe("the rests of two sides", () => {
   });
 
   it("ends the rests of a set, or of one side of it", () => {
-    expect(endRests(both, "s1").rests).toEqual([]);
-    expect(endRests(both, "s1", "left").rests).toEqual([right]);
+    expect(endRests(both, "s1", T0).rests).toEqual([]);
+    expect(endRests(both, "s1", T0, "left").rests).toEqual([right]);
     // It started before the set was split.
-    expect(endRests(only(rest), "s1", "left").rests).toEqual([]);
-    expect(endRests(both, "s2")).toBe(both);
+    expect(endRests(only(rest), "s1", T0, "left").rests).toEqual([]);
+    expect(endRests(both, "s2", T0)).toBe(both);
   });
 
   it("passes a set's rests on to another set", () => {
@@ -262,6 +262,13 @@ describe("two rests on a set that isn't split", () => {
     expect(next.rests[0]?.timer.endsAt).toBe(shorter.endsAt - 1);
     const longer = { ...right.timer, endsAt: end + 15_000 };
     expect(changeMain(single, "w1", longer).rests[0]).toBe(left);
+  });
+
+  it("ends a hidden one that was already over, with the set you undo", () => {
+    const over = left.timer.endsAt;
+    expect(endRests(single, "s1", over, "right").rests).toEqual([]);
+    expect(endRests(single, "s1", over - 1, "right").rests).toEqual([left]);
+    expect(endRests(single, "s1", over, "left").rests).toEqual([right]);
   });
 
   it("is still one after a restart", async () => {
