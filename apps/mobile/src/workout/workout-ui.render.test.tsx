@@ -3397,6 +3397,35 @@ describe("active workout", () => {
       expect(screen.queryByText(icon, all)).toBeNull();
     });
 
+    it("keeps its height when the rest ends under your finger", async () => {
+      slides();
+      await open();
+      await fireEvent.press(check());
+      await logged(SET_HEAVY);
+      await later(2000);
+      await later(1500);
+      expect(inView()).toBe("one row");
+      const muscles = () =>
+        screen.queryByLabelText("Show the muscles", {
+          includeHiddenElements: true,
+        });
+      const finger = createGestureController("card-drag");
+      await act(async () => {
+        finger.begin({});
+        finger.activate({ translationY: 0, velocityY: 0 });
+      });
+      await later(600_000);
+      expect(
+        screen.getAllByText("Rest over", { includeHiddenElements: true })
+          .length,
+      ).toBeGreaterThan(0);
+      expect(muscles()).toBeNull();
+      await act(async () => finger.end({ translationY: -400, velocityY: 0 }));
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(muscles()).toBeTruthy();
+    });
+
     it("comes back up with the weight, also when you were looking at the muscles", async () => {
       slides();
       await open();

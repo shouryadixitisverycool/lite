@@ -1035,6 +1035,10 @@ export function WorkoutScreen({
     if (stageView.show !== "closed") lastShow.current = stageView.show;
     else if (!deck.panel) lastShow.current = "weight";
   }, [stageView.show, deck.panel]);
+  // A rest that ends brings "Muscles" back, and on the way the deck would jump by its height.
+  const [canSwap, setCanSwap] = useState(stageView.canSwap);
+  if (!deck.slide && canSwap !== stageView.canSwap)
+    setCanSwap(stageView.canSwap);
   const { deckGrows } = added;
   const latestAdded = useRef(added);
   latestAdded.current = added;
@@ -1560,7 +1564,7 @@ export function WorkoutScreen({
         }
         hint={deckHint}
         in3D={in3D}
-        view={stageView}
+        view={{ ...stageView, canSwap }}
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
         write={write}
         justTicked={deckKey === justTicked}
