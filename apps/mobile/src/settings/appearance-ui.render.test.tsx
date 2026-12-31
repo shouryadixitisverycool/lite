@@ -12,11 +12,13 @@ import {
   Text,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AppearanceScreen from "@/app/settings/appearance";
 import { AppTabBar } from "@/ui/app-tab-bar";
 import { changeAppearance } from "@/ui/appearance";
+import { glyphs } from "@/ui/icon-glyphs";
 import { PALETTES } from "@/ui/palettes";
-import { useTabBottom } from "@/ui/tab-room";
+import { useListEnd, useTabBottom } from "@/ui/tab-room";
 import { useColors } from "@/ui/theme";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
 import { WorkoutBarFrame } from "@/workout/workout-bar";
@@ -41,12 +43,17 @@ jest.mock("@/workout/use-start-workout", () => ({
 jest.mock("@/workout/active-workout", () => ({
   useActiveWorkout: () => ({
     workout: mockWorkout,
+    routines: null,
+    refresh: async () => {},
     rest: null,
     restDirection: "down",
     stopwatch: null,
   }),
   useOpenWorkout: () => mockOpen,
   useStopwatchState: () => null,
+}));
+jest.mock("@/routines/actions", () => ({
+  useRoutineActions: () => ({ busy: null, start: jest.fn() }),
 }));
 jest.mock("@/data/app-store", () => ({ useBannerShown: () => false }));
 
@@ -71,6 +78,13 @@ function Probe() {
 
 function Tab() {
   return <Text>{`room ${useTabBottom()}`}</Text>;
+}
+
+function Pushed() {
+  const { paddingBottom } = useListEnd(40);
+  return (
+    <Text>{`end ${paddingBottom}, inset ${useSafeAreaInsets().bottom}`}</Text>
+  );
 }
 
 describe("the Appearance screen", () => {
@@ -129,13 +143,11 @@ describe("the Appearance screen", () => {
   it("changes the bottom bar", async () => {
     await open();
     expect(screen.getByText("Names under the icons")).toBeTruthy();
-    expect(
-      screen.getByText("Floating icons and a Start workout button"),
-    ).toBeTruthy();
+    expect(screen.getByText("Floating icons and a start button")).toBeTruthy();
     // A screen reader hears the longer description.
     radio("Material. A bar along the bottom, with a name under each icon.");
     radio(
-      "One UI. A floating bar of icons, with a separate button that starts a workout.",
+      "One UI. A floating bar of icons, with a separate button that starts or resumes a workout.",
     );
     await fireEvent.press(radio(/^One UI\./));
     expect(radio(/^One UI\./)).toBeChecked();
@@ -144,6 +156,14 @@ describe("the Appearance screen", () => {
 });
 
 describe("the two bottom bars", () => {
+  const running = () => ({
+    id: "w",
+    title: "Push A",
+    startedAt: new Date().toISOString(),
+    openSetIds: new Set<string>(),
+  });
+  const cardStyle = () =>
+    StyleSheet.flatten(screen.getByTestId("workout-bar").props.style);
   const open = (initialUrl = "/") =>
     renderRouter(
       {
@@ -163,7 +183,7 @@ describe("the two bottom bars", () => {
         routines: Tab,
         friends: Tab,
         settings: Tab,
-        history: Tab,
+        history: Pushed,
       },
       { initialUrl },
     );
@@ -202,7 +222,10 @@ describe("the two bottom bars", () => {
     await act(async () => changeAppearance({ nav: "one-ui" }));
     const view = await open();
     await fireEvent.press(
-      screen.getByRole("button", { name: "Start workout" }),
+      screen.getByRole("button", { name: "Choose a workout" }),
+    );
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Empty workout" }),
     );
     expect(mockStart).toHaveBeenCalledTimes(1);
     await view.unmount();
@@ -254,19 +277,69 @@ describe("the two bottom bars", () => {
     listen.mockRestore();
   });
 
-  it("hides the tabs and docks the in-progress bar on other screens", async () => {
+  it("floats the same card on a screen with no tabs, which ends its list above it", async () => {
     await act(async () => changeAppearance({ nav: "one-ui" }));
-    mockWorkout = {
-      id: "w",
-      title: "Push A",
-      startedAt: new Date().toISOString(),
-      openSetIds: new Set(),
-    };
+    const view = await open("/history");
+    // Nothing runs, so nothing covers it.
+    screen.getByText("end 40, inset 0");
+    await view.unmount();
+
+    mockWorkout = running();
     await open("/history");
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
-    const bar = StyleSheet.flatten(
-      screen.getByTestId("workout-bar").props.style,
-    );
-    expect(bar.borderRadius).toBeUndefined();
+    expect(cardStyle().borderRadius).toBe(18);
+    // The card's 58 and 8 below, before it's measured.
+    screen.getByText("end 106, inset 66");
+    await fireEvent(screen.getByTestId("floating-card"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 90 } },
+    });
+    screen.getByText("end 130, inset 90");
+  });
+
+  it("docks the card there too while the keyboard is up", async () => {
+    const heard = new Map<string, () => void>();
+    const listen = jest
+      .spyOn(Keyboard, "addListener")
+      .mockImplementation((event, listener) => {
+        heard.set(event, listener as () => void);
+        return { remove: () => {} } as ReturnType<typeof Keyboard.addListener>;
+      });
+    await act(async () => changeAppearance({ nav: "one-ui" }));
+    mockWorkout = running();
+    await open("/history");
+    await act(async () => heard.get("keyboardDidShow")?.());
+    expect(screen.queryByTestId("floating-card")).toBeNull();
+    expect(cardStyle().borderRadius).toBeUndefined();
+    screen.getByText("end 40, inset 0");
+    await act(async () => heard.get("keyboardDidHide")?.());
+    screen.getByTestId("floating-card");
+    listen.mockRestore();
+  });
+
+  it("docks the Material one on every screen, with no extra room", async () => {
+    mockWorkout = running();
+    await open("/history");
+    expect(screen.queryByTestId("floating-card")).toBeNull();
+    expect(cardStyle().borderRadius).toBeUndefined();
+    screen.getByText("end 40, inset 0");
+  });
+
+  it("has an up arrow, except above the One UI tabs, where the button goes back", async () => {
+    const arrow = String.fromCharCode(glyphs.keyboard_arrow_up);
+    const arrows = () =>
+      JSON.stringify(screen.toJSON()).split(arrow).length - 1;
+    mockWorkout = running();
+    for (const [nav, path, count] of [
+      ["one-ui", "/", 0],
+      ["one-ui", "/history", 1],
+      ["material", "/", 1],
+      ["material", "/history", 1],
+    ] as const) {
+      await act(async () => changeAppearance({ nav }));
+      const view = await open(path);
+      expect([nav, path, arrows()]).toEqual([nav, path, count]);
+      screen.getByRole("button", { name: /^Workout in progress, Push A/ });
+      await view.unmount();
+    }
   });
 });

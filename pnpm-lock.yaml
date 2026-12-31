@@ -184,7 +184,7 @@ settings:
 packageExtensionsChecksum: sha256-CTxu8UdCHTxLFclF2/w3iSvhdhuobk3sOGYYNudAnnI=
 
 patchedDependencies:
-  expo-gl@58.0.4: d2db670416af804366b93d2988ce379e5f91bf4217737f84fc9211dd5b57b0a2
+  expo-gl@58.0.4: 8ddceb0365f80877be534a3bbbfbce48120c6054f6e96bf7798e2eee1ddaeddb
   expo@58.1.3: 2995d5c1eb313cb95f27e5fb95a3a9a85ce8601ab9913a1ed84ee3a3d5b37523
 
 importers:
@@ -223,7 +223,7 @@ importers:
         version: 58.0.12(expo@58.1.3)(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       expo-gl:
         specifier: ~58.0.4
-        version: 58.0.4(patch_hash=d2db670416af804366b93d2988ce379e5f91bf4217737f84fc9211dd5b57b0a2)(expo@58.1.3)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 58.0.4(patch_hash=8ddceb0365f80877be534a3bbbfbce48120c6054f6e96bf7798e2eee1ddaeddb)(expo@58.1.3)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       expo-haptics:
         specifier: ~58.0.8
         version: 58.0.8(expo@58.1.3)
@@ -7258,7 +7258,7 @@ snapshots:
       react: 19.3.0
       react-native: 0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1)
 
-  expo-gl@58.0.4(patch_hash=d2db670416af804366b93d2988ce379e5f91bf4217737f84fc9211dd5b57b0a2)(expo@58.1.3)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
+  expo-gl@58.0.4(patch_hash=8ddceb0365f80877be534a3bbbfbce48120c6054f6e96bf7798e2eee1ddaeddb)(expo@58.1.3)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
       expo: 58.1.3(patch_hash=2995d5c1eb313cb95f27e5fb95a3a9a85ce8601ab9913a1ed84ee3a3d5b37523)(@babel/core@7.29.19(supports-color@8.1.1))(@expo/metro-runtime@58.0.19)(expo-router@58.1.0)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.19(supports-color@8.1.1))(@types/react@19.3.4)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@7.1.2)
       invariant: 2.2.4

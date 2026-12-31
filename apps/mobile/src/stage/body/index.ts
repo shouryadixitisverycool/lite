@@ -22,6 +22,7 @@ export {
   archOf,
   BONE,
   BONES,
+  joints,
   POSE_KEYS,
   POSE_SIZE,
   type Pose,

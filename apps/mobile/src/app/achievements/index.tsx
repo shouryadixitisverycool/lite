@@ -14,11 +14,13 @@ import { useLargeText } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 
 /** Every achievement, yours or a friend's (docs/UI.md, "Achievements"): the closest one, the ones reached, then the rest. */
 export default function AchievementsScreen() {
   const styles = useStyles();
+  const end = useListEnd(32);
   const large = useLargeText();
   const router = useRouter();
   const { userId } = useLocalSearchParams<{ userId?: string }>();
@@ -80,7 +82,7 @@ export default function AchievementsScreen() {
       </View>
     );
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={[styles.screen, end]}>
       {header}
       {nextUp?.next && (
         <View style={styles.section}>
@@ -118,7 +120,7 @@ export default function AchievementsScreen() {
 }
 
 const useStyles = themedStyles(() => ({
-  screen: { padding: 16, paddingBottom: 32, gap: 24 },
+  screen: { padding: 16, gap: 24 },
   message: { padding: 16, gap: 6 },
   section: { gap: 14 },
   nextUpLarge: { flexDirection: "column", alignItems: "flex-start" },

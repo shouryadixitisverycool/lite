@@ -24,6 +24,7 @@ import {
   type EngineSuiteStore,
 } from "../sync/engine.suite.ts";
 import { defineExerciseNotesSuite } from "../sync/exercise-notes.suite.ts";
+import { defineExerciseSettingsSuite } from "../sync/exercise-settings.suite.ts";
 import { definePrivateDefaultSuite } from "../sync/private-default.suite.ts";
 import { defineSplitSetsSuite } from "../sync/split-sets.suite.ts";
 import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
@@ -74,6 +75,7 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   defineWeekdaysSuite(harness);
   definePrivateDefaultSuite(harness);
   defineExerciseNotesSuite(harness);
+  defineExerciseSettingsSuite(harness);
   defineSplitSetsSuite(harness);
 });
 

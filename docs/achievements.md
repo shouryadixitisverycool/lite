@@ -87,4 +87,4 @@ Unfriending removes that person's workouts and reactions from the phone, so `tra
 | `recent_cheers` | Someone reacted to your workouts in the last 7 days |
 | `longest_streak` | The current run of weeks, 4 or more, is longer than every earlier run |
 
-They hold values and IDs, never sentences. It reads the whole history, so Home should ask for it after it has drawn.
+They hold values and IDs, never sentences. It reads the whole history, so a screen should ask for it after it has drawn. The app doesn't show boosts right now.

@@ -7,14 +7,21 @@ import {
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import { useEffect, useMemo } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { type ComponentProps, useEffect, useMemo, useRef } from "react";
+import {
+  type StyleProp,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { usePan } from "@/iron/use-pan";
 import { people, type Scene } from "@/stage/engine";
 import { useGlWorks } from "@/stage/gl-support";
 import { castCrew } from "@/stage/people";
 import { figureSpec } from "@/stage/person-figure";
 import { StageBox } from "@/stage/stage-box";
 import { useRoom } from "@/stage/use-room";
+import { useTurnActions, useTurnDrag } from "@/stage/use-turning";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles } from "@/ui/theme";
 import { friendLifting, mostWorked } from "./figure";
@@ -103,14 +110,13 @@ export function FriendsFloor({
           const lift = body?.lift?.exercise.name;
           const worked = mostWorked(figure.heat, 2).map(muscleLabel);
           return (
-            <Pressable
+            <Turned
               key={id}
-              feedback="dim"
+              id={id}
               style={[styles.person, { width }]}
               onPress={() =>
                 training ? onWorkout(activity.workout.id) : onProfile(id)
               }
-              accessibilityRole="button"
               accessibilityLabel={
                 training
                   ? `${name}, ${isLive ? "training now" : "last seen training"}${lift ? `, ${lift}` : ""}`
@@ -142,7 +148,7 @@ export function FriendsFloor({
                   {lift}
                 </Text>
               )}
-            </Pressable>
+            </Turned>
           );
         })}
         {more > 0 && (
@@ -161,6 +167,41 @@ export function FriendsFloor({
           </View>
         )}
       </View>
+    </View>
+  );
+}
+
+/** Someone's place on the floor. A tap opens it, and a sideways drag turns whoever is there. */
+function Turned({
+  id,
+  style,
+  children,
+  ...button
+}: Pick<
+  ComponentProps<typeof Pressable>,
+  "onPress" | "accessibilityLabel" | "accessibilityHint" | "children"
+> & { id: Uuid; style: StyleProp<ViewStyle> }) {
+  const hold = useMemo(() => people.hold(id), [id]);
+  const drag = usePan({
+    origin: useRef({ x: 0, y: 0 }),
+    axis: "x",
+    ...useTurnDrag(hold),
+  });
+  const { actions, seen, act } = useTurnActions(hold, false);
+  return (
+    <View {...drag}>
+      <Pressable
+        {...button}
+        feedback="dim"
+        style={style}
+        onPressIn={() => hold.stop()}
+        accessibilityRole="button"
+        accessibilityValue={{ text: seen }}
+        accessibilityActions={actions}
+        onAccessibilityAction={act}
+      >
+        {children}
+      </Pressable>
     </View>
   );
 }

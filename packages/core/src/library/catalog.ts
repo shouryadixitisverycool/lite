@@ -15,7 +15,6 @@ export interface LibraryExercise {
   readonly equipment: Equipment | null;
   readonly primaryMuscles: readonly Muscle[];
   readonly secondaryMuscles: readonly Muscle[];
-  readonly instructions: readonly string[];
   readonly hidden?: boolean;
   /** Present only when it is 2. Missing means 1. */
   readonly sides?: 2;
@@ -39,7 +38,6 @@ export interface ExerciseItem {
   readonly equipment: OpenString<Equipment> | null;
   readonly primaryMuscles: readonly OpenString<Muscle>[];
   readonly secondaryMuscles: readonly OpenString<Muscle>[];
-  readonly instructions: readonly string[];
   readonly source: ExerciseSource;
   readonly archived: boolean;
   readonly hidden: boolean;
@@ -142,7 +140,6 @@ export function libraryExerciseToItem(exercise: LibraryExercise): ExerciseItem {
     equipment: exercise.equipment,
     primaryMuscles: exercise.primaryMuscles,
     secondaryMuscles: exercise.secondaryMuscles,
-    instructions: exercise.instructions,
     source: "library",
     archived: false,
     hidden: exercise.hidden === true,
@@ -160,7 +157,6 @@ export function customExerciseToItem(
     equipment: exercise.equipment,
     primaryMuscles: exercise.primaryMuscles,
     secondaryMuscles: exercise.secondaryMuscles,
-    instructions: [],
     source: "custom",
     archived: exercise.archived,
     hidden: false,

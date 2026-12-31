@@ -1,6 +1,6 @@
 # Sync protocol
 
-lite. Status: draft for review, 2026-12-15. Protocol version 6.
+lite. Status: draft for review, 2026-12-15. Protocol version 7.
 
 This is the contract between the phone app, the watch, the shared `core` package and the Go server. If the code and this document disagree, one of them is a bug. Fix whichever is wrong and update the other in the same PR. Once `packages/protocol` exists, its types are the source of truth for field names and this document explains the rules around them.
 
@@ -43,10 +43,11 @@ All IDs are UUIDs, written in JSON as lowercase hyphenated strings.
 | Rows created by a Hevy import | The importing device, from the source data | UUIDv5, see [import.md](sync/import.md) |
 | Reactions | The reacting device, from reactor and target | UUIDv5, see [data-model.md](sync/data-model.md#reaction) |
 | Exercise notes | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisenote) |
+| Exercise settings | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisesetting) |
 | Seeded library exercises | Fixed in the repo | UUIDv5 from the free-exercise-db `id` |
 | User IDs (also the profile ID) | The server, at sign-up | Defined by the accounts PR. Any UUID works here. |
 
-The server accepts any UUID version. It checks ownership, not format: if a row with that ID already exists and belongs to someone else, the operation is rejected with `forbidden`. An exercise note is the exception. Friends can work out its ID, so the answer is the same whether or not the note exists.
+The server accepts any UUID version. It checks ownership, not format: if a row with that ID already exists and belongs to someone else, the operation is rejected with `forbidden`. Exercise notes and exercise settings are the exception. Friends can work out their IDs, so the answer is the same whether or not the row exists.
 
 Deterministic UUIDv5 IDs stop duplicates. Re-importing the same Hevy file must not duplicate workouts, two devices reacting to the same PR must not create two reactions, and two devices writing a note on the same exercise must not create two notes. UUIDv5 namespaces are fixed constants in `packages/protocol`.
 
@@ -91,13 +92,13 @@ The app has its own floor, `MIN_SERVER_PROTOCOL_VERSION` in `packages/core/src/p
 
 Someone sets the floor by hand in each release. It isn't "one below the current version", because each step down needs a check of what the older server would get wrong. Version 2 servers are below it because they reject private workouts and comments.
 
-**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. Those fields are `routine.weekdays`, `routine.rightSides`, `profile.privateByDefault` and a set's `side`, `otherWeightG`, `otherReps` and `otherCompletedAt`. `FIELD_PROTOCOLS` in `packages/core/src/sync/store.ts` lists them. A whole entity can wait too: `ENTITY_PROTOCOLS` lists `exerciseNote`. A new field needs a line in `FIELD_PROTOCOLS` and an op of its own, also when the row is created with it, and deleting its row has to drop the waiting op. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting. Deleting a row drops its waiting ops. If another device deleted it, the pull drops them, because an op that waits can't bring a row back.
+**Ops the server doesn't know wait.** Every outbox op stores the lowest version that knows it, `min_protocol`, which is 1 for almost all of them. An op above the version in use stays in the outbox, and later ops go past it. That is safe only if nothing sent later depends on it, so a new field that has to wait goes in an op of its own. Those fields are `routine.weekdays`, `routine.rightSides`, `profile.privateByDefault` and a set's `side`, `otherWeightG`, `otherReps` and `otherCompletedAt`. `FIELD_PROTOCOLS` in `packages/core/src/sync/store.ts` lists them. A whole entity can wait too: `ENTITY_PROTOCOLS` lists `exerciseNote` and `exerciseSetting`. A new field needs a line in `FIELD_PROTOCOLS` and an op of its own, also when the row is created with it, and deleting its row has to drop the waiting op. The app keeps showing the local value: a pull never overwrites a field that has a pending op, and a field missing from a pulled row leaves the local value alone. Settings shows how many changes are waiting. Deleting a row drops its waiting ops. If another device deleted it, the pull drops them, because an op that waits can't bring a row back.
 
 **When the version goes down**, because the server was rolled back or because `/v1/meta` and `/v1/sync` disagree during a deploy, the server answers `400 protocol_too_new`. The app reads `/v1/meta` again and repeats the cycle once on the lower version. It keeps its cursor.
 
 **When the version goes up**, the app discards its cursor and pulls everything, like after [an app update](#cursor-reset-on-upgrade), then sends what waited. It finds out from the live `hello`, which carries the server's version, from `/v1/meta` when the app comes to the foreground, or from the hourly check. Two raises are at least 5 minutes apart, because each is a full pull and servers can disagree in the middle of a deploy. It doesn't wait if the server no longer takes the lower version.
 
-One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes stay on the phone, which sends the ones the server lacks after the update. If two phones have different texts for a lost note, the first to sync after the update wins, even with the older one. This covers only a phone that synced while the server was old. One that comes back after the update gets the backup's notes, as with any other row.
+One case loses days on the phone. A server restored from a backup and rolled back to version 3 answers `reset: true`, and the app then replaces its rows with the server's. The days come back with the server update if the backup had them. Exercise notes and settings stay on the phone, which sends the ones the server lacks after the update. If two phones differ on a lost one, the first to sync after the update wins, even with the older one. This covers only a phone that synced while the server was old. One that comes back after the update gets the backup's, as with any other row.
 
 ### What bumps which number
 
@@ -129,6 +130,7 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 4 | 1 | `weekdays` on [`routine`](sync/data-model.md#routine) |
 | 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity |
 | 6 | 1 | `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides) |
+| 7 | 1 | The [`exerciseSetting`](sync/data-model.md#exercisesetting) entity |
 
 **Why version 6 keeps `minProtocolVersion` at 1.** Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
 

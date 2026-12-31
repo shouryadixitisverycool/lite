@@ -535,7 +535,7 @@ describe("routines, folders and the tab bar", () => {
     if (seeded) Object.assign(net.state, rows);
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await findButton("Start empty workout");
+    await findButton("Choose a workout");
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     if (seeded) await findButton(/^Push, /);
@@ -546,7 +546,7 @@ describe("routines, folders and the tab bar", () => {
   it("shows the tab bar on the four tabs, swaps tabs without stacking them, and hides it on pushed screens", async () => {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await findButton("Start empty workout");
+    await findButton("Choose a workout");
     expect(tabBarShown()).toBe(true);
     expect(tabSelected("Workout")).toBe(true);
     expect(tabSelected("Routines")).toBe(false);
@@ -575,7 +575,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(tab("Workout"));
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await findButton("Start empty workout")).toBeTruthy();
+    expect(await findButton("Choose a workout")).toBeTruthy();
 
     // A pushed screen hides the bar; going back shows it again.
     await act(() => expoRouter.push("/exercises"));
@@ -835,7 +835,11 @@ describe("routines, folders and the tab bar", () => {
     const late = new Date(NOW).setHours(23, 58, 0, 0);
     jest.useFakeTimers({ now: late });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await findButton("Start Push")).toBeTruthy();
+    // One Start, with the routine's name over its lifts.
+    expect(
+      await screen.findAllByRole("button", { name: "Start Push" }),
+    ).toHaveLength(1);
+    expect(screen.getByRole("header", { name: "Push" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Start Pull" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Start Travel" })).toBeNull();
 
@@ -843,11 +847,13 @@ describe("routines, folders and the tab bar", () => {
     await act(() => jest.advanceTimersByTimeAsync(121_000));
     expect(screen.queryByRole("button", { name: "Start Push" })).toBeNull();
 
-    // A slip onto the other Start before the first has saved does nothing.
-    const [pull, blank] = [button("Start Pull"), button("Start empty workout")];
+    // A second tap before the first has saved does nothing.
+    const start = screen.getByRole("button", { name: "Start Pull" });
     await act(async () => {
-      for (const b of [pull, blank, pull])
-        (b.props.onClick as (e: unknown) => void)({ nativeEvent: {} });
+      for (let i = 0; i < 3; i++)
+        (start.props.onClick as ((e: unknown) => void) | undefined)?.({
+          nativeEvent: {},
+        });
     });
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     await settle();
@@ -857,9 +863,30 @@ describe("routines, folders and the tab bar", () => {
     // The workout opened on top of Home.
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
-    expect(await screen.findByText("This week")).toBeTruthy();
+    expect(await screen.findByText("Training now")).toBeTruthy();
     expect(expoRouter.canGoBack()).toBe(false);
     expect(screen.queryByRole("button", { name: "Start Pull" })).toBeNull();
+  });
+
+  it("starts any routine from the drawer on Home, and one made just before", async () => {
+    Object.assign(net.state, seededRows());
+    jest.useFakeTimers({ now: NOW });
+    const router = await renderRouter("./src/app", { initialUrl: "/" });
+    await fireEvent.press(await findButton("Choose a workout"));
+    for (const name of ["Push", "Pull", "Travel", "Empty workout"])
+      expect(button(name)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New routine" })).toBeNull();
+    await fireEvent.press(button("Close"));
+
+    await fireEvent.press(tab("Routines"));
+    await fireEvent.press(await findButton("More for Pull"));
+    await fireEvent.press(button("Duplicate"));
+    await settle();
+    await fireEvent.press(tab("Workout"));
+    await fireEvent.press(await findButton("Choose a workout"));
+    await fireEvent.press(await findButton("Pull (Copy)"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    expect(openWorkouts()).toMatchObject([{ title: "Pull (Copy)" }]);
   });
 
   it("lists pulled folders and routines with previews and counts, and folds a folder away", async () => {
@@ -1262,6 +1289,31 @@ describe("routines, folders and the tab bar", () => {
     expect(field(2, "weight in kg").props.value).toBe("22.5");
     await save();
     expect(rightSides("Push")).toEqual([]);
+  });
+
+  it("starts a new exercise split when you do it left, then right", async () => {
+    await openRoutines();
+    mockSqliteDb
+      ?.prepare(
+        "INSERT INTO exercise_settings (id, owner_id, exercise_id, done_as) VALUES (?, ?, ?, 'leftRight')",
+      )
+      .run("0193c8a1-0000-7000-8000-00000000d0a5", USER_ID, exerciseId(SQUAT));
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button("Add exercises"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Search exercises"),
+      SQUAT,
+    );
+    await fireEvent.press(await findButton(pickerRow(SQUAT)));
+    await fireEvent.press(button("Add 1 exercise"));
+    expect(
+      await screen.findByLabelText(`${SQUAT} set 3 right weight in kg`),
+    ).toBeTruthy();
+    // The routine's own choice stays: this set is planned even.
+    await fireEvent.press(button(`${SQUAT} set 3, Normal`));
+    await fireEvent.press(await findButton("Join left and right"));
+    expect(screen.getByLabelText(`${SQUAT} set 3 weight in kg`)).toBeTruthy();
   });
 
   it("offers no sides for a drop set", async () => {
@@ -1929,7 +1981,7 @@ describe("routines, folders and the tab bar", () => {
     Object.assign(net.state, seededRows());
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    await findButton("Start empty workout");
+    await findButton("Choose a workout");
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     mockFailRoutineReads = true;
     await fireEvent.press(tab("Routines"));

@@ -2,7 +2,7 @@
 // place of the equipment.
 import { muscleLabel, type WeightUnit } from "@lite/core";
 import { useEffect, useMemo } from "react";
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import type { Rig } from "@/iron/load";
 import { people, type Scene } from "@/stage/engine";
 import { figureLoad } from "@/stage/figure-load";
@@ -75,9 +75,6 @@ export function useLiftScene({
       secondaryMuscles: secondary,
     });
   }, [muscles]);
-  // A turn by hand is for the lift you turned.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the lift or its rest changes
-  useEffect(() => people.straighten(), [exerciseId, resting]);
   // You stop after a while without a touch. The next set gets you going again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the set changes
   useEffect(() => people.wake(), [setId]);
@@ -87,6 +84,8 @@ export function useLiftScene({
     const tall = resting ? 1.95 : (moveOf(move).tall ?? 1.95);
     return {
       room,
+      // A turn by hand is for this exercise, also through its rests.
+      subject: exerciseId,
       figures: [
         {
           id: ME,
@@ -114,7 +113,7 @@ export function useLiftScene({
       inset: { top: 6, bottom: 12, left: width * NAMES, right: 8 },
       floor: { radius: low ? 0.95 : 0.6 },
     };
-  }, [on, resting, move, heat, room, width, rig, load]);
+  }, [on, exerciseId, resting, move, heat, room, width, rig, load]);
 }
 
 /** The words beside the figure, and a finger's hold on it. */
@@ -140,7 +139,12 @@ export function FigureControls({
     .join(". ");
   return (
     <>
+      {!locked && (
+        <TurnArea label="Your figure" style={StyleSheet.absoluteFill} />
+      )}
       <View
+        // A drag that starts on the words turns you too.
+        pointerEvents="none"
         style={styles.names}
         accessible={label !== ""}
         accessibilityLabel={label || undefined}
@@ -157,9 +161,6 @@ export function FigureControls({
           {secondary}
         </Text>
       </View>
-      {!locked && (
-        <TurnArea id={ME} label="Turn your figure around" style={styles.body} />
-      )}
     </>
   );
 }
@@ -173,11 +174,4 @@ const useStyles = themedStyles((c) => ({
     gap: 4,
   },
   muted: { color: c.muted },
-  body: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: `${NAMES * 100}%`,
-    right: 0,
-  },
 }));

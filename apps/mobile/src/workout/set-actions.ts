@@ -1,7 +1,6 @@
 import {
   assertSetLogged,
   assertSideOf,
-  canHaveSides,
   dropOpenSets,
   editSide,
   isAnySideLogged,
@@ -14,15 +13,15 @@ import {
   type PrKind,
   patchSetAndRecomputeExercisePrs,
   readExerciseWorkoutsFrom,
-  readLastEntrySides,
-  readLastSetWasSplit,
   readPriorExercisePrBests,
+  readStartingSides,
   type SetType,
   type SideName,
   type SqlDatabase,
   type StoredWorkoutSet,
   type SyncStoreTx,
   setSetType,
+  startOn,
   type Timestamp,
   type Uuid,
   unlogSide,
@@ -39,7 +38,7 @@ import {
   MAX_REPS,
   timeHint,
 } from "./logic";
-import { followsSplit, onSide } from "./parts";
+import { nextLayout, onSide } from "./parts";
 import { MAX_TIME_S } from "./stopwatch";
 
 /**
@@ -52,6 +51,8 @@ export class WorkoutFinishedError extends Error {
     super("The workout is already finished");
   }
 }
+
+const EMPTY = { weightG: null, reps: null };
 
 /** An entry's sets as the screen shows them. */
 export const setsInOrder = async (tx: SyncStoreTx, entryId: Uuid) =>
@@ -72,9 +73,8 @@ export interface SetActions {
     startedAt: Timestamp,
   ): Promise<void>;
   /**
-   * Adds an entry with one empty set at the end of an open workout. It
-   * repeats the `sides` override of your latest entry for the exercise, and
-   * starts split if you ended on a split set. Does
+   * Adds an entry with one empty set at the end of an open workout, laid out
+   * and counted the way you do the exercise (`readStartingSides`). Does
    * nothing once it's finished, for example on another phone, and resolves
    * false then, so the screen can say so instead of reporting success.
    */
@@ -86,7 +86,7 @@ export interface SetActions {
   ): Promise<boolean>;
   /**
    * Adds an empty set to an entry, a normal one unless `type` says otherwise, at the end or where
-   * `addIndex` puts its type. It's split if the set before it is. Does nothing once its workout is finished.
+   * `addIndex` puts its type, with the sides `nextLayout` gives it. Does nothing once its workout is finished.
    */
   addSet(
     tx: SyncStoreTx,
@@ -192,11 +192,6 @@ export function createSetActions(options: {
     return set;
   };
 
-  /** Whether you ended this exercise on a split set, so it starts split now. */
-  const wasSplit = async (tx: SyncStoreTx, ownerId: Uuid, exerciseId: Uuid) =>
-    (await canHaveSides(tx, exerciseId)) &&
-    (await readLastSetWasSplit(db, { ownerId, exerciseId }));
-
   const loadPriorBest: LoadPriorExercisePrBests = (_tx, query) =>
     readPriorExercisePrBests(db, query);
   const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, query) =>
@@ -219,11 +214,10 @@ export function createSetActions(options: {
     async addExercise(tx, workoutId, exerciseId, { entryId, setId }) {
       const workout = await tx.getWorkout(workoutId);
       if (!workout || workout.finishedAt !== null) return false;
-      const sides = await readLastEntrySides(db, {
+      const { sides, layout } = await readStartingSides(tx, db, {
         ownerId: workout.ownerId,
         exerciseId,
       });
-      const isSplit = await wasSplit(tx, workout.ownerId, exerciseId);
       const position = nextPosition(await tx.listEntriesByWorkout(workoutId));
       await writer.createEntry(tx, entryId, {
         workoutId,
@@ -235,7 +229,7 @@ export function createSetActions(options: {
         workoutId,
         entryId,
         position: 0,
-        ...(isSplit && { side: "left" }),
+        ...startOn(layout, EMPTY),
       });
       return true;
     },
@@ -245,16 +239,19 @@ export function createSetActions(options: {
       if (!entry || !(await isOpen(tx, entry.workoutId))) return;
       const sets = await setsInOrder(tx, entryId);
       const index = addIndex(sets, type);
-      const isSplit =
-        type !== "drop" &&
-        (followsSplit(sets.slice(0, index)) ??
-          (await wasSplit(tx, entry.ownerId, entry.exerciseId)));
+      const layout =
+        type === "drop"
+          ? "even"
+          : nextLayout(
+              sets.slice(0, index),
+              await readStartingSides(tx, db, entry),
+            );
       await writer.createSet(tx, setId, {
         workoutId: entry.workoutId,
         entryId,
         position: await makeRoom(tx, sets, index),
         type,
-        ...(isSplit && { side: "left" }),
+        ...startOn(layout, EMPTY),
       });
     },
 

@@ -367,6 +367,22 @@ ALTER TABLE routines ADD COLUMN right_sides_json TEXT NOT NULL DEFAULT '[]';
 ALTER TABLE watch_inbox ADD COLUMN side TEXT;
 `,
   },
+  {
+    version: 12,
+    // How you do an exercise (docs/sync/data-model.md, "exerciseSetting").
+    // Without a row it's what you did last (sqlite/exercise-settings.ts).
+    sql: `
+CREATE TABLE exercise_settings (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  updated_at TEXT,
+  exercise_id TEXT NOT NULL,
+  done_as TEXT NOT NULL,
+  sync_error INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX exercise_settings_owner ON exercise_settings (owner_id, exercise_id);
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

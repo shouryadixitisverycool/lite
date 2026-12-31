@@ -187,6 +187,11 @@ type revExerciseNote struct {
 	row ExerciseNote
 }
 
+type revExerciseSetting struct {
+	rev int64
+	row ExerciseSetting
+}
+
 type revReaction struct {
 	rev int64
 	row Reaction
@@ -198,14 +203,15 @@ type revProfile struct {
 }
 
 type ownerChunk struct {
-	profile         *revProfile
-	workouts        []revWorkout
-	customExercises []revCustomExercise
-	routines        []revRoutine
-	routineFolders  []revRoutineFolder
-	bodyWeights     []revBodyWeight
-	reactions       []revReaction
-	exerciseNotes   []revExerciseNote
+	profile          *revProfile
+	workouts         []revWorkout
+	customExercises  []revCustomExercise
+	routines         []revRoutine
+	routineFolders   []revRoutineFolder
+	bodyWeights      []revBodyWeight
+	reactions        []revReaction
+	exerciseNotes    []revExerciseNote
+	exerciseSettings []revExerciseSetting
 }
 
 // pullQuerier is satisfied by both *pgxpool.Conn and pgx.Tx so pull helpers
@@ -317,6 +323,7 @@ func beginPullSnapshot(ctx context.Context, q pullQuerier, userID uuid.UUID) (pu
 // reactions and comments, never who may see what.
 func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawCursor string, limit int) (PullResponse, error) {
 	social, notes := protocol >= ProtocolSocial, protocol >= ProtocolNotes
+	settings := protocol >= ProtocolExerciseSettings
 	if limit <= 0 {
 		limit = DefaultPullLimit
 	}
@@ -350,6 +357,9 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 	}
 	if notes {
 		resp.ExerciseNotes = []ExerciseNote{}
+	}
+	if settings {
+		resp.ExerciseSettings = []ExerciseSetting{}
 	}
 
 	conn, err := s.pool.Acquire(ctx)
@@ -467,7 +477,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 		isSelf := ow.Self
 		for cur[ow.UserID] < tip[ow.UserID] && rowCount < limit {
 			c := cur[ow.UserID]
-			chunk, err := queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, friends[ow.UserID].since, c, 0)
+			chunk, err := queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, settings, friends[ow.UserID].since, c, 0)
 			if err != nil {
 				return PullResponse{}, err
 			}
@@ -483,7 +493,7 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 					nextCur = hi - 1
 				} else {
 					// One single rev holds more than N rows; fetch the whole rev with no limit.
-					chunk, err = queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, friends[ow.UserID].since, 0, hi)
+					chunk, err = queryOwnerChunk(ctx, conn, ow.UserID, isSelf, social, notes, settings, friends[ow.UserID].since, 0, hi)
 					if err != nil {
 						return PullResponse{}, err
 					}
@@ -592,6 +602,10 @@ func (s *Service) Pull(ctx context.Context, userID uuid.UUID, protocol int, rawC
 				resp.ExerciseNotes = append(resp.ExerciseNotes, n.row)
 				rowCount++
 			}
+			for _, n := range chunk.exerciseSettings {
+				resp.ExerciseSettings = append(resp.ExerciseSettings, n.row)
+				rowCount++
+			}
 
 			cur[ow.UserID] = nextCur
 		}
@@ -681,7 +695,7 @@ func keepShared(ctx context.Context, q pullQuerier, edited []revCustomExercise) 
 // The owner reads by rev. Friends read by friend_rev, which counts only what
 // they can see. A workout they can't see comes back as deleted, and only if it
 // went away after the friendship began (since).
-func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf, social, notes bool, since, afterRev, exactRev int64) (ownerChunk, error) {
+func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf, social, notes, settings bool, since, afterRev, exactRev int64) (ownerChunk, error) {
 	b := &pgx.Batch{}
 	var chunk ownerChunk
 
@@ -732,6 +746,12 @@ func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf
 			b.Queue(
 				`SELECT id, owner_id, rev, updated_at, exercise_id, text
 				 FROM exercise_notes WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
+				owner, bound, entityLimit)
+		}
+		if settings {
+			b.Queue(
+				`SELECT id, owner_id, rev, updated_at, exercise_id, done_as
+				 FROM exercise_settings WHERE owner_id = $1 AND rev `+cmp+` $2 ORDER BY rev, id LIMIT $3`,
 				owner, bound, entityLimit)
 		}
 	} else {
@@ -793,6 +813,12 @@ func queryOwnerChunk(ctx context.Context, q pullQuerier, owner uuid.UUID, isSelf
 		// 8. Exercise notes
 		if notes {
 			if err := scanChunkExerciseNotes(br, &chunk.exerciseNotes); err != nil {
+				return ownerChunk{}, err
+			}
+		}
+		// 9. Exercise settings
+		if settings {
+			if err := scanChunkExerciseSettings(br, &chunk.exerciseSettings); err != nil {
 				return ownerChunk{}, err
 			}
 		}
@@ -975,6 +1001,24 @@ func scanChunkExerciseNotes(br pgx.BatchResults, dst *[]revExerciseNote) error {
 	return rows.Err()
 }
 
+func scanChunkExerciseSettings(br pgx.BatchResults, dst *[]revExerciseSetting) error {
+	rows, err := br.Query()
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var n revExerciseSetting
+		var updatedAt time.Time
+		if err := rows.Scan(&n.row.ID, &n.row.OwnerID, &n.rev, &updatedAt, &n.row.ExerciseID, &n.row.DoneAs); err != nil {
+			rows.Close()
+			return err
+		}
+		n.row.UpdatedAt = Timestamp(updatedAt)
+		*dst = append(*dst, n)
+	}
+	return rows.Err()
+}
+
 // findCutRev checks whether any query in chunk hit its N+1 limit and returns
 // the smallest last rev among all cut queries.
 func findCutRev(c ownerChunk) (cut bool, hi int64) {
@@ -1004,6 +1048,9 @@ func findCutRev(c ownerChunk) (cut bool, hi int64) {
 	}
 	if len(c.exerciseNotes) > EntityChunkSize {
 		check(c.exerciseNotes[len(c.exerciseNotes)-1].rev)
+	}
+	if len(c.exerciseSettings) > EntityChunkSize {
+		check(c.exerciseSettings[len(c.exerciseSettings)-1].rev)
 	}
 	return cut, hi
 }
@@ -1048,11 +1095,16 @@ func filterChunkBeforeRev(c ownerChunk, hi int64) ownerChunk {
 			out.exerciseNotes = append(out.exerciseNotes, x)
 		}
 	}
+	for _, x := range c.exerciseSettings {
+		if x.rev < hi {
+			out.exerciseSettings = append(out.exerciseSettings, x)
+		}
+	}
 	return out
 }
 
 func chunkTotalRows(c ownerChunk) int {
-	n := len(c.workouts) + len(c.customExercises) + len(c.routines) + len(c.routineFolders) + len(c.bodyWeights) + len(c.reactions) + len(c.exerciseNotes)
+	n := len(c.workouts) + len(c.customExercises) + len(c.routines) + len(c.routineFolders) + len(c.bodyWeights) + len(c.reactions) + len(c.exerciseNotes) + len(c.exerciseSettings)
 	if c.profile != nil {
 		n++
 	}

@@ -432,16 +432,18 @@ describe("navigation render smoke test", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Done" }));
 
     const startWorkout = await screen.findByRole("button", {
-      name: "Start empty workout",
+      name: "Choose a workout",
     });
     expect(router.getPathname()).toBe("/");
-    expect(screen.getByText("This week")).toBeTruthy();
-    expect(screen.getByText("Your workouts show up here")).toBeTruthy();
+    expect(screen.getByText("Load your first bar")).toBeTruthy();
     // The tab bar shows on home.
     expect(screen.getByRole("tab", { name: "Friends" })).toBeTruthy();
 
     // 4. Starting a workout opens the workout screen.
     await fireEvent.press(startWorkout);
+    await fireEvent.press(
+      await screen.findByRole("button", { name: "Empty workout" }),
+    );
     expect(await screen.findByText(/ 0 of 0 sets/)).toBeTruthy();
     expect(screen.getByText("Empty workout")).toBeTruthy();
     expect(screen.getByLabelText("Workout title")).toBeTruthy();
@@ -583,7 +585,7 @@ describe("navigation render smoke test", () => {
       // Android hands the same link over again after a restart.
       await openLink(link(SERVER_URL));
       await press("Done");
-      await screen.findByRole("button", { name: "Start empty workout" });
+      await screen.findByRole("button", { name: "Choose a workout" });
       expect(alertSpy).not.toHaveBeenCalled();
     });
 
@@ -746,7 +748,7 @@ describe("navigation render smoke test", () => {
         await press("Create account");
         await screen.findByText("About you");
         await press("Done");
-        await screen.findByRole("button", { name: "Start empty workout" });
+        await screen.findByRole("button", { name: "Choose a workout" });
         // Reopened from recents, Android hands over the old link.
         await (await startLate())(link(SERVER_URL));
         expect(alertSpy).not.toHaveBeenCalled();
@@ -788,7 +790,7 @@ describe("navigation render smoke test", () => {
         await press("Create account");
         await screen.findByText("About you");
         await press("Done");
-        await screen.findByRole("button", { name: "Start empty workout" });
+        await screen.findByRole("button", { name: "Choose a workout" });
         await (await startLate())(link(SERVER_URL));
         expect(alertSpy).not.toHaveBeenCalled();
       });
@@ -796,7 +798,7 @@ describe("navigation render smoke test", () => {
       it("takes one link once, and prefers one opened in the meantime", async () => {
         signedIn();
         await renderRouter("./src/app");
-        await screen.findByRole("button", { name: "Start empty workout" });
+        await screen.findByRole("button", { name: "Choose a workout" });
 
         // The router had it, so nobody reads it again.
         getInitialURL.mockClear();
@@ -830,7 +832,7 @@ describe("navigation render smoke test", () => {
     it("only explains itself when you're signed in", async () => {
       signedIn();
       const router = await renderRouter("./src/app");
-      await screen.findByRole("button", { name: "Start empty workout" });
+      await screen.findByRole("button", { name: "Choose a workout" });
       await openLink(link("https://other.example"));
       expect(alertSpy).toHaveBeenCalledWith(
         "You already have an account",

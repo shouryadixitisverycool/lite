@@ -21,6 +21,8 @@ type Exercise = Pick<
 >;
 
 export interface PersonFigure {
+  /** The exercise. Another one starts at its own angle. Empty when it isn't about one. */
+  about: string;
   move: MoveName;
   /** Repeats the move. If not, they stand. */
   lifting: boolean;
@@ -32,6 +34,7 @@ export interface PersonFigure {
 }
 
 export const standing = (heat: Heat): PersonFigure => ({
+  about: "",
   move: "idle",
   lifting: false,
   heat,
@@ -53,7 +56,11 @@ export function doingSet(
     rig,
     grams,
   );
-  const still = { ...standing(heatForExercise(exercise)), setId: set.id };
+  const still = {
+    ...standing(heatForExercise(exercise)),
+    about: exercise.name,
+    setId: set.id,
+  };
   if (move === "idle") return still;
   return {
     ...still,
@@ -78,7 +85,10 @@ export function showing(exercise: Exercise, unit: WeightUnit): PersonFigure {
   const grams = isAssisted(exercise.kind) ? -20_000 : 10_000;
   const shown = shownMoveFor(exercise, rig);
   const move = shown && helpedMove(shown, rig, grams);
-  const still = standing(heatForExercise(exercise));
+  const still = {
+    ...standing(heatForExercise(exercise)),
+    about: exercise.name,
+  };
   if (!move || move === "idle") return still;
   return {
     ...still,
@@ -100,8 +110,9 @@ export const figureSpec = (
   training: boolean,
 ): Pick<
   FigureSpec,
-  "move" | "motion" | "yaw" | "heat" | "tool" | "load" | "ring"
+  "about" | "move" | "motion" | "yaw" | "heat" | "tool" | "load" | "ring"
 > => ({
+  about: f.about,
   move: f.move,
   motion: f.lifting ? "reps" : "still",
   yaw: f.lifting

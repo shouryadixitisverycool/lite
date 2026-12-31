@@ -764,79 +764,17 @@ describe("active workout", () => {
     );
   });
 
-  it("counts an exercise's volume once or for both sides, from the sheet or by holding", async () => {
+  it("has nothing about sides for a lift you do with both together", async () => {
     await open();
-    const sides = () =>
-      row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
-    const pill = (counts: string) =>
-      screen.findByRole("button", {
-        name: `${BENCH_NAME}, volume counts ${counts}`,
-      });
-
-    await fireEvent.press(await pill("once"));
-    const once = await screen.findByRole("radio", { name: /^Once, / });
-    expect(once.props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.queryByRole("radio", { name: / side$/ })).toBeNull();
+    expect(screen.queryByText(/^×[12]$/)).toBeNull();
     await fireEvent.press(
-      screen.getByRole("radio", {
-        name: /^Both sides, [\d.]+ × \d+ × 2 is [\d,]+ kg$/,
-      }),
+      screen.getByRole("button", { name: "Set 3, Normal" }),
     );
-    expect(await pill("both sides")).toBeTruthy();
-    expect(sides()).toEqual({ sides: 2 });
-    // Picking closes the sheet.
-    expect(screen.queryByRole("radio", { name: /^Once, / })).toBeNull();
-
-    // A barbell's default is once, so going back leaves no override.
-    const { performAndroidHapticsAsync: haptic } = require("expo-haptics") as {
-      performAndroidHapticsAsync: jest.Mock;
-    };
-    const say = jest
-      .spyOn(AccessibilityInfo, "announceForAccessibility")
-      .mockImplementation(() => {});
-    haptic.mockClear();
-    await fireEvent(await pill("both sides"), "longPress");
-    expect(await pill("once")).toBeTruthy();
-    expect(sides()).toEqual({ sides: null });
-    expect(haptic.mock.calls).toEqual([["Clock_Tick"]]);
-    await waitFor(() =>
-      expect(say.mock.calls).toEqual([["Volume counts once"]]),
-    );
-  });
-
-  it("starts a dumbbell curl on both sides, from the library's default", async () => {
-    const curl = exerciseId("Dumbbell Bicep Curl");
-    const workout = active();
-    const [bench] = workout.entries;
-    if (!bench) throw new Error("fixture");
-    bench.exerciseId = curl;
-    net.server.workouts = [workout];
-    await open();
+    await screen.findByRole("button", { name: /^Drop set/ });
     expect(
-      await screen.findByRole("button", {
-        name: "Dumbbell Bicep Curl, volume counts both sides",
-      }),
-    ).toBeTruthy();
-    expect(
-      row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
-    ).toEqual({ sides: null });
-  });
-
-  it("closes the PR banner when the count changes, not when it's picked again", async () => {
-    await open();
-    await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    expect(await screen.findByText("3 new PRs")).toBeTruthy();
-    const pick = async (now: string, choice: RegExp) => {
-      await fireEvent.press(
-        screen.getByRole("button", {
-          name: `${BENCH_NAME}, volume counts ${now}`,
-        }),
-      );
-      await fireEvent.press(await screen.findByRole("radio", { name: choice }));
-    };
-    await pick("once", /^Once, /);
-    expect(screen.getByText("3 new PRs")).toBeTruthy();
-    await pick("once", /^Both sides, /);
-    expect(screen.queryByText("3 new PRs")).toBeNull();
+      screen.queryByRole("button", { name: /left|right|only|counts/i }),
+    ).toBeNull();
   });
 
   it("adds drops under the set you logged, as one set, and edits one of them", async () => {
@@ -1851,6 +1789,19 @@ describe("active workout", () => {
     expect(heavy()).toEqual({ weight_g: 120_000 });
   });
 
+  it.each([
+    ["an exercise", [`${BENCH_NAME} options`, "Exercise details"], "Edit"],
+    ["the picker", ["Workout options", "Add exercise"], "New exercise"],
+  ])("saves a number you typed before opening %s", async (_, taps, there) => {
+    await open();
+    await press("Weight 90 kg");
+    for (const key of ["1", "0", "0"]) await press(key);
+    for (const name of taps)
+      await fireEvent.press(await screen.findByRole("button", { name }));
+    expect(await screen.findByRole("button", { name: there })).toBeTruthy();
+    expect(heavy()).toEqual({ weight_g: 100_000 });
+  });
+
   it("changes the weight in one place at a time while the pad is open", async () => {
     await open();
     await step("increment");
@@ -2468,10 +2419,16 @@ describe("active workout", () => {
     expect(
       await screen.findByLabelText("Works Lats. Biceps, Middle Back help"),
     ).toBeTruthy();
-    const side = () => people.sideOf("me");
-    const before = side();
-    await press("Turn your figure around");
-    expect(side()).not.toBe(before);
+    const angle = () => people.angleOf("me") ?? 0;
+    const before = angle();
+    const figure = screen.getByRole("adjustable", { name: "Your figure" });
+    await fireEvent(figure, "accessibilityAction", {
+      nativeEvent: { actionName: "increment" },
+    });
+    expect(angle()).toBeCloseTo(before + Math.PI / 4);
+    // A tap doesn't turn it any more.
+    await fireEvent.press(figure, { nativeEvent: { pageX: 9, pageY: 9 } });
+    expect(angle()).toBeCloseTo(before + Math.PI / 4);
     // No plates and no shelf.
     expect(screen.queryByLabelText("Weight")).toBeNull();
     expect(screen.queryByRole("button", { name: /plate/ })).toBeNull();
@@ -2479,7 +2436,7 @@ describe("active workout", () => {
     await press("Weight 90 kg");
     // A touch on the figure closes the pad, so it can't turn it too.
     expect(
-      screen.queryByRole("button", { name: "Turn your figure around" }),
+      screen.queryByRole("adjustable", { name: "Your figure" }),
     ).toBeNull();
     for (const key of ["1", "5", "Done"]) await press(key);
     expect(
@@ -3593,7 +3550,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     await press("5 reps");
-    await screen.findByRole("button", { name: "Turn your figure around" });
+    await screen.findByRole("adjustable", { name: "Your figure" });
     await press("Rest 2 minutes");
     await later(6000);
     expect(inView()).toBe("one row");
@@ -3688,7 +3645,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     await press("5 reps");
-    await screen.findByRole("button", { name: "Turn your figure around" });
+    await screen.findByRole("adjustable", { name: "Your figure" });
     expect(screen.queryByRole("button", { name: /^Show the/ })).toBeNull();
   });
 
@@ -3698,7 +3655,7 @@ describe("active workout", () => {
       `UPDATE exercise_entries SET exercise_id = '${exerciseId("Pullups")}' WHERE id = '${BENCH_ENTRY}'`,
     );
     await press("5 reps");
-    await screen.findByRole("button", { name: "Turn your figure around" });
+    await screen.findByRole("adjustable", { name: "Your figure" });
     const wake = jest.spyOn(people, "wake");
     await press("6 reps");
     await screen.findByRole("button", { name: /^Set 2, 90 × 6/ });
@@ -3729,17 +3686,17 @@ describe("active workout", () => {
       const touches = {
         touchActive: true,
         startPageX: 200,
-        startPageY: 150,
+        startPageY: 60,
         startTimeStamp: 0,
         previousPageX: from,
-        previousPageY: 150,
+        previousPageY: 60,
         previousTimeStamp: at - 16,
         currentPageX: x,
-        currentPageY: 150,
+        currentPageY: 60,
         currentTimeStamp: at,
       };
       return {
-        nativeEvent: { pageX: x, pageY: 150, touches: [{}] },
+        nativeEvent: { pageX: x, pageY: 60, touches: [{}] },
         touchHistory: {
           touchBank: [touches],
           numberActiveTouches: 1,
@@ -5116,15 +5073,21 @@ describe("active workout", () => {
     const CURL_1 = SET_DONE;
     const CURL_2 = SET_HEAVY;
     const CURL_3 = SET_EMPTY;
-    /** Today: three planned sets of 20 × 8, no rows and no last time. */
+    /** A planned set of 20 × 8 a side. */
+    const split = (id: Uuid, position: number) => ({
+      ...set(id, position, 20, 8, null),
+      side: "left" as const,
+      otherWeightG: 20_000,
+      otherReps: 8,
+      otherCompletedAt: null,
+    });
+    /** Today: three planned split sets, no rows and no last time. */
     beforeEach(() => {
       const today = active();
       const entry = today.entries[0];
       if (!entry) throw new Error("no entry");
       entry.exerciseId = CURL;
-      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
-        set(id, i, 20, 8, null),
-      );
+      entry.sets = [CURL_1, CURL_2, CURL_3].map(split);
       today.entries = [entry];
       net.server.workouts = [today];
       mockRestNotification.show.mockClear();
@@ -5136,10 +5099,6 @@ describe("active workout", () => {
     };
     const press = (name: string | RegExp) =>
       fireEvent.press(screen.getByRole("button", { name }));
-    const split = async () => {
-      await press("Split left and right");
-      await screen.findByRole("radio", { name: "Left side" });
-    };
     const logDeck = () =>
       fireEvent.press(
         screen.getByRole("checkbox", { name: /^(This set|\w+ side) done$/ }),
@@ -5163,23 +5122,8 @@ describe("active workout", () => {
         .slice(-2)
         .map(([, , , , label, , side, upNext]) => ({ label, side, upNext }));
 
-    it("splits this set and the ones after it, and joins them again", async () => {
-      await start();
-      await split();
-      for (const id of [CURL_1, CURL_2, CURL_3])
-        expect(stored(id)).toMatchObject({ side: "left", done: 0 });
-      expect(rowOf(/^Set 1, left, 20 × 8/)).toBeTruthy();
-      expect(rowOf(/^Set 1, right, 20 × 8/)).toBeTruthy();
-      expect(lit()).toEqual(["Left side"]);
-
-      await press("Join left and right");
-      await screen.findByRole("button", { name: "Split left and right" });
-      expect(stored(CURL_3)).toMatchObject({ side: null });
-    });
-
     it("logs one side after the other, with a rest each", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(stored(CURL_1)).toMatchObject({
@@ -5187,11 +5131,10 @@ describe("active workout", () => {
         done: 1,
         otherDone: 0,
       });
-      // It says so on the side you left, and it can't be joined any more.
+      // It says so on the side you left.
       expect(
         screen.getByRole("radio", { name: "Left side, logged" }),
       ).toBeTruthy();
-      expect(rowOf("Join left and right")).toBeNull();
       // Only the left rests, so nothing holds you up.
       expect(rowOf(/^Left, resting 1:/)).toBeTruthy();
       expect(rowOf("Skip rest")).toBeNull();
@@ -5229,10 +5172,6 @@ describe("active workout", () => {
       old.sets = old.sets.map((s) => ({ ...s, weightG: 10_000 }));
       net.server.workouts.push(before);
       await start();
-      expect(rowOf("Split left and right")).toBeTruthy();
-      expect(await themeFaults()).toEqual([]);
-
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(rowOf(/^Left, resting /)).toBeTruthy();
@@ -5262,7 +5201,6 @@ describe("active workout", () => {
 
     it("starts with the side you pick, and keeps to it in the next set", async () => {
       await start();
-      await split();
       await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await logDeck();
@@ -5275,7 +5213,6 @@ describe("active workout", () => {
 
     it("swaps the two rests, and the deck goes along", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -5297,7 +5234,6 @@ describe("active workout", () => {
 
     it("changes the numbers of one side only", async () => {
       await start();
-      await split();
       await fireEvent.press(screen.getByRole("radio", { name: "Right side" }));
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("7 reps");
@@ -5310,7 +5246,6 @@ describe("active workout", () => {
 
     it("logs and unticks a side from its row with a screen reader", async () => {
       await start();
-      await split();
       const right = () =>
         screen.getByRole("button", { name: /^Set 1, right,/ });
       expect(right().props.accessibilityActions).toEqual([
@@ -5333,33 +5268,8 @@ describe("active workout", () => {
       expect(rowOf(/^Right, resting /)).toBeNull();
     });
 
-    it("splits, joins and drops a side in the set's sheet", async () => {
-      await start();
-      await press("Set 3, Normal");
-      // The deck has the first one, for the first set.
-      const splits = screen.getAllByRole("button", {
-        name: "Split left and right",
-      });
-      expect(splits).toHaveLength(2);
-      await fireEvent.press(splits[1] as (typeof splits)[number]);
-      await waitFor(() =>
-        expect(stored(CURL_3)).toMatchObject({ side: "left" }),
-      );
-      expect(stored(CURL_2)).toMatchObject({ side: null });
-      await press("Set 3, Normal");
-      await press("Right only");
-      await waitFor(() =>
-        expect(stored(CURL_3)).toMatchObject({ side: "rightOnly" }),
-      );
-      expect(rowOf(/^Set 3, left/)).toBeNull();
-      await press("Set 3, Normal");
-      await press("Left and right");
-      await screen.findByRole("button", { name: /^Set 3, left/ });
-    });
-
     it("says before Finish which sets have one side done, and keeps that side", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("Finish");
@@ -5380,7 +5290,6 @@ describe("active workout", () => {
 
     it("comes back with both rests and the side up next after a restart", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -5397,7 +5306,6 @@ describe("active workout", () => {
 
     it("rests on when you add a drop with one side still to do", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       expect(rowOf(/^Left, resting /)).toBeTruthy();
@@ -5423,7 +5331,6 @@ describe("active workout", () => {
 
     it("rests on when you make the next set a drop with one side still to do", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await press("Set 2, Normal");
@@ -5439,7 +5346,6 @@ describe("active workout", () => {
 
     it("keeps a side's rest when you untick a drop of its set", async () => {
       await start();
-      await split();
       await press("Set 2, Normal");
       await press(/^Drop set/);
       await screen.findByText(/ 0 of 2 sets/);
@@ -5462,14 +5368,11 @@ describe("active workout", () => {
       const [entry, next] = today.entries;
       if (!entry || !next) throw new Error("no entries");
       entry.exerciseId = CURL;
-      entry.sets = [CURL_1, CURL_2, CURL_3].map((id, i) =>
-        set(id, i, 20, 8, null),
-      );
+      entry.sets = [CURL_1, CURL_2, CURL_3].map(split);
       net.server.workouts = [today];
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
       await screen.findByText(/ 0 of 4 sets/);
-      await split();
       await press("Set 2, Normal");
       await press(/^Drop set/);
       await fireEvent.press(
@@ -5495,7 +5398,6 @@ describe("active workout", () => {
 
     it("rests for the side you pick while the last one still saves", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -5526,7 +5428,6 @@ describe("active workout", () => {
 
     it("says in the deck which side it's about", async () => {
       await start();
-      await split();
       expect(rowOf("Left side, Weight 20 kg")).toBeTruthy();
       expect(
         screen.getByRole("checkbox", { name: "Left side done" }),
@@ -5535,7 +5436,6 @@ describe("active workout", () => {
 
     it("keeps the other side's rest when you log before the rests are read", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -5573,7 +5473,6 @@ describe("active workout", () => {
 
     it("moves only the side whose notification you pressed while the app was closed", async () => {
       await start();
-      await split();
       await logDeck();
       await waitFor(() => expect(lit()).toEqual(["Right side"]));
       await wait(20_000);
@@ -5615,30 +5514,65 @@ describe("active workout", () => {
       }
     });
 
-    it("counts a barbell lift once again after a join, also when you left in between", async () => {
-      net.server.workouts = [active()];
-      await open();
-      const sides = () =>
-        row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY);
-      const inSheet = async (name: string) => {
-        await press("Set 3, Normal");
-        await press(name);
-      };
-      await inSheet("Split left and right");
-      await waitFor(() => expect(sides()).toEqual({ sides: 2 }));
-      await cleanup();
-      await renderRouter("./src/app", { initialUrl: "/workout" });
-      await screen.findByRole("button", { name: "Set 3, Normal" });
-      await inSheet("Join left and right");
-      await waitFor(() => expect(sides()).toEqual({ sides: null }));
+    it("only logs: a set's sheet doesn't change its sides", async () => {
+      await start();
+      await press("Set 3, Normal");
+      await screen.findByRole("button", { name: /^Drop set/ });
+      expect(
+        rowOf(/^(Split|Join) left and right$|^Left and right$|only$/),
+      ).toBeNull();
     });
 
-    it("offers a barbell lift its split in the sheet and not in the deck", async () => {
+    it("follows the exercise when you change it halfway, and keeps the sets you did", async () => {
+      await start();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await press("Dumbbell Bicep Curl options");
+      await press("Exercise details");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Edit" }),
+      );
+      const each = await screen.findByRole("radio", {
+        name: /^The same on each side/,
+      });
+      expect(
+        screen.getByRole("radio", { name: /^Left, then right/ }).props
+          .accessibilityState,
+      ).toMatchObject({ checked: true });
+      await fireEvent.press(each);
+      await press("Save changes");
+      await waitFor(() => expect(stored(CURL_2)).toMatchObject({ side: null }));
+      expect(stored(CURL_3)).toMatchObject({ side: null, reps: 8, done: 0 });
+      expect(stored(CURL_1)).toMatchObject({
+        side: "left",
+        done: 1,
+        otherDone: 0,
+      });
+    });
+
+    it("says when the sets you did keep the old count", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
       net.server.workouts = [active()];
       await open();
-      expect(rowOf("Split left and right")).toBeNull();
-      await press("Set 2, Normal");
-      expect(rowOf("Split left and right")).toBeTruthy();
+      await press(`${BENCH_NAME} options`);
+      await press("Exercise details");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Edit" }),
+      );
+      await fireEvent.press(
+        await screen.findByRole("radio", { name: /^The same on each side/ }),
+      );
+      await press("Save changes");
+      await waitFor(() =>
+        expect(alert).toHaveBeenCalledWith(
+          "This workout keeps its count",
+          expect.stringContaining(BENCH_NAME),
+        ),
+      );
+      expect(
+        row("SELECT sides FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
+      ).toEqual({ sides: null });
+      alert.mockRestore();
     });
   });
 
@@ -6286,7 +6220,7 @@ describe("active workout", () => {
       await press("Workout options");
       await press("Discard workout");
       await answerSheet("Discard");
-      await screen.findByRole("button", { name: "Start empty workout" });
+      await screen.findByRole("button", { name: "Choose a workout" });
       expect(mockKvStore.has("stopwatch")).toBe(false);
     });
 
@@ -7000,7 +6934,7 @@ describe("active workout", () => {
     );
     // The bar takes Start's place, and nothing ended.
     expect(
-      screen.queryByRole("button", { name: "Start empty workout" }),
+      screen.queryByRole("button", { name: "Choose a workout" }),
     ).toBeNull();
     expect(
       row("SELECT finished_at FROM workouts WHERE id = ?", ACTIVE),
@@ -8453,7 +8387,7 @@ describe("active workout", () => {
     });
     await answerSheet("Discard");
     expect(
-      await screen.findByRole("button", { name: "Start empty workout" }),
+      await screen.findByRole("button", { name: "Choose a workout" }),
     ).toBeTruthy();
     expect(screen.queryByTestId("workout-bar")).toBeNull();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();

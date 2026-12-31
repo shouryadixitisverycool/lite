@@ -29,22 +29,26 @@ import { showing } from "@/stage/person-figure";
 import { PersonPanel } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
+import { headerHasGutter } from "@/ui/header-title";
 import { IconButton } from "@/ui/icon-button";
-import { useLargeText } from "@/ui/large-text";
+import { useLargeText, useTextScale } from "@/ui/large-text";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
 import { isAssisted } from "@/workout/help";
+import { hasDoneAs } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
 /**
- * One exercise: your note, your progress and all-time bests, muscles, equipment and the
- * library's step-by-step instructions. Custom exercises can be edited and
- * archived here.
+ * One exercise: your note, your progress and all-time bests, muscles and
+ * equipment. Edit sets how you do it. Custom exercises can be changed and
+ * archived too.
  */
 export default function ExerciseDetailsScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const app = useAppStore();
   const router = useRouter();
   const { id, workoutId } = useLocalSearchParams<{
@@ -52,6 +56,7 @@ export default function ExerciseDetailsScreen() {
     workoutId?: string;
   }>();
   const catalog = useExerciseCatalog();
+  const scale = useTextScale();
   const [busy, setBusy] = useState(false);
   // Set synchronously, so a second tap before the re-render can't add twice.
   const inFlight = useRef(false);
@@ -126,6 +131,7 @@ export default function ExerciseDetailsScreen() {
     );
 
   const custom = exercise.source === "custom";
+  const closedOffer = oldHelp.data?.any && oldHelp.data.closed;
   const canAdd = workoutId !== undefined && !exercise.archived;
 
   /**
@@ -189,8 +195,28 @@ export default function ExerciseDetailsScreen() {
 
   return (
     <View style={styles.flex}>
-      <ScrollView contentContainerStyle={styles.screen}>
-        <ScreenTitle title={custom ? "Your exercise" : "Exercise"} />
+      <ScrollView contentContainerStyle={[styles.screen, !canAdd && end]}>
+        <ScreenTitle
+          title={custom ? "Your exercise" : "Exercise"}
+          {...((custom || hasDoneAs(exercise.kind)) && {
+            beside: 48 * scale,
+            headerRight: () => (
+              <Button
+                haptic="none"
+                label="Edit"
+                kind="plain"
+                flush={headerHasGutter}
+                disabled={busy}
+                onPress={() =>
+                  router.push({
+                    pathname: "/exercises/edit",
+                    params: { id: exercise.id },
+                  })
+                }
+              />
+            ),
+          })}
+        />
         <View style={styles.head}>
           <Text role="title" accessibilityRole="header">
             {exercise.name}
@@ -262,7 +288,7 @@ export default function ExerciseDetailsScreen() {
             testID="exercise-figure"
             person={me()}
             figure={figure}
-            label="Turn your figure around"
+            label="Your figure"
             style={styles.figure}
           >
             <Muscles
@@ -283,28 +309,6 @@ export default function ExerciseDetailsScreen() {
           </View>
         )}
 
-        {exercise.instructions.length > 0 && (
-          <View>
-            <Text role="heading" accessibilityRole="header">
-              How to do it
-            </Text>
-            {exercise.instructions.map((step, i) => (
-              <View
-                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, and one library exercise repeats a step word for word.
-                key={i}
-                style={[styles.step, i > 0 && styles.divided]}
-                accessible
-                accessibilityLabel={`Step ${i + 1}. ${step}`}
-              >
-                <Text role="date" style={styles.stepNumber}>
-                  {i + 1}
-                </Text>
-                <Text style={styles.stepText}>{step}</Text>
-              </View>
-            ))}
-          </View>
-        )}
-
         {exercise.archived && (
           <Text role="small">
             Archived exercises are hidden from the picker. Workouts that use
@@ -312,47 +316,36 @@ export default function ExerciseDetailsScreen() {
           </Text>
         )}
 
-        <View style={styles.actions}>
-          {oldHelp.data?.any && oldHelp.data.closed && (
-            <Button
-              haptic="none"
-              label="Check sets for help"
-              kind="plain"
-              onPress={openOldHelp}
-            />
-          )}
-          {custom && (
-            <Button
-              haptic="none"
-              label="Edit"
-              disabled={busy}
-              onPress={() =>
-                router.push({
-                  pathname: "/exercises/edit",
-                  params: { id: exercise.id },
-                })
-              }
-            />
-          )}
-          {custom &&
-            (exercise.archived ? (
+        {(custom || closedOffer) && (
+          <View style={styles.actions}>
+            {closedOffer && (
               <Button
-                label="Unarchive"
+                haptic="none"
+                label="Check sets for help"
                 kind="plain"
-                disabled={busy}
-                onPress={() => setArchived(false)}
+                onPress={openOldHelp}
               />
-            ) : (
-              <Button
-                label="Archive"
-                kind="danger"
-                disabled={busy}
-                onPress={() => setArchived(true)}
-              />
-            ))}
-        </View>
+            )}
+            {custom &&
+              (exercise.archived ? (
+                <Button
+                  label="Unarchive"
+                  kind="plain"
+                  disabled={busy}
+                  onPress={() => setArchived(false)}
+                />
+              ) : (
+                <Button
+                  label="Archive"
+                  kind="danger"
+                  disabled={busy}
+                  onPress={() => setArchived(true)}
+                />
+              ))}
+          </View>
+        )}
       </ScrollView>
-      {/* Pinned, so adding never means scrolling past the instructions. */}
+      {/* Pinned, so adding never means scrolling past the chart. */}
       {canAdd && (
         <View style={[styles.bar, { paddingBottom: 16 + bottom }]}>
           <Button
@@ -416,9 +409,5 @@ const useStyles = themedStyles((c, dark) => ({
   muscleLine: { flexDirection: "row", gap: 12, paddingVertical: 4 },
   muscleLabel: { width: 88, lineHeight: 24 },
   muscleValue: { flex: 1, lineHeight: 24 },
-  step: { flexDirection: "row", gap: 12, paddingVertical: 12 },
-  divided: { borderTopWidth: 1, borderTopColor: c.line },
-  stepNumber: { minWidth: 28, lineHeight: 30 },
-  stepText: { flex: 1, lineHeight: 24, paddingTop: 3 },
   actions: { gap: 8, alignItems: "flex-start" },
 }));

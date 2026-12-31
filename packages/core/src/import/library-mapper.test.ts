@@ -148,7 +148,6 @@ describe("createHevyLibraryMapper", () => {
         equipment: "cable",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000102",
@@ -157,7 +156,6 @@ describe("createHevyLibraryMapper", () => {
         equipment: "cable",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
       },
       {
         id: "0193c8a1-0000-7000-8000-000000000103",
@@ -166,7 +164,6 @@ describe("createHevyLibraryMapper", () => {
         equipment: "cable",
         primaryMuscles: ["chest"],
         secondaryMuscles: [],
-        instructions: [],
       },
     ]);
     // Both "Cable Fly" and "Cable Flyes" collide on direct `"cable fly\0cable"`.

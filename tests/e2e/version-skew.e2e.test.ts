@@ -1,12 +1,13 @@
 // Routine weekdays (protocol 4), and the default for who can see new workouts,
-// lasting exercise notes (both protocol 5) and split sets (protocol 6), when the
-// app and the server are different ages. Two parts start on a real older server,
+// lasting exercise notes (both protocol 5), split sets (protocol 6) and how you
+// do an exercise (protocol 7), when the app and the server are different ages. Two parts start on a real older server,
 // at protocol 3 and 5, and then deploy this checkout over it on the same database.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import {
   exerciseNoteId,
+  exerciseSettingId,
   libraryExerciseId,
   newWorkoutPrivacy,
   PROTOCOL_VERSION,
@@ -97,6 +98,12 @@ const noteOn = (d: Device) =>
   d.store.transaction(
     async (tx) =>
       (await tx.getExerciseNote(exerciseNoteId(d.userId, SQUAT)))?.text,
+  );
+
+const doneAsOn = (d: Device) =>
+  d.store.transaction(
+    async (tx) =>
+      (await tx.getExerciseSetting(exerciseSettingId(d.userId, SQUAT)))?.doneAs,
   );
 
 const FIRST = "2026-12-15T09:05:00.000Z";
@@ -298,8 +305,9 @@ describe("this app on an older server", {
         startedAt: new Date().toISOString(),
         ...(await newWorkoutPrivacy(tx, phone.userId)),
       });
-      // And a note on an exercise.
+      // And a note on an exercise, and how you do it.
       await w.setExerciseNote(tx, SQUAT, "Rack at nine");
+      await w.setExerciseSetting(tx, SQUAT, "leftRight");
     });
     const split = await addSplitSet(phone);
     const bothSides = await splitSetOn(phone, split.id);
@@ -311,11 +319,13 @@ describe("this app on an older server", {
         { weekdays: [2, 6] },
         { privateByDefault: true },
         { exerciseId: SQUAT, text: "Rack at nine" },
+        { exerciseId: SQUAT, doneAs: "leftRight" },
         { side: "right", otherWeightG: 17_500, otherReps: 10 },
         { otherCompletedAt: SECOND, prKinds: ["reps"] },
       ],
     );
     assert.equal(await noteOn(phone), "Rack at nine");
+    assert.equal(await doneAsOn(phone), "leftRight");
     assert.equal(await defaultOn(phone), true);
     assert.deepEqual(phone.store.getSyncErrors(), []);
     assert.deepEqual(daysOn(phone, id), [2, 6]);
@@ -333,6 +343,7 @@ describe("this app on an older server", {
     );
     assert.equal(await defaultOn(tablet), false);
     assert.equal(await noteOn(tablet), undefined);
+    assert.equal(await doneAsOn(tablet), undefined);
     // It gets the side logged first, as an ordinary set.
     assert.deepEqual(await splitSetOn(tablet, split.id), [
       20_000,
@@ -376,6 +387,11 @@ describe("this app on an older server", {
     await waitFor(
       "the note on the tablet",
       async () => (await noteOn(tablet)) === "Rack at nine",
+      15_000,
+    );
+    await waitFor(
+      "how you do it on the tablet",
+      async () => (await doneAsOn(tablet)) === "leftRight",
       15_000,
     );
     await waitFor(
@@ -445,6 +461,8 @@ describe("this app on a protocol 5 server", {
         weekdays: [1],
         rightSides,
       });
+      // This one it doesn't.
+      await w.setExerciseSetting(tx, SQUAT, "left");
     });
     const split = await addSplitSet(phone);
     const bothSides = await splitSetOn(phone, split.id);
@@ -455,6 +473,7 @@ describe("this app on a protocol 5 server", {
       phone.store.getOutbox().map((op) => op.fields),
       [
         { rightSides },
+        { exerciseId: SQUAT, doneAs: "left" },
         { side: "right", otherWeightG: 17_500, otherReps: 10 },
         { otherCompletedAt: SECOND, prKinds: ["reps"] },
       ],
@@ -496,6 +515,11 @@ describe("this app on a protocol 5 server", {
     await waitFor(
       "the routine's right sides on the tablet",
       () => JSON.stringify(rightSidesOn(tablet)) === JSON.stringify(rightSides),
+      15_000,
+    );
+    await waitFor(
+      "how you do it on the tablet",
+      async () => (await doneAsOn(tablet)) === "left",
       15_000,
     );
     // The other device can hear of a push before its answer reaches the phone.

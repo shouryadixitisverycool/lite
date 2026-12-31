@@ -618,15 +618,16 @@ export function changeSetType(
   );
 }
 
-/** A just-picked exercise starts with three empty working sets. */
-export function newExercise(exerciseId: Uuid): DraftExercise {
+/** A just-picked exercise starts with three empty working sets, split if you do it left, then right. */
+export function newExercise(exerciseId: Uuid, split = false): DraftExercise {
+  const sets = [newSet(), newSet(), newSet()];
   return {
     key: draftKey(),
     exerciseId,
     supersetGroup: null,
     restSeconds: null,
     notes: "",
-    sets: [newSet(), newSet(), newSet()],
+    sets: split ? splitSets(sets, sets[0]?.key ?? "", true) : sets,
   };
 }
 

@@ -16,3 +16,13 @@ func TestExerciseNoteID(t *testing.T) {
 		t.Fatalf("ExerciseNoteID = %s, want %s", got, want)
 	}
 }
+
+func TestExerciseSettingID(t *testing.T) {
+	got := ExerciseSettingID(
+		uuid.MustParse("0193c8a1-0000-7000-8000-000000000001"),
+		uuid.MustParse("0193c8a1-0000-7000-8000-0000000000aa"),
+	).String()
+	if want := "91b1893e-7d49-599f-9e14-893a4e56359b"; got != want {
+		t.Fatalf("ExerciseSettingID = %s, want %s", got, want)
+	}
+}
