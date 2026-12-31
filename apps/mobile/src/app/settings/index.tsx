@@ -1,164 +1,111 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect } from "react";
-import { ActivityIndicator, ScrollView, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useRef } from "react";
+import { ActivityIndicator } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
+import { PUSH_CATEGORIES } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
 import { DEMO } from "@/demo";
-import {
-  DevicesSection,
-  ServerSection,
-  SignOutSection,
-} from "@/settings/account-sections";
-import { Divider, Note, Row, Section } from "@/settings/components";
+import { usePushSettings } from "@/push/hooks";
+import { AccountRow } from "@/settings/account-sections";
+import { LookSection } from "@/settings/appearance-sections";
+import { Row } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";
-import { plural } from "@/settings/logic";
-import { NotificationsSection } from "@/settings/notifications-section";
-import { seedSettingsPreview } from "@/settings/preview";
-import { PrivacySection } from "@/settings/privacy-section";
-import { ProfileSection } from "@/settings/profile-section";
+import { friendsSummary, plural } from "@/settings/logic";
+import { Card, Page } from "@/settings/page";
 import { RestSection } from "@/settings/rest-section";
-import { SyncSection } from "@/settings/sync-section";
-import { ZenSection } from "@/settings/zen-section";
-import { ScreenTitle } from "@/ui/screen-title";
-import { useTabRoom } from "@/ui/tab-room";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { quietSupported } from "@/ui/rest-notification";
+import { useColors } from "@/ui/theme";
+import { useZen } from "@/workout/zen-store";
 
-/** Profile, appearance, the rest timer, sync status and errors, the Hevy import, the server, devices and sign-out. */
+/** What people change most works right here. Everything else is a row that says what's set, and opens its own page. */
 export default function SettingsScreen() {
-  const styles = useStyles();
   const c = useColors();
-  const room = useTabRoom();
-  const app = useAppStore();
   const router = useRouter();
-  // The workout header's "Your server refused to sync" opens the refused list.
-  const { errors } = useLocalSearchParams<{ errors?: string }>();
-  const { data: diag, refresh } = useSyncDiagnostics();
-
-  // Dev-only: the web preview has no server, so it pretends the first sync happened.
-  useEffect(() => {
-    void seedSettingsPreview(app).then((seeded) => {
-      if (seeded) void refresh();
-    });
-  }, [app, refresh]);
-
-  // Empty when a setting was changed before the first sync brought the name.
-  const savedName = diag?.profile?.displayName || null;
-  const name = savedName ?? app.session.user.username;
+  const { weightUnit, session } = useAppStore();
+  const { diag, savedName } = useSyncDiagnostics();
 
   return (
-    <ScrollView
-      style={styles.flex}
-      contentContainerStyle={[
-        styles.screen,
-        room > 0 && { paddingBottom: room },
-      ]}
-      keyboardShouldPersistTaps="handled"
-    >
-      <ScreenTitle title="Settings" />
-      <View style={styles.hero}>
-        <View
-          style={styles.avatar}
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
-          <Text style={styles.avatarText}>
-            {[...name.trim()][0]?.toUpperCase() ?? "?"}
-          </Text>
-        </View>
-        <View style={styles.heroText}>
-          <Text style={styles.heroName}>{name}</Text>
-          <Text style={styles.heroSub} numberOfLines={1}>
-            @{app.session.user.username}
-          </Text>
-        </View>
-      </View>
-
-      {!diag ? (
-        <ActivityIndicator color={c.primary} style={styles.loading} />
-      ) : (
-        <>
-          <ProfileSection savedName={savedName} onSaved={refresh} />
-          <PrivacySection
-            saved={diag.profile?.privateByDefault ?? false}
-            onSaved={refresh}
-          />
-          <Section title="Appearance">
-            <Row
-              title="Themes and navigation"
-              chevron
-              onPress={() => router.push("/settings/appearance")}
-            />
-          </Section>
-          <RestSection />
-          <ZenSection />
-          <Section title="Gym">
-            <Row
-              title="Bars and plates"
-              chevron
-              onPress={() => router.push("/settings/gym")}
-            />
-          </Section>
-          {/* The demo has no server or account. */}
-          {!DEMO && (
-            <>
-              <SyncSection
-                diag={diag}
-                refresh={refresh}
-                openErrors={errors === "1"}
+    // For the ruler of the rest.
+    <GestureHandlerRootView>
+      <Page title="Settings">
+        <AccountRow name={savedName ?? session.user.username} diag={diag} />
+        {!diag ? (
+          <ActivityIndicator color={c.primary} />
+        ) : (
+          <>
+            <RestSection />
+            <LookSection />
+            <Card tight>
+              <FriendsRow onlyMe={diag.profile?.privateByDefault ?? false} />
+              <ZenRow />
+              <Row
+                title="Weights"
+                subtitle={`${weightUnit}, bars and plates`}
+                chevron
+                onPress={() => router.push("/settings/weights")}
               />
-              <NotificationsSection />
-            </>
-          )}
-          <Section title="Data">
-            <Row
-              title="Import from Hevy (CSV)"
-              subtitle={
-                diag.firstSyncDone
-                  ? "Workouts, sets and PRs"
-                  : "Needs the first sync to finish"
-              }
-              chevron
-              onPress={() => router.push("/settings/import-hevy")}
-            />
-            {diag.hevyDeletedSkippedCount > 0 && (
-              <>
-                <Divider />
-                <View style={styles.note}>
-                  <Note
-                    text={`${plural(diag.hevyDeletedSkippedCount, "workout")} skipped because you deleted them`}
-                  />
-                </View>
-              </>
-            )}
-          </Section>
-          {!DEMO && (
-            <>
-              <ServerSection />
-              <DevicesSection />
-              <SignOutSection pending={diag.pendingOutboxCount} />
-            </>
-          )}
-        </>
-      )}
-    </ScrollView>
+              <Row
+                title="Import from Hevy"
+                subtitle={
+                  !diag.firstSyncDone
+                    ? "Needs the first sync to finish"
+                    : diag.hevyDeletedSkippedCount > 0
+                      ? `${plural(diag.hevyDeletedSkippedCount, "workout")} skipped because you deleted them`
+                      : null
+                }
+                chevron
+                onPress={() => router.push("/settings/import-hevy")}
+              />
+            </Card>
+          </>
+        )}
+      </Page>
+    </GestureHandlerRootView>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  flex: { flex: 1 },
-  screen: { padding: 16, paddingBottom: 48, gap: 24 },
-  loading: { marginTop: 32 },
-  hero: { flexDirection: "row", alignItems: "center", gap: 14 },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.accent,
-  },
-  avatarText: { fontSize: 24, fontWeight: "700", color: c.onAccent },
-  heroText: { flex: 1, gap: 2 },
-  heroName: { fontSize: 24, fontWeight: "700" },
-  heroSub: { fontSize: 14, color: c.muted },
-  note: { padding: 12 },
-}));
+function FriendsRow({ onlyMe }: { onlyMe: boolean }) {
+  const router = useRouter();
+  const { state, reload } = usePushSettings();
+  // The hook reads them itself the first time. After that, the Friends page may have changed them.
+  const read = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (read.current) reload();
+      read.current = true;
+    }, [reload]),
+  );
+  const ready = !DEMO && state.kind === "ready";
+  return (
+    <Row
+      title="Friends"
+      subtitle={friendsSummary({
+        onlyMe,
+        blocked: ready && !state.allowed,
+        alerts: ready
+          ? PUSH_CATEGORIES.filter((c) => state.categories[c] === true).length
+          : null,
+      })}
+      chevron
+      onPress={() => router.push("/settings/friends")}
+    />
+  );
+}
+
+function ZenRow() {
+  const router = useRouter();
+  const { every, quiet, keepScreenOn } = useZen();
+  const on = [
+    every && "Every workout",
+    quiet && quietSupported() && "Quiet",
+    keepScreenOn && "Screen on",
+  ].filter(Boolean);
+  return (
+    <Row
+      title="Zen"
+      subtitle={on.join(", ") || "Nothing on"}
+      chevron
+      onPress={() => router.push("/settings/zen")}
+    />
+  );
+}

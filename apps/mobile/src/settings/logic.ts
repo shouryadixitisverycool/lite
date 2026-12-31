@@ -11,10 +11,45 @@ import type {
 import type { AccountDevice } from "@/account/client";
 import { groupDigits } from "../friends/stats";
 import { dayMonthLabel } from "../history/logic";
+import type { RestSettings } from "../workout/rest-settings";
 
 /** "1 workout", "3 workouts". */
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${groupDigits(n)} ${n === 1 ? one : many}`;
+}
+
+/** Sound and vibration as one choice. */
+export type RestAlert = "silent" | "vibrate" | "sound" | "both";
+
+export const REST_ALERTS: readonly { value: RestAlert; label: string }[] = [
+  { value: "silent", label: "Silent" },
+  { value: "vibrate", label: "Vibrate" },
+  { value: "sound", label: "Sound" },
+  { value: "both", label: "Both" },
+];
+
+type AlertSettings = Pick<RestSettings, "sound" | "vibration">;
+
+export function alertOf({ sound, vibration }: AlertSettings): RestAlert {
+  if (sound) return vibration ? "both" : "sound";
+  return vibration ? "vibrate" : "silent";
+}
+
+export const alertSettings = (alert: RestAlert): AlertSettings => ({
+  sound: alert === "sound" || alert === "both",
+  vibration: alert === "vibrate" || alert === "both",
+});
+
+/** Settings' line for the Friends page. `alerts` is how many are on, or null while that isn't known. */
+export function friendsSummary(o: {
+  onlyMe: boolean;
+  blocked: boolean;
+  alerts: number | null;
+}): string {
+  const who = o.onlyMe ? "Only you see new workouts" : "They see new workouts";
+  if (o.alerts === null) return who;
+  if (o.blocked) return `${who}, notifications are off`;
+  return `${who}, ${o.alerts === 0 ? "no alerts" : plural(o.alerts, "alert")}`;
 }
 
 /**
@@ -93,6 +128,19 @@ export function syncSummary(
       tone: engine.status === "syncing" ? "busy" : "waiting",
     };
   return { title: "Synced", detail, tone: "ok" };
+}
+
+/** The line under your name in Settings. Refused changes come first, because only you can clear them. */
+export function accountStatus(
+  diag: Pick<SyncDiagnostics, "totalErrorCount">,
+  summary: SyncSummary,
+): { text: string; wrong: boolean } {
+  if (diag.totalErrorCount > 0)
+    return {
+      text: `${plural(diag.totalErrorCount, "change")} didn't sync`,
+      wrong: true,
+    };
+  return { text: summary.title, wrong: summary.tone === "error" };
 }
 
 function engineDetail(

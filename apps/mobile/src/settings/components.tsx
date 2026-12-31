@@ -4,8 +4,7 @@ import { groupDigits } from "@/friends/stats";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
-import { Text, themedStyles, useColors } from "@/ui/theme";
-import type { SyncTone } from "./logic";
+import { Text, themedStyles } from "@/ui/theme";
 
 /** A titled group of rows on one card, like the system settings app. */
 export function Section({
@@ -192,26 +191,6 @@ export function Toggle({
     >
       <SwitchPicture value={value} />
     </Pressable>
-  );
-}
-
-/** A coloured dot that says how sync is doing at a glance. */
-export function StatusDot({ tone }: { tone: SyncTone }) {
-  const c = useColors();
-  const color =
-    tone === "ok"
-      ? c.text
-      : tone === "error"
-        ? c.error
-        : tone === "busy"
-          ? c.primary
-          : c.muted;
-  return (
-    <View
-      importantForAccessibility="no"
-      accessibilityElementsHidden
-      style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: color }}
-    />
   );
 }
 
