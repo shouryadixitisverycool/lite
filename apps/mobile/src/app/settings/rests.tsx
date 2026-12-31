@@ -5,6 +5,7 @@ import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { restLabel } from "@/history/logic";
 import { Divider, Row, Section } from "@/settings/components";
 import { ScreenTitle } from "@/ui/screen-title";
+import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useActiveWorkout } from "@/workout/active-workout";
 import { ActionSheet } from "@/workout/components";
@@ -13,6 +14,7 @@ import { RestSheet, restActions } from "@/workout/rest-sheet";
 /** The rests remembered per exercise, to change, or to remove by picking Default. */
 export default function RestsScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const catalog = useExerciseCatalog();
   const { restSettings, setExerciseRest } = useActiveWorkout();
   const { exercises, defaultSeconds } = restSettings;
@@ -24,7 +26,10 @@ export default function RestsScreen() {
     .sort((a, b) => a.name.localeCompare(b.name));
   const seconds = (open && exercises[open.id]) ?? null;
   return (
-    <ScrollView style={styles.flex} contentContainerStyle={styles.screen}>
+    <ScrollView
+      style={styles.flex}
+      contentContainerStyle={[styles.screen, end]}
+    >
       <ScreenTitle title="Rest by exercise" />
       {catalog.ready && rows.length > 0 && (
         <Section
@@ -77,6 +82,6 @@ export default function RestsScreen() {
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1, backgroundColor: c.background },
-  screen: { padding: 16, paddingBottom: 40 },
+  screen: { padding: 16 },
   value: { fontSize: 16, color: c.muted, fontVariant: ["tabular-nums"] },
 }));

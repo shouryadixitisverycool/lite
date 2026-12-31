@@ -9,6 +9,7 @@ import { Haptic } from "@/ui/haptic";
 import { PadSheet } from "@/ui/pad-sheet";
 import { ScreenTitle } from "@/ui/screen-title";
 import { type PadState, padPress } from "@/ui/stepper-logic";
+import { useListEnd } from "@/ui/tab-room";
 import { themedStyles } from "@/ui/theme";
 
 const LISTS: { key: keyof Kit; title: string; one: string }[] = [
@@ -20,10 +21,14 @@ const LISTS: { key: keyof Kit; title: string; one: string }[] = [
 /** The bars and plates your gym has, in your unit. Tap one to have it or not, or add a size. */
 export default function GymScreen() {
   const styles = useStyles();
+  const end = useListEnd(40);
   const unit = useAppStore().weightUnit;
   const [adding, setAdding] = useState<(typeof LISTS)[number] | null>(null);
   return (
-    <ScrollView style={styles.flex} contentContainerStyle={styles.screen}>
+    <ScrollView
+      style={styles.flex}
+      contentContainerStyle={[styles.screen, end]}
+    >
       <ScreenTitle title="Bars and plates" />
       {LISTS.map((list) => (
         <Section
@@ -134,7 +139,7 @@ function AddSheet(props: {
 
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1, backgroundColor: c.background },
-  screen: { padding: 16, paddingBottom: 40, gap: 24 },
+  screen: { padding: 16, gap: 24 },
   // Chips are 36 tall in a 48 touch area.
   sizes: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
 }));

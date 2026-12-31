@@ -18,6 +18,8 @@ const INES: Uuid = "00000000-0000-7000-8000-00000000f007";
 /** Jun's friend, not yours: a name on Jun's workouts and nothing else. */
 const DEE: Uuid = "00000000-0000-7000-8000-00000000f005";
 const ZERCHER: Uuid = "00000000-0000-7000-8000-00000000f004";
+/** Friends a seed of your own workouts can react as. */
+export const FAKE_FRIENDS = { mira: MIRA, jun: JUN, kai: KAI };
 const id = (n: number): Uuid =>
   `00000000-0000-7000-8000-0f${n.toString(16).padStart(10, "0")}`;
 
@@ -54,6 +56,8 @@ export async function seedFakeFriends(
   selfId: Uuid,
   nowMs: number,
   crowd = false,
+  /** False when the caller brings your own workouts. */
+  withYours = true,
 ): Promise<void> {
   const ago = (min: number) => new Date(nowMs - min * 60_000).toISOString();
   const squat = exercise("Barbell Squat");
@@ -256,7 +260,7 @@ export async function seedFakeFriends(
       ],
     });
   }
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; withYours && i < 16; i++) {
     workouts.push({
       ownerId: selfId,
       title: i % 2 === 0 ? "Upper" : "Lower",

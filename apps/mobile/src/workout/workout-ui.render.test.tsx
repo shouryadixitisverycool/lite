@@ -5693,7 +5693,7 @@ describe("active workout", () => {
       await press("Workout options");
       await press("Discard workout");
       await answerSheet("Discard");
-      await screen.findByRole("button", { name: "Start empty workout" });
+      await screen.findByRole("button", { name: "Choose a workout" });
       expect(mockKvStore.has("stopwatch")).toBe(false);
     });
 
@@ -6390,7 +6390,7 @@ describe("active workout", () => {
     );
     // The bar takes Start's place, and nothing ended.
     expect(
-      screen.queryByRole("button", { name: "Start empty workout" }),
+      screen.queryByRole("button", { name: "Choose a workout" }),
     ).toBeNull();
     expect(
       row("SELECT finished_at FROM workouts WHERE id = ?", ACTIVE),
@@ -7809,7 +7809,7 @@ describe("active workout", () => {
     });
     await answerSheet("Discard");
     expect(
-      await screen.findByRole("button", { name: "Start empty workout" }),
+      await screen.findByRole("button", { name: "Choose a workout" }),
     ).toBeTruthy();
     expect(screen.queryByTestId("workout-bar")).toBeNull();
     expect(row("SELECT id FROM workouts WHERE id = ?", ACTIVE)).toBeUndefined();
