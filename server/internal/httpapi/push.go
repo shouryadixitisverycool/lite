@@ -42,12 +42,13 @@ func (a *API) setPushCategories(w http.ResponseWriter, r *http.Request) {
 func (a *API) setPushToken(w http.ResponseWriter, r *http.Request) {
 	p, _ := PrincipalFrom(r.Context())
 	var req struct {
-		Token string `json:"token"`
+		Token string   `json:"token"`
+		Kinds []string `json:"kinds"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.push.SetToken(r.Context(), p.DeviceID, req.Token); err != nil {
+	if err := a.push.SetToken(r.Context(), p.DeviceID, req.Token, req.Kinds); err != nil {
 		a.failPush(w, r, err)
 		return
 	}
@@ -56,7 +57,7 @@ func (a *API) setPushToken(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) failPush(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, push.ErrBadToken), errors.Is(err, push.ErrUnknownCategory):
+	case errors.Is(err, push.ErrBadToken), errors.Is(err, push.ErrBadKinds), errors.Is(err, push.ErrUnknownCategory):
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, push.ErrOff):
 		writeError(w, http.StatusConflict, "push_off", "This server doesn't send notifications.")
