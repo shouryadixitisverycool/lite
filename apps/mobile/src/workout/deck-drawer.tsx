@@ -37,6 +37,8 @@ const FAR = 80;
 /** How far a finger goes before it drags. On the card it may be a tap on the check that slipped. */
 const STRIP_STARTS: [number, number] = [-7, 7];
 const CARD_STARTS: [number, number] = [-10, 16];
+/** Further than any finger goes. */
+const NEVER = 1e5;
 const FAILS_X: [number, number] = [-16, 16];
 /** By then you see the one that comes, so taps are for it. The card only shows near the end. */
 const FRONT_MS = { panel: 120, card: 220 };
@@ -49,6 +51,12 @@ interface Slide {
   travel: number;
   /** The card's width as a part of the deck's. */
   scale: number;
+  /**
+   * How the open deck's rest strip turns into the card's smaller one: the height of each, how
+   * much taller the first is at the end, and how wide the card's is. Null with only one of
+   * them there.
+   */
+  rest: { full: number; small: number; taller: number; width: number } | null;
 }
 
 interface DragEnd {
@@ -57,6 +65,8 @@ interface DragEnd {
   velocityY: number;
 }
 
+/** How much you see of something as the deck slides. Null while it stands still. */
+export type Fade = Animated.AnimatedInterpolation<number> | null;
 type Turn = Animated.AnimatedInterpolation<string> | string;
 
 export interface DeckDrawer {
@@ -75,11 +85,15 @@ export interface DeckDrawer {
   /** Where the keyboard starts on the screen. Null while it's down. */
   keyboardTop: number | null;
   slide: Slide | null;
+  /** Where a finger can start to take it. At rest it only goes the one way, and the other way would start a slide you don't see. */
+  ways: "up" | "down" | "both";
   open: boolean;
   /** Which of the two takes the taps. */
   front: "panel" | "card";
   panelRef: RefObject<ViewInstance | null>;
   cardRef: RefObject<ViewInstance | null>;
+  restRef: RefObject<ViewInstance | null>;
+  cardRestRef: RefObject<ViewInstance | null>;
   /** 0 open, `travel` closed. */
   y: Animated.AnimatedNode;
   turn: Turn;
@@ -119,6 +133,10 @@ export function useDeckDrawer({
     setHeld(false);
   }
   const moving = !still && (held || settled !== open);
+  // Not under a finger, whose drag is already on.
+  const way = slide ? "both" : open ? "down" : "up";
+  const [ways, setWays] = useState<DeckDrawer["ways"]>(way);
+  if (!held && ways !== way) setWays(way);
   const reader = useScreenReader() === true;
   const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
   useEffect(() => {
@@ -134,6 +152,8 @@ export function useDeckDrawer({
   }, []);
   const panelRef = useRef<ViewInstance>(null);
   const cardRef = useRef<ViewInstance>(null);
+  const restRef = useRef<ViewInstance>(null);
+  const cardRestRef = useRef<ViewInstance>(null);
 
   // Where the deck is on its own, and what the finger adds. The finger's part never goes
   // through JavaScript, so it can't be behind.
@@ -164,11 +184,23 @@ export function useDeckDrawer({
       drag.setValue(0);
     }
     hand.from = from;
+    const scale = card.width / panel.width;
+    const full = sizeOf(restRef.current);
+    const small = sizeOf(cardRestRef.current);
+    // The card's strip ends inside of its border.
+    const border = small ? (card.width - small.width) / 2 : 0;
     setSlide({
       panel: panel.height,
       card: card.height,
       travel,
-      scale: card.width / panel.width,
+      scale,
+      rest: full &&
+        small && {
+          taller: full.height - (small.height + border) / scale,
+          full: full.height,
+          small: small.height,
+          width: small.width,
+        },
     });
   }, [slide, moving, held, open, settled, bottom]);
 
@@ -224,10 +256,13 @@ export function useDeckDrawer({
     docked: settled && !slide && (keyboardTop !== null || reader),
     keyboardTop,
     slide,
+    ways,
     open,
     front,
     panelRef,
     cardRef,
+    restRef,
+    cardRestRef,
     y,
     turn,
     still,
@@ -288,14 +323,16 @@ function useDrag(
 ) {
   const latest = useRef(deck);
   latest.current = deck;
-  const { drag } = deck;
-  const { testID, enabled, starts } = o;
+  const { drag, ways } = deck;
+  const { testID, enabled } = o;
+  const up = ways === "down" ? -NEVER : o.starts[0];
+  const down = ways === "up" ? NEVER : o.starts[1];
   const config = useMemo(
     () => ({
       testID,
       enabled,
       maxPointers: 1,
-      activeOffsetY: starts,
+      activeOffsetY: [up, down],
       // Sideways is for the rest of the screen, like going back.
       failOffsetX: FAILS_X,
       ...(Platform.OS === "web"
@@ -313,7 +350,7 @@ function useDrag(
       onActivate: () => latest.current.grab(),
       onDeactivate: (e: DragEnd) => latest.current.letGo(e),
     }),
-    [testID, enabled, starts, drag],
+    [testID, enabled, up, down, drag],
   );
   // biome-ignore lint/suspicious/noExplicitAny: its type has no place for a native `Animated.event`
   return usePanGesture(config as any);
@@ -335,6 +372,7 @@ export function DeckFrame({
   panel,
   rest,
   card,
+  cardRest,
   cardDrags,
   onPanelHeight,
   onCardHeight,
@@ -342,8 +380,13 @@ export function DeckFrame({
   deck: DeckDrawer;
   panel: ReactNode;
   /** The rest strip of the open deck. It stays in sight as the rest of it closes. */
-  rest: ReactNode;
+  rest(fade: Fade): ReactNode;
   card: ReactNode;
+  /**
+   * The card's own rest strip, at its bottom. On the way a copy of it comes up in the open
+   * deck's strip, at the size it ends with, as what's in that one goes away.
+   */
+  cardRest: ReactNode;
   /** False with the card's number pad up, where a slip would lose what you typed. */
   cardDrags: boolean;
   onPanelHeight(height: number): void;
@@ -354,38 +397,76 @@ export function DeckFrame({
   const rig = useMemo(() => {
     if (!slide) return null;
     const { travel, scale } = slide;
-    const to = (from: number, end: number) =>
+    /** From one value to another between two parts of the way down. */
+    const part = (start: number, stop: number, from: number, end: number) =>
       (y as Animated.Value).interpolate({
-        inputRange: [0, travel],
+        inputRange: [travel * start, travel * stop],
         outputRange: [from, end],
         extrapolate: "clamp",
       });
+    /** Follows `at`, which isn't a straight line, closely enough. */
+    const along = (start: number, at: (t: number) => number) => {
+      const stops = [0, 0.25, 0.5, 0.75, 1].map((k) => start + k * (1 - start));
+      return (y as Animated.Value).interpolate({
+        inputRange: stops.map((t) => travel * t),
+        outputRange: stops.map(at),
+        extrapolate: "clamp",
+      });
+    };
+    const to = (from: number, end: number) => part(0, 1, from, end);
     /** How far the deck's upper edge goes down inside of its frame, whose lower edge goes up. */
     const down = slide.panel - slide.card / scale;
     const corner = to(0, CARD_RADIUS / scale);
+    const taller = slide.rest?.taller ?? 0;
+    const short = Math.max(0, -taller);
+    const frameDown = (slide.panel * (1 - scale)) / 2 - BELOW - bottom;
+    const scaleAt = (t: number) => 1 + t * (scale - 1);
+    /** Where the upper edge of the deck's rest strip is on the screen, this part of the way down. */
+    const restTop = (t: number) =>
+      t * frameDown +
+      scaleAt(t) *
+        (slide.panel / 2 -
+          bottom -
+          (slide.rest?.full ?? 0) +
+          t * (bottom + taller));
+    const cardRestUp = Math.max(0, restTop(1) - restTop(0.65));
     return {
       frame: {
         borderBottomLeftRadius: corner,
         borderBottomRightRadius: corner,
-        transform: [
-          {
-            translateY: to(0, (slide.panel * (1 - scale)) / 2 - BELOW - bottom),
-          },
-          { scale: to(1, scale) },
-        ],
+        transform: [{ translateY: to(0, frameDown) }, { scale: to(1, scale) }],
       },
       body: {
         borderTopLeftRadius: corner,
         borderTopRightRadius: corner,
         transform: [{ translateY: to(0, down) }],
       },
-      rest: { transform: [{ translateY: to(0, bottom - down) }] },
+      // Both strips keep their height until the slide is over, also when the rest ends on the way.
+      // On a wide window the deck shrinks so much that its strip has to go on further down.
+      rest: {
+        height: slide.rest ? slide.rest.full + short : undefined,
+        marginBottom: -short,
+        transform: [{ translateY: to(0, bottom - down + taller) }],
+      },
+      // One after the other, so you never see two times through each other.
+      restFull: slide.rest && part(0, 0.4, 1, 0),
+      restSmall: slide.rest && {
+        width: slide.rest.width,
+        opacity: part(0.4, 0.75, 0, 1),
+        // As big as the card's own all the way, whatever size the deck has by then.
+        transform: [{ scale: along(0.4, (t) => 1 / scaleAt(t)) }],
+      },
       card: {
-        opacity: (y as Animated.Value).interpolate({
-          inputRange: [travel * 0.65, travel],
-          outputRange: [0, 1],
-          extrapolate: "clamp",
-        }),
+        opacity: part(0.65, 1, 0, 1),
+      },
+      // The card's own strip fades in right over that copy, or you'd see two times.
+      // It goes on below the card's edge, so nothing shows under it while it's higher up.
+      cardRest: slide.rest && {
+        height: slide.rest.small + cardRestUp,
+        marginBottom: -cardRestUp,
+        transform: [
+          { translateY: along(0.65, (t) => restTop(t) - restTop(1)) },
+        ],
       },
     };
   }, [slide, y, bottom]);
@@ -420,8 +501,25 @@ export function DeckFrame({
           ]}
         >
           {panel}
-          <Animated.View collapsable={false} style={[styles.rest, rig?.rest]}>
-            {rest}
+          <Animated.View
+            ref={deck.restRef}
+            testID="deck-rest"
+            collapsable={false}
+            style={[styles.rest, rig?.rest]}
+          >
+            {rest(rig?.restFull ?? null)}
+            {rig?.restSmall && (
+              <View
+                testID="deck-rest-small"
+                pointerEvents="none"
+                {...away(true)}
+                style={styles.restSmallPlace}
+              >
+                <Animated.View style={[styles.restSmall, rig.restSmall]}>
+                  {cardRest}
+                </Animated.View>
+              </View>
+            )}
             {rig && (
               <View
                 style={[styles.under, { height: bottom, bottom: -bottom }]}
@@ -445,7 +543,19 @@ export function DeckFrame({
               {...away(open)}
               style={[styles.card, rig?.card, deck.stands && styles.unseen]}
             >
-              <View style={styles.cardClip}>{card}</View>
+              <View style={styles.cardClip}>
+                {card}
+                {cardRest && (
+                  <Animated.View
+                    ref={deck.cardRestRef}
+                    testID="card-rest"
+                    collapsable={false}
+                    style={[styles.cardRest, rig?.cardRest]}
+                  >
+                    {cardRest}
+                  </Animated.View>
+                )}
+              </View>
             </Animated.View>
           </GestureDetector>
         </View>
@@ -557,6 +667,15 @@ const useStyles = themedStyles((c, dark) => ({
     : { backgroundColor: c.surface, borderTopWidth: 1, borderColor: c.line },
   // Over all it slides across, also the buttons beside the numbers.
   rest: { zIndex: 2, backgroundColor: c.surface },
+  restSmallPlace: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+  },
+  restSmall: { transformOrigin: "top" },
+  cardRest: { backgroundColor: c.surface },
   under: {
     position: "absolute",
     left: 0,

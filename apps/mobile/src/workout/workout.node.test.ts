@@ -1056,7 +1056,6 @@ describe("readActiveWorkout", () => {
       startedAt: "2026-12-16T09:00:00.000Z",
     });
     expect(view?.entries[0]?.notes).toBeNull();
-    const lastAt = Date.parse("2026-12-10T09:00:00.000Z");
     expect(view?.entries[0]?.lastTime).toEqual([
       {
         type: "normal",
@@ -1068,7 +1067,6 @@ describe("readActiveWorkout", () => {
         weightG: 60_000,
         reps: 8,
         durationS: null,
-        startedAtMs: lastAt,
       },
       {
         type: "normal",
@@ -1080,12 +1078,9 @@ describe("readActiveWorkout", () => {
         weightG: 62_500,
         reps: 6,
         durationS: null,
-        startedAtMs: lastAt,
       },
     ]);
-    expect(view?.entries[0]?.lastTimeAtMs).toBe(lastAt);
     expect(view?.entries[1]?.lastTime).toEqual([]);
-    expect(view?.entries[1]?.lastTimeAtMs).toBeNull();
     // For the 3D shelf: each weight once, today's too.
     expect(view?.entries[0]?.ownWeightsG.toSorted((a, b) => a - b)).toEqual([
       60_000, 62_500, 70_000,

@@ -100,6 +100,7 @@ import {
   DeckArrow,
   DeckFrame,
   DeckStrip,
+  type Fade,
   Grabber,
   useDeckDrawer,
 } from "./deck-drawer";
@@ -123,14 +124,14 @@ import {
   dropTarget,
   type Focus,
   groupSets,
+  type Hint,
   hintOn,
+  hintReps,
   isDrop,
   isWarmup,
   type Lighter,
   lastFor,
-  lastGroupFor,
   lastLogged,
-  lastTimeLabel,
   MAX_REPS,
   progress,
   repStart,
@@ -138,7 +139,6 @@ import {
   setNumber,
   shownWeightG,
   timeHint,
-  type WeightReps,
 } from "./logic";
 import {
   asSplit,
@@ -615,6 +615,7 @@ export function WorkoutScreen({
   const pick = async (next: Focus) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
+      next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
       (next?.side && next.side !== target.side)
     )
@@ -933,9 +934,12 @@ export function WorkoutScreen({
       if (!deckSet) return false;
       // Plates still settling would save over it.
       if (stage.current && !(await stage.current.save())) return false;
-      return write((tx) =>
+      const saved = await write((tx) =>
         app.actions.setWeight(tx, deckSet.id, grams, target.side),
       );
+      // A step on the flat stepper just before still has the old sign.
+      if (deckKey) endLiveWeight(deckKey, 0, false);
+      return saved;
     },
   });
   const lift: Lift | null =
@@ -993,6 +997,10 @@ export function WorkoutScreen({
     if (stageView.show !== "closed") lastShow.current = stageView.show;
     else if (!deck.panel) lastShow.current = "weight";
   }, [stageView.show, deck.panel]);
+  // A rest that ends brings "Muscles" back, and on the way the deck would jump by its height.
+  const [canSwap, setCanSwap] = useState(stageView.canSwap);
+  if (!deck.slide && canSwap !== stageView.canSwap)
+    setCanSwap(stageView.canSwap);
   const { deckGrows } = added;
   const latestAdded = useRef(added);
   latestAdded.current = added;
@@ -1431,8 +1439,10 @@ export function WorkoutScreen({
     </View>
   );
 
-  const restBar = (
+  const restBar = (small: boolean, fade: Fade = null) => (
     <RestBar
+      small={small}
+      fade={fade}
       timer={rest}
       side={restSide}
       other={otherRest}
@@ -1500,7 +1510,7 @@ export function WorkoutScreen({
         }
         hint={deckHint}
         in3D={in3D}
-        view={stageView}
+        view={{ ...stageView, canSwap }}
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
         write={write}
         justTicked={deckKey === justTicked}
@@ -1747,7 +1757,7 @@ export function WorkoutScreen({
             {deck.panel && setDeck(false)}
           </>
         }
-        rest={
+        rest={(fade) =>
           deck.panel && (
             <View
               style={
@@ -1758,11 +1768,14 @@ export function WorkoutScreen({
                 styles.hidden
               }
             >
-              {restBar}
+              {restBar(false, fade)}
             </View>
           )
         }
         cardDrags={!cardPadOpen}
+        cardRest={
+          hasDeck && deck.card && !cardPadOpen && !noRest && restBar(true)
+        }
         card={
           hasDeck &&
           deck.card && (
@@ -1782,7 +1795,6 @@ export function WorkoutScreen({
                   <DeckArrow deck={deck} />
                 </>
               )}
-              {!cardPadOpen && !noRest && restBar}
             </>
           )
         }
@@ -2144,17 +2156,15 @@ function prDetail(
 }
 
 /** A set cell's number: logged reps, or the hint's in `faint`. */
-const cellReps = (set: SetRow, hint: WeightReps | null) =>
-  (isLogged(set) ? setRepsOf(set) : set.reps) ?? hint?.reps ?? null;
+const cellReps = (set: SetRow, side: SideName | null, hint: Hint | null) =>
+  (isLogged(set) ? setRepsOf(set) : set.reps) ??
+  hintReps(hint, onSide(set, side).weightG);
 
 /** The same for a timed set. */
 const cellTime = (set: SetRow, hintS: number | null) => {
   const seconds = set.durationS || hintS;
   return seconds === null ? null : timeLabel(seconds);
 };
-
-/** How much of something to show. Null is all of it. */
-type Fade = Animated.AnimatedInterpolation<number> | null;
 
 /** An exercise that isn't open: one line with its weight and a cell per set. Tapping opens it. */
 function ClosedEntry(props: {
@@ -2195,6 +2205,7 @@ function ClosedEntry(props: {
             const set = group.find(isLogged) ?? group[0];
             if (!set) return null;
             const i = entry.sets.indexOf(set);
+            const side = partsOf(set)[0] ?? null;
             const done = countDone([group]) > 0;
             return (
               <View
@@ -2216,13 +2227,8 @@ function ClosedEntry(props: {
                     ? cellTime(set, timeHint(i, entry.lastTime, entry.sets))
                     : cellReps(
                         set,
-                        hintOn(
-                          partsOf(set)[0] ?? null,
-                          i,
-                          entry.lastTime,
-                          entry.sets,
-                          lighter,
-                        ),
+                        side,
+                        hintOn(side, i, entry.lastTime, entry.sets, lighter),
                       )) ?? ""}
                 </Text>
               </View>
@@ -2311,10 +2317,6 @@ function OpenEntry(props: {
   ]
     .filter(Boolean)
     .join(", ");
-  const when =
-    entry.lastTimeAtMs !== null
-      ? lastTimeLabel(entry.lastTimeAtMs, Date.now())
-      : null;
   return (
     <View style={styles.open}>
       <Animated.View
@@ -2400,8 +2402,6 @@ function OpenEntry(props: {
             })}
             sets={group}
             label={labels[first] ?? ""}
-            last={lastGroupFor(first, entry.lastTime, entry.sets)}
-            when={when}
             deck={deck}
             justTicked={props.justTicked}
             onLayout={(e) => props.onRowLayout(head.id, e)}
@@ -2448,31 +2448,10 @@ interface Member {
   part: Part;
   /** 0 for the set itself, or which drop it is. */
   place: number;
-  hint: WeightReps | null;
+  hint: Hint | null;
   /** For a timed set: its hint, and the stopwatch while it runs on this set. */
   timed: { hintS: number | null; stopwatch: Stopwatch | null } | null;
 }
-
-/** What a set was last time, "L 20 × 8, R 18 × 7" with sides, or null for a time nobody kept. */
-const lastText = (
-  last: EntryView["lastTime"][number],
-  timed: boolean,
-  app: AppStore,
-  assisted: boolean,
-  /** `spokenValue` for a screen reader. */
-  say = valueText,
-) =>
-  timed
-    ? last.durationS
-      ? timeLabel(last.durationS)
-      : null
-    : partsOf(last)
-        .map((side) => {
-          const { weightG, reps } = onSide(last, side);
-          const value = say(weightG, reps, app, assisted);
-          return side ? `${SIDE_NAMES[side][0]}\u00a0${value}` : value;
-        })
-        .join(", ");
 
 /** One set with its sides and drops, under one number and one check. */
 function SetRowView(props: {
@@ -2486,10 +2465,6 @@ function SetRowView(props: {
   /** The same, one for each side. */
   members: Member[];
   label: string;
-  /** The same set last time, then its drops. */
-  last: EntryView["lastTime"];
-  /** When last time was ("Sat"). */
-  when: string | null;
   deck: string | null;
   justTicked: string | null;
   onLayout(e: LayoutChangeEvent): void;
@@ -2502,7 +2477,7 @@ function SetRowView(props: {
   onAddDrop: (() => void) | null;
 }) {
   const styles = useStyles();
-  const { app, members, sets, label, last, assisted } = props;
+  const { app, members, sets, label, assisted } = props;
   const inDeck = members.findIndex((m) => partKey(m.part) === props.deck);
   const deckPart = members[inDeck]?.part;
   const open = sets.findIndex((s) => !isDone(s));
@@ -2521,35 +2496,6 @@ function SetRowView(props: {
       : null;
   const nextSide = sideToShow(props.siblings, nextSet, deckSide);
   const typeName = SET_TYPE_LABELS[mySet.type as KnownSetType] ?? "Set";
-  const timed = members[0]?.timed !== null;
-  const lastTimes = (say?: typeof valueText) =>
-    last
-      .map((l) => lastText(l, timed, app, assisted, say))
-      .filter(Boolean)
-      .join(", ");
-  const lastLine = lastTimes();
-  const sided = (s: { side: string | null }) => s.side !== null;
-  // Drops and sides, now or last time, put last time on a line of its own.
-  const withDrops = sets.length > 1 || last.length > 1;
-  const ownLine = withDrops || sets.some(sided) || last.some(sided);
-  // Planned sides that are the same as last time would say it twice.
-  const differs =
-    withDrops ||
-    members.some(
-      ({ set, part, hint }) =>
-        set.completedAt !== null ||
-        set.weightG !== null ||
-        set.reps !== null ||
-        !last[0] ||
-        valueText(hint?.weightG ?? null, hint?.reps ?? null, app, assisted) !==
-          valueText(
-            onSide(last[0], part.side).weightG,
-            onSide(last[0], part.side).reps,
-            app,
-            assisted,
-          ),
-    );
-  const showLine = ownLine && differs && lastLine !== "" && props.when !== null;
   const spoken = (place: number, side: SideName | null) =>
     `${memberName(label, place)}${side ? `, ${side}` : ""}`;
   return (
@@ -2583,68 +2529,53 @@ function SetRowView(props: {
           boxed={inDeck >= 0}
         />
       </Pressable>
-      <View style={styles.rowMiddle}>
-        <View style={styles.values}>
-          {members.map((m, i) => (
-            <SetValue
-              key={partKey(m.part)}
-              app={app}
-              assisted={assisted}
-              member={m}
-              name={spoken(m.place, m.part.side)}
-              isDrop={m.place > 0}
-              isLast={i === members.length - 1}
-              // With more than one, a line under the open one says which it is.
-              marked={members.length > 1 && i === inDeck}
-              // The one check can't say which of them are logged.
-              shared={members.length > 1}
-              waits={
-                m.set.completedAt === null &&
-                members.some((o) => o.set.completedAt !== null)
-              }
-              // Of two sides, the logged one has a check until both are.
-              ticked={
-                m.part.side !== null &&
-                m.set.completedAt !== null &&
-                members.some(
-                  (o) =>
-                    o.part.setId === m.part.setId && o.set.completedAt === null,
-                )
-              }
-              best={
-                m.part.side === null ||
-                m.part.side === bestSide(sets[m.place] ?? m.set)
-              }
-              overLast={showLine}
-              last={ownLine ? null : (last[0] ?? null)}
-              when={props.when}
-              onLayout={(e) => props.onValueLayout(partKey(m.part), e)}
-              onPick={() => props.onPick(m.part)}
-              onToggle={
-                m.part.side
-                  ? () => {
-                      const set = sets[m.place];
-                      if (set) props.onToggle(set, m.part.side);
-                    }
-                  : null
-              }
-              onMenu={() => {
-                Haptic.tap();
-                props.onMenu(m.set.id);
-              }}
-            />
-          ))}
-        </View>
-        {showLine && (
-          <View style={styles.lastLine}>
-            <Text
-              role="small"
-              accessibilityLabel={`${props.when} ${lastTimes(spokenValue)}`}
-            >
-              {props.when} {lastLine}
-            </Text>
-          </View>
-        )}
+      <View style={styles.values}>
+        {members.map((m, i) => (
+          <SetValue
+            key={partKey(m.part)}
+            app={app}
+            assisted={assisted}
+            member={m}
+            name={spoken(m.place, m.part.side)}
+            isDrop={m.place > 0}
+            isLast={i === members.length - 1}
+            // With more than one, a line under the open one says which it is.
+            marked={members.length > 1 && i === inDeck}
+            // The one check can't say which of them are logged.
+            shared={members.length > 1}
+            waits={
+              m.set.completedAt === null &&
+              members.some((o) => o.set.completedAt !== null)
+            }
+            // Of two sides, the logged one has a check until both are.
+            ticked={
+              m.part.side !== null &&
+              m.set.completedAt !== null &&
+              members.some(
+                (o) =>
+                  o.part.setId === m.part.setId && o.set.completedAt === null,
+              )
+            }
+            best={
+              m.part.side === null ||
+              m.part.side === bestSide(sets[m.place] ?? m.set)
+            }
+            onLayout={(e) => props.onValueLayout(partKey(m.part), e)}
+            onPick={() => props.onPick(m.part)}
+            onToggle={
+              m.part.side
+                ? () => {
+                    const set = sets[m.place];
+                    if (set) props.onToggle(set, m.part.side);
+                  }
+                : null
+            }
+            onMenu={() => {
+              Haptic.tap();
+              props.onMenu(m.set.id);
+            }}
+          />
+        ))}
       </View>
       {props.onAddDrop && (
         <IconButton
@@ -2697,11 +2628,6 @@ function SetValue(props: {
   ticked: boolean;
   /** Not the lesser of two sides, so a record shows here. */
   best: boolean;
-  /** Last time's line is under it. */
-  overLast: boolean;
-  /** Last time's, shown beside it. */
-  last: EntryView["lastTime"][number] | null;
-  when: string | null;
   onLayout(e: LayoutChangeEvent): void;
   onPick(): void;
   /** Logs or unticks one side, which the row's check can't choose. Null for an even set. */
@@ -2709,7 +2635,7 @@ function SetValue(props: {
   onMenu(): void;
 }) {
   const styles = useStyles();
-  const { app, assisted, last, onToggle } = props;
+  const { app, assisted, onToggle } = props;
   const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
   const weightG = useLiveWeight(partKey(part)) ?? set.weightG;
@@ -2719,31 +2645,36 @@ function SetValue(props: {
     : weightG !== null || set.reps !== null;
   const seconds = running?.seconds ?? (set.durationS || timed?.hintS || 0);
   const shownG = weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
+  const reps = set.reps ?? hintReps(hint, weightG);
   const value = timed
     ? timeLabel(seconds)
     : valueText(shownG, reps, app, assisted);
   const spoken = timed
     ? spokenTime(seconds)
     : spokenValue(shownG, reps, app, assisted);
-  const before = last && lastText(last, timed !== null, app, assisted);
-  // A planned row whose hint equals last time would say it twice (spec call 13).
-  const showLast =
-    before !== null && props.when !== null && (done || own || before !== value);
+  // The grey says it to everyone else.
+  const preset =
+    !own && !done && (timed ? seconds > 0 : shownG !== null || reps !== null);
+  /** With one number filled in, the other one can still be the hint's. */
+  const half =
+    timed || !own || done
+      ? null
+      : weightG === null && shownG !== null
+        ? "weight"
+        : set.reps === null && reps !== null
+          ? "reps"
+          : null;
+  const [size, count] = value.split(TIMES);
   const pr = done && props.best && set.prKinds.length > 0;
   return (
     <Pressable
       feedback="dim"
-      style={[
-        styles.setValue,
-        props.isLast && styles.lastValue,
-        props.overLast && styles.overLast,
-      ]}
+      style={[styles.setValue, props.isLast && styles.lastValue]}
       onLayout={props.onLayout}
       onPress={props.onPick}
       onLongPress={props.onMenu}
       accessibilityRole="button"
-      accessibilityLabel={`${props.name}, ${spoken}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
+      accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : half ? `, ${half} preset` : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
       accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
       accessibilityActions={
         onToggle
@@ -2771,7 +2702,25 @@ function SetValue(props: {
       )}
       <View style={[styles.underline, props.marked && styles.underlined]}>
         <Text role="value" style={(!own || props.waits) && styles.faintValue}>
-          {value}
+          {half ? (
+            <>
+              <Text
+                role="value"
+                style={(half === "weight" || props.waits) && styles.faintValue}
+              >
+                {size}
+              </Text>
+              {TIMES}
+              <Text
+                role="value"
+                style={(half === "reps" || props.waits) && styles.faintValue}
+              >
+                {count}
+              </Text>
+            </>
+          ) : (
+            value
+          )}
         </Text>
       </View>
       {props.ticked && <Icon name="check" size="caret" />}
@@ -2780,18 +2729,16 @@ function SetValue(props: {
           <PrMark />
         </View>
       )}
-      {showLast && (
-        <Text role="small" style={styles.lastBeside}>
-          {props.when} {before}
-        </Text>
-      )}
     </Pressable>
   );
 }
 
+/** Between the weight and the reps. Non-breaking spaces keep them on one line. */
+const TIMES = "\u00a0×\u00a0";
+
 /**
- * "80 × 8", with dashes for a field nobody filled. Non-breaking spaces keep it on one line. On an
- * assisted exercise the plain number is help, which its subtitle says, and "+5 × 8" is added weight.
+ * "80 × 8", with dashes for a field nobody filled. On an assisted exercise the plain number is
+ * help, which its subtitle says, and "+5 × 8" is added weight.
  */
 function valueText(
   weightG: number | null,
@@ -2804,7 +2751,7 @@ function valueText(
       ? "–"
       : gramsToUnit(assisted ? Math.abs(weightG) : weightG, app.weightUnit);
   const plus = assisted && (weightG ?? 0) > 0 ? "+" : "";
-  return `${plus}${size}\u00a0×\u00a0${reps ?? "–"}`;
+  return `${plus}${size}${TIMES}${reps ?? "–"}`;
 }
 
 /** The same for a screen reader, which hears "35 kilograms of help × 8". */
@@ -3005,7 +2952,7 @@ function Deck(props: {
   part: Part;
   /** Switches sides. */
   sides: ReactNode;
-  hint: WeightReps | null;
+  hint: Hint | null;
   in3D: boolean;
   view: StageView;
   equipment: string | null;
@@ -3027,20 +2974,17 @@ function Deck(props: {
   const direct = in3D || small;
   const unit = app.weightUnit;
   const [field, setField] = useState<Field>("weight");
-  // The stepper's weight while dragging, before it commits.
-  const [live, setLive] = useState<number | null>(null);
   const storedG = set.weightG ?? hint?.weightG ?? null;
-  const reps = set.reps ?? hint?.reps ?? null;
-  // The strip keeps its place here while the pad covers it.
-  const strip = useRef({
-    first: repStart((hint?.reps ?? reps ?? 8) - 2, reps),
-    reps,
-  });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new stored weight ends the live preview
-  useEffect(() => setLive(null), [storedG]);
   const key = partKey(part);
   const liveG = useLiveWeight(key);
-  const weightG = liveG ?? live ?? storedG;
+  const weightG = liveG ?? storedG;
+  // The check saves the weight on screen first, so the hint's reps go by that one too.
+  const reps = set.reps ?? hintReps(hint, weightG);
+  // The strip keeps its place here while the pad covers it.
+  const strip = useRef({
+    first: repStart((hintReps(hint, weightG) ?? reps ?? 8) - 2, reps),
+    reps,
+  });
   // Bumped to remount the stepper, which keeps a dragged weight of its own.
   const [stepper, setStepper] = useState(0);
   const stepperRef = useRef<StepperHandle>(null);
@@ -3111,10 +3055,7 @@ function Deck(props: {
     const saved = await write((tx) =>
       app.actions.setWeight(tx, set.id, grams, part.side),
     );
-    if (!saved) {
-      setLive(null);
-      setStepper((n) => n + 1);
-    }
+    if (!saved) setStepper((n) => n + 1);
     return saved;
   }
   const setReps = (n: number) =>
@@ -3144,19 +3085,23 @@ function Deck(props: {
   // An empty pad reads 0. A number that can't be saved leaves the picture on the saved weight.
   const typedG =
     typing && (draftValid || pad.draft === "") ? draftGrams(pad.draft) : null;
-  const lastTyped = useRef<number | null>(null);
+  // The last weight typed or dragged here, which mustn't outlive this deck.
+  const lastLive = useRef<number | null>(null);
   useEffect(() => {
     if (!typing) return;
-    lastTyped.current = typedG;
+    lastLive.current = typedG;
     showLiveWeight(key, typedG);
   }, [typing, typedG, key]);
   useEffect(
     () => () => {
-      if (lastTyped.current !== null)
-        endLiveWeight(key, lastTyped.current, true);
+      if (lastLive.current !== null) endLiveWeight(key, lastLive.current, true);
     },
     [key],
   );
+  // A sync can save the same weight mid-drag, and then letting go saves nothing.
+  useEffect(() => {
+    if (storedG !== null) endLiveWeight(key, storedG, true);
+  }, [key, storedG]);
   const helps =
     help?.on === true && (typing ? Number(pad.draft) : shownWeight) !== 0;
   const spokenWeight =
@@ -3322,10 +3267,18 @@ function Deck(props: {
                   ? sizeAs(hint?.weightG ?? null, help.on)
                   : (hint?.weightG ?? null)
               }
-              onChange={(g) => setLive(asStored(g))}
+              onChange={(g) => {
+                const grams = asStored(g);
+                lastLive.current = grams === (storedG ?? 0) ? null : grams;
+                showLiveWeight(key, lastLive.current);
+              }}
               onOpenPad={() => press("weight")}
               onCommit={(g) => {
-                stepSave.current = setWeight(asStored(g));
+                const grams = asStored(g);
+                stepSave.current = setWeight(grams).then((saved) => {
+                  endLiveWeight(key, grams, saved);
+                  return saved;
+                });
               }}
             />
           ) : (
@@ -3418,30 +3371,22 @@ function TimedDeck(props: {
       ? timeDifference(own, lastS)
       : null;
 
+  // The check has to fit beside it.
+  const inCard = small ? { compact: true, maxFontSizeMultiplier: 1.3 } : {};
   // A logged set keeps its time. Unticking it brings Start back.
   const button = done ? null : counting ? (
     <Button
       label="Cancel"
-      compact={small}
+      {...inCard}
       accessibilityLabel="Cancel the stopwatch"
       onPress={props.onStop}
     />
   ) : running ? (
-    <Button
-      label="Stop"
-      kind="primary"
-      compact={small}
-      onPress={props.onStop}
-    />
+    <Button label="Stop" kind="primary" {...inCard} onPress={props.onStop} />
   ) : props.timedBefore ? (
-    <Button label="Start again" compact={small} onPress={props.onStart} />
+    <Button label="Start again" {...inCard} onPress={props.onStart} />
   ) : (
-    <Button
-      label="Start"
-      kind="primary"
-      compact={small}
-      onPress={props.onStart}
-    />
+    <Button label="Start" kind="primary" {...inCard} onPress={props.onStart} />
   );
 
   return (
@@ -3451,6 +3396,8 @@ function TimedDeck(props: {
           styles.readout,
           small && styles.readoutSmall,
           small && pad && styles.readoutAlone,
+          // On a narrow phone, or with large text, the button and the check go under the time.
+          small && styles.wraps,
         ]}
       >
         <Pressable
@@ -3684,9 +3631,8 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowMiddle: { flex: 1, minWidth: 0 },
   // More drops than fit go on the next line.
-  values: { flexDirection: "row", flexWrap: "wrap" },
+  values: { flex: 1, minWidth: 0, flexDirection: "row", flexWrap: "wrap" },
   setValue: {
     minHeight: 48,
     minWidth: 48,
@@ -3700,13 +3646,9 @@ const useStyles = themedStyles((c, dark) => ({
   },
   sideLetter: { paddingRight: 3 },
   lastValue: { flexGrow: 1, paddingRight: 0 },
-  // Its touch area reaches over last time's line, which lets taps through.
-  overLast: { paddingBottom: 10 },
   underline: { borderBottomWidth: 2, borderColor: "transparent" },
   underlined: { borderColor: c.primary },
   record: { marginLeft: 5 },
-  lastBeside: { paddingLeft: 11 },
-  lastLine: { marginTop: -10, paddingBottom: 8, pointerEvents: "none" },
   faintValue: { color: c.faint, fontFamily: fonts.regular },
   // What a finger can hit. The box inside is what you see.
   check: {
