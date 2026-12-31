@@ -19,6 +19,8 @@ export interface Experiment {
   path?: string;
   /** For a change: the branch or commit to compare with. The default is `origin/main`. */
   before?: string;
+  /** For a menu: the spoken label of the button that opens it. The lab presses it on "Current", "Before" and "After". */
+  opens?: string;
   /** A few words on each version, like `{ A: "Streak first" }`. */
   about?: Record<string, string>;
   /** Switches of its own. The first value is the default. Read one with `useSwitch`. */

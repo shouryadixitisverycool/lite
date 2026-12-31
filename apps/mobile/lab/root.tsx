@@ -22,6 +22,9 @@ const versions = require.context(
 /** A phone's status bar and gesture bar. The lab page draws its own controls in the first. */
 const INSETS = { top: 36, bottom: 24, left: 0, right: 0 };
 
+/** The workout page closes itself without a workout, so there every `data` has one. */
+const NEEDS_WORKOUT = experimentNamed(labState().exp)?.route === "workout";
+
 const LAYOUT = "./_layout.tsx";
 const routeFile = `./${experimentNamed(labState().exp)?.route}.tsx`;
 const screenIn = (file: string) =>
@@ -43,7 +46,7 @@ function LabScreen() {
   const { workout, refresh } = useActiveWorkout();
   // Home opens a workout that runs at launch. This one starts after that, so you stay here and see the bar.
   const [started, setStarted] = useState(false);
-  const waiting = data === "running" && !started && !workout;
+  const waiting = (data === "running" || NEEDS_WORKOUT) && !started && !workout;
   useEffect(() => {
     if (workout) setStarted(true); // Once only, so you can finish it.
     if (workout !== null || !waiting) return;
@@ -59,8 +62,26 @@ function LabScreen() {
     return () => clearTimeout(timer);
   }, [workout, waiting]);
 
+  const loading = workout === undefined;
+  const own = v === "current" || v === "before";
+  const opens = experimentNamed(exp)?.opens;
+  useEffect(() => {
+    if (!own || !opens || waiting || loading) return;
+    // The page draws its exercises a moment later, so look until the button is there.
+    const timer = setInterval(() => {
+      const button = document.querySelector<HTMLElement>(
+        `[aria-label=${JSON.stringify(opens)}]`,
+      );
+      if (!button) return;
+      clearInterval(timer);
+      button.click();
+    }, 100);
+    return () => clearInterval(timer);
+  }, [own, opens, waiting, loading]);
+
   const file = `./${exp}/${v.toLowerCase()}.tsx`;
-  if (v === "current" || v === "before") {
+  if (own) {
+    if (NEEDS_WORKOUT && !workout) return null;
     const Current = screenIn(routeFile);
     return <Current />;
   }
