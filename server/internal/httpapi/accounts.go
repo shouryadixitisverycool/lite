@@ -125,6 +125,9 @@ func (a *API) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.log.Info("account created", "request_id", RequestID(r.Context()), "user_id", sess.User.ID, "device_id", sess.DeviceID)
+	if friend != nil && a.sync != nil {
+		a.sync.RecordJoined(sess.User.ID, friend.FriendID)
+	}
 	if friend != nil && a.live != nil {
 		// Same post-commit calls as a friend invite accept. The new user has
 		// no socket yet, so in practice this nudges the inviter.

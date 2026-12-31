@@ -12,7 +12,6 @@ const t0 = Date.UTC(2026, 11, 16, 20, 0, 0);
 const at = (s: number) => t0 + s * 1000;
 
 describe("restState", () => {
-  // 90 s of rest: resting until 1:30, ready until 3:00 (LiftLog's medium rest is 90 to 180 s), then over.
   const timer = startRest(t0, 90);
 
   it("counts down while resting", () => {
@@ -26,27 +25,13 @@ describe("restState", () => {
     });
   });
 
-  it("turns ready when the rest is up and counts down to the end of the window", () => {
-    expect(restState(timer, at(90))).toEqual({ phase: "ready", label: "1:30" });
-    expect(restState(timer, at(170))).toEqual({
-      phase: "ready",
-      label: "0:10",
-    });
-  });
-
-  it("is over after the window and counts up", () => {
-    expect(restState(timer, at(180))).toEqual({
-      phase: "over",
-      label: "+0:00",
-    });
-    expect(restState(timer, at(192))).toEqual({
-      phase: "over",
-      label: "+0:12",
-    });
-    expect(restState(timer, at(180 + 61 * 60))).toEqual({
-      phase: "over",
-      label: "+61:00",
-    });
+  it("is over when the rest is up, and counts up from there", () => {
+    const over = (s: number) => restState(timer, at(s));
+    expect(over(89.9)).toEqual({ phase: "resting", label: "0:01" });
+    expect(over(90)).toEqual({ phase: "over", label: "+0:00" });
+    expect(over(102.9)).toEqual({ phase: "over", label: "+0:12" });
+    expect(over(180)).toEqual({ phase: "over", label: "+1:30" });
+    expect(over(90 + 61 * 60)).toEqual({ phase: "over", label: "+61:00" });
   });
 });
 
@@ -54,21 +39,19 @@ describe("restState counting up", () => {
   const timer = startRest(t0, 90);
   const up = (s: number, t = timer) => restState(t, at(s), "up");
 
-  it("shows the time since the set in every phase, from one start", () => {
+  it("shows the time since the set while resting, then the time since the end", () => {
     expect(up(0)).toEqual({ phase: "resting", label: "0:00" });
     expect(up(89.9)).toEqual({ phase: "resting", label: "1:29" });
-    expect(up(90)).toEqual({ phase: "ready", label: "1:30" });
-    expect(up(179.9)).toEqual({ phase: "ready", label: "2:59" });
-    expect(up(180)).toEqual({ phase: "over", label: "3:00" });
-    expect(up(61 * 60)).toEqual({ phase: "over", label: "61:00" });
+    expect(up(90)).toEqual({ phase: "over", label: "+0:00" });
+    expect(up(180)).toEqual({ phase: "over", label: "+1:30" });
   });
 
   it("keeps the elapsed time when the end moves", () => {
     const longer = { ...timer, endsAt: timer.endsAt + 15_000 };
-    const shorter = { ...timer, endsAt: timer.endsAt - 15_000 };
     expect(up(80, longer)).toEqual({ phase: "resting", label: "1:20" });
     expect(up(95, longer)).toEqual({ phase: "resting", label: "1:35" });
-    expect(up(80, shorter)).toEqual({ phase: "ready", label: "1:20" });
+    const shorter = { ...timer, endsAt: timer.endsAt - 15_000 };
+    expect(up(80, shorter)).toEqual({ phase: "over", label: "+0:05" });
   });
 
   it("shows 0:00 when the phone's clock moves back past the start", () => {

@@ -280,6 +280,24 @@ describe("this app on an older server", {
     await stack?.stop();
   });
 
+  test("it takes a push token from an app that names the alerts it knows", async () => {
+    const phone = await register(stack, new WireLog(), "pusher");
+    const send = (body: Record<string, unknown>) =>
+      api<{ error?: string }>(stack.baseUrl, "PUT", "/v1/push/token", {
+        protocol: String(OLD),
+        token: phone.token as string,
+        body,
+      });
+    // Push is off here, so this is as far as a body it can read gets.
+    const named = await send({ token: "abc", kinds: ["comment", "answer"] });
+    assert.deepEqual([named.status, named.body.error], [409, "push_off"]);
+    const wrong = await send({ token: 1 });
+    assert.deepEqual(
+      [wrong.status, wrong.body.error],
+      [400, "invalid_request"],
+    );
+  });
+
   test("what the server doesn't know waits, and follows once it's updated", async () => {
     const wire = new WireLog();
     const phone = await register(stack, wire, "bob");

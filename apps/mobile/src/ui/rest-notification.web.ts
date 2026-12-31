@@ -3,6 +3,7 @@ export const showRestNotification = () => false;
 export function hideRestNotification() {}
 export function hideRestNotifications() {}
 export function setRestAlerts() {}
+export function endRestAlerts() {}
 export const exactAlarmsOff = () => false;
 export function openExactAlarmSettings() {}
 export function setStartAlarm() {}

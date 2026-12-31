@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/shouryadixitisverycool/lite/server/internal/push"
@@ -43,11 +44,25 @@ func TestPushRoutes(t *testing.T) {
 		t.Errorf("push on: %v", r.body)
 	}
 	wantStatus(t, e.call("PUT", "/v1/push/token", tok, map[string]any{"token": "abc"}), http.StatusNoContent, "")
+	kinds := func() (out []string) {
+		if err := e.pool.QueryRow(context.Background(), `SELECT kinds FROM push_tokens WHERE device_id = $1`, device).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if k := kinds(); k != nil {
+		t.Errorf("an app that doesn't say what it knows: %v", k)
+	}
+	wantStatus(t, e.call("PUT", "/v1/push/token", tok, map[string]any{"token": "abc", "kinds": []string{"comment", "answer"}}), http.StatusNoContent, "")
+	if k := kinds(); !slices.Equal(k, []string{"comment", "answer"}) {
+		t.Errorf("kinds: %v", k)
+	}
+	wantStatus(t, e.call("PUT", "/v1/push/token", tok, map[string]any{"token": "abc", "kinds": []string{""}}), http.StatusBadRequest, "invalid_request")
 	wantStatus(t, e.call("PUT", "/v1/push/token", tok, map[string]any{"token": ""}), http.StatusBadRequest, "invalid_request")
 
 	r = e.call("PATCH", "/v1/push/categories", tok, map[string]any{"friendPr": false})
 	wantStatus(t, r, http.StatusOK, "")
-	if c, _ := r.body["categories"].(map[string]any); c["friendPr"] != false || c["friendStarted"] != true || c["comment"] != true || len(c) != 5 {
+	if c, _ := r.body["categories"].(map[string]any); c["friendPr"] != false || c["friendStarted"] != true || c["comment"] != true || len(c) != 7 {
 		t.Errorf("categories: %v", r.body)
 	}
 	wantStatus(t, e.call("PATCH", "/v1/push/categories", tok, map[string]any{"nope": false}), http.StatusBadRequest, "invalid_request")

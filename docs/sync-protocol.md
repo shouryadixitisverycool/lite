@@ -1,6 +1,6 @@
 # Sync protocol
 
-lite. Status: draft for review, 2026-12-15. Protocol version 7.
+lite. Status: draft for review, 2026-12-15. Protocol version 8.
 
 This is the contract between the phone app, the watch, the shared `core` package and the Go server. If the code and this document disagree, one of them is a bug. Fix whichever is wrong and update the other in the same PR. Once `packages/protocol` exists, its types are the source of truth for field names and this document explains the rules around them.
 
@@ -23,7 +23,7 @@ The spec is split into files:
 - Every row has an owner, the user who created it. Only the owner can write it. There is one exception: a workout's owner can delete [comments](sync/social.md#comments) on it.
 - A device writes to SQLite and appends an operation to its outbox in the same transaction. An operation is a **field patch** on one row: "set these fields of set `X` to these values", or "delete row `X`".
 - `POST /v1/sync/push` sends a batch of operations. The server applies each one at most once, keyed by its operation ID, and answers per operation: applied, duplicate, or rejected.
-- The server keeps one counter per user, `rev`. Each push transaction takes the next value and stamps it on every row it changed. That counter is the only clock that orders edits. For each field, the last applied write wins. A second counter, `friend_rev`, moves only when something friends can see changed, and friends' pulls use it instead of `rev`. See [two counters](sync/social.md#two-counters).
+- The server keeps one counter per user, `rev`. Each push transaction takes the next value and stamps it on every row it changed. That counter is the only clock that orders edits. For each field, the last applied write wins, except in an [inbox mark](sync/data-model.md#inboxmark), where the later time does. A second counter, `friend_rev`, moves only when something friends can see changed, and friends' pulls use it instead of `rev`. See [two counters](sync/social.md#two-counters).
 - `GET /v1/sync/pull?cursor=...` returns rows that changed since the cursor. The cursor holds one counter value per owner you can see: your own `rev` and each friend's `friend_rev`. A new friend has no entry, so you get their whole visible history. An ex-friend disappears from the response's `owners` list, and the client deletes everything they owned.
 - Workouts travel as one unit on pull: the workout with all its exercise entries, sets, reactions and comments. Any change to one of those bumps the workout's `rev`. Friends receive finished and in-progress workouts, but only the sets marked done, and never a private workout.
 - A WebSocket at `GET /v1/live` only says "owner X changed something, pull". It carries no workout data, so everything on the friends screen, live or not, comes from pull.
@@ -44,10 +44,11 @@ All IDs are UUIDs, written in JSON as lowercase hyphenated strings.
 | Reactions | The reacting device, from reactor and target | UUIDv5, see [data-model.md](sync/data-model.md#reaction) |
 | Exercise notes | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisenote) |
 | Exercise settings | The device, from owner and exercise | UUIDv5, see [data-model.md](sync/data-model.md#exercisesetting) |
+| Inbox marks | The device, from owner and key | UUIDv5, see [data-model.md](sync/data-model.md#inboxmark) |
 | Seeded library exercises | Fixed in the repo | UUIDv5 from the free-exercise-db `id` |
 | User IDs (also the profile ID) | The server, at sign-up | Defined by the accounts PR. Any UUID works here. |
 
-The server accepts any UUID version. It checks ownership, not format: if a row with that ID already exists and belongs to someone else, the operation is rejected with `forbidden`. Exercise notes and exercise settings are the exception. Friends can work out their IDs, so the answer is the same whether or not the row exists.
+The server accepts any UUID version. It checks ownership, not format: if a row with that ID already exists and belongs to someone else, the operation is rejected with `forbidden`. Exercise notes, exercise settings and inbox marks are the exception. Friends can work out their IDs, so the answer is the same whether or not the row exists.
 
 Deterministic UUIDv5 IDs stop duplicates. Re-importing the same Hevy file must not duplicate workouts, two devices reacting to the same PR must not create two reactions, and two devices writing a note on the same exercise must not create two notes. UUIDv5 namespaces are fixed constants in `packages/protocol`.
 
@@ -131,6 +132,7 @@ The PR template's "Protocol and migrations" section asks about this on every pro
 | 5 | 1 | `privateByDefault` on [`profile`](sync/data-model.md#profile), and the [`exerciseNote`](sync/data-model.md#exercisenote) entity |
 | 6 | 1 | `side`, `otherWeightG`, `otherReps` and `otherCompletedAt` on [`set`](sync/data-model.md#split-sets), and `rightSides` on [`routine`](sync/data-model.md#right-sides) |
 | 7 | 1 | The [`exerciseSetting`](sync/data-model.md#exercisesetting) entity |
+| 8 | 1 | The [`inboxMark`](sync/data-model.md#inboxmark) entity, and `invited` in `owners` |
 
 **Why version 6 keeps `minProtocolVersion` at 1.** Split sets are an exception to the rule above, like `sides` in version 2. An older app shows the side logged first as a normal set and counts its volume times 1 or 2, without knowing there's another side. We accept it for these reasons:
 
