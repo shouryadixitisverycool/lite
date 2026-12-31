@@ -5715,7 +5715,8 @@ describe("active workout", () => {
       await fireEvent.press(
         await screen.findByRole("button", { name: /^Set 1, drop 1, / }),
       );
-      expect(rowOf(/^Left, resting /)).toBeTruthy();
+      // A drop has no sides, so the rest loses its letter.
+      await waitFor(() => expect(rowOf(/^Resting /)).toBeTruthy());
       // The drop first. The set isn't done before its right side is.
       await fireEvent.press(
         await screen.findByRole("checkbox", { name: "This set done" }),
@@ -5789,7 +5790,7 @@ describe("active workout", () => {
       await tick(/^Set 1, right,/, CURL_1, 1);
       expect(rowOf(/^Right, resting /)).toBeTruthy();
       await tick(drop, CURL_2, 0);
-      expect(rowOf(/^Right, resting /)).toBeTruthy();
+      expect(rowOf(/^Resting /)).toBeTruthy();
     });
 
     it("leaves a closed exercise's cell empty while a side is still to do", async () => {
@@ -5823,6 +5824,119 @@ describe("active workout", () => {
         .map((t) => StyleSheet.flatten(t.props.style).color);
       expect(second).toBeDefined();
       expect(first).toBe(second);
+    });
+
+    describe("next to an exercise that isn't split", () => {
+      /** Both sides of the first set rest, the left with 20 s less to go, and the deck turns to the row. */
+      const toRow = async () => {
+        const today = active();
+        const [entry, next] = today.entries;
+        if (!entry || !next) throw new Error("no entries");
+        entry.exerciseId = CURL;
+        entry.sets = [CURL_1, CURL_2, CURL_3].map(split);
+        net.server.workouts = [today];
+        jest.useFakeTimers({ now: NOW });
+        await renderRouter("./src/app", { initialUrl: "/" });
+        await screen.findByLabelText(/ 0 of 4 sets done/);
+        await logDeck();
+        await waitFor(() => expect(lit()).toEqual(["Right side"]));
+        await wait(20_000);
+        await logDeck();
+        await screen.findByLabelText("Set 2 of 3, left");
+        expect(rowOf(/^Right, resting 1:/)).toBeTruthy();
+        mockRestNotification.show.mockClear();
+        mockRestNotification.hide.mockClear();
+        await press(`${ROW_NAME}, 0 of 1 set logged`);
+        await waitFor(() => expect(rowOf(/^Resting 1:/)).toBeTruthy());
+      };
+      const back = () => press(/^Dumbbell Bicep Curl, /);
+      const noSides = () => {
+        expect(rowOf(/^(Left|Right), rest/)).toBeNull();
+        expect(screen.queryByLabelText(/^(Left|Right), rest/)).toBeNull();
+      };
+
+      it("shows and alerts only the rest that ends last, and both again on the split one", async () => {
+        await toRow();
+        noSides();
+        // One notification and alarm, without a side. Those of the sides are gone.
+        expect(alerting()).toEqual([""]);
+        for (const side of ["left", "right"])
+          expect(mockRestNotification.hide).toHaveBeenCalledWith(side);
+        await back();
+        await waitFor(() => expect(rowOf(/^Left, resting /)).toBeTruthy());
+        expect(rowOf(/^Right, resting /)).toBeTruthy();
+        expect(alerting().sort()).toEqual(["left", "right"]);
+        expect(mockRestNotification.hide).toHaveBeenLastCalledWith("");
+      });
+
+      it("says nothing when the hidden one ends, and counts up from the end of the other", async () => {
+        await toRow();
+        mockRestNotification.show.mockClear();
+        // The left one ends after 70 s, the right one after 90.
+        await wait(80_000);
+        expect(rowOf(/^Resting 0:/)).toBeTruthy();
+        expect(mockRestNotification.show).not.toHaveBeenCalled();
+        await wait(20_000);
+        expect(screen.getByLabelText(/^Rest over \+0:/)).toBeTruthy();
+        expect(mockRestNotification.show).toHaveBeenCalledTimes(1);
+        // The hidden one ended, so it doesn't come back.
+        await back();
+        await waitFor(() =>
+          expect(screen.getByLabelText(/^Right, rest over \+0:/)).toBeTruthy(),
+        );
+        expect(rowOf(/^Left, /)).toBeNull();
+      });
+
+      it("ends both with Skip", async () => {
+        await toRow();
+        await press("Skip rest");
+        await waitFor(() => expect(rowOf("Rest 1 minute")).toBeTruthy());
+        await back();
+        await wait(1_000);
+        noSides();
+      });
+
+      it("shows one in Zen too, and undoing its set doesn't bring back a hidden one that ended", async () => {
+        mockKvStore.set(
+          "zen",
+          JSON.stringify({ started: true, quietSeen: true }),
+        );
+        await toRow();
+        await press("Zen mode");
+        await screen.findByRole("button", { name: "Leave Zen" });
+        noSides();
+        // The left one ends after 70 s, the right one after 90.
+        await wait(80_000);
+        await press("Show the rest buttons");
+        await press("Undo last set");
+        await waitFor(() =>
+          expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 0 }),
+        );
+        await wait(1_000);
+        expect(screen.queryByLabelText(/rest(ing| over)/i)).toBeNull();
+        expect(mockKvStore.get("rest")).toBeUndefined();
+      });
+
+      it("takes 15 seconds off the one you see, also past the end of the hidden one", async () => {
+        await toRow();
+        const shown = () => {
+          const { accessibilityLabel } =
+            screen.getByLabelText(/^Resting /).props;
+          const [, min, s] = /(\d+):(\d\d)$/.exec(accessibilityLabel) ?? [];
+          return Number(min) * 60 + Number(s);
+        };
+        const before = shown();
+        await press("15 seconds less");
+        await press("15 seconds less");
+        await waitFor(() => expect(shown()).toBeLessThanOrEqual(before - 30));
+        expect(shown()).toBeGreaterThan(before - 35);
+        noSides();
+        await wait(62_000);
+        expect(screen.getByLabelText(/^Rest over \+0:/)).toBeTruthy();
+        expect(
+          mockRestNotification.show.mock.calls.filter((c) => c[4]),
+        ).toHaveLength(1);
+      });
     });
 
     it("rests for the side you pick while the last one still saves", async () => {
