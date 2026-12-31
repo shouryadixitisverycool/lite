@@ -51,7 +51,7 @@ import { justFinished } from "@/achievements/use-moment";
 import { type AppStore, useAppStore } from "@/data/app-store";
 import { exerciseSubtitle } from "@/exercises/logic";
 import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
-import { durationLabel, setValueLabel } from "@/friends/logic";
+import { setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
   type KnownSetType,
@@ -113,6 +113,7 @@ import {
   useEntryDrawers,
 } from "./entry-drawers";
 import { ABOVE, BELOW } from "./floating-bar";
+import { HeaderStatus } from "./header-status";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";
@@ -185,6 +186,10 @@ import { ZenSheet } from "./zen-sheet";
 import { setZen, useQuietIsNew, useZen, useZenOn } from "./zen-store";
 
 const now = () => new Date().toISOString();
+
+/** The header's arrows, padding and gaps, and what its buttons and the widest usual status ("1 h 05", "12/24" and a lock) need at normal text size. */
+const HEADER_ROOM = 176;
+const HEADER_TEXT_ROOM = 224;
 
 /** How long the PR banner stays before it tucks itself away. */
 const PR_BANNER_MS = 6000;
@@ -329,7 +334,7 @@ export function WorkoutScreen({
   const [seenNew, setSeenNew] = useState<string | null>(null);
   // Without working 3D, the deck has its flat stepper and bar.
   const in3D = useGlWorks();
-  const { height: windowHeight, fontScale } = useWindowDimensions();
+  const { width, height: windowHeight, fontScale } = useWindowDimensions();
   const largeText = useLargeText();
   const room = windowHeight - insets.top - insets.bottom;
   const roomForBoth =
@@ -531,11 +536,6 @@ export function WorkoutScreen({
     if (target.entryId && isEmpty(target.entryId))
       renderFocus({ entryId: newEntry.id, setId: null });
   }
-  const elapsed = durationLabel(Math.max(0, Date.now() - startedMs)) ?? "";
-  const notSynced =
-    trouble === "stopped" && view.unsynced > 0
-      ? `, ${view.unsynced} not synced yet`
-      : "";
 
   const discardNow = () => {
     // The title and note edits go with the workout.
@@ -1352,11 +1352,15 @@ export function WorkoutScreen({
   const showTrouble = !(tight && padOpen);
   const status = (
     <>
-      <Text role="small">
-        {elapsed}, {p.done} of {countLabel(p.total, "set")}
-        {view.private ? ", private" : ""}
-        {notSynced}
-      </Text>
+      <HeaderStatus
+        elapsedMs={Math.max(0, Date.now() - startedMs)}
+        done={p.done}
+        total={p.total}
+        isPrivate={view.private}
+      />
+      {trouble === "stopped" && view.unsynced > 0 && (
+        <Text role="small">{view.unsynced} not synced yet</Text>
+      )}
       {showTrouble && trouble === "unreachable" && (
         <Text role="small" style={styles.syncTrouble}>
           Can't reach your server
@@ -1414,6 +1418,8 @@ export function WorkoutScreen({
       <Icon name="more_horiz" color="muted" />
     </Pressable>
   );
+  // On a narrow phone the line under the title is wider than the room beside the buttons.
+  const statusBeside = width >= HEADER_ROOM + HEADER_TEXT_ROOM * fontScale;
   // Large text leaves the title no room beside the buttons, so they go under it.
   const header = largeText ? (
     <View style={styles.headerLarge}>
@@ -1429,13 +1435,16 @@ export function WorkoutScreen({
     </View>
   ) : (
     <View style={styles.header}>
-      {leaveButton}
-      <View style={styles.grow}>
-        {titleField}
-        {status}
+      <View style={styles.headerTop}>
+        {leaveButton}
+        <View style={styles.grow}>
+          {titleField}
+          {statusBeside && status}
+        </View>
+        {headerButtons}
+        {menuButton}
       </View>
-      {headerButtons}
-      {menuButton}
+      {!statusBeside && <View style={styles.headerBelow}>{status}</View>}
     </View>
   );
 
@@ -3519,17 +3528,11 @@ const useStyles = themedStyles((c, dark) => ({
   syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingLeft: 4,
-    paddingRight: 4,
-    paddingTop: 12,
-    paddingBottom: 16,
-  },
+  header: { paddingHorizontal: 4, paddingTop: 12, paddingBottom: 16 },
   headerLarge: { paddingHorizontal: 4, paddingTop: 4, paddingBottom: 8 },
   headerTop: { flexDirection: "row", alignItems: "center", gap: 4 },
+  // Under the title's first letter, past the arrow.
+  headerBelow: { paddingLeft: 48, paddingRight: 12 },
   // The buttons share the line with the sets while both fit.
   headerUnder: {
     flexDirection: "row",

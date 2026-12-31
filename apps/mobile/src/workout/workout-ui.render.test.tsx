@@ -570,10 +570,10 @@ describe("active workout", () => {
     });
   };
 
-  async function open(sets = / 1 of 4 sets/) {
+  async function open(sets = / 1 of 4 sets done/) {
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/" });
-    expect(await screen.findByText(sets)).toBeTruthy();
+    expect(await screen.findByLabelText(sets)).toBeTruthy();
     return router;
   }
 
@@ -785,7 +785,7 @@ describe("active workout", () => {
     expect(
       await screen.findByRole("button", { name: "Skip rest" }),
     ).toBeTruthy();
-    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
 
     // One tap, and the rest is over: the set goes on.
     await press("button", "Add a drop to set 2");
@@ -794,7 +794,7 @@ describe("active workout", () => {
     expect(
       screen.queryByRole("button", { name: "Add a drop to set 2" }),
     ).toBeNull();
-    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
 
     await press("checkbox", "Set 2, drop 1 done");
     expect(
@@ -808,7 +808,7 @@ describe("active workout", () => {
     };
     expect(drop.completed_at).not.toBeNull();
     expect(drop.weight_g).toBeLessThan(head.weight_g);
-    expect(screen.getByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
 
     // Holding a drop opens its own sheet, and only it goes.
     await fireEvent(
@@ -1076,7 +1076,7 @@ describe("active workout", () => {
       set(SET_EMPTY, 2, null, null, null),
     );
     net.server.workouts = [last, today];
-    await open(/ 2 of 4 sets/);
+    await open(/ 2 of 4 sets done/);
     expect(
       screen.getByRole("button", { name: "Set 3, 5 × 7, preset" }),
     ).toBeTruthy();
@@ -1114,7 +1114,7 @@ describe("active workout", () => {
       set(SET_EMPTY, 2, null, null, null),
     );
     net.server.workouts = [last, today];
-    await open(/ 2 of 4 sets/);
+    await open(/ 2 of 4 sets done/);
     await fireEvent.press(screen.getByRole("button", { name: "Weight 5 kg" }));
     await fireEvent.press(screen.getByRole("button", { name: "8" }));
     // Last time's 7 reps were for 5 kg, so another weight repeats the 10 from above.
@@ -1150,7 +1150,7 @@ describe("active workout", () => {
       set(SET_EMPTY, 2, 90, 5, null),
     );
     net.server.workouts = [last, today];
-    await open(/ 0 of 4 sets/);
+    await open(/ 0 of 4 sets done/);
     for (const name of ["Set 1, 80 × 6, reps preset", "Set 3, 90 × 5"])
       expect(screen.getByRole("button", { name })).toBeTruthy();
     expect(
@@ -1199,7 +1199,7 @@ describe("active workout", () => {
         row("SELECT id FROM sets WHERE id = ?", SET_EMPTY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 1 of 3 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 1 of 3 sets done/)).toBeTruthy();
 
     // A logged set asks first.
     await fireEvent.press(
@@ -1214,7 +1214,7 @@ describe("active workout", () => {
     await waitFor(() =>
       expect(row("SELECT id FROM sets WHERE id = ?", SET_DONE)).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 2 sets done/)).toBeTruthy();
   });
 
   it("saves the rep choice tapped last, however fast the taps", async () => {
@@ -1405,7 +1405,7 @@ describe("active workout", () => {
       for (const key of ["1", "0", "0"])
         await fireEvent.press(screen.getByRole("button", { name: key }));
       await fireEvent.press(screen.getByRole("checkbox", { name: check }));
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
       expect(
         row(
           "SELECT weight_g AS weightG, reps FROM sets WHERE id = ?",
@@ -1437,7 +1437,7 @@ describe("active workout", () => {
 
       await fireEvent.press(screen.getByRole("button", { name: "8 reps" }));
       await fireEvent.press(screen.getByRole("checkbox", { name: check }));
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
     },
   );
 
@@ -1452,7 +1452,7 @@ describe("active workout", () => {
     ).toMatchObject({ disabled: true });
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await act(() => jest.advanceTimersByTimeAsync(100));
-    expect(screen.getByText(/ 1 of 4 sets/)).toBeTruthy();
+    expect(screen.getByLabelText(/ 1 of 4 sets done/)).toBeTruthy();
     // Finish would drop it just as quietly, so it waits too.
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
     expect(screen.queryByTestId("finish-sheet")).toBeNull();
@@ -1509,7 +1509,7 @@ describe("active workout", () => {
     for (const key of ["1", "0", "0"])
       await fireEvent.press(screen.getByRole("button", { name: key }));
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    await screen.findByText(/ 2 of 4 sets/);
+    await screen.findByLabelText(/ 2 of 4 sets done/);
     expect(row("SELECT weight_g FROM sets WHERE id = ?", SET_DONE)).toEqual({
       weight_g: 100_000,
     });
@@ -2129,7 +2129,7 @@ describe("active workout", () => {
       );
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(/ 1 of 8 sets/);
+      await screen.findByLabelText(/ 1 of 8 sets done/);
       // The bench and the rows stay unlogged above it.
       await press(`${PRESS_NAME}, 0 of 2 sets logged`);
       await screen.findByRole("button", { name: PRESS_NAME });
@@ -2168,7 +2168,7 @@ describe("active workout", () => {
       await press(/^Set 2, 20 × 10/);
       await isOpen(PRESS_NAME, "Set 2 of 2");
       await tick("Set 1 done");
-      await screen.findByText(/ 2 of 8 sets/);
+      await screen.findByLabelText(/ 2 of 8 sets done/);
       await isOpen(PRESS_NAME, "Set 2 of 2");
       await tick("Set 2 done");
       await isOpen(CURL_NAME, "Set 1 of 2");
@@ -2227,7 +2227,7 @@ describe("active workout", () => {
       );
       await isOpen(PRESS_NAME, "Set 2 of 2");
       await tick("Set 1 done");
-      await screen.findByText(/ 0 of 8 sets/);
+      await screen.findByLabelText(/ 0 of 8 sets done/);
       await isOpen(PRESS_NAME, "Set 1 of 2");
     });
   });
@@ -2298,7 +2298,7 @@ describe("active workout", () => {
     net.server.workouts[1]?.entries[1]?.sets.splice(0);
     jest.useFakeTimers({ now: NOW });
     await renderRouter("./src/app", { initialUrl: "/" });
-    await screen.findByText(/ 1 of 3 sets/);
+    await screen.findByLabelText(/ 1 of 3 sets done/);
     let finishRead = () => {};
     const read = readWorkout.readActiveWorkout;
     jest
@@ -2312,7 +2312,7 @@ describe("active workout", () => {
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 1 done" }));
     await press(/^Bent Over Barbell Row/);
     await act(async () => finishRead());
-    await screen.findByText(/ 0 of 3 sets/);
+    await screen.findByLabelText(/ 0 of 3 sets done/);
     expect(screen.getByRole("button", { name: ROW_NAME })).toBeTruthy();
   });
 
@@ -2325,12 +2325,14 @@ describe("active workout", () => {
       net.server.workouts[1]?.entries.splice(0, 1 - above);
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(above ? / 1 of 4 sets/ : / 0 of 1 set/);
+      await screen.findByLabelText(
+        above ? / 1 of 4 sets done/ : / 0 of 1 set done/,
+      );
       if (above) await press(`${ROW_NAME}, 0 of 1 set logged`);
       await screen.findByRole("button", { name: ROW_NAME });
       await press("Set 1, Normal");
       await press("Delete set");
-      await screen.findByText(above ? / 1 of 3 sets/ : / 0 of 0 sets/);
+      await screen.findByLabelText(above ? / 1 of 3 sets done/ : /no sets yet/);
       const add = async () => {
         await press("Workout options");
         await fireEvent.press(
@@ -2458,7 +2460,7 @@ describe("active workout", () => {
       );
       today.entries = [entry];
       net.server.workouts = [today];
-      await open(/ 0 of 3 sets/);
+      await open(/ 0 of 3 sets done/);
     };
     const stored = (id: Uuid) =>
       row(
@@ -2537,7 +2539,7 @@ describe("active workout", () => {
       ];
       today.entries = [entry];
       net.server.workouts = [before, today];
-      await open(/ 2 of 3 sets/);
+      await open(/ 2 of 3 sets done/);
       // By default a text match turns the non-breaking spaces into plain ones.
       const raw = { normalizer: (text: string) => text };
       expect(
@@ -4458,7 +4460,7 @@ describe("active workout", () => {
           await fireEvent.press(
             screen.getByRole("checkbox", { name: "Set 2 done" }),
           );
-          await screen.findByText(/ 2 of 4 sets/);
+          await screen.findByLabelText(/ 2 of 4 sets done/);
           expect(mockRestNotification.show).not.toHaveBeenCalled();
         });
 
@@ -4539,7 +4541,7 @@ describe("active workout", () => {
         await fireEvent.press(
           screen.getByRole("checkbox", { name: "Set 3 done" }),
         );
-        await screen.findByText(/ 3 of 4 sets/);
+        await screen.findByLabelText(/ 3 of 4 sets done/);
         expect(mockRestNotification.show).not.toHaveBeenCalled();
         // Hidden, so there is no preset to start one with either.
         expect(
@@ -4593,7 +4595,7 @@ describe("active workout", () => {
         trigger.mockRestore();
         await tick(1000);
         await act(async () => expoRouter.back());
-        await screen.findByText(/ 2 of 4 sets/);
+        await screen.findByLabelText(/ 2 of 4 sets done/);
         expect(mockRestNotification.show).not.toHaveBeenCalled();
         expect(mockKvStore.has("rest")).toBe(false);
       });
@@ -4894,7 +4896,7 @@ describe("active workout", () => {
       await fireEvent.press(
         screen.getByRole("checkbox", { name: "Set 1 done" }),
       );
-      await screen.findByText(/ 1 of 4 sets/);
+      await screen.findByLabelText(/ 1 of 4 sets done/);
       expect(
         screen.getByRole("checkbox", { name: "Set 1 done" }),
       ).not.toBeChecked();
@@ -5095,7 +5097,7 @@ describe("active workout", () => {
     const start = async () => {
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(/ 0 of 3 sets/);
+      await screen.findByLabelText(/ 0 of 3 sets done/);
     };
     const press = (name: string | RegExp) =>
       fireEvent.press(screen.getByRole("button", { name }));
@@ -5326,7 +5328,7 @@ describe("active workout", () => {
           ),
         ).toEqual({ n: 1 }),
       );
-      expect(await screen.findByText(/ 0 of 3 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 0 of 3 sets done/)).toBeTruthy();
     });
 
     it("rests on when you make the next set a drop with one side still to do", async () => {
@@ -5340,7 +5342,7 @@ describe("active workout", () => {
           type: "drop",
         }),
       );
-      expect(await screen.findByText(/ 0 of 2 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 0 of 2 sets done/)).toBeTruthy();
       expect(rowOf(/^Left, resting /)).toBeTruthy();
     });
 
@@ -5348,7 +5350,7 @@ describe("active workout", () => {
       await start();
       await press("Set 2, Normal");
       await press(/^Drop set/);
-      await screen.findByText(/ 0 of 2 sets/);
+      await screen.findByLabelText(/ 0 of 2 sets done/);
       const tick = async (name: RegExp, id: Uuid, done: 0 | 1) => {
         await fireEvent.press(await screen.findByRole("button", { name }));
         await wait(100);
@@ -5372,7 +5374,7 @@ describe("active workout", () => {
       net.server.workouts = [today];
       jest.useFakeTimers({ now: NOW });
       await renderRouter("./src/app", { initialUrl: "/" });
-      await screen.findByText(/ 0 of 4 sets/);
+      await screen.findByLabelText(/ 0 of 4 sets done/);
       await press("Set 2, Normal");
       await press(/^Drop set/);
       await fireEvent.press(
@@ -6544,7 +6546,7 @@ describe("active workout", () => {
     expect(
       await screen.findByText("Can't reach your server, 1 not synced yet"),
     ).toBeTruthy();
-    expect(screen.queryByText(/sets, \d+ not synced yet/)).toBeNull();
+    expect(screen.queryByText(/^\d+ not synced yet/)).toBeNull();
 
     // The next retry gets through and the line goes away.
     net.server.pushFails = null;
@@ -6623,7 +6625,7 @@ describe("active workout", () => {
         row("SELECT id FROM exercise_entries WHERE id = ?", BENCH_ENTRY),
       ).toBeUndefined(),
     );
-    expect(await screen.findByText(/ 0 of 1 set/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 1 set done/)).toBeTruthy();
     expect(alertSpy).not.toHaveBeenCalledWith(
       "Couldn't save",
       expect.anything(),
@@ -6673,10 +6675,10 @@ describe("active workout", () => {
       expect(await screen.findByText("3 new PRs")).toBeTruthy();
       expect(played).toEqual(["success"]);
       await check("Set 1 done");
-      await screen.findByText(/ 1 of 4 sets/);
+      await screen.findByLabelText(/ 1 of 4 sets done/);
       expect(played).toEqual(["success", "tick"]);
       await check("Set 3 done");
-      await screen.findByText(/ 2 of 4 sets/);
+      await screen.findByLabelText(/ 2 of 4 sets done/);
       expect(played).toEqual(["success", "tick", "confirm"]);
     });
 
@@ -6684,7 +6686,7 @@ describe("active workout", () => {
       const mine = active();
       for (const e of mine.entries) e.sets = [];
       net.server.workouts = [mine];
-      await open(/ 0 sets|0 of 0/);
+      await open(/no sets yet/);
       const played = recordHaptics();
       // The last one is open.
       await button(new RegExp(`^${BENCH_NAME}, `));
@@ -6702,7 +6704,7 @@ describe("active workout", () => {
       for (const key of ["8", "0"]) await button(key);
       expect(played).toEqual(["tap", "tap"]);
       await check("This set done");
-      await screen.findByText(/ 2 of 4 sets/);
+      await screen.findByLabelText(/ 2 of 4 sets done/);
       expect(played.slice(2)).toHaveLength(1);
       expect(played[2]).not.toBe("tap");
     });
@@ -6830,7 +6832,7 @@ describe("active workout", () => {
         { ...changed, updatedAt: new Date(NOW + 1000).toISOString() },
       ];
       await net.changed();
-      expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+      expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
       expect(played).toEqual([]);
     });
   });
@@ -6950,7 +6952,7 @@ describe("active workout", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     await fireEvent.press(await screen.findByTestId("workout-bar"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 2 of 4 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 2 of 4 sets done/)).toBeTruthy();
     // Same rest, still running.
     expect(
       screen.getByRole("button", { name: /^Resting 1:(20|19)$/ }),
@@ -7285,11 +7287,14 @@ describe("active workout", () => {
 
   it("hides a running workout from its menu, and Finish keeps it hidden", async () => {
     await open();
+    expect(screen.getByLabelText(/, 1 of 4 sets done$/)).toBeTruthy();
     await fireEvent.press(
       screen.getByRole("button", { name: "Workout options" }),
     );
     await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
-    expect(await screen.findByText(/1 of 4 sets, private$/)).toBeTruthy();
+    expect(
+      await screen.findByLabelText(/, 1 of 4 sets done, private$/),
+    ).toBeTruthy();
     expect(isPrivate()).toEqual({ private: 1 });
 
     await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
@@ -7360,7 +7365,7 @@ describe("active workout", () => {
       );
     const openZen = async () => {
       used();
-      await open(/ \d of \d sets?/);
+      await open(/ \d of \d sets? done/);
       await press("Zen mode");
       await button("Leave Zen");
     };
@@ -7981,7 +7986,7 @@ describe("active workout", () => {
       plank.exerciseId = exerciseId("Plank");
       plank.sets = [{ ...set(SET_ROW, 0, null, null, null), durationS: 60 }];
       mockKvStore.set("restSettings", JSON.stringify({ keepRinging: true }));
-      await open(/ 1 of 3 sets/);
+      await open(/ 1 of 3 sets done/);
       await press("Zen mode");
       await button("Start Zen");
       expect(await themeFaults()).toEqual([]);

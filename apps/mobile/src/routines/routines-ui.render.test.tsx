@@ -1916,7 +1916,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("Start Push"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 5 sets done/)).toBeTruthy();
     // One haptic, from the result.
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(tap).not.toHaveBeenCalled();
@@ -1953,7 +1953,7 @@ describe("routines, folders and the tab bar", () => {
     expect(tap).not.toHaveBeenCalled();
     await answerSheet("Go to workout");
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-    expect(await screen.findByText(/ 0 of 5 sets/)).toBeTruthy();
+    expect(await screen.findByLabelText(/ 0 of 5 sets done/)).toBeTruthy();
   });
 
   it("ignores a double tap on Start and on Save", async () => {
