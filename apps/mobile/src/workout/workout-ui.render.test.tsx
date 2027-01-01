@@ -3375,6 +3375,32 @@ describe("active workout", () => {
       },
     );
 
+    it.each([
+      ["the one selected", /^Set 3, \d/, "Set 3 of 3", false],
+      ["a done one, with slides", /^Set 1, \d/, "Set 1 of 3", true],
+    ])(
+      "keeps the deck open on a tap on a set just after a tick: %s",
+      async (_, name, at, sliding) => {
+        if (sliding) slides();
+        await open();
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        );
+        await screen.findByLabelText("Set 3 of 3");
+        await later(sliding ? 1000 : 200);
+        expect(inView()).toBe("the weight");
+        await press(name);
+        await later(20_000);
+        expect(inView()).toBe("the weight");
+        expect(screen.getByLabelText(at)).toBeTruthy();
+        // Only this rest. The next one closes it again.
+        await press("Skip rest");
+        await press("Rest 2 minutes");
+        await later(6000);
+        expect(inView()).toBe("one row");
+      },
+    );
+
     it("opens the deck on a tap on another open set, with no rest and with slides", async () => {
       slides();
       await open();

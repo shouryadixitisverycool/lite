@@ -680,17 +680,16 @@ export function WorkoutScreen({
   // Set by a tap on a set in the list, until the deck shows that set.
   const [opening, setOpening] = useState(false);
   const pick = async (next: Focus, inList = false) => {
-    const opens = inList && deckClosed;
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
       next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
       (next?.side && next.side !== target.side) ||
-      opens
+      (inList && deckClosed)
     )
       Haptic.tick();
     setFocus(next);
-    setOpening(opens);
+    setOpening(inList);
   };
   const leave = async () => {
     // The save can be slow. By then a second tap or another screen may have taken over.
@@ -1091,11 +1090,13 @@ export function WorkoutScreen({
     // The card's number pad goes first, and the deck then opens from the card's own height.
     if (cardPhase !== "closed") return cardPad.current?.close();
     setOpening(false);
+    // You tapped to edit the set, so a deck about to close stays open too.
+    if (deckClosed || stageView.closing) stageView.setClosed(false);
+    if (!deckClosed) return;
     // It would cover the deck.
     if (Keyboard.isVisible()) Keyboard.dismiss();
     // You tapped its row, so it stays in view even if the card covered part of it.
     if (deckKey) latestAdded.current.showSet(deckKey);
-    stageView.setClosed(false);
   });
   // A closing deck gives the list room, so nothing goes out of view.
   useLayoutEffect(() => {
