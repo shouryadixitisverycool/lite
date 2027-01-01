@@ -8,8 +8,7 @@ import { readExerciseSetting } from "../sqlite/exercise-settings.ts";
 import { readLastEntrySides, readLastSetWasSplit } from "../sqlite/volume.ts";
 import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
 import { plannedSplit } from "./planned-sides.ts";
-import { recomputeExercisePrsFromWorkout } from "./pr-detection.ts";
-import { createPrLoaders, recountAfterUnsplit } from "./recount.ts";
+import { recountAfterSplit, recountAfterUnsplit } from "./recount.ts";
 import { canHaveSides, hasVolume } from "./set-actions.ts";
 import {
   chooseSides,
@@ -176,13 +175,7 @@ export async function setExerciseDoneAs(
     if (!changed) continue;
     // An open split set changes how the logged ones compare for records.
     if (layout === "even") await recountAfterUnsplit(tx, writer, db, entry);
-    else
-      await recomputeExercisePrsFromWorkout(tx, writer, {
-        ownerId,
-        workoutId: entry.workoutId,
-        exerciseId,
-        ...createPrLoaders(db),
-      });
+    else await recountAfterSplit(tx, writer, db, entry);
   }
   return { keptCount };
 }

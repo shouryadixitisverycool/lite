@@ -1,22 +1,20 @@
 import {
   type ComponentProps,
   type ComponentRef,
+  type ReactNode,
   useRef,
   useState,
 } from "react";
-import { type ScrollView, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useAppearance } from "@/ui/appearance";
-import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
+import { type ScrollView, View } from "react-native";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { Text, themedStyles } from "@/ui/theme";
-import { announce } from "./announce";
 import { NotesInput } from "./components";
-import { RestDial } from "./rest-dial";
+import { ExerciseFoot } from "./exercise-foot";
+import { MenuSheet } from "./menu-sheet";
+import { DefaultLine, RestWell } from "./rest-menu";
 import { RestSheet } from "./rest-sheet";
-import { spokenTime, timeLabel } from "./stopwatch";
 
 type Note = Pick<
   ComponentProps<typeof NotesInput>,
@@ -34,8 +32,9 @@ export function ExerciseMenu({
   defaultRest,
   onRest,
   notes,
+  doneAs,
   onDetails,
-  onMove,
+  onOrder,
   onRemove,
   onClose,
 }: {
@@ -48,16 +47,15 @@ export function ExerciseMenu({
   /** Resolves once `rest` has it, or it couldn't save. */
   onRest: (seconds: number | null) => Promise<unknown>;
   notes: Notes;
+  /** The row that opens how you do it, for an exercise that has the setting. */
+  doneAs?: ReactNode;
   onDetails: () => void;
-  /** Returns its new place, from 1. Null when it can't move. */
-  onMove: (direction: -1 | 1) => number | null;
+  /** Opens the list you put them in order in. */
+  onOrder: () => void;
   onRemove: () => void;
   onClose: () => void;
 }) {
   const styles = useStyles();
-  const { bottom } = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
-  const floats = useAppearance().nav === "one-ui";
   const [typing, setTyping] = useState(false);
   const [writing, setWriting] = useState(false);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -74,11 +72,6 @@ export function ExerciseMenu({
     setPicked(mine);
     // From then on `rest` has it, and what another phone changes after it.
     void onRest(next).then(() => setPicked((p) => (p === mine ? null : p)));
-  };
-  const step = (by: -1 | 1) => {
-    // `index` can be behind while a move saves.
-    const place = onMove(by);
-    if (place) announce(`${place} of ${count}`);
   };
   /** Closes first, so what it does can ask something or open a screen. */
   const go = (then: () => void) => () => {
@@ -103,149 +96,81 @@ export function ExerciseMenu({
       />
     );
   return (
-    <BottomSheet
-      avoidsKeyboard
+    <MenuSheet
       testID="exercise-menu"
-      onClose={onClose}
-      style={{
-        ...styles.sheet,
-        ...(floats && { ...styles.floating, marginBottom: 8 + bottom }),
+      scrollRef={scroll}
+      // The keyboard leaves less room, and on a small phone the note is below it.
+      onLayout={() => {
+        if (writing) scroll.current?.scrollTo({ y: noteY.current });
       }}
+      onClose={onClose}
     >
-      <SheetScroll
-        ref={scroll}
-        // The keyboard leaves less room, and on a small phone the note is below it.
-        onLayout={() => {
-          if (writing) scroll.current?.scrollTo({ y: noteY.current });
-        }}
-        style={styles.scroll}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
+      <Pressable
+        feedback="dim"
+        onPress={go(onDetails)}
+        accessibilityRole="link"
+        accessibilityLabel={name}
+        accessibilityHint="Opens the exercise"
+        style={styles.title}
       >
-        <Pressable
-          feedback="dim"
-          onPress={go(onDetails)}
-          accessibilityRole="link"
-          accessibilityLabel={name}
-          accessibilityHint="Opens the exercise"
-          style={styles.title}
-        >
-          <View style={styles.titleText}>
-            <Text role="title">{name}</Text>
-            <Text role="small">Records, charts, muscles</Text>
-          </View>
-          <Icon name="chevron_right" color="muted" />
-        </Pressable>
-        <View style={styles.well}>
-          <Text style={styles.wellTitle}>Rest after each set</Text>
-          <RestDial
-            seconds={seconds}
-            now={now}
-            onChange={pick}
-            onType={() => {
-              // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
-              setWriting(false);
-              setTyping(true);
-            }}
+        <View style={styles.titleText}>
+          <Text role="title">{name}</Text>
+          <Text role="small">Records, charts, muscles</Text>
+        </View>
+        <Icon name="chevron_right" color="muted" />
+      </Pressable>
+      <RestWell
+        title="Rest after each set"
+        seconds={seconds}
+        now={now}
+        onChange={pick}
+        onType={() => {
+          // The pad takes the sheet's place. Coming back to an open field would bring the keyboard up again.
+          setWriting(false);
+          setTyping(true);
+        }}
+        under={
+          <DefaultLine
+            own={own !== null}
+            defaultSeconds={defaultRest}
+            onDefault={() => pick(null)}
           />
-          {own === null ? (
-            <View style={styles.under}>
-              <Text role="small">Your default rest</Text>
-            </View>
-          ) : (
-            <Pressable
-              haptic="tick"
-              onPress={() => {
-                pick(null);
-                announce(
-                  `Default, ${defaultRest === 0 ? "off" : spokenTime(defaultRest)}`,
-                );
-              }}
-              accessibilityRole="button"
-              style={styles.under}
-            >
-              <Text style={styles.link}>
-                Back to default, {timeLabel(defaultRest)}
-              </Text>
-            </Pressable>
-          )}
+        }
+      />
+      {doneAs}
+      {writing ? (
+        <View
+          onLayout={(e) => {
+            noteY.current = e.nativeEvent.layout.y;
+          }}
+        >
+          <NoteBox notes={notes} />
         </View>
-        {writing ? (
-          <View
-            onLayout={(e) => {
-              noteY.current = e.nativeEvent.layout.y;
-            }}
+      ) : (
+        <Pressable
+          haptic="tap"
+          onPress={() => setWriting(true)}
+          accessibilityRole="button"
+          accessibilityLabel={note ? `Note, ${note}` : "Add note"}
+          style={styles.note}
+        >
+          {!note && <Icon name="add" size="small" />}
+          <Text
+            style={note ? styles.noteText : styles.strong}
+            numberOfLines={2}
           >
-            <NoteBox notes={notes} />
-          </View>
-        ) : (
-          <Pressable
-            haptic="tap"
-            onPress={() => setWriting(true)}
-            accessibilityRole="button"
-            accessibilityLabel={note ? `Note, ${note}` : "Add note"}
-            style={styles.note}
-          >
-            {!note && <Icon name="add" size="small" />}
-            <Text
-              style={note ? styles.noteText : styles.strong}
-              numberOfLines={2}
-            >
-              {note || "Note"}
-            </Text>
-          </Pressable>
-        )}
-        <View style={styles.foot}>
-          <View style={[styles.move, { minWidth: 104 + 70 * fontScale }]}>
-            <Arrow by={-1} off={index <= 0} name={name} onMove={step} />
-            <View style={styles.place}>
-              <Text style={styles.moveText}>Move exercise</Text>
-              <Text role="small" accessibilityLiveRegion="polite">
-                {index + 1} of {count}
-              </Text>
-            </View>
-            <Arrow by={1} off={index >= count - 1} name={name} onMove={step} />
-          </View>
-          <Pressable
-            haptic="tap"
-            onPress={go(onRemove)}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${name}`}
-            style={styles.bin}
-          >
-            <Icon name="delete" />
-          </Pressable>
-        </View>
-      </SheetScroll>
-    </BottomSheet>
-  );
-}
-
-/** The menu stays open, so three places is three taps. */
-function Arrow({
-  by,
-  off,
-  name,
-  onMove,
-}: {
-  by: -1 | 1;
-  off: boolean;
-  name: string;
-  onMove: (direction: -1 | 1) => void;
-}) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      haptic="tick"
-      disabled={off}
-      onPress={() => onMove(by)}
-      accessibilityRole="button"
-      accessibilityLabel={`Move ${name} ${by < 0 ? "up" : "down"}`}
-      accessibilityState={{ disabled: off }}
-      style={[styles.arrow, off && styles.off]}
-    >
-      <Icon name={by < 0 ? "arrow_upward" : "arrow_downward"} size="small" />
-    </Pressable>
+            {note || "Note"}
+          </Text>
+        </Pressable>
+      )}
+      <ExerciseFoot
+        name={name}
+        index={index}
+        count={count}
+        onOrder={onOrder}
+        onRemove={go(onRemove)}
+      />
+    </MenuSheet>
   );
 }
 
@@ -294,15 +219,6 @@ function NoteBox({ notes }: { notes: Notes }) {
 }
 
 const useStyles = themedStyles((c) => ({
-  sheet: {
-    maxHeight: "88%",
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    paddingTop: 20,
-  },
-  floating: { marginHorizontal: 8, borderRadius: 28, paddingBottom: 16 },
-  scroll: { flexGrow: 0, flexShrink: 1 },
-  content: { gap: 16 },
   title: {
     minHeight: 48,
     flexDirection: "row",
@@ -310,15 +226,6 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
   },
   titleText: { flex: 1, gap: 2 },
-  well: {
-    borderRadius: 24,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    backgroundColor: c.background,
-  },
-  wellTitle: { fontSize: 14, color: c.muted, textAlign: "center" },
-  under: { minHeight: 48, alignItems: "center", justifyContent: "center" },
-  link: { fontSize: 14, fontWeight: "600", textAlign: "center" },
   note: {
     minHeight: 56,
     borderRadius: 24,
@@ -332,38 +239,4 @@ const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   noteText: { flex: 1 },
   box: { gap: 12 },
-  // Large text on a small phone puts the bin under the arrows, or "exercise" breaks in two.
-  foot: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "flex-end",
-    alignItems: "center",
-    gap: 8,
-  },
-  move: {
-    flex: 1,
-    minHeight: 56,
-    borderRadius: 28,
-    paddingHorizontal: 4,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: c.secondary,
-  },
-  place: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 6 },
-  moveText: { fontWeight: "600", textAlign: "center" },
-  arrow: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  off: { opacity: 0.3 },
-  bin: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: c.secondary,
-  },
 }));

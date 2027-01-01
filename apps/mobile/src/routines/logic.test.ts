@@ -13,14 +13,14 @@ import {
   EMPTY_DRAFT,
   exercisePreview,
   groupRoutines,
-  move,
+  keptLeft,
   newExercise,
   newSet,
   notePreview,
+  planFor,
   type RoutineDraft,
   removeSet,
   restLabel,
-  restOptions,
   routineCounts,
   sameDraft,
   setFields,
@@ -107,8 +107,7 @@ describe("labels", () => {
     expect(restLabel(null)).toBe("Default");
     expect(restLabel(90)).toBe("1:30");
     expect(restLabel(45)).toBe("0:45");
-    expect(restOptions(90)).toEqual([null, 30, 60, 90, 120, 180, 300]);
-    expect(restOptions(45)).toEqual([null, 30, 45, 60, 90, 120, 180, 300]);
+    expect(restLabel(0)).toBe("Off");
   });
 
   it("counts exercises and sets", () => {
@@ -164,15 +163,6 @@ describe("groupRoutines", () => {
       ["f2", []],
     ]);
     expect(g.unfiled.map((r) => r.id)).toEqual(["r1", "r3"]);
-  });
-});
-
-describe("move", () => {
-  it("swaps neighbours and leaves the edges alone", () => {
-    expect(move(["a", "b", "c"], 0, 1)).toEqual(["b", "a", "c"]);
-    expect(move(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
-    expect(move(["a", "b"], 0, -1)).toEqual(["a", "b"]);
-    expect(move(["a", "b"], 1, 1)).toEqual(["a", "b"]);
   });
 });
 
@@ -1078,6 +1068,175 @@ describe("sets with a left and a right side", () => {
     sets = splitSets(sets, keyOf(sets, 1), false);
     expect(shown(sets)).toEqual(["20×8", "22.5×6", "10×12", "25×4"]);
     expect(saved(sets)).toEqual([]);
+  });
+
+  it("brings back what the right had when you split a joined set again", () => {
+    let sets = load([
+      [
+        [20, 8],
+        [18, 7],
+      ],
+      [
+        [20, 8],
+        [18, 7],
+      ],
+      [
+        [25, 4],
+        [25, 4],
+      ],
+    ]);
+    const before = sets;
+    sets = planFor(sets, "once");
+    expect(shown(sets)).toEqual(["20×8", "20×8", "25×4"]);
+    expect(saved(sets)).toEqual([]);
+    // Set 3 had the same on both sides, so joining dropped nothing there.
+    expect([0, 1, 2].map((i) => keptLeft(sets, i))).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    // Another even answer keeps what the first one remembered.
+    sets = planFor(planFor(sets, "each"), "leftRight");
+    expect(shown(sets)).toEqual(shown(before));
+    expect(keptLeft(sets)).toBe(false);
+    // They follow the first set's right side as before.
+    sets = type(sets, 1, "rightWeight", "17");
+    expect(shown(sets)).toEqual(["20×8 17×7", "20×8 17×7", "25×4 25×4"]);
+  });
+
+  it("brings back only the right's own numbers after you change the left", () => {
+    const joined = planFor(
+      load([
+        [
+          [20, 8],
+          [20, 6],
+        ],
+        [
+          [20, 8],
+          [20, 6],
+        ],
+        [
+          [20, 8],
+          [17, 6],
+        ],
+      ]),
+      "once",
+    );
+    const sets = planFor(type(joined, 1, "weight", "25"), "leftRight");
+    // The right's weight only copied the left, except in set 3.
+    expect(shown(sets)).toEqual(["25×8 25×6", "25×8 25×6", "25×8 17×6"]);
+    // And it still follows.
+    expect(shown(type(sets, 1, "weight", "30"))).toEqual([
+      "30×8 30×6",
+      "30×8 30×6",
+      "30×8 17×6",
+    ]);
+  });
+
+  it("brings back the right's numbers after another set became the first", () => {
+    const uneven: [[number, number], [number, number]] = [
+      [20, 8],
+      [20, 6],
+    ];
+    const joined = (sets: DraftSet[], n: number) =>
+      splitSets(sets, keyOf(sets, n), false);
+    const three = joined(load([uneven, uneven, uneven]), 1);
+    for (const to of ["warmup", "failure"]) {
+      const sets = changeSetType(three, keyOf(three, 1), to);
+      const split = splitSets(sets, keyOf(sets, 1), true);
+      expect(shown(split)).toEqual(Array(3).fill("20×8 20×6"));
+      // Set 3 goes along with set 2 now.
+      expect(shown(type(split, 2, "rightReps", "5"))).toEqual([
+        "20×8 20×6",
+        "20×8 20×5",
+        "20×8 20×5",
+      ]);
+    }
+    const dropped = changeSetType(three, keyOf(three, 1), "drop");
+    expect(shown(planFor(dropped, "leftRight"))).toEqual([
+      "20×8",
+      "20×8 20×6",
+      "20×8 20×6",
+    ]);
+    const removed = removeSet(three, keyOf(three, 1));
+    expect(shown(planFor(removed, "leftRight"))).toEqual([
+      "20×8 20×6",
+      "20×8 20×6",
+    ]);
+    // A side that was even stays even if you change the left.
+    expect(
+      shown(planFor(type(removed, 1, "weight", "25"), "leftRight")),
+    ).toEqual(["25×8 25×6", "25×8 25×6"]);
+  });
+
+  it("brings back the right's numbers when the first set stays joined", () => {
+    const uneven: [[number, number], [number, number]] = [
+      [20, 8],
+      [18, 6],
+    ];
+    const joined = planFor(load([uneven, uneven, uneven]), "once");
+    const from2 = splitSets(joined, keyOf(joined, 2), true);
+    expect(shown(from2)).toEqual(["20×8", "20×8 18×6", "20×8 18×6"]);
+    expect(shown(splitSets(joined, keyOf(joined, 3), true))).toEqual([
+      "20×8",
+      "20×8",
+      "20×8 18×6",
+    ]);
+    expect(shown(planFor(from2, "leftRight"))).toEqual(
+      Array(3).fill("20×8 18×6"),
+    );
+    // The first set's left doesn't overwrite them.
+    expect(shown(type(from2, 1, "reps", "9"))).toEqual([
+      "20×9",
+      "20×9 18×6",
+      "20×9 18×6",
+    ]);
+  });
+
+  it("gives a set added while joined the right side of the one it copies", () => {
+    const uneven: [[number, number], [number, number]] = [
+      [20, 8],
+      [18, 6],
+    ];
+    for (const n of [1, 3]) {
+      const sets = addSet(planFor(load(Array(n).fill(uneven)), "once"));
+      const split = planFor(sets, "leftRight");
+      expect(shown(split)).toEqual(Array(n + 1).fill("20×8 18×6"));
+      // It follows the first set's, as the others do.
+      expect(shown(type(split, 1, "rightReps", "5"))).toEqual(
+        Array(n + 1).fill("20×8 18×5"),
+      );
+    }
+  });
+
+  it("never takes the right's numbers from a set it didn't go along with", () => {
+    let sets = load([
+      [[10, 10], null, "warmup"],
+      [
+        [20, 8],
+        [20, 6],
+      ],
+      [
+        [20, 8],
+        [20, 6],
+      ],
+    ]);
+    sets = splitSets(sets, keyOf(sets, 2), false);
+    sets = changeSetType(sets, keyOf(sets, 2), "warmup");
+    sets = splitSets(sets, keyOf(sets, 2), true);
+    expect(shown(sets)).toEqual(["10×10", "20×8 20×6", "20×8 20×6"]);
+  });
+
+  it("doesn't call a joined set a change of its own", () => {
+    const even = load([[[20, 8], null]]);
+    const joined = planFor(planFor(even, "leftRight"), "once");
+    const draft = (sets: DraftSet[]) => ({
+      ...EMPTY_DRAFT,
+      exercises: [{ ...newExercise(EX_A), sets }],
+    });
+    expect(sameDraft(draft(even), draft(joined))).toBe(true);
+    const typed = type(planFor(even, "leftRight"), 1, "rightWeight", "15");
+    expect(sameDraft(draft(even), draft(planFor(typed, "once")))).toBe(true);
   });
 
   it("fills the right from the left until the right has its own numbers", () => {
