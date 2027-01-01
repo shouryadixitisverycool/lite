@@ -14,6 +14,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   RefreshControl,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -43,6 +44,7 @@ import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { roles } from "@/ui/type";
 
 // "Training now" ends 3 hours after a friend's last activity, elapsed time
 // counts minutes, and day labels change at midnight, so the screen re-reads
@@ -193,9 +195,9 @@ export default function FriendsScreen() {
       );
     }
     return (
-      <Text role="timer" style={[styles.padded, styles.large]}>
-        Quiet two weeks
-      </Text>
+      <View style={styles.padded}>
+        <BigText text="Quiet two weeks" />
+      </View>
     );
   };
 
@@ -338,11 +340,25 @@ function NoFriends({ onAdd }: { onAdd: () => void }) {
   return (
     <View style={[styles.padded, styles.empty]}>
       <PairStage them={null} height={300} scrolls />
-      <Text role="timer" style={styles.large} accessibilityRole="header">
-        Train with a friend
-      </Text>
+      <BigText text="Train with a friend" header />
       <Button label="Add friend" kind="primary" onPress={onAdd} />
     </View>
+  );
+}
+
+/** Scales itself, because Android stops capped letters but lets their line grow on. */
+function BigText({ text, header }: { text: string; header?: boolean }) {
+  const fontSize =
+    roles.timer.fontSize * Math.min(1.2, useWindowDimensions().fontScale);
+  return (
+    <Text
+      role="timer"
+      allowFontScaling={false}
+      accessibilityRole={header ? "header" : undefined}
+      style={{ fontSize, lineHeight: fontSize * 1.1 }}
+    >
+      {text}
+    </Text>
   );
 }
 
@@ -359,5 +375,4 @@ const useStyles = themedStyles((c) => ({
   },
   bannerText: { fontWeight: "600" },
   empty: { gap: 16 },
-  large: { lineHeight: 70 },
 }));
