@@ -3347,6 +3347,144 @@ describe("active workout", () => {
       expect(inView()).toBe("the weight");
     });
 
+    it.each([
+      ["the one selected", /^Set 3, \d/, "Set 3 of 3"],
+      ["a done one", /^Set 1, \d/, "Set 1 of 3"],
+    ])(
+      "opens the deck on a tap on a set in a rest: %s",
+      async (_, name, at) => {
+        await open();
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        );
+        await screen.findByLabelText("Set 3 of 3");
+        await later(2000);
+        expect(inView()).toBe("one row");
+        const played = recordHaptics();
+        await press(name);
+        expect(inView()).toBe("the weight");
+        expect(screen.getByLabelText(at)).toBeTruthy();
+        expect(played.splice(0)).toEqual(["tick"]);
+        // By hand, so this rest doesn't close it again. A second tap doesn't either.
+        await later(20_000);
+        await press(name);
+        await later(10_000);
+        expect(inView()).toBe("the weight");
+        expect(played).toEqual([]);
+        expect(screen.getByRole("button", { name: /^Resting / })).toBeTruthy();
+      },
+    );
+
+    it("opens the deck on a tap on another open set, with no rest and with slides", async () => {
+      slides();
+      await open();
+      await later(100);
+      await press("Show fewer controls");
+      await later(1500);
+      await press(/^Set 3, \d/);
+      // Both decks are there on the way, as after the arrow.
+      expect(
+        screen.getByTestId("deck-card", { includeHiddenElements: true }),
+      ).toBeTruthy();
+      await later(1500);
+      expect(inView()).toBe("the weight");
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("leaves the deck closed for a set's number, its check and a closed exercise", async () => {
+      await open();
+      await press("Show fewer controls");
+      await press("Set 2, Normal");
+      await press("Close");
+      await fireEvent(
+        screen.getByRole("button", { name: /^Set 3, \d/ }),
+        "longPress",
+      );
+      await press("Close");
+      expect(inView()).toBe("one row");
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await logged(SET_HEAVY);
+      await later(2000);
+      expect(inView()).toBe("one row");
+      await press(`${ROW_NAME}, 0 of 1 set logged`);
+      await later(2000);
+      expect(inView()).toBe("one row");
+      // Its set is in the list now, and opens the deck like any other.
+      await press(/^Set 1, [^N]/);
+      expect(inView()).toBe("the weight");
+    });
+
+    it("saves what you typed in the card before a tap on a set opens the deck", async () => {
+      await open();
+      await press("Show fewer controls");
+      await press(/^Reps \d/);
+      await press("7");
+      await press(/^Set 2, \d/);
+      await later(500);
+      expect(inView()).toBe("the weight");
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      expect(row("SELECT reps FROM sets WHERE id = ?", SET_HEAVY)?.reps).toBe(
+        7,
+      );
+      // A pad you haven't typed on goes too.
+      await press("Show fewer controls");
+      await press(/^Reps \d/);
+      await press(/^Set 2, \d/);
+      await later(500);
+      expect(inView()).toBe("the weight");
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    });
+
+    it("keeps the deck a tap opened when every set was done, with large text on a small phone", async () => {
+      const before = Dimensions.get("window");
+      Dimensions.set({
+        window: { width: 320, height: 711, scale: 2, fontScale: 2 },
+      });
+      try {
+        await open();
+        db().exec(
+          `UPDATE sets SET completed_at = '${ago(1)}' WHERE id IN ('${SET_EMPTY}', '${SET_ROW}')`,
+        );
+        await fireEvent.press(
+          screen.getByRole("checkbox", { name: "Set 2 done" }),
+        );
+        await logged(SET_HEAVY);
+        await press("Skip rest");
+        await later(1500);
+        if (inView() !== "one row") await press("Show fewer controls");
+        expect(screen.getByText("All sets done")).toBeTruthy();
+        await press(/^Set 1, \d/);
+        await later(10_000);
+        expect(inView()).toBe("the weight");
+      } finally {
+        await act(() => Dimensions.set({ window: before }));
+      }
+    });
+
+    it("opens the deck on a tap on a set with a screen reader, which hears that it will", async () => {
+      jest
+        .mocked(AccessibilityInfo.isScreenReaderEnabled)
+        .mockResolvedValue(true);
+      try {
+        await open();
+        await press("Show fewer controls");
+        const set3 = screen.getByRole("button", { name: /^Set 3, \d/ });
+        expect(set3).toHaveProp(
+          "accessibilityHint",
+          "Opens the controls for this set below",
+        );
+        await fireEvent.press(set3);
+        await later(10_000);
+        expect(inView()).toBe("the weight");
+      } finally {
+        jest
+          .mocked(AccessibilityInfo.isScreenReaderEnabled)
+          .mockResolvedValue(false);
+      }
+    });
+
     it("goes back to closing and opening around rests after one starts", async () => {
       await open();
       await press("Show fewer controls");
@@ -3772,6 +3910,9 @@ describe("active workout", () => {
     await press("Done");
     await press("Show more controls");
     expect(inView()).toBe("the weight");
+    await press("Show fewer controls");
+    await press(/^Set 1, \d/);
+    expect(inView()).toBe("the weight");
     await press("Skip rest");
     await act(async () => forgetGlFailure());
 
@@ -3783,6 +3924,9 @@ describe("active workout", () => {
     await press("Rest 2 minutes");
     await later(6000);
     expect(inView()).toBe("one row");
+    await press(/^Set 1, [^N]/);
+    expect(inView()).toBe("you");
+    await press("Show fewer controls");
     await press("Skip rest");
     await later(1000);
     expect(inView()).toBe("you");
@@ -5672,6 +5816,20 @@ describe("active workout", () => {
         .slice(-2)
         .map(([, , , , , side]) => side);
 
+    it("opens the deck on the side you tap in the list", async () => {
+      await start();
+      await press("Show fewer controls");
+      // A tap on the closed deck's letter only switches sides.
+      await fireEvent.press(screen.getByRole("button", { name: "Left side" }));
+      await wait(500);
+      expect(rowOf("Show more controls")).toBeTruthy();
+      await press(/^Set 2, right, /);
+      await wait(500);
+      expect(rowOf("Show fewer controls")).toBeTruthy();
+      expect(screen.getByLabelText("Set 2 of 3, right")).toBeTruthy();
+      expect(lit()).toEqual(["Right side"]);
+    });
+
     it("logs one side after the other, with a rest each", async () => {
       await start();
       await logDeck();
@@ -6408,6 +6566,21 @@ describe("active workout", () => {
           expect.anything(),
         ),
       );
+      expect(stored()).toEqual({ s: null, done: 0 });
+    });
+
+    it("opens the deck on a tap on the set being timed, which runs on", async () => {
+      await open();
+      await run(10);
+      await press("Show fewer controls");
+      await press(/^Set 2, \d/);
+      await tick(5_000);
+      expect(
+        screen.getByRole("button", { name: "Show fewer controls" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("timer", { name: "Time 15 seconds" }),
+      ).toBeTruthy();
       expect(stored()).toEqual({ s: null, done: 0 });
     });
 

@@ -40,6 +40,7 @@ import {
 import {
   Animated,
   type GestureResponderEvent,
+  Keyboard,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   ScrollView,
@@ -676,15 +677,19 @@ export function WorkoutScreen({
   /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
   const settleDeck = async () => (await stopTiming()) && (await savePad());
 
-  const pick = async (next: Focus) => {
+  // Set by a tap on a set in the list, until the deck shows that set.
+  const [opening, setOpening] = useState(false);
+  const pick = async (next: Focus, opens = false) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
       next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
-      (next?.side && next.side !== target.side)
+      (next?.side && next.side !== target.side) ||
+      (opens && deckClosed)
     )
       Haptic.tick();
     setFocus(next);
+    if (opens) setOpening(true);
   };
   const leave = async () => {
     // The save can be slow. By then a second tap or another screen may have taken over.
@@ -1065,6 +1070,17 @@ export function WorkoutScreen({
     bottom: deckBottom,
     onOpen: (open) => stageView.setClosed(!open),
     onHold: stageView.dragScreen,
+  });
+  // Once the tapped set is in the deck, or a choice made for the last one could end at once.
+  useLayoutEffect(() => {
+    if (!opening) return;
+    // The card's number pad goes first, and the deck then opens from the card's own height.
+    if (cardPhase !== "closed") return cardPad.current?.close();
+    setOpening(false);
+    if (!deckClosed) return;
+    // It would cover the deck.
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    stageView.setClosed(false);
   });
   // On its way out, the deck still shows what it did. Once closed, it opens with the weight.
   const lastShow = useRef(stageView.show);
@@ -1655,7 +1671,9 @@ export function WorkoutScreen({
                 lastingDrafts={lastingDrafts}
                 onLastingNoteCommit={(text) => saveLastingNote(entry, text)}
                 onNoteCommit={(text) => saveNote(entry, text)}
-                onPick={(part) => void pick({ entryId: entry.id, ...part })}
+                onPick={(part) =>
+                  void pick({ entryId: entry.id, ...part }, true)
+                }
                 onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
                 onAddMenu={(button) => {
@@ -2688,7 +2706,7 @@ function SetValue(props: {
       onLongPress={props.onMenu}
       accessibilityRole="button"
       accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : half ? `, ${half} preset` : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
-      accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
+      accessibilityHint={`Opens the controls for this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
       accessibilityActions={
         onToggle
           ? [
