@@ -342,6 +342,7 @@ export function NotesInput({
   label,
   autoFocus = false,
   onCommit,
+  onWriting,
   drafts,
 }: {
   value: string;
@@ -349,13 +350,21 @@ export function NotesInput({
   label: string;
   /** For one that only appears when you ask to write. */
   autoFocus?: boolean;
+  /** False once it's blank and you're not in it, also after a failed save. For one that goes away then. */
+  onWriting?: (writing: boolean) => void;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
   drafts?: Drafts;
 }) {
   const styles = useStyles();
   const c = useColors();
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(autoFocus);
+  const writing = focused || field.draft.trim() !== "";
+  const report = useRef(onWriting);
+  report.current = onWriting;
+  useEffect(() => {
+    report.current?.(writing);
+  }, [writing]);
   return (
     <TextInput
       value={field.draft}
