@@ -1460,6 +1460,26 @@ describe("routines, folders and the tab bar", () => {
       expect(right(1)?.props.value).toBe("15");
     });
 
+    it("doesn't offer to undo for a set that's a drop now", async () => {
+      await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      const last = screen.getAllByLabelText(
+        new RegExp(`^${DB_BENCH} set \\d+ right weight`),
+      ).length;
+      await fireEvent.changeText(right(last) as never, "15");
+      await fireEvent.press(radio(ONCE));
+      expect(screen.getByText(/^Kept the left's/)).toBeTruthy();
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button(`${DB_BENCH} set ${last}, Normal`));
+      await fireEvent.press(tab("Drop set"));
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      await fireEvent.press(await findButton(/^How you do it, /));
+      await screen.findByRole("radio", { name: LEFT_RIGHT });
+      expect(screen.queryByText(/^Kept the left's/)).toBeNull();
+    });
+
     it("leaves a plan that differs when you tap the answer it already has", async () => {
       await openRoutines();
       await fireEvent.press(button(/^Push, /));

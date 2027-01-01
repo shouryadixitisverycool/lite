@@ -1133,6 +1133,60 @@ describe("sets with a left and a right side", () => {
     ]);
   });
 
+  it("brings back the right's numbers after another set became the first", () => {
+    const uneven: [[number, number], [number, number]] = [
+      [20, 8],
+      [20, 6],
+    ];
+    const joined = (sets: DraftSet[], n: number) =>
+      splitSets(sets, keyOf(sets, n), false);
+    const three = joined(load([uneven, uneven, uneven]), 1);
+    for (const to of ["warmup", "failure"]) {
+      const sets = changeSetType(three, keyOf(three, 1), to);
+      const split = splitSets(sets, keyOf(sets, 1), true);
+      expect(shown(split)).toEqual(Array(3).fill("20×8 20×6"));
+      // Set 3 goes along with set 2 now.
+      expect(shown(type(split, 2, "rightReps", "5"))).toEqual([
+        "20×8 20×6",
+        "20×8 20×5",
+        "20×8 20×5",
+      ]);
+    }
+    const dropped = changeSetType(three, keyOf(three, 1), "drop");
+    expect(shown(planFor(dropped, "leftRight"))).toEqual([
+      "20×8",
+      "20×8 20×6",
+      "20×8 20×6",
+    ]);
+    const removed = removeSet(three, keyOf(three, 1));
+    expect(shown(planFor(removed, "leftRight"))).toEqual([
+      "20×8 20×6",
+      "20×8 20×6",
+    ]);
+    // A side that was even stays even if you change the left.
+    expect(
+      shown(planFor(type(removed, 1, "weight", "25"), "leftRight")),
+    ).toEqual(["25×8 25×6", "25×8 25×6"]);
+  });
+
+  it("never takes the right's numbers from a set it didn't go along with", () => {
+    let sets = load([
+      [[10, 10], null, "warmup"],
+      [
+        [20, 8],
+        [20, 6],
+      ],
+      [
+        [20, 8],
+        [20, 6],
+      ],
+    ]);
+    sets = splitSets(sets, keyOf(sets, 2), false);
+    sets = changeSetType(sets, keyOf(sets, 2), "warmup");
+    sets = splitSets(sets, keyOf(sets, 2), true);
+    expect(shown(sets)).toEqual(["10×10", "20×8 20×6", "20×8 20×6"]);
+  });
+
   it("doesn't call a joined set a change of its own", () => {
     const even = load([[[20, 8], null]]);
     const joined = planFor(planFor(even, "leftRight"), "once");
