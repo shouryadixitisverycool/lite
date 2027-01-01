@@ -40,6 +40,7 @@ import {
 import {
   Animated,
   type GestureResponderEvent,
+  Keyboard,
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   ScrollView,
@@ -676,15 +677,19 @@ export function WorkoutScreen({
   /** Saves what the deck still holds, a typed number or a running time, before it moves on. */
   const settleDeck = async () => (await stopTiming()) && (await savePad());
 
-  const pick = async (next: Focus) => {
+  // Set by a tap on a set in the list, until the deck shows that set.
+  const [opening, setOpening] = useState(false);
+  const pick = async (next: Focus, inList = false) => {
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
       next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
-      (next?.side && next.side !== target.side)
+      (next?.side && next.side !== target.side) ||
+      (inList && deckClosed)
     )
       Haptic.tick();
     setFocus(next);
+    setOpening(inList);
   };
   const leave = async () => {
     // The save can be slow. By then a second tap or another screen may have taken over.
@@ -1079,6 +1084,20 @@ export function WorkoutScreen({
   const { deckGrows } = added;
   const latestAdded = useRef(added);
   latestAdded.current = added;
+  // Once the tapped set is in the deck, or a choice made for the last one could end at once.
+  useLayoutEffect(() => {
+    if (!opening) return;
+    // The card's number pad goes first, and the deck then opens from the card's own height.
+    if (cardPhase !== "closed") return cardPad.current?.close();
+    setOpening(false);
+    // You tapped to edit the set, so a deck about to close stays open too.
+    if (deckClosed || stageView.closing) stageView.setClosed(false);
+    if (!deckClosed) return;
+    // It would cover the deck.
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    // You tapped its row, so it stays in view even if the card covered part of it.
+    if (deckKey) latestAdded.current.showSet(deckKey);
+  });
   // A closing deck gives the list room, so nothing goes out of view.
   useLayoutEffect(() => {
     if (!deckClosed || padPhase !== "closed" || cardPhase !== "closed")
@@ -1655,7 +1674,9 @@ export function WorkoutScreen({
                 lastingDrafts={lastingDrafts}
                 onLastingNoteCommit={(text) => saveLastingNote(entry, text)}
                 onNoteCommit={(text) => saveNote(entry, text)}
-                onPick={(part) => void pick({ entryId: entry.id, ...part })}
+                onPick={(part) =>
+                  void pick({ entryId: entry.id, ...part }, true)
+                }
                 onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
                 onAddMenu={(button) => {
@@ -2647,6 +2668,8 @@ function SetValue(props: {
   onMenu(): void;
 }) {
   const styles = useStyles();
+  /** Where the finger landed. Null for a press without one, as from a screen reader. */
+  const from = useRef<{ pageX: number; pageY: number } | null>(null);
   const { app, assisted, onToggle } = props;
   const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
@@ -2684,11 +2707,27 @@ function SetValue(props: {
       feedback="dim"
       style={[styles.setValue, props.isLast && styles.lastValue]}
       onLayout={props.onLayout}
-      onPress={props.onPick}
+      onPressIn={(e) => {
+        from.current = e.nativeEvent;
+      }}
+      onPressOut={() => {
+        // The press comes just after, or never, when a scroll took the finger.
+        const at = from.current;
+        setTimeout(() => {
+          if (from.current === at) from.current = null;
+        });
+      }}
+      onPress={({ nativeEvent: to }) => {
+        // A drag the list doesn't take, like a sideways one, still ends as a press.
+        const at = from.current;
+        if (at && Math.hypot(to.pageX - at.pageX, to.pageY - at.pageY) > DRAG)
+          return;
+        props.onPick();
+      }}
       onLongPress={props.onMenu}
       accessibilityRole="button"
       accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : half ? `, ${half} preset` : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
-      accessibilityHint={`Opens this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
+      accessibilityHint={`Opens the controls for this ${props.isDrop ? "drop" : part.side ? "side" : "set"} below`}
       accessibilityActions={
         onToggle
           ? [
@@ -2745,6 +2784,9 @@ function SetValue(props: {
     </Pressable>
   );
 }
+
+/** A finger that moves further than this on a row isn't tapping it. */
+const DRAG = 16;
 
 /** Between the weight and the reps. Non-breaking spaces keep them on one line. */
 const TIMES = "\u00a0×\u00a0";
