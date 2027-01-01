@@ -6,7 +6,7 @@ export type Gl = WebGL2RenderingContext & { endFrameEXP?: () => void };
 
 export interface Layer {
   /** Set by the director. A layer calls it when it has something new to draw. */
-  request: () => void;
+  request: (urgent?: boolean) => void;
   attach(gl: Gl): void;
   detach(): void;
   resize(width: number, height: number): void;
@@ -35,6 +35,8 @@ const AHEAD = 2;
 const SLOW_MS = 40;
 /** After a slow frame the rest of the app gets the GPU for as long as that took, up to this. */
 const REST_MS = 150;
+/** Longest a UI switch waits for a GL frame before showing the new label anyway. */
+const READY_MS = 60;
 
 type Rgb = readonly [number, number, number];
 
@@ -51,9 +53,21 @@ export class Director {
   private resting: ReturnType<typeof setTimeout> | null = null;
   /** Something asked for a frame while there was no room for one. */
   private due = false;
+  /** A scene change asked to draw right away without waiting for rest or the next rAF. */
+  private urgent = false;
   /** Who waits for what's on stage to be on the screen, and the frame it's in. */
-  private readonly watchers = new Set<{ then: () => void; frame: number }>();
+  private readonly watchers = new Set<{
+    run: () => void;
+    frame: number;
+    onStop?: boolean;
+  }>();
   private frames = 0;
+  /** Highest frame known to be on screen, for platforms without `Drawn` (iOS). */
+  private settled = 0;
+  /** Latest frame that drew real content rather than a watcher-pump redraw. */
+  private contentFrame = 0;
+  /** True while redraw() is only pumping LATER frames for watchers without `Drawn`. */
+  private pumping = false;
   private readonly layers: readonly Layer[];
   private readonly onError: (error: unknown) => void;
 
@@ -61,7 +75,7 @@ export class Director {
   constructor(layers: readonly Layer[], onError: (error: unknown) => void) {
     this.layers = layers;
     this.onError = onError;
-    for (const l of layers) l.request = () => this.wake();
+    for (const l of layers) l.request = (urgent) => this.wake(urgent);
   }
 
   /** Returns a detach that does nothing once a newer view has taken over. */
@@ -71,6 +85,10 @@ export class Director {
     this.ahead = 0;
     this.slow = false;
     this.due = false;
+    this.urgent = false;
+    this.settled = this.frames;
+    this.contentFrame = this.frames;
+    this.pumping = false;
     this.stop();
     // The old view may never have shown them.
     for (const w of this.watchers) w.frame = 0;
@@ -85,6 +103,7 @@ export class Director {
       if (this.gl !== gl) return;
       this.gl = null;
       this.stop();
+      this.releaseReady();
       for (const l of this.layers) l.detach();
     };
   }
@@ -108,23 +127,85 @@ export class Director {
   /** Draws nothing while the app is in the background. */
   pause(paused: boolean) {
     this.paused = paused;
-    if (paused) return;
+    if (paused) {
+      this.releaseReady();
+      return;
+    }
+    this.urgent = false;
     for (const l of this.layers) l.resume?.();
     this.redraw();
   }
 
   /** Calls once what's on stage now is on the screen. Returns a way to stop waiting. */
   whenShown(then: () => void): () => void {
-    const watcher = { then, frame: 0 };
+    const watcher = { run: then, frame: 0 };
     this.watchers.add(watcher);
     this.redraw();
     return () => this.watchers.delete(watcher);
   }
 
+  /**
+   * Calls once the latest drawn or queued frame is in the view. Runs right away
+   * when there is no GL view, on browser WebGL (synchronous buffer), or when
+   * nothing is in flight.
+   */
+  whenReady(then: () => void): () => void {
+    if (
+      !this.gl ||
+      this.paused ||
+      !this.layers.every((l) => l.whole?.() ?? true)
+    ) {
+      then();
+      return () => {};
+    }
+    // Browser WebGL has no endFrameEXP and composites the drawn buffer directly.
+    const asyncPresent =
+      this.drawn !== undefined || typeof this.gl.endFrameEXP === "function";
+    if (!asyncPresent) {
+      then();
+      return () => {};
+    }
+    const pending = this.urgent || this.dirty;
+    if (this.drawn) {
+      if (!pending && this.ahead === 0) {
+        then();
+        return () => {};
+      }
+    } else if (!pending && this.settled >= this.contentFrame) {
+      then();
+      return () => {};
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    const watcher = {
+      run: () => {
+        clearTimeout(timer);
+        then();
+      },
+      frame: pending ? 0 : this.contentFrame,
+      onStop: true,
+    };
+    timer = setTimeout(() => {
+      if (this.watchers.delete(watcher)) then();
+    }, READY_MS);
+    this.watchers.add(watcher);
+    // Without `Drawn` (iOS), push frames so `sent()` advances past `LATER`.
+    if (!this.drawn) this.pump();
+    return () => {
+      clearTimeout(timer);
+      this.watchers.delete(watcher);
+    };
+  }
+
+  private releaseReady() {
+    for (const w of [...this.watchers])
+      if (w.onStop && this.watchers.delete(w)) w.run();
+  }
+
   /** The screen shows this frame. */
   private shown(frame: number) {
+    if (frame > this.settled) this.settled = frame;
     for (const w of [...this.watchers])
-      if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.then();
+      if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.run();
   }
 
   private stop() {
@@ -142,19 +223,67 @@ export class Director {
   private fail(error: unknown) {
     this.gl = null;
     this.stop();
+    this.releaseReady();
     for (const l of this.layers) l.detach();
     this.onError(error);
   }
 
   private redraw() {
+    this.pumping = false;
     this.dirty = true;
     this.wake();
   }
 
-  private wake() {
-    if (this.frame !== null || this.paused || !this.gl) return;
+  /** Draws again only to flush `LATER` frames for watchers on platforms without `Drawn`. */
+  private pump() {
+    if (!this.dirty) this.pumping = true;
+    this.dirty = true;
+    this.wake();
+  }
+
+  private wake(urgent = false) {
+    if (urgent) {
+      this.pumping = false;
+      this.urgent = true;
+      this.dirty = true;
+      if (this.resting !== null) {
+        clearTimeout(this.resting);
+        this.resting = null;
+      }
+    }
+    if (this.paused || !this.gl) return;
+    if (this.urgent) {
+      // Allow one extra slot past the normal cap (2 on slow GPUs, 3 on fast) so
+      // urgent muscle changes enter the GL command buffer without a round-trip.
+      if (this.ahead > (this.slow ? 1 : AHEAD)) {
+        this.due = true;
+        return;
+      }
+      this.flushNow();
+      return;
+    }
+    if (this.frame !== null) return;
     if (this.full()) return;
     this.frame = requestAnimationFrame(this.tick);
+  }
+
+  private flushNow() {
+    const { gl } = this;
+    if (this.paused || !gl) return;
+    if (this.frame !== null) {
+      if (typeof cancelAnimationFrame === "function")
+        cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
+    this.urgent = false;
+    this.due = false;
+    let again: boolean;
+    try {
+      again = this.draw(gl, performance.now());
+    } catch (e) {
+      return this.fail(e);
+    }
+    if (again) this.wake();
   }
 
   private readonly tick = (now: number) => {
@@ -173,10 +302,14 @@ export class Director {
 
   /** One frame. True when something still moves. */
   private draw(gl: Gl, now: number): boolean {
+    const pumpOnly = this.pumping;
+    this.pumping = false;
     let draw = this.dirty;
+    let layerDrew = false;
     let again = false;
     for (const l of this.layers) {
       const s = l.step(now);
+      layerDrew ||= s.draw;
       draw ||= s.draw;
       again ||= s.again;
     }
@@ -192,29 +325,40 @@ export class Director {
       l.paint();
     }
     gl.endFrameEXP?.();
-    this.sent(gl);
+    this.sent(gl, !pumpOnly || layerDrew);
     return again;
   }
 
   /**
    * Frames that pile up are drawn late, and keep the rest of the app from
-   * getting on the screen. So there are never more than the phone can draw.
+   * getting on the screen. Normal frames stay within the GPU's limit, with at
+   * most one extra slot for urgent scene changes.
    */
-  private sent(gl: Gl) {
+  private sent(gl: Gl, content: boolean) {
     const frame = ++this.frames;
+    if (content) this.contentFrame = frame;
     if (this.layers.every((l) => l.whole?.() ?? true))
       for (const w of this.watchers) if (w.frame === 0) w.frame = frame;
     if (!this.drawn) {
       this.shown(frame - LATER);
-      if (this.watchers.size > 0) this.redraw();
+      if (this.watchers.size > 0) this.pump();
       return;
     }
     this.ahead++;
     const done = (ms: number) => {
       if (this.gl !== gl) return;
-      this.shown(frame);
       this.ahead--;
       this.slow = ms > SLOW_MS;
+      this.shown(frame);
+      if (this.gl !== gl || this.paused) return;
+      if (this.urgent) {
+        if (this.resting !== null) {
+          clearTimeout(this.resting);
+          this.resting = null;
+        }
+        this.flushNow();
+        return;
+      }
       if (this.slow && this.resting === null)
         this.resting = setTimeout(
           () => {

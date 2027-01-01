@@ -30,9 +30,10 @@ const REAL_BIN = new Uint8Array(
   ),
 );
 
-/** What the last frame drew: its camera and every bar, plate and bench. */
+/** What the last frame drew: its camera, muscles and every bar, plate and bench. */
 const drawn = vi.hoisted(() => ({
   vp: new Float32Array(16),
+  heat: new Float32Array(0),
   solid: [] as Float32Array[],
   weights: [] as { piece: Model; model: Float32Array }[],
 }));
@@ -42,6 +43,7 @@ vi.mock("./renderer", () => ({
       prepare() {}
       begin({ vp }: { vp: Float32Array }) {
         drawn.vp = vp.slice();
+        drawn.heat = new Float32Array(0);
         drawn.solid = [];
         drawn.weights = [];
       }
@@ -58,7 +60,9 @@ vi.mock("./renderer", () => ({
         if (shadowAt === null)
           drawn.weights.push({ piece, model: model.slice() });
       }
-      drawBody() {}
+      drawBody({ heat }: { heat: Float32Array }) {
+        drawn.heat = heat.slice();
+      }
       drawHead() {}
     },
   ),
@@ -407,6 +411,130 @@ describe("the people on stage", () => {
         (globalThis as { window?: unknown }).window = prev;
       }
     }
+  });
+
+  it("switches lit muscles and pump on the very next frame with no leftovers, while turning smoothly", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const legs = Array.from({ length: 18 }, (_, i) =>
+      i === 4 || i === 7 || i === 8 ? 0.85 : i === 10 ? 0.2 : 0,
+    );
+    const shoulders = Array.from({ length: 18 }, (_, i) =>
+      i === 14 || i === 15 ? 0.85 : i === 16 ? 0.2 : 0,
+    );
+    stage.setScene(scene({ heat: legs, yaw: Math.PI - 0.3 }));
+    frame(stage);
+    stage.paint();
+    expect(drawn.heat[4 * 4]).toBeCloseTo(0.85);
+    expect(drawn.heat[4 * 4 + 2]).toBeCloseTo(0.85 * 0.4);
+
+    // Switch to another routine: muscles snap immediately, yaw eases smoothly.
+    stage.setScene(scene({ heat: shoulders, yaw: -0.2 }));
+    expect(frame(stage, 16).draw).toBe(true);
+    stage.paint();
+    for (let m = 0; m < 18; m++) {
+      const want = shoulders[m] ?? 0;
+      expect(drawn.heat[m * 4]).toBeCloseTo(want);
+      expect(drawn.heat[m * 4 + 1]).toBeCloseTo(want);
+      expect(drawn.heat[m * 4 + 2]).toBeCloseTo(want * 0.4);
+      expect(drawn.heat[m * 4 + 3]).toBeCloseTo(want * 0.4);
+    }
+    expect(Math.abs((inside(stage)?.yaw.v ?? 0) - -0.2)).toBeGreaterThan(0.5);
+  });
+
+  it("draws immediately on a heat-only change even right after a recent frame", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const chest = Array.from({ length: 18 }, (_, i) => (i === 5 ? 0.85 : 0));
+    const abs = Array.from({ length: 18 }, (_, i) => (i === 0 ? 0.85 : 0));
+    stage.setScene(scene({ heat: chest, yaw: -0.2 }));
+    settle(stage);
+    stage.wake();
+    expect(frame(stage, 40).draw).toBe(true);
+    // Only heat changes, 8 ms later (below the 30 ms idle draw cadence).
+    const request = vi.fn();
+    stage.request = request;
+    stage.setScene(scene({ heat: abs, yaw: -0.2 }));
+    expect(request).toHaveBeenCalledWith(true);
+    expect(frame(stage, 8).draw).toBe(true);
+    stage.paint();
+    expect(drawn.heat[5 * 4]).toBe(0);
+    expect(drawn.heat[0]).toBeCloseTo(0.85);
+  });
+
+  it("previews neighbour muscles right away and restores them on cancel", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const legs = Array.from({ length: 18 }, (_, i) => (i === 8 ? 0.85 : 0));
+    const traps = Array.from({ length: 18 }, (_, i) => (i === 15 ? 0.85 : 0));
+    stage.setScene(scene({ heat: legs }));
+    frame(stage);
+    stage.paint();
+
+    const request = vi.fn();
+    stage.request = request;
+    stage.previewHeat(traps);
+    expect(request).toHaveBeenCalledWith(true);
+    expect(frame(stage, 8).draw).toBe(true);
+    stage.paint();
+    expect(drawn.heat[8 * 4]).toBe(0);
+    expect(drawn.heat[15 * 4]).toBeCloseTo(0.85);
+
+    // Dragging back cancels the preview and restores the current routine's heat.
+    stage.previewHeat(null);
+    expect(frame(stage, 8).draw).toBe(true);
+    stage.paint();
+    expect(drawn.heat[8 * 4]).toBeCloseTo(0.85);
+    expect(drawn.heat[15 * 4]).toBe(0);
+  });
+
+  it("does not request extra frames when heat matches in float32 or only non-heat props change", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const chest = Array.from({ length: 18 }, (_, i) =>
+      i === 5 ? 0.85 : i === 14 ? 0.2 : 0,
+    );
+    stage.setScene(scene({ heat: chest, yaw: -0.2 }));
+    frame(stage);
+
+    const request = vi.fn();
+    stage.request = request;
+    // Identical fractional heat (0.85 / 0.2) must not trigger any redraw.
+    stage.setScene(scene({ heat: [...chest], yaw: -0.2 }));
+    stage.previewHeat([...chest]);
+    stage.previewHeat([...chest]);
+    stage.previewHeat(null);
+    expect(request).not.toHaveBeenCalled();
+
+    // Non-heat scene change (e.g. new yaw) wakes normally, not urgently.
+    stage.setScene(scene({ heat: [...chest], yaw: 0.4 }));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps an active preview across identical scene re-reads and clears heat on leaving actors", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const legs = Array.from({ length: 18 }, (_, i) => (i === 8 ? 0.85 : 0));
+    const traps = Array.from({ length: 18 }, (_, i) => (i === 15 ? 0.85 : 0));
+    stage.setScene(scene({ heat: legs }));
+    frame(stage);
+    stage.previewHeat(traps);
+    // Equivalent re-read while waiting for the next scene must not wipe the preview.
+    stage.setScene(scene({ heat: legs }));
+    frame(stage);
+    stage.paint();
+    expect(drawn.heat[15 * 4]).toBeCloseTo(0.85);
+    expect(drawn.heat[8 * 4]).toBe(0);
+
+    // Replacing the actor clears the departing actor's muscles right away.
+    const other = { id: "b", person, at: [0, 0] as const, heat: legs };
+    stage.setScene({ ...scene({}), figures: [other] });
+    const leaving = (
+      stage as unknown as { actors: Map<string, { heat: Float32Array }> }
+    ).actors.get("a");
+    expect(leaving?.heat[15]).toBe(0);
+    expect(leaving?.heat[8]).toBe(0);
   });
 });
 

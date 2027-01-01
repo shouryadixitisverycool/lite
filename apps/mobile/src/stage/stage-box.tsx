@@ -1,7 +1,14 @@
 // Everything 3D on a screen goes in one StageBox. Only the screen in front has
 // a GL view, so there is never more than one.
 import { useIsFocused } from "expo-router";
-import { Component, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { stage as iron, type NodeSpec } from "@/iron/stage";
 import { useColorScheme } from "@/ui/color-scheme";
@@ -15,6 +22,10 @@ import { glFailed, useGlWorks } from "./gl-support";
 import type { Person } from "./people";
 
 const director = new Director([iron, people], glFailed);
+
+/** Runs once the latest frame sent to the stage is in its view (immediately on web/tests/idle). */
+export const whenStageReady = (then: () => void): (() => void) =>
+  director.whenReady(then);
 
 /**
  * Gets the 3D ready for its first person, so they show at once when they come.
@@ -97,7 +108,7 @@ export function StageBox({
     setCovered(true);
   }
   // Every screen starts with an empty floor.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focused) return;
     const me = {};
     owner = me;
@@ -111,17 +122,17 @@ export function StageBox({
       people.reset();
     };
   }, [focused]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focused) return;
     iron.reduced = reduced;
     people.calm = reduced;
     iron.theme(dark, color);
     director.background(color);
   }, [focused, reduced, dark, color]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (focused) director.resize(size.width, size.height);
   }, [focused, size]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focused) return;
     // Nothing flies off behind a person who takes its place.
     if (person && nodes.length === 0) iron.reset();
@@ -129,7 +140,7 @@ export function StageBox({
     entered.current = true;
     enter.current = true;
   }, [focused, nodes, person]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focused) return;
     if (scene) people.setScene(scene);
     else people.reset();

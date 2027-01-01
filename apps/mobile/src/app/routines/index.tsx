@@ -21,8 +21,14 @@ import {
   whenText,
 } from "@/routines/page";
 import { useRoutineMenus } from "@/routines/routine-menus";
-import { EmptyStage, RoutineStage } from "@/routines/routine-stage";
+import {
+  createSwitchGate,
+  EmptyStage,
+  heatOf,
+  RoutineStage,
+} from "@/routines/routine-stage";
 import { useNowToday } from "@/routines/use-today";
+import { people } from "@/stage/engine";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
@@ -99,8 +105,43 @@ export default function RoutinesScreen() {
   const folder = place?.tab.folder ?? null;
   const routine = place?.routine;
   const list = place?.tab.routines ?? [];
+  const livePlace = useRef<{
+    tab: string;
+    index: number;
+    list: typeof list;
+  } | null>(null);
+  livePlace.current = place
+    ? { tab: place.tab.key, index: place.index, list }
+    : null;
   const turnTo = (index: number) =>
     place && pick({ tab: place.tab.key, index, id: list[index]?.id ?? null });
+  const stepBy = (by: 1 | -1) => {
+    const cur = livePlace.current;
+    if (!cur) return;
+    const nextIndex = cur.index + by;
+    if (nextIndex < 0 || nextIndex >= cur.list.length) return;
+    cur.index = nextIndex;
+    Haptic.tick();
+    pick({
+      tab: cur.tab,
+      index: nextIndex,
+      id: cur.list[nextIndex]?.id ?? null,
+    });
+  };
+  const switchGate = useMemo(createSwitchGate, []);
+  useEffect(() => () => switchGate.cancel(), [switchGate]);
+  const switchWithHeat = (next: Picked, routineId: Uuid | undefined) => {
+    // Cancel any pending swipe/lift first so its cleanup cannot clobber the new heat.
+    switchGate.cancel();
+    people.previewHeat(
+      heatOf((routineId ? data?.lifts.get(routineId) : undefined) ?? NO_LIFTS),
+    );
+    switchGate.schedule(() => {
+      const nextList = tabs?.find((t) => t.key === next.tab)?.routines ?? [];
+      livePlace.current = { tab: next.tab, index: next.index, list: nextList };
+      pick(next);
+    });
+  };
   // Keeps to the routine that shows, wherever it goes next.
   const stay = () => place && turnTo(place.index);
   // Note which one shows, for when it moves or goes: you may have picked it by
@@ -209,25 +250,41 @@ export default function RoutinesScreen() {
             spoken: `${t.name}, ${plural(t.routines.length, "routine")}`,
           }))}
           value={place.tab.key}
-          onChange={(tab) =>
-            tab !== place.tab.key && pick({ tab, index: 0, id: null })
-          }
+          onChange={(tab) => {
+            if (tab === place.tab.key) return;
+            const first = tabs.find((t) => t.key === tab)?.routines[0]?.id;
+            switchWithHeat({ tab, index: 0, id: null }, first);
+          }}
         />
       )}
       {routine && place ? (
         <RoutineStage
           routine={routine}
           lifts={data.lifts.get(routine.id) ?? NO_LIFTS}
+          previousLifts={
+            place.index > 0
+              ? (data.lifts.get(list[place.index - 1]?.id ?? "") ?? NO_LIFTS)
+              : undefined
+          }
+          nextLifts={
+            place.index < list.length - 1
+              ? (data.lifts.get(list[place.index + 1]?.id ?? "") ?? NO_LIFTS)
+              : undefined
+          }
+          switchGate={switchGate}
           when={whenText(routine, data.lastMs.get(routine.id), nowMs)}
           spokenWhen={spokenWhen(routine, data.lastMs.get(routine.id), nowMs)}
           unit={app.weightUnit}
           hasPrevious={place.index > 0}
           hasNext={place.index < list.length - 1}
-          refreshControl={refreshControl}
-          onStep={(by) => {
-            Haptic.tick();
-            turnTo(place.index + by);
+          canStep={(by) => {
+            const cur = livePlace.current;
+            if (!cur) return false;
+            const i = cur.index + by;
+            return i >= 0 && i < cur.list.length;
           }}
+          refreshControl={refreshControl}
+          onStep={stepBy}
           onEdit={() => edit(routine.id)}
           onLook={stay}
           onOpenLift={({ exerciseId }) =>
@@ -248,7 +305,9 @@ export default function RoutinesScreen() {
         index={place?.index ?? 0}
         onPick={(i) => {
           Haptic.tick();
-          turnTo(i);
+          if (!place || i === place.index) return;
+          const id = list[i]?.id;
+          switchWithHeat({ tab: place.tab.key, index: i, id: id ?? null }, id);
         }}
       />
       <View

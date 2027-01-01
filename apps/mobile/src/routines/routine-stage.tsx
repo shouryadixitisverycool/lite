@@ -6,6 +6,7 @@ import {
   type ReactElement,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -35,7 +36,7 @@ import {
   standing,
 } from "@/stage/person-figure";
 import { wordsPart } from "@/stage/person-panel";
-import { StageBox } from "@/stage/stage-box";
+import { StageBox, whenStageReady } from "@/stage/stage-box";
 import { useRoom } from "@/stage/use-room";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
@@ -63,9 +64,17 @@ const STIFF = 0.25;
 const NAME = 0.4;
 
 /** What the routine works, each muscle as warm as in the lift that works it most. */
-const heatOf = (lifts: readonly LiftView[]): Heat => {
-  const each = lifts.flatMap((l) => (l.item ? [heatForExercise(l.item)] : []));
-  return MUSCLES.map((_, i) => Math.max(0, ...each.map((h) => h[i] ?? 0)));
+export const heatOf = (lifts: readonly LiftView[]): Heat => {
+  const out = new Array<number>(MUSCLES.length).fill(0);
+  for (const l of lifts) {
+    if (!l.item) continue;
+    const h = heatForExercise(l.item);
+    for (let i = 0; i < out.length; i++) {
+      const v = h[i] ?? 0;
+      if (v > (out[i] as number)) out[i] = v;
+    }
+  }
+  return out;
 };
 
 const figureFor = (
@@ -148,14 +157,67 @@ function Stage({
 
 const NO_LIFTS: readonly LiftView[] = [];
 
+/** Coordinates pending GL-synced switches across RoutinesScreen and RoutineStage. */
+export interface SwitchGate {
+  schedule: (commit: () => void, onCancel?: () => void) => void;
+  /** Commits the pending switch right away instead of dropping it. */
+  flush: () => boolean;
+  cancel: () => void;
+}
+
+export function createSwitchGate(): SwitchGate {
+  let active: {
+    cancelWait: () => void;
+    commit: () => void;
+    onCancel?: (() => void) | undefined;
+  } | null = null;
+  const cancel = () => {
+    const prev = active;
+    active = null;
+    if (!prev) return;
+    prev.cancelWait();
+    prev.onCancel?.();
+  };
+  const flush = () => {
+    const prev = active;
+    active = null;
+    if (!prev) return false;
+    prev.cancelWait();
+    prev.commit();
+    return true;
+  };
+  return {
+    cancel,
+    flush,
+    schedule(commit, onCancel) {
+      cancel();
+      let done = false;
+      const run = () => {
+        if (done) return;
+        done = true;
+        if (active === entry) active = null;
+        commit();
+      };
+      const entry = { cancelWait: () => {}, commit: run, onCancel };
+      active = entry;
+      const cancelWait = whenStageReady(run);
+      if (!done) entry.cancelWait = cancelWait;
+    },
+  };
+}
+
 export function RoutineStage({
   routine,
   lifts,
+  previousLifts,
+  nextLifts,
+  switchGate,
   when,
   spokenWhen,
   unit,
   hasNext,
   hasPrevious,
+  canStep,
   refreshControl,
   onStep,
   onEdit,
@@ -164,6 +226,9 @@ export function RoutineStage({
 }: {
   routine: RoutineSummary;
   lifts: readonly LiftView[];
+  previousLifts?: readonly LiftView[] | undefined;
+  nextLifts?: readonly LiftView[] | undefined;
+  switchGate?: SwitchGate | undefined;
   /** "Today", or when it comes next. */
   when: string;
   /** The same for a screen reader. */
@@ -171,6 +236,8 @@ export function RoutineStage({
   unit: WeightUnit;
   hasNext: boolean;
   hasPrevious: boolean;
+  /** Live bounds check that stays accurate while rapid swipes flush before React commits. */
+  canStep?: ((by: 1 | -1) => boolean) | undefined;
   refreshControl: ReactElement<RefreshControlProps>;
   /** 1 for the next routine, -1 for the one before. */
   onStep: (by: 1 | -1) => void;
@@ -186,53 +253,161 @@ export function RoutineStage({
   const works = useGlWorks();
   // The 3D says nothing to a screen reader, so there a lift opens its own page.
   const shows = !useScreenReader() && works;
-  const [shown, setShown] = useState<string | null>(null);
-  const lift = lifts.find((l) => idOf(l) === shown);
+  const [shown, setShown] = useState<{ routineId: string; id: string } | null>(
+    null,
+  );
+  if (shown && shown.routineId !== routine.id) setShown(null);
+  const lift =
+    shown?.routineId === routine.id
+      ? lifts.find((l) => idOf(l) === shown.id)
+      : undefined;
   const part = works ? wordsPart(fontScale, large, screen) : 1;
   const scene = useYou(lift, lifts, unit, screen * part);
+  const routineHeat = useMemo(() => heatOf(lifts), [lifts]);
+  const previousHeat = useMemo(
+    () => (previousLifts ? heatOf(previousLifts) : null),
+    [previousLifts],
+  );
+  const nextHeat = useMemo(
+    () => (nextLifts ? heatOf(nextLifts) : null),
+    [nextLifts],
+  );
   const list = useRef<ScrollViewInstance>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top, with you standing
+  const fallbackGate = useMemo(createSwitchGate, []);
+  const gate = switchGate ?? fallbackGate;
+  // Tracks the intended lift selection across fast double-taps while a GL frame waits.
+  // undefined means no pending lift tap; null means a pending tap to deselect.
+  const wantedLift = useRef<
+    { routineId: string; id: string } | null | undefined
+  >(undefined);
+  if (wantedLift.current && wantedLift.current.routineId !== routine.id)
+    wantedLift.current = undefined;
+  const slideInWay = useRef<1 | -1 | 0>(0);
+  const [stepSeq, setStepSeq] = useState(0);
+  const dragging = useRef(false);
+  useEffect(() => () => gate.cancel(), [gate]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top
   useEffect(() => {
-    setShown(null);
     list.current?.scrollTo({ y: 0, animated: false });
   }, [routine.id]);
 
   const slide = useRef(new Animated.Value(0)).current;
+  const springBack = () => {
+    if (still) return slide.setValue(0);
+    Animated.spring(slide, {
+      toValue: 0,
+      stiffness: 260,
+      damping: 28,
+      mass: 1,
+      useNativeDriver: true,
+    }).start();
+  };
+  // Apply the incoming slide offset only once the new routine actually commits.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a swiped routine commits
+  useLayoutEffect(() => {
+    if (dragging.current) {
+      slideInWay.current = 0;
+      if (previewWay.current !== 0)
+        people.previewHeat(previewWay.current === 1 ? nextHeat : previousHeat);
+      return;
+    }
+    const way = slideInWay.current;
+    if (way === 0) return;
+    slideInWay.current = 0;
+    if (still) return slide.setValue(0);
+    slide.setValue(way * screen * 0.6);
+    springBack();
+  }, [routine.id, stepSeq]);
+
+  const hasNeighbour = useRef({ next: hasNext, prev: hasPrevious });
+  hasNeighbour.current = { next: hasNext, prev: hasPrevious };
+  const canGo = (by: 1 | -1) =>
+    canStep
+      ? canStep(by)
+      : by === 1
+        ? hasNeighbour.current.next
+        : hasNeighbour.current.prev;
   const hold = useMemo(() => people.hold(), []);
   const last = useRef(0);
+  const previewWay = useRef<1 | -1 | 0>(0);
+  const preview = (way: 1 | -1 | 0) => {
+    if (previewWay.current === way) return;
+    previewWay.current = way;
+    people.previewHeat(way === 1 ? nextHeat : way === -1 ? previousHeat : null);
+  };
   const pan = usePan({
     origin: useRef({ x: 0, y: 0 }),
     axis: "x",
     onStart: ({ dx }) => {
+      dragging.current = true;
+      slide.stopAnimation();
+      slide.setValue(dx);
+      previewWay.current = 0;
+      // If a routine switch was waiting on GL, commit it now so rapid swipes are never swallowed.
+      // Only a pending lift tap is cancelled when the user starts swiping away.
+      if (wantedLift.current !== undefined) {
+        gate.cancel();
+        people.previewHeat(null);
+      } else if (!gate.flush()) {
+        people.previewHeat(null);
+      }
       hold.stop();
       last.current = dx;
     },
-    onMove: ({ dx }) => {
-      const end = dx > 0 ? !hasPrevious : !hasNext;
+    onMove: ({ dx, vx }) => {
+      const end = dx > 0 ? !canGo(-1) : !canGo(1);
+      const way: 1 | -1 = dx < 0 ? 1 : -1;
+      const fast = Math.abs(vx) >= FAST && vx * dx > 0 && Math.abs(dx) >= 12;
+      // Preview before hold.by so any frame sent here carries the new heat.
+      if (!end && (Math.abs(dx) >= FAR || fast)) preview(way);
+      else if (
+        end ||
+        previewWay.current === -way ||
+        (Math.abs(dx) < FAR && (vx * dx < 0 || Math.abs(vx) < FAST * 0.25))
+      )
+        preview(0);
       slide.setValue(end ? dx * STIFF : dx);
       hold.by((dx - last.current) * TURN, 0);
       last.current = dx;
     },
     onEnd: ({ dx, vx }, cancelled) => {
-      hold.home();
+      dragging.current = false;
       // A flick the other way at the end takes it back.
       const flicked = Math.abs(vx) >= FAST;
       const way = (flicked ? vx : dx) < 0 ? 1 : -1;
       const goes =
         !cancelled &&
         (flicked ? vx * dx > 0 : Math.abs(dx) >= FAR) &&
-        (way === 1 ? hasNext : hasPrevious);
-      if (goes) onStep(way);
-      if (still) return slide.setValue(0);
-      // The next one comes in from the side it was on.
-      if (goes) slide.setValue(way * screen * 0.6);
-      Animated.spring(slide, {
-        toValue: 0,
-        stiffness: 260,
-        damping: 28,
-        mass: 1,
-        useNativeDriver: true,
-      }).start();
+        canGo(way);
+      hold.home();
+      preview(goes ? way : 0);
+      if (!goes) return springBack();
+      // Start sliding the old page out right at release, never backwards from dx.
+      if (!still)
+        Animated.timing(slide, {
+          toValue: -way * Math.max(screen * 0.45, Math.abs(dx) + 40),
+          duration: 90,
+          useNativeDriver: true,
+        }).start();
+      gate.schedule(
+        () => {
+          previewWay.current = 0;
+          if (!canGo(way)) {
+            people.previewHeat(null);
+            if (!dragging.current) springBack();
+            return;
+          }
+          if (!dragging.current) {
+            slideInWay.current = way;
+            setStepSeq((n) => n + 1);
+          }
+          onStep(way);
+        },
+        () => {
+          previewWay.current = 0;
+          springBack();
+        },
+      );
     },
   });
 
@@ -304,7 +479,11 @@ export function RoutineStage({
               >
                 <Pressable
                   feedback="dim"
-                  onPress={onEdit}
+                  onPress={() => {
+                    gate.cancel();
+                    people.previewHeat(null);
+                    onEdit();
+                  }}
                   accessibilityRole="button"
                   accessibilityLiveRegion="polite"
                   accessibilityLabel={[
@@ -360,7 +539,33 @@ export function RoutineStage({
                         onPress={() => {
                           onLook();
                           if (!shows) return onOpenLift(l);
-                          setShown(on ? null : idOf(l));
+                          const current =
+                            wantedLift.current !== undefined
+                              ? wantedLift.current
+                              : shown;
+                          const wasOn =
+                            current?.routineId === routine.id &&
+                            current.id === idOf(l);
+                          const next = wasOn
+                            ? null
+                            : { routineId: routine.id, id: idOf(l) };
+                          // Cancel any pending swipe or tick before applying the lift's heat.
+                          gate.cancel();
+                          wantedLift.current = next;
+                          people.previewHeat(
+                            next && l.item
+                              ? heatForExercise(l.item)
+                              : routineHeat,
+                          );
+                          gate.schedule(
+                            () => {
+                              wantedLift.current = undefined;
+                              setShown(next);
+                            },
+                            () => {
+                              wantedLift.current = undefined;
+                            },
+                          );
                         }}
                         accessibilityRole="button"
                         accessibilityLabel={[l.name, weight, l.sets]

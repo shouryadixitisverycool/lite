@@ -11,6 +11,7 @@ import {
 import {
   LIBRARY_EXERCISES,
   type LiveSocket,
+  MUSCLES,
   PROTOCOL_VERSION,
   type PullResponse,
   type PullRoutine,
@@ -34,6 +35,7 @@ import {
 import {
   AccessibilityInfo,
   Alert,
+  Animated,
   AppState,
   type AppStateStatus,
   DeviceEventEmitter,
@@ -42,7 +44,9 @@ import {
   StyleSheet,
   TextInput,
 } from "react-native";
+import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import * as stageBox from "@/stage/stage-box";
 import { changeAppearance } from "@/ui/appearance";
 
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
@@ -804,6 +808,281 @@ describe("routines, folders and the tab bar", () => {
       nativeEvent: { lines: [{}, {}, {}, {}] },
     });
     expect(list).toHaveStyle({ marginBottom: 20 });
+  });
+
+  it("updates the figure's lit muscles on the first frame after a swipe with no leftovers", async () => {
+    await openRoutines();
+    people.calm = false;
+    const heatOfActor = () => {
+      const actors = (
+        people as unknown as {
+          actors: Map<string, { heat: Float32Array; pump: Float32Array }>;
+        }
+      ).actors;
+      return [...actors.values()][0];
+    };
+    const chest = MUSCLES.indexOf("chest");
+    const middleBack = MUSCLES.indexOf("middle_back");
+    expect(heatOfActor()?.heat[chest]).toBeCloseTo(0.85);
+    expect(heatOfActor()?.heat[middleBack]).toBe(0);
+
+    // Cancelled drag restores Push's muscles.
+    await swipe(-200, "is taken");
+    people.step(Date.now() + 16);
+    expect(heatOfActor()?.heat[chest]).toBeCloseTo(0.85);
+    expect(heatOfActor()?.heat[middleBack]).toBe(0);
+
+    // Even with a lift selected, swiping to Pull clears chest immediately on the first step.
+    await fireEvent.press(button(`${BENCH}, 60 kg, 3 sets of 8`));
+    await swipe(-200);
+    people.step(Date.now() + 16);
+    expect(heatOfActor()?.heat[chest]).toBe(0);
+    expect(heatOfActor()?.pump[chest]).toBe(0);
+    expect(heatOfActor()?.heat[middleBack]).toBeCloseTo(0.85);
+    expect(heatOfActor()?.pump[middleBack]).toBeCloseTo(0.85 * 0.4);
+  });
+
+  it("holds routine and lift changes until the GL frame lands and resolves competing switches cleanly", async () => {
+    const chest = MUSCLES.indexOf("chest");
+    const middleBack = MUSCLES.indexOf("middle_back");
+    const quads = MUSCLES.indexOf("quadriceps");
+    const heatOfActor = () => {
+      const actors = (
+        people as unknown as {
+          actors: Map<string, { heat: Float32Array }>;
+        }
+      ).actors;
+      return [...actors.values()][0]?.heat;
+    };
+
+    await openRoutines();
+    people.calm = false;
+    const queue: (() => void)[] = [];
+    const readySpy = jest
+      .spyOn(stageBox, "whenStageReady")
+      .mockImplementation((then) => {
+        queue.push(then);
+        return () => {
+          const i = queue.indexOf(then);
+          if (i >= 0) queue.splice(i, 1);
+        };
+      });
+    const flushReady = () =>
+      act(async () => {
+        while (queue.length > 0) queue.shift()?.();
+      });
+
+    try {
+      // 1. Swipe waits for the GL frame before changing the routine label, while muscles are already Pull's.
+      await swipe(-200);
+      expect(heatOfActor()?.[middleBack]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[chest]).toBe(0);
+      expect(button("Start Push")).toBeTruthy();
+
+      // 2. Tapping a lift while a swipe is pending cancels the swipe and selects the lift cleanly.
+      const bench = () => button(`${BENCH}, 60 kg, 3 sets of 8`);
+      await fireEvent.press(bench());
+      await flushReady();
+      expect(button("Start Push")).toBeTruthy();
+      expect(bench()).toBeSelected();
+      expect(heatOfActor()?.[chest]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[middleBack]).toBe(0);
+
+      // 3. Fast double-tap on a lift before the frame lands toggles cleanly back to unselected.
+      await fireEvent.press(bench());
+      await fireEvent.press(bench());
+      await flushReady();
+      expect(bench()).toBeSelected();
+      await fireEvent.press(bench());
+      await flushReady();
+      expect(bench()).not.toBeSelected();
+
+      // 4. Swipe then folder tab tap: folder tab cancels the pending swipe and wins.
+      await swipe(-200);
+      expect(queue).toHaveLength(1);
+      await openFolder("Other, 1 routine");
+      await flushReady();
+      expect(button("Start Travel")).toBeTruthy();
+      expect(heatOfActor()?.[quads]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[middleBack]).toBe(0);
+
+      // 5. Tapping the already-active tick leaves a selected lift's muscles untouched.
+      await openFolder("PPL, 2 routines");
+      await flushReady();
+      await fireEvent.press(bench());
+      await flushReady();
+      const previewSpy = jest.spyOn(people, "previewHeat");
+      const before = heatOfActor()?.slice();
+      await fireEvent.press(button("Show Push, 1 of 2"));
+      await flushReady();
+      expect(previewSpy).not.toHaveBeenCalled();
+      expect(bench()).toBeSelected();
+      expect(heatOfActor()).toEqual(before);
+      previewSpy.mockRestore();
+    } finally {
+      readySpy.mockRestore();
+    }
+  });
+
+  it("previews short fast flicks mid-drag and counts 10 rapid swipes without swallowing any", async () => {
+    jest
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValue(false);
+    const chest = MUSCLES.indexOf("chest");
+    const middleBack = MUSCLES.indexOf("middle_back");
+    const heatOfActor = () => {
+      const actors = (
+        people as unknown as {
+          actors: Map<string, { heat: Float32Array }>;
+        }
+      ).actors;
+      return [...actors.values()][0]?.heat;
+    };
+
+    const rows = seededRows();
+    rows.routines.push(
+      {
+        id: "00000000-0000-4000-8000-0000000000a3",
+        ownerId: USER_ID,
+        updatedAt: ago(50),
+        name: "Legs",
+        folderId: PPL,
+        position: 2,
+        notes: null,
+        exercises: [planned(SQUAT, [[100, 5]])],
+      },
+      {
+        id: "00000000-0000-4000-8000-0000000000a4",
+        ownerId: USER_ID,
+        updatedAt: ago(50),
+        name: "Arms",
+        folderId: PPL,
+        position: 3,
+        notes: null,
+        exercises: [planned(BENCH, [[60, 8]])],
+      },
+    );
+    await openRoutines({ rows });
+    expect(button("Start Push")).toBeTruthy();
+
+    people.calm = false;
+    const queue: (() => void)[] = [];
+    const readySpy = jest
+      .spyOn(stageBox, "whenStageReady")
+      .mockImplementation((then) => {
+        queue.push(then);
+        return () => {
+          const i = queue.indexOf(then);
+          if (i >= 0) queue.splice(i, 1);
+        };
+      });
+    const flushReady = () =>
+      act(async () => {
+        while (queue.length > 0) queue.shift()?.();
+      });
+
+    try {
+      // 1. Short fast flick (|dx| = 40 < FAR = 70, vx = -0.8) previews Pull DURING onMove before release.
+      await act(async () => {
+        type Node = ReturnType<typeof screen.getByTestId> | string;
+        const find = (n: Node): Record<string, unknown> | null => {
+          if (typeof n === "string") return null;
+          if (n.props.onMoveShouldSetResponder) return n.props;
+          for (const child of n.children) {
+            const found = find(child);
+            if (found) return found;
+          }
+          return null;
+        };
+        const on = find(screen.getByTestId("routine")) as Record<
+          string,
+          (e: unknown) => unknown
+        >;
+        let last = 0;
+        const step = (x: number, dt: number) => {
+          jest.setSystemTime(Date.now() + dt);
+          const t = Date.now();
+          const before = last;
+          last = x;
+          return {
+            nativeEvent: { pageX: 180 + x, pageY: 300, touches: [{}] },
+            touchHistory: {
+              touchBank: [
+                {
+                  touchActive: true,
+                  startPageX: 180,
+                  startPageY: 300,
+                  startTimeStamp: 0,
+                  previousPageX: 180 + before,
+                  previousPageY: 300,
+                  previousTimeStamp: t - dt,
+                  currentPageX: 180 + x,
+                  currentPageY: 300,
+                  currentTimeStamp: t,
+                },
+              ],
+              numberActiveTouches: 1,
+              indexOfSingleActiveTouch: 0,
+              mostRecentTimeStamp: t,
+            },
+          };
+        };
+        on.onStartShouldSetResponderCapture?.(step(0, 10));
+        const first = step(-15, 25);
+        on.onMoveShouldSetResponderCapture?.(first);
+        expect(on.onMoveShouldSetResponder?.(first)).toBe(true);
+        on.onResponderGrant?.(first);
+        on.onResponderMove?.(step(-40, 30));
+        // Before finger lift: Pull's muscles are already previewed!
+        expect(heatOfActor()?.[middleBack]).toBeCloseTo(0.85);
+        expect(heatOfActor()?.[chest]).toBe(0);
+        // Cancel drag back without lifting -> restores Push.
+        on.onResponderTerminate?.(step(-40, 10));
+      });
+      expect(heatOfActor()?.[chest]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[middleBack]).toBe(0);
+      expect(button("Start Push")).toBeTruthy();
+
+      // 2. 10 rapid swipes in a row while whenStageReady never resolves between them:
+      // 0->1->2->3->2->1->0->1->2->3->2 (must land on Legs, index 2, with 0 swallowed).
+      const previewSpy = jest.spyOn(people, "previewHeat");
+      const dirs: (1 | -1)[] = [1, 1, 1, -1, -1, -1, 1, 1, 1, -1];
+      for (const dir of dirs) {
+        await swipe(dir === 1 ? -200 : 200);
+      }
+      // None of the rapid swipes should have called previewHeat(null) on onStart after flushing.
+      expect(
+        previewSpy.mock.calls.filter(([h]) => h === null).length,
+      ).toBeLessThanOrEqual(1);
+      previewSpy.mockRestore();
+      // Only the 10th swipe is still waiting; flushing it lands on Legs (index 2) with quads lit.
+      expect(queue).toHaveLength(1);
+      await flushReady();
+      expect(button("Start Legs")).toBeTruthy();
+      expect(heatOfActor()?.[MUSCLES.indexOf("quadriceps")]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[chest]).toBe(0);
+
+      // 3. Tapping a tick then immediately swiping flushes the tick and steps from the tapped routine.
+      await fireEvent.press(button("Show Push, 1 of 4"));
+      expect(queue).toHaveLength(1);
+      await swipe(-200);
+      await flushReady();
+      expect(button("Start Pull")).toBeTruthy();
+      expect(heatOfActor()?.[middleBack]).toBeCloseTo(0.85);
+
+      // 4. Long drag (> 45% of screen) animates exit further outward, never backwards toward 0.
+      const timingSpy = jest.spyOn(Animated, "timing");
+      await swipe(-300);
+      const exitCall = timingSpy.mock.calls.find(
+        ([, cfg]) => cfg && typeof cfg.toValue === "number",
+      );
+      expect(exitCall?.[1].toValue).toBeLessThanOrEqual(-300);
+      timingSpy.mockRestore();
+      await flushReady();
+      expect(button("Start Legs")).toBeTruthy();
+    } finally {
+      readySpy.mockRestore();
+    }
   });
 
   it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {

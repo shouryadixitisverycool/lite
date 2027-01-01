@@ -230,6 +230,199 @@ describe("Director", () => {
       await land(4);
       expect(seen).toEqual(["a"]);
     });
+
+    it("flushes an urgent request immediately, skipping slow-frame rest and rAF", async () => {
+      const people = layer("people", () => false);
+      const d = new Director([people], fail);
+      d.attach(gl(), drawn);
+      tick();
+      expect(painted()).toBe(1);
+      // A slow frame starts a 90 ms rest.
+      await land(90);
+      people.request(true);
+      // Drawn synchronously without waiting for rest or the next animation frame.
+      expect(painted()).toBe(2);
+    });
+
+    it("flushes an urgent request past AHEAD and queues once one extra slot is already in flight", async () => {
+      const people = layer("people", () => true);
+      const d = new Director([people], fail);
+      d.attach(gl(), drawn);
+      tick();
+      tick();
+      expect(painted()).toBe(2);
+      // Urgent flushes straight into the GL queue even when AHEAD (2) normal frames are in flight.
+      people.request(true);
+      expect(painted()).toBe(3);
+      // A second urgent request while 3 frames are in flight queues until a slot opens.
+      people.request(true);
+      expect(painted()).toBe(3);
+      // Even after a slow frame, the queued urgent frame draws immediately without resting.
+      await land(90);
+      expect(painted()).toBe(4);
+      // Now `slow` is true and 3 frames are in flight; once down to 2, another urgent queues.
+      await land(90);
+      people.request(true);
+      expect(painted()).toBe(4);
+      await land(90);
+      expect(painted()).toBe(5);
+    });
+
+    it("whenReady runs immediately when idle and waits for an urgent frame without extra draws", async () => {
+      const people = layer("people", () => false);
+      const d = new Director([people], fail);
+      // No GL attached yet: synchronous.
+      const beforeAttach = vi.fn();
+      d.whenReady(beforeAttach);
+      expect(beforeAttach).toHaveBeenCalledTimes(1);
+
+      d.attach(gl(), drawn);
+      tick();
+      await land(4);
+      expect(painted()).toBe(1);
+
+      // Idle (ahead === 0): synchronous, no extra frame drawn.
+      const whenIdle = vi.fn();
+      d.whenReady(whenIdle);
+      expect(whenIdle).toHaveBeenCalledTimes(1);
+      expect(painted()).toBe(1);
+
+      // Urgent frame submitted (ahead === 1): waits for that frame, no extra frame.
+      people.request(true);
+      expect(painted()).toBe(2);
+      const onUrgent = vi.fn();
+      d.whenReady(onUrgent);
+      expect(onUrgent).not.toHaveBeenCalled();
+      expect(painted()).toBe(2);
+      await land(4);
+      expect(onUrgent).toHaveBeenCalledTimes(1);
+    });
+
+    it("whenReady waits for a queued urgent frame rather than an earlier stale frame", async () => {
+      const people = layer("people", () => true);
+      const d = new Director([people], fail);
+      d.attach(gl(), drawn);
+      tick();
+      tick();
+      // Fill the urgent slot too (ahead === 3) so the next urgent request must queue.
+      people.request(true);
+      expect(painted()).toBe(3);
+      people.request(true);
+      expect(painted()).toBe(3);
+      const ready = vi.fn();
+      d.whenReady(ready);
+      // First stale frame lands -> urgent frame #4 is now sent; callback must wait for #4.
+      await land(4);
+      expect(painted()).toBe(4);
+      expect(ready).not.toHaveBeenCalled();
+      // Earlier frames land -> still waiting for #4.
+      await land(4);
+      expect(ready).not.toHaveBeenCalled();
+      await land(4);
+      expect(ready).not.toHaveBeenCalled();
+      // Urgent frame #4 lands -> ready fires!
+      await land(4);
+      expect(ready).toHaveBeenCalledTimes(1);
+    });
+
+    it("handles re-entrant whenReady, cancel, timeout, pause, detach, and fail", async () => {
+      const people = layer("people", () => false);
+      const d = new Director([people], () => {});
+      let detach = d.attach(gl(), drawn);
+      tick();
+      await land(4);
+
+      // Re-entrant whenReady inside a landing callback must run right away, not stall.
+      people.request(true);
+      const nested = vi.fn();
+      d.whenReady(() => {
+        d.whenReady(nested);
+      });
+      await land(4);
+      expect(nested).toHaveBeenCalledTimes(1);
+
+      // Cancelling stops both the frame callback and the 60 ms safety timer.
+      people.request(true);
+      const cancelled = vi.fn();
+      const stop = d.whenReady(cancelled);
+      stop();
+      vi.advanceTimersByTime(100);
+      await land(4);
+      expect(cancelled).not.toHaveBeenCalled();
+
+      // Safety timeout fires at 60 ms if the GPU hasn't reported back yet.
+      people.request(true);
+      const timedOut = vi.fn();
+      d.whenReady(timedOut);
+      vi.advanceTimersByTime(59);
+      expect(timedOut).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(timedOut).toHaveBeenCalledTimes(1);
+      await land(4);
+      expect(timedOut).toHaveBeenCalledTimes(1);
+
+      // Pausing releases pending ready waiters.
+      people.request(true);
+      const onPause = vi.fn();
+      d.whenReady(onPause);
+      d.pause(true);
+      expect(onPause).toHaveBeenCalledTimes(1);
+      d.pause(false);
+      await land(4);
+
+      // Detaching releases pending ready waiters.
+      people.request(true);
+      const onDetach = vi.fn();
+      d.whenReady(onDetach);
+      detach();
+      expect(onDetach).toHaveBeenCalledTimes(1);
+      sent.length = 0;
+
+      // Failing releases pending ready waiters.
+      people.paint = () => {};
+      detach = d.attach(gl(), drawn);
+      tick();
+      await land(4);
+      people.request(true);
+      const onFail = vi.fn();
+      d.whenReady(onFail);
+      people.paint = () => {
+        throw new Error("boom");
+      };
+      people.request(true);
+      expect(onFail).toHaveBeenCalledTimes(1);
+      detach();
+    });
+  });
+
+  it("whenReady waits LATER frames on native platforms without Drawn (iOS) and runs right away on web", () => {
+    const people = layer("people", () => false);
+    const d = new Director([people], fail);
+    // Browser WebGL (no endFrameEXP): synchronous.
+    const webGl = { ...gl(), endFrameEXP: undefined } as unknown as Gl;
+    d.attach(webGl);
+    people.request(true);
+    const onWeb = vi.fn();
+    d.whenReady(onWeb);
+    expect(onWeb).toHaveBeenCalledTimes(1);
+
+    // Native GL without Drawn (iOS): waits LATER frames for the flushed frame to present.
+    d.attach(gl());
+    tick();
+    people.request(true);
+    const onIos = vi.fn();
+    d.whenReady(onIos);
+    expect(onIos).not.toHaveBeenCalled();
+    tick();
+    expect(onIos).not.toHaveBeenCalled();
+    tick();
+    expect(onIos).toHaveBeenCalledTimes(1);
+    // Once settled and idle, a follow-up whenReady runs right away without extra draws.
+    const beforeIdle = calls.length;
+    const onIosIdle = vi.fn();
+    d.whenReady(onIosIdle);
+    expect(onIosIdle).toHaveBeenCalledTimes(1);
+    expect(calls.length).toBe(beforeIdle);
   });
 
   it("counts a frame as shown two frames later where the phone can't tell", () => {

@@ -167,7 +167,8 @@ interface Actor {
   turn: Turn;
   heat: Float32Array;
   pump: Float32Array;
-  pumpV: Float32Array;
+  /** Temporary heat shown ahead of a scene commit (e.g. during a swipe). */
+  preview: Heat | null;
   clock: number;
   /** The clock when it took up its move. */
   since: number;
@@ -252,6 +253,7 @@ export class StageEngine implements Layer {
   private lastDraw = 0;
   private lively = 0;
   private awake = false;
+  private dirty = false;
   private cam = {
     x: spring(0),
     y: spring(1),
@@ -295,7 +297,7 @@ export class StageEngine implements Layer {
   /** Optional deterministic seed for actor idle/rep phases (used by capture scripts and tests). */
   seed: string | null = null;
 
-  request: () => void = () => {};
+  request: (urgent?: boolean) => void = () => {};
 
   attach(gl: WebGL2RenderingContext) {
     this.gl = gl;
@@ -310,6 +312,7 @@ export class StageEngine implements Layer {
     this.gl = null;
     this.renderer = null;
     this.pendingWarm = null;
+    this.dirty = false;
     this.clearRetryTimer();
   }
   whole(): boolean {
@@ -415,22 +418,54 @@ export class StageEngine implements Layer {
     this.slack = spring(0);
     this.actors.clear();
     this.look = "";
+    this.dirty = false;
     this.pendingWarm = null;
     this.clearRetryTimer();
     this.request();
+  }
+
+  private applyHeat(a: Actor, heat: Heat | undefined): boolean {
+    let changed = false;
+    for (let m = 0; m < HEAT_SLOTS * 2; m++) {
+      // Compare in float32 precision so 0.85 / 0.2 match what Float32Array stores.
+      const to = Math.fround(heatAt(heat, m));
+      if (a.heat[m] !== to) changed = true;
+      a.heat[m] = to;
+      a.pump[m] = to * 0.4;
+    }
+    return changed;
+  }
+
+  /**
+   * Shows another set of lit muscles on the current figure right away, such as
+   * once a swipe passes its threshold. Null restores the scene's own heat.
+   */
+  previewHeat(heat: Heat | null, id?: string) {
+    const target = id ?? this.scene?.figures.find((f) => !f.ghost)?.id;
+    if (!target) return;
+    const a = this.actors.get(target);
+    if (!a) return;
+    a.preview = heat;
+    if (!this.applyHeat(a, heat === null ? a.spec.heat : heat)) return;
+    this.dirty = true;
+    this.wake(true);
   }
 
   setScene(scene: Scene) {
     const first = this.scene === null;
     if (this.scene && this.scene.subject !== scene.subject) this.turn.home();
     this.scene = scene;
+    const look = lookOf(scene);
+    const sameLook = look === this.look;
     const seen = new Set<string>();
+    let heatChanged = false;
     for (const spec of scene.figures) {
       seen.add(spec.id);
       let a = this.actors.get(spec.id);
       if (!a) {
         a = this.enter(spec, facing(spec, scene), first);
         this.actors.set(spec.id, a);
+        heatChanged = true;
       }
       a.leaving = false;
       if (a.spec.move !== spec.move) a.since = a.clock;
@@ -438,6 +473,11 @@ export class StageEngine implements Layer {
       if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
         a.settle = 0;
       a.spec = spec;
+      // An identical re-read while a preview is active must not clobber the preview.
+      if (!sameLook || a.preview === null) {
+        a.preview = null;
+        if (this.applyHeat(a, spec.heat)) heatChanged = true;
+      }
       a.x.to = spec.at[0];
       a.z.to = spec.at[1];
       this.face(a);
@@ -447,6 +487,8 @@ export class StageEngine implements Layer {
     for (const [id, a] of this.actors)
       if (!seen.has(id)) {
         a.leaving = true;
+        a.preview = null;
+        if (this.applyHeat(a, undefined)) heatChanged = true;
         a.scale.to = 0;
       }
     if (scene.figures.length > 0) {
@@ -459,10 +501,10 @@ export class StageEngine implements Layer {
     this.aim(scene, first);
     this.watchers.tell();
     if (first) this.room = null;
-    const look = lookOf(scene);
-    if (look === this.look) return;
+    if (sameLook && !heatChanged) return;
     this.look = look;
-    this.wake();
+    this.dirty = true;
+    this.wake(!first && heatChanged);
   }
 
   /** Someone looks the way the scene has them, the short way round. Not once a finger has turned them. */
@@ -504,8 +546,11 @@ export class StageEngine implements Layer {
       heat: Float32Array.from({ length: HEAT_SLOTS * 2 }, (_, i) =>
         heatAt(spec.heat, i),
       ),
-      pump: new Float32Array(HEAT_SLOTS * 2),
-      pumpV: new Float32Array(HEAT_SLOTS * 2),
+      pump: Float32Array.from(
+        { length: HEAT_SLOTS * 2 },
+        (_, i) => heatAt(spec.heat, i) * 0.4,
+      ),
+      preview: null,
       clock,
       since: clock,
       leaving: false,
@@ -604,13 +649,13 @@ export class StageEngine implements Layer {
     this.wake();
   }
 
-  wake() {
+  wake(urgent = false) {
     this.lively = Date.now();
     if (!this.awake) {
       this.awake = true;
       this.last = 0;
     }
-    this.request();
+    this.request(urgent);
   }
 
   /** Whoever stopped moving while you were away carries on. */
@@ -627,6 +672,8 @@ export class StageEngine implements Layer {
     if (this.actors.size > 0 && !isBodyBinaryLoaded() && !this.meshFailed) {
       return { draw: false, again: false };
     }
+    const dirty = this.dirty;
+    this.dirty = false;
     const dt =
       this.last === 0 ? 1 / 60 : clamp((now - this.last) / 1000, 0.001, 0.25);
     this.last = now;
@@ -646,7 +693,7 @@ export class StageEngine implements Layer {
       all.some((a) => !a.spec.ghost);
     // Breathing doesn't need every frame, and reps don't need a fast screen's. Without motion there is only this one.
     const draw =
-      busy || this.calm || now - this.lastDraw >= (live ? REP_MS : 30);
+      dirty || busy || this.calm || now - this.lastDraw >= (live ? REP_MS : 30);
     if (draw) this.lastDraw = now;
     this.awake = busy || ambient;
     return { draw: draw || warming, again: this.awake };
@@ -731,25 +778,6 @@ export class StageEngine implements Layer {
           (a.pose[i] as number) +
           ((this.want[i] as number) - (a.pose[i] as number)) * k;
       if (a.settle < 1) busy = true;
-      for (let m = 0; m < HEAT_SLOTS * 2; m++) {
-        const to = heatAt(a.spec.heat, m);
-        const h = a.heat[m] as number;
-        a.heat[m] = jump ? to : h + (to - h) * (1 - Math.exp(-dt * 4.5));
-        if (Math.abs(to - h) > 0.004) busy = true;
-        // Warm muscles stay a little fuller.
-        const rest = to * 0.4;
-        const v = a.pumpV[m] as number;
-        const p = a.pump[m] as number;
-        if (jump) {
-          a.pump[m] = rest;
-          a.pumpV[m] = 0;
-        } else {
-          const nv = v + ((rest - p) * 90 - 7.5 * v) * dt;
-          a.pumpV[m] = nv;
-          a.pump[m] = Math.max(0, p + nv * dt);
-          if (Math.abs(nv) > 0.02) busy = true;
-        }
-      }
     }
     return busy;
   }
