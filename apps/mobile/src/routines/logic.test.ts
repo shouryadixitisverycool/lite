@@ -1169,6 +1169,46 @@ describe("sets with a left and a right side", () => {
     ).toEqual(["25×8 25×6", "25×8 25×6"]);
   });
 
+  it("brings back the right's numbers when the first set stays joined", () => {
+    const uneven: [[number, number], [number, number]] = [
+      [20, 8],
+      [18, 6],
+    ];
+    const joined = planFor(load([uneven, uneven, uneven]), "once");
+    const from2 = splitSets(joined, keyOf(joined, 2), true);
+    expect(shown(from2)).toEqual(["20×8", "20×8 18×6", "20×8 18×6"]);
+    expect(shown(splitSets(joined, keyOf(joined, 3), true))).toEqual([
+      "20×8",
+      "20×8",
+      "20×8 18×6",
+    ]);
+    expect(shown(planFor(from2, "leftRight"))).toEqual(
+      Array(3).fill("20×8 18×6"),
+    );
+    // The first set's left doesn't overwrite them.
+    expect(shown(type(from2, 1, "reps", "9"))).toEqual([
+      "20×9",
+      "20×9 18×6",
+      "20×9 18×6",
+    ]);
+  });
+
+  it("gives a set added while joined the right side of the one it copies", () => {
+    const uneven: [[number, number], [number, number]] = [
+      [20, 8],
+      [18, 6],
+    ];
+    for (const n of [1, 3]) {
+      const sets = addSet(planFor(load(Array(n).fill(uneven)), "once"));
+      const split = planFor(sets, "leftRight");
+      expect(shown(split)).toEqual(Array(n + 1).fill("20×8 18×6"));
+      // It follows the first set's, as the others do.
+      expect(shown(type(split, 1, "rightReps", "5"))).toEqual(
+        Array(n + 1).fill("20×8 18×5"),
+      );
+    }
+  });
+
   it("never takes the right's numbers from a set it didn't go along with", () => {
     let sets = load([
       [[10, 10], null, "warmup"],
