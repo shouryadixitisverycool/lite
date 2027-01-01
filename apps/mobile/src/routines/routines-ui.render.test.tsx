@@ -35,6 +35,7 @@ import {
 import {
   AccessibilityInfo,
   Alert,
+  Animated,
   AppState,
   type AppStateStatus,
   DeviceEventEmitter,
@@ -924,6 +925,9 @@ describe("routines, folders and the tab bar", () => {
   });
 
   it("previews short fast flicks mid-drag and counts 10 rapid swipes without swallowing any", async () => {
+    jest
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValue(false);
     const chest = MUSCLES.indexOf("chest");
     const middleBack = MUSCLES.indexOf("middle_back");
     const heatOfActor = () => {
@@ -1051,8 +1055,29 @@ describe("routines, folders and the tab bar", () => {
         previewSpy.mock.calls.filter(([h]) => h === null).length,
       ).toBeLessThanOrEqual(1);
       previewSpy.mockRestore();
-      // Only the 10th swipe is still waiting; flushing it lands on Legs (index 2).
+      // Only the 10th swipe is still waiting; flushing it lands on Legs (index 2) with quads lit.
       expect(queue).toHaveLength(1);
+      await flushReady();
+      expect(button("Start Legs")).toBeTruthy();
+      expect(heatOfActor()?.[MUSCLES.indexOf("quadriceps")]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[chest]).toBe(0);
+
+      // 3. Tapping a tick then immediately swiping flushes the tick and steps from the tapped routine.
+      await fireEvent.press(button("Show Push, 1 of 4"));
+      expect(queue).toHaveLength(1);
+      await swipe(-200);
+      await flushReady();
+      expect(button("Start Pull")).toBeTruthy();
+      expect(heatOfActor()?.[middleBack]).toBeCloseTo(0.85);
+
+      // 4. Long drag (> 45% of screen) animates exit further outward, never backwards toward 0.
+      const timingSpy = jest.spyOn(Animated, "timing");
+      await swipe(-300);
+      const exitCall = timingSpy.mock.calls.find(
+        ([, cfg]) => cfg && typeof cfg.toValue === "number",
+      );
+      expect(exitCall?.[1].toValue).toBeLessThanOrEqual(-300);
+      timingSpy.mockRestore();
       await flushReady();
       expect(button("Start Legs")).toBeTruthy();
     } finally {

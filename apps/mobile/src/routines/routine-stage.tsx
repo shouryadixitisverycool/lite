@@ -283,6 +283,7 @@ export function RoutineStage({
   if (wantedLift.current && wantedLift.current.routineId !== routine.id)
     wantedLift.current = undefined;
   const slideInWay = useRef<1 | -1 | 0>(0);
+  const [stepSeq, setStepSeq] = useState(0);
   const dragging = useRef(false);
   useEffect(() => () => gate.cancel(), [gate]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top
@@ -316,7 +317,7 @@ export function RoutineStage({
     if (still) return slide.setValue(0);
     slide.setValue(way * screen * 0.6);
     springBack();
-  }, [routine.id]);
+  }, [routine.id, stepSeq]);
 
   const hasNeighbour = useRef({ next: hasNext, prev: hasPrevious });
   hasNeighbour.current = { next: hasNext, prev: hasPrevious };
@@ -340,6 +341,7 @@ export function RoutineStage({
     onStart: ({ dx }) => {
       dragging.current = true;
       slide.stopAnimation();
+      slide.setValue(dx);
       previewWay.current = 0;
       // If a routine switch was waiting on GL, commit it now so rapid swipes are never swallowed.
       // Only a pending lift tap is cancelled when the user starts swiping away.
@@ -355,12 +357,12 @@ export function RoutineStage({
     onMove: ({ dx, vx }) => {
       const end = dx > 0 ? !canGo(-1) : !canGo(1);
       const way: 1 | -1 = dx < 0 ? 1 : -1;
-      const fast =
-        Math.abs(vx) >= FAST * 0.75 && vx * dx > 0 && Math.abs(dx) >= 12;
+      const fast = Math.abs(vx) >= FAST && vx * dx > 0 && Math.abs(dx) >= 12;
       // Preview before hold.by so any frame sent here carries the new heat.
       if (!end && (Math.abs(dx) >= FAR || fast)) preview(way);
       else if (
         end ||
+        previewWay.current === -way ||
         (Math.abs(dx) < FAR && (vx * dx < 0 || Math.abs(vx) < FAST * 0.25))
       )
         preview(0);
@@ -380,10 +382,10 @@ export function RoutineStage({
       hold.home();
       preview(goes ? way : 0);
       if (!goes) return springBack();
-      // Start sliding the old page out right at release so the swipe never feels frozen.
+      // Start sliding the old page out right at release, never backwards from dx.
       if (!still)
         Animated.timing(slide, {
-          toValue: -way * screen * 0.45,
+          toValue: -way * Math.max(screen * 0.45, Math.abs(dx) + 40),
           duration: 90,
           useNativeDriver: true,
         }).start();
@@ -395,7 +397,10 @@ export function RoutineStage({
             if (!dragging.current) springBack();
             return;
           }
-          if (!dragging.current) slideInWay.current = way;
+          if (!dragging.current) {
+            slideInWay.current = way;
+            setStepSeq((n) => n + 1);
+          }
           onStep(way);
         },
         () => {

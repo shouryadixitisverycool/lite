@@ -260,6 +260,12 @@ describe("Director", () => {
       // Even after a slow frame, the queued urgent frame draws immediately without resting.
       await land(90);
       expect(painted()).toBe(4);
+      // Now `slow` is true and 3 frames are in flight; once down to 2, another urgent queues.
+      await land(90);
+      people.request(true);
+      expect(painted()).toBe(4);
+      await land(90);
+      expect(painted()).toBe(5);
     });
 
     it("whenReady runs immediately when idle and waits for an urgent frame without extra draws", async () => {

@@ -136,7 +136,11 @@ export default function RoutinesScreen() {
     people.previewHeat(
       heatOf((routineId ? data?.lifts.get(routineId) : undefined) ?? NO_LIFTS),
     );
-    switchGate.schedule(() => pick(next));
+    switchGate.schedule(() => {
+      const nextList = tabs?.find((t) => t.key === next.tab)?.routines ?? [];
+      livePlace.current = { tab: next.tab, index: next.index, list: nextList };
+      pick(next);
+    });
   };
   // Keeps to the routine that shows, wherever it goes next.
   const stay = () => place && turnTo(place.index);

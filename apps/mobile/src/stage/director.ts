@@ -253,9 +253,9 @@ export class Director {
     }
     if (this.paused || !this.gl) return;
     if (this.urgent) {
-      // Allow one extra slot past AHEAD so urgent muscle changes enter the GL
-      // command buffer right away instead of waiting for a full frame round-trip.
-      if (this.ahead > AHEAD) {
+      // Allow one extra slot past the normal cap (2 on slow GPUs, 3 on fast) so
+      // urgent muscle changes enter the GL command buffer without a round-trip.
+      if (this.ahead > (this.slow ? 1 : AHEAD)) {
         this.due = true;
         return;
       }
@@ -331,7 +331,8 @@ export class Director {
 
   /**
    * Frames that pile up are drawn late, and keep the rest of the app from
-   * getting on the screen. So there are never more than the phone can draw.
+   * getting on the screen. Normal frames stay within the GPU's limit, with at
+   * most one extra slot for urgent scene changes.
    */
   private sent(gl: Gl, content: boolean) {
     const frame = ++this.frames;
