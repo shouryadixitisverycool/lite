@@ -1104,6 +1104,35 @@ describe("sets with a left and a right side", () => {
     expect(shown(sets)).toEqual(["20×8 17×7", "20×8 17×7", "25×4 25×4"]);
   });
 
+  it("brings back only the right's own numbers after you change the left", () => {
+    const joined = planFor(
+      load([
+        [
+          [20, 8],
+          [20, 6],
+        ],
+        [
+          [20, 8],
+          [20, 6],
+        ],
+        [
+          [20, 8],
+          [17, 6],
+        ],
+      ]),
+      "once",
+    );
+    const sets = planFor(type(joined, 1, "weight", "25"), "leftRight");
+    // The right's weight only copied the left, except in set 3.
+    expect(shown(sets)).toEqual(["25×8 25×6", "25×8 25×6", "25×8 17×6"]);
+    // And it still follows.
+    expect(shown(type(sets, 1, "weight", "30"))).toEqual([
+      "30×8 30×6",
+      "30×8 30×6",
+      "30×8 17×6",
+    ]);
+  });
+
   it("doesn't call a joined set a change of its own", () => {
     const even = load([[[20, 8], null]]);
     const joined = planFor(planFor(even, "leftRight"), "once");

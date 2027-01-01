@@ -1364,6 +1364,30 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Split left and right"));
     expect(right()?.props.value).toBe("20");
     expect(screen.queryByText(KEPT)).toBeNull();
+    // A drop set can't split, so it doesn't offer to.
+    await fireEvent.press(button("Join left and right"));
+    await fireEvent.press(tab("Drop set"));
+    expect(screen.queryByText(KEPT)).toBeNull();
+  });
+
+  it("keeps a split or a join when you pick a type after it", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    const right = () =>
+      screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(button("Split left and right"));
+    await fireEvent.press(tab("Failure"));
+    expect(right()).toBeTruthy();
+    await fireEvent.press(tab("Drop set"));
+    expect(right()).toBeNull();
+    await fireEvent.press(tab("Normal"));
+    expect(right()).toBeTruthy();
+    await fireEvent.press(button("Join left and right"));
+    await fireEvent.press(tab("Drop set"));
+    await fireEvent.press(tab("Normal"));
+    expect(right()).toBeNull();
   });
 
   describe("How you do it, in an exercise's menu", () => {
@@ -1402,8 +1426,9 @@ describe("routines, folders and the tab bar", () => {
       await waitFor(() => expect(router.getPathname()).toBe("/routines"));
       expect(saved()).toBe("leftRight");
       expect(
-        rightSides("Push").filter((r) => r.exerciseId === exerciseId(DB_BENCH))
-          .length,
+        rightSides("Push").filter(
+          (r: { exerciseId: string }) => r.exerciseId === exerciseId(DB_BENCH),
+        ).length,
       ).toBeGreaterThan(0);
     });
 
@@ -1433,6 +1458,50 @@ describe("routines, folders and the tab bar", () => {
       ).toBeTruthy();
       await fireEvent.press(radio(LEFT_RIGHT));
       expect(right(1)?.props.value).toBe("15");
+    });
+
+    it("leaves a plan that differs when you tap the answer it already has", async () => {
+      await openRoutines();
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      await fireEvent.press(button(`${DB_BENCH} set 1, Normal`));
+      await fireEvent.press(button("Split left and right"));
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      await fireEvent.press(
+        await findButton("How you do it, The same on each side"),
+      );
+      await fireEvent.press(
+        await screen.findByRole("radio", { name: /^The same on each side/ }),
+      );
+      expect(right(1)).toBeTruthy();
+      // The line goes by the sets, not by the answer.
+      expect(
+        screen.getByText("Each set here has a left and a right side."),
+      ).toBeTruthy();
+      // Android's back goes to the exercise's menu.
+      await fireEvent(radio(LEFT_RIGHT), "requestClose");
+      expect(
+        await findButton("How you do it, The same on each side"),
+      ).toBeTruthy();
+    });
+
+    it("says so when it can't read the answer, and tries again", async () => {
+      await openRoutines();
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      mockSqliteDb?.exec("ALTER TABLE exercise_settings RENAME TO gone");
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      const again = await findButton(
+        "How you do it, Couldn't load it. Tap to retry",
+      );
+      mockSqliteDb?.exec("ALTER TABLE gone RENAME TO exercise_settings");
+      warn.mockRestore();
+      await fireEvent.press(again);
+      expect(
+        await findButton("How you do it, The same on each side"),
+      ).toBeTruthy();
     });
 
     it("drops the answer when you discard your changes", async () => {

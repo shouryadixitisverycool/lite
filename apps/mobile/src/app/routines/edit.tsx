@@ -51,7 +51,6 @@ import {
   type DraftProblem,
   draftFromRoutine,
   EMPTY_DRAFT,
-  keptLeft,
   newExercise,
   planFor,
   plural,
@@ -167,10 +166,12 @@ export default function RoutineEditorScreen() {
     scroll,
     sheet !== null || menuSet !== null || folderSpot !== null,
   );
-  // Its exercise's sets when the menu came up, which can be a moment after the tap.
+  // Its exercise's sets when the menu came up, which can be a moment after the tap,
+  // or as you last split or joined them in it.
   const menuSets = useRef<{
     spot: object | null;
     sets: DraftExercise["sets"];
+    justJoined: boolean;
   } | null>(null);
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
@@ -595,11 +596,13 @@ export default function RoutineEditorScreen() {
   const own = target?.exercise.restSeconds ?? null;
   const targetId = target?.exercise.exerciseId;
   const targetKind = targetId && items.get(targetId)?.kind;
-  const doneAs = targetId ? (answers[targetId] ?? savedDoneAs) : undefined;
+  const doneAs = targetId
+    ? (answers[targetId] ?? savedDoneAs.doneAs)
+    : undefined;
   const pickDoneAs = (next: DoneAs) => {
     if (!targetId) return;
     setAnswers(({ [targetId]: _, ...rest }) =>
-      next === savedDoneAs ? rest : { ...rest, [targetId]: next },
+      next === savedDoneAs.doneAs ? rest : { ...rest, [targetId]: next },
     );
     // It's a setting of the exercise, so it goes for each time it's in here.
     change((d) => ({
@@ -618,7 +621,11 @@ export default function RoutineEditorScreen() {
     );
   const defaultRest = usualRest ?? restSettings.defaultSeconds;
   if (menuExercise && menuSets.current?.spot !== setSpot)
-    menuSets.current = { spot: setSpot, sets: menuExercise.sets };
+    menuSets.current = {
+      spot: setSpot,
+      sets: menuExercise.sets,
+      justJoined: false,
+    };
 
   return (
     <KeyboardAvoidingView
@@ -808,8 +815,9 @@ export default function RoutineEditorScreen() {
           {targetKind && hasDoneAs(targetKind) && (
             <DoneAsRow
               doneAs={doneAs}
+              failed={savedDoneAs.failed}
               kind={targetKind}
-              onPress={() => setPage("doneAs")}
+              onPress={() => (doneAs ? setPage("doneAs") : savedDoneAs.retry())}
             />
           )}
           <ExerciseFoot
@@ -830,7 +838,7 @@ export default function RoutineEditorScreen() {
           name={exerciseName(target.exercise.exerciseId)}
           kind={targetKind}
           doneAs={doneAs}
-          keptLeft={keptLeft(target.exercise.sets)}
+          sets={target.exercise.sets}
           onChange={pickDoneAs}
           onBack={() => setPage(null)}
           onClose={closeSheet}
@@ -885,7 +893,15 @@ export default function RoutineEditorScreen() {
                 canSplit: setFields(
                   items.get(menuExercise.exerciseId)?.kind ?? "weightReps",
                 ).includes("reps"),
-                onSets: (sets) => changeExercise({ ...menuExercise, sets }),
+                justJoined: menuSets.current?.justJoined === true,
+                onSets: (sets) => {
+                  if (menuSets.current) menuSets.current.justJoined = false;
+                  changeExercise({ ...menuExercise, sets });
+                },
+                onSplit: (sets, justJoined) => {
+                  menuSets.current = { spot: setSpot, sets, justJoined };
+                  changeExercise({ ...menuExercise, sets });
+                },
               })
             : null
         }

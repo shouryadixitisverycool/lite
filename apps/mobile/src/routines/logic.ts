@@ -217,7 +217,11 @@ export interface DraftSet {
 type RightSide = Pick<
   DraftSet,
   "rightWeight" | "rightReps" | "loadedRightWeight"
-> & { fill: Pick<DraftSet["fill"], "rightWeight" | "rightReps"> };
+> & {
+  fill: Pick<DraftSet["fill"], "rightWeight" | "rightReps">;
+  /** The ones that only went along with their lead, and still do when they come back. */
+  along: readonly (keyof typeof LEFT_OF)[];
+};
 
 export interface DraftExercise {
   key: string;
@@ -337,6 +341,17 @@ function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
 /** What a set has in a column. An even set answers for both sides. */
 function valueIn(set: DraftSet, column: FillColumn): string | number | null {
   return isRight(column) && !set.split ? set[LEFT_OF[column]] : set[column];
+}
+
+/** What the lead of a right side has: the first set's, or in that set the left. */
+function leadValue(
+  sets: readonly DraftSet[],
+  index: number,
+  column: keyof typeof LEFT_OF,
+): string {
+  const lead = leadOf(sets, index);
+  const from = lead ?? sets[index];
+  return from ? from[lead?.split ? column : LEFT_OF[column]] : "";
 }
 
 /** How a field nobody typed in relates to its lead. */
@@ -554,7 +569,7 @@ const JOINED = {
  * Gives a set and the later ones of its exercise a left and a right side, or
  * joins them again, as splitting does in a workout. A split starts with the
  * same numbers on both sides, and joining keeps the left's. Splitting again
- * brings back what the right had. Drop sets stay even.
+ * brings back the numbers of its own that the right had. Drop sets stay even.
  */
 export function splitSets(
   sets: readonly DraftSet[],
@@ -585,11 +600,16 @@ export function splitSets(
                   rightWeight: s.fill.rightWeight,
                   rightReps: s.fill.rightReps,
                 },
+                along: (["rightWeight", "rightReps"] as const).filter(
+                  (c) =>
+                    (s.fill[c] === "follows" || s.fill[c] === "filled") &&
+                    s[c] === leadValue(sets, i, c),
+                ),
               },
       };
     if (s.type === "drop") return s;
     if (s.joinedRight) {
-      const { fill: had, ...right } = s.joinedRight;
+      const { fill: had, along: _, ...right } = s.joinedRight;
       return {
         ...s,
         ...right,
@@ -606,6 +626,22 @@ export function splitSets(
       loadedRightWeight: s.loadedWeight,
       fill,
     };
+  });
+  // A lead comes before the sets that go along with it, so this goes in order.
+  next.forEach((s, i) => {
+    const had = sets[i]?.joinedRight;
+    if (!had || !s.split) return;
+    const lead = leadOf(next, i);
+    const along = { ...s };
+    if (had.along.includes("rightWeight")) {
+      along.rightWeight = leadValue(next, i, "rightWeight");
+      along.loadedRightWeight = lead?.split
+        ? lead.loadedRightWeight
+        : (lead ?? s).loadedWeight;
+    }
+    if (had.along.includes("rightReps"))
+      along.rightReps = leadValue(next, i, "rightReps");
+    next[i] = along;
   });
   // A new right side follows the first set's only if it has the same numbers.
   return next.map((s, i) => {
