@@ -309,6 +309,97 @@ describe("Director", () => {
       await land(4);
       expect(ready).toHaveBeenCalledTimes(1);
     });
+
+    it("handles re-entrant whenReady, cancel, timeout, pause, detach, and fail", async () => {
+      const people = layer("people", () => false);
+      const d = new Director([people], () => {});
+      let detach = d.attach(gl(), drawn);
+      tick();
+      await land(4);
+
+      // Re-entrant whenReady inside a landing callback must run right away, not stall.
+      people.request(true);
+      const nested = vi.fn();
+      d.whenReady(() => {
+        d.whenReady(nested);
+      });
+      await land(4);
+      expect(nested).toHaveBeenCalledTimes(1);
+
+      // Cancelling stops both the frame callback and the 500 ms safety timer.
+      people.request(true);
+      const cancelled = vi.fn();
+      const stop = d.whenReady(cancelled);
+      stop();
+      vi.advanceTimersByTime(600);
+      await land(4);
+      expect(cancelled).not.toHaveBeenCalled();
+
+      // Safety timeout fires if the GPU never reports back.
+      people.request(true);
+      const timedOut = vi.fn();
+      d.whenReady(timedOut);
+      vi.advanceTimersByTime(500);
+      expect(timedOut).toHaveBeenCalledTimes(1);
+      await land(4);
+      expect(timedOut).toHaveBeenCalledTimes(1);
+
+      // Pausing releases pending ready waiters.
+      people.request(true);
+      const onPause = vi.fn();
+      d.whenReady(onPause);
+      d.pause(true);
+      expect(onPause).toHaveBeenCalledTimes(1);
+      d.pause(false);
+      await land(4);
+
+      // Detaching releases pending ready waiters.
+      people.request(true);
+      const onDetach = vi.fn();
+      d.whenReady(onDetach);
+      detach();
+      expect(onDetach).toHaveBeenCalledTimes(1);
+      sent.length = 0;
+
+      // Failing releases pending ready waiters.
+      people.paint = () => {};
+      detach = d.attach(gl(), drawn);
+      tick();
+      await land(4);
+      people.request(true);
+      const onFail = vi.fn();
+      d.whenReady(onFail);
+      people.paint = () => {
+        throw new Error("boom");
+      };
+      people.request(true);
+      expect(onFail).toHaveBeenCalledTimes(1);
+      detach();
+    });
+  });
+
+  it("whenReady waits LATER frames on native platforms without Drawn (iOS) and runs right away on web", () => {
+    const people = layer("people", () => false);
+    const d = new Director([people], fail);
+    // Browser WebGL (no endFrameEXP): synchronous.
+    const webGl = { ...gl(), endFrameEXP: undefined } as unknown as Gl;
+    d.attach(webGl);
+    people.request(true);
+    const onWeb = vi.fn();
+    d.whenReady(onWeb);
+    expect(onWeb).toHaveBeenCalledTimes(1);
+
+    // Native GL without Drawn (iOS): waits LATER frames for the flushed frame to present.
+    d.attach(gl());
+    tick();
+    people.request(true);
+    const onIos = vi.fn();
+    d.whenReady(onIos);
+    expect(onIos).not.toHaveBeenCalled();
+    tick();
+    expect(onIos).not.toHaveBeenCalled();
+    tick();
+    expect(onIos).toHaveBeenCalledTimes(1);
   });
 
   it("counts a frame as shown two frames later where the phone can't tell", () => {

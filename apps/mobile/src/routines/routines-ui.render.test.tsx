@@ -45,6 +45,7 @@ import {
 } from "react-native";
 import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
+import * as stageBox from "@/stage/stage-box";
 import { changeAppearance } from "@/ui/appearance";
 
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
@@ -838,6 +839,89 @@ describe("routines, folders and the tab bar", () => {
     expect(heatOfActor()?.pump[chest]).toBe(0);
     expect(heatOfActor()?.heat[middleBack]).toBeCloseTo(0.85);
     expect(heatOfActor()?.pump[middleBack]).toBeCloseTo(0.85 * 0.4);
+  });
+
+  it("holds routine and lift changes until the GL frame lands and resolves competing switches cleanly", async () => {
+    const chest = MUSCLES.indexOf("chest");
+    const middleBack = MUSCLES.indexOf("middle_back");
+    const quads = MUSCLES.indexOf("quadriceps");
+    const heatOfActor = () => {
+      const actors = (
+        people as unknown as {
+          actors: Map<string, { heat: Float32Array }>;
+        }
+      ).actors;
+      return [...actors.values()][0]?.heat;
+    };
+
+    // Seed Push with both Bench (chest) and Squat (quadriceps) so a selected lift differs from routine heat.
+    await openRoutines();
+    people.calm = false;
+    const queue: (() => void)[] = [];
+    const readySpy = jest
+      .spyOn(stageBox, "whenStageReady")
+      .mockImplementation((then) => {
+        queue.push(then);
+        return () => {
+          const i = queue.indexOf(then);
+          if (i >= 0) queue.splice(i, 1);
+        };
+      });
+    const flushReady = () =>
+      act(async () => {
+        while (queue.length > 0) queue.shift()?.();
+      });
+
+    try {
+      // 1. Swipe waits for the GL frame before changing the routine label, while muscles are already Pull's.
+      await swipe(-200);
+      expect(heatOfActor()?.[middleBack]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[chest]).toBe(0);
+      expect(button("Start Push")).toBeTruthy();
+
+      // 2. Tapping a lift while a swipe is pending cancels the swipe and selects the lift cleanly.
+      const bench = () => button(`${BENCH}, 60 kg, 3 sets of 8`);
+      await fireEvent.press(bench());
+      await flushReady();
+      expect(button("Start Push")).toBeTruthy();
+      expect(bench()).toBeSelected();
+      expect(heatOfActor()?.[chest]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[middleBack]).toBe(0);
+
+      // 3. Fast double-tap on a lift before the frame lands toggles cleanly back to unselected.
+      await fireEvent.press(bench());
+      await fireEvent.press(bench());
+      await flushReady();
+      expect(bench()).toBeSelected();
+      await fireEvent.press(bench());
+      await flushReady();
+      expect(bench()).not.toBeSelected();
+
+      // 4. Swipe then folder tab tap: folder tab cancels the pending swipe and wins.
+      await swipe(-200);
+      expect(queue).toHaveLength(1);
+      await openFolder("Other, 1 routine");
+      await flushReady();
+      expect(button("Start Travel")).toBeTruthy();
+      expect(heatOfActor()?.[quads]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[middleBack]).toBe(0);
+
+      // 5. Tapping the already-active tick leaves a selected lift's muscles untouched.
+      await openFolder("PPL, 2 routines");
+      await flushReady();
+      await fireEvent.press(bench());
+      await flushReady();
+      const previewSpy = jest.spyOn(people, "previewHeat");
+      const before = heatOfActor()?.slice();
+      await fireEvent.press(button("Show Push, 1 of 2"));
+      await flushReady();
+      expect(previewSpy).not.toHaveBeenCalled();
+      expect(bench()).toBeSelected();
+      expect(heatOfActor()).toEqual(before);
+      previewSpy.mockRestore();
+    } finally {
+      readySpy.mockRestore();
+    }
   });
 
   it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {

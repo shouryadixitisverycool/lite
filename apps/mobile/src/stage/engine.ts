@@ -167,6 +167,8 @@ interface Actor {
   turn: Turn;
   heat: Float32Array;
   pump: Float32Array;
+  /** Temporary heat shown ahead of a scene commit (e.g. during a swipe). */
+  preview: Heat | null;
   clock: number;
   /** The clock when it took up its move. */
   since: number;
@@ -425,7 +427,8 @@ export class StageEngine implements Layer {
   private applyHeat(a: Actor, heat: Heat | undefined): boolean {
     let changed = false;
     for (let m = 0; m < HEAT_SLOTS * 2; m++) {
-      const to = heatAt(heat, m);
+      // Compare in float32 precision so 0.85 / 0.2 match what Float32Array stores.
+      const to = Math.fround(heatAt(heat, m));
       if (a.heat[m] !== to) changed = true;
       a.heat[m] = to;
       a.pump[m] = to * 0.4;
@@ -442,6 +445,7 @@ export class StageEngine implements Layer {
     if (!target) return;
     const a = this.actors.get(target);
     if (!a) return;
+    a.preview = heat;
     if (!this.applyHeat(a, heat === null ? a.spec.heat : heat)) return;
     this.dirty = true;
     this.wake(true);
@@ -451,6 +455,8 @@ export class StageEngine implements Layer {
     const first = this.scene === null;
     if (this.scene && this.scene.subject !== scene.subject) this.turn.home();
     this.scene = scene;
+    const look = lookOf(scene);
+    const sameLook = look === this.look;
     const seen = new Set<string>();
     let heatChanged = false;
     for (const spec of scene.figures) {
@@ -467,7 +473,11 @@ export class StageEngine implements Layer {
       if (a.spec.move !== spec.move || a.spec.motion !== spec.motion)
         a.settle = 0;
       a.spec = spec;
-      if (this.applyHeat(a, spec.heat)) heatChanged = true;
+      // An identical re-read while a preview is active must not clobber the preview.
+      if (!sameLook || a.preview === null) {
+        a.preview = null;
+        if (this.applyHeat(a, spec.heat)) heatChanged = true;
+      }
       a.x.to = spec.at[0];
       a.z.to = spec.at[1];
       this.face(a);
@@ -477,6 +487,8 @@ export class StageEngine implements Layer {
     for (const [id, a] of this.actors)
       if (!seen.has(id)) {
         a.leaving = true;
+        a.preview = null;
+        if (this.applyHeat(a, undefined)) heatChanged = true;
         a.scale.to = 0;
       }
     if (scene.figures.length > 0) {
@@ -489,11 +501,10 @@ export class StageEngine implements Layer {
     this.aim(scene, first);
     this.watchers.tell();
     if (first) this.room = null;
-    const look = lookOf(scene);
-    if (look === this.look && !heatChanged) return;
+    if (sameLook && !heatChanged) return;
     this.look = look;
     this.dirty = true;
-    this.wake(!first);
+    this.wake(!first && heatChanged);
   }
 
   /** Someone looks the way the scene has them, the short way round. Not once a finger has turned them. */
@@ -539,6 +550,7 @@ export class StageEngine implements Layer {
         { length: HEAT_SLOTS * 2 },
         (_, i) => heatAt(spec.heat, i) * 0.4,
       ),
+      preview: null,
       clock,
       since: clock,
       leaving: false,

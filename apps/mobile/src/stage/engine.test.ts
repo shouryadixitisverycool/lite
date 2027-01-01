@@ -487,6 +487,55 @@ describe("the people on stage", () => {
     expect(drawn.heat[8 * 4]).toBeCloseTo(0.85);
     expect(drawn.heat[15 * 4]).toBe(0);
   });
+
+  it("does not request extra frames when heat matches in float32 or only non-heat props change", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const chest = Array.from({ length: 18 }, (_, i) =>
+      i === 5 ? 0.85 : i === 14 ? 0.2 : 0,
+    );
+    stage.setScene(scene({ heat: chest, yaw: -0.2 }));
+    frame(stage);
+
+    const request = vi.fn();
+    stage.request = request;
+    // Identical fractional heat (0.85 / 0.2) must not trigger any redraw.
+    stage.setScene(scene({ heat: [...chest], yaw: -0.2 }));
+    stage.previewHeat([...chest]);
+    stage.previewHeat([...chest]);
+    stage.previewHeat(null);
+    expect(request).not.toHaveBeenCalled();
+
+    // Non-heat scene change (e.g. new yaw) wakes normally, not urgently.
+    stage.setScene(scene({ heat: [...chest], yaw: 0.4 }));
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps an active preview across identical scene re-reads and clears heat on leaving actors", () => {
+    const stage = new StageEngine();
+    stage.attach({} as WebGL2RenderingContext);
+    const legs = Array.from({ length: 18 }, (_, i) => (i === 8 ? 0.85 : 0));
+    const traps = Array.from({ length: 18 }, (_, i) => (i === 15 ? 0.85 : 0));
+    stage.setScene(scene({ heat: legs }));
+    frame(stage);
+    stage.previewHeat(traps);
+    // Equivalent re-read while waiting for the next scene must not wipe the preview.
+    stage.setScene(scene({ heat: legs }));
+    frame(stage);
+    stage.paint();
+    expect(drawn.heat[15 * 4]).toBeCloseTo(0.85);
+    expect(drawn.heat[8 * 4]).toBe(0);
+
+    // Replacing the actor clears the departing actor's muscles right away.
+    const other = { id: "b", person, at: [0, 0] as const, heat: legs };
+    stage.setScene({ ...scene({}), figures: [other] });
+    const leaving = (
+      stage as unknown as { actors: Map<string, { heat: Float32Array }> }
+    ).actors.get("a");
+    expect(leaving?.heat[15]).toBe(0);
+    expect(leaving?.heat[8]).toBe(0);
+  });
 });
 
 describe("turning the people by hand", () => {

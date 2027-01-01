@@ -21,10 +21,14 @@ import {
   whenText,
 } from "@/routines/page";
 import { useRoutineMenus } from "@/routines/routine-menus";
-import { EmptyStage, heatOf, RoutineStage } from "@/routines/routine-stage";
+import {
+  createSwitchGate,
+  EmptyStage,
+  heatOf,
+  RoutineStage,
+} from "@/routines/routine-stage";
 import { useNowToday } from "@/routines/use-today";
 import { people } from "@/stage/engine";
-import { whenStageReady } from "@/stage/stage-box";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
@@ -103,14 +107,15 @@ export default function RoutinesScreen() {
   const list = place?.tab.routines ?? [];
   const turnTo = (index: number) =>
     place && pick({ tab: place.tab.key, index, id: list[index]?.id ?? null });
-  const stopReady = useRef<() => void>(() => {});
-  useEffect(() => () => stopReady.current(), []);
+  const switchGate = useMemo(createSwitchGate, []);
+  useEffect(() => () => switchGate.cancel(), [switchGate]);
   const switchWithHeat = (next: Picked, routineId: Uuid | undefined) => {
+    // Cancel any pending swipe/lift first so its cleanup cannot clobber the new heat.
+    switchGate.cancel();
     people.previewHeat(
       heatOf((routineId ? data?.lifts.get(routineId) : undefined) ?? NO_LIFTS),
     );
-    stopReady.current();
-    stopReady.current = whenStageReady(() => pick(next));
+    switchGate.schedule(() => pick(next));
   };
   // Keeps to the routine that shows, wherever it goes next.
   const stay = () => place && turnTo(place.index);
@@ -241,6 +246,7 @@ export default function RoutinesScreen() {
               ? (data.lifts.get(list[place.index + 1]?.id ?? "") ?? NO_LIFTS)
               : undefined
           }
+          switchGate={switchGate}
           when={whenText(routine, data.lastMs.get(routine.id), nowMs)}
           spokenWhen={spokenWhen(routine, data.lastMs.get(routine.id), nowMs)}
           unit={app.weightUnit}
@@ -271,7 +277,7 @@ export default function RoutinesScreen() {
         index={place?.index ?? 0}
         onPick={(i) => {
           Haptic.tick();
-          if (!place) return;
+          if (!place || i === place.index) return;
           const id = list[i]?.id;
           switchWithHeat({ tab: place.tab.key, index: i, id: id ?? null }, id);
         }}

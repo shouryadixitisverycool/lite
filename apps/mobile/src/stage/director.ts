@@ -60,6 +60,8 @@ export class Director {
     onStop?: boolean;
   }>();
   private frames = 0;
+  /** Highest frame known to be on screen, for platforms without `Drawn` (iOS). */
+  private settled = 0;
   private readonly layers: readonly Layer[];
   private readonly onError: (error: unknown) => void;
 
@@ -78,6 +80,7 @@ export class Director {
     this.slow = false;
     this.due = false;
     this.urgent = false;
+    this.settled = this.frames;
     this.stop();
     // The old view may never have shown them.
     for (const w of this.watchers) w.frame = 0;
@@ -116,7 +119,10 @@ export class Director {
   /** Draws nothing while the app is in the background. */
   pause(paused: boolean) {
     this.paused = paused;
-    if (paused) return;
+    if (paused) {
+      this.releaseReady();
+      return;
+    }
     this.urgent = false;
     for (const l of this.layers) l.resume?.();
     this.redraw();
@@ -131,21 +137,33 @@ export class Director {
   }
 
   /**
-   * Calls once the latest drawn or queued frame is in the view, without asking
-   * for an extra frame. Runs right away when there is no GL view, no async draw
-   * signal, or nothing in flight.
+   * Calls once the latest drawn or queued frame is in the view. Runs right away
+   * when there is no GL view, on browser WebGL (synchronous buffer), or when
+   * nothing is in flight.
    */
   whenReady(then: () => void): () => void {
     if (
       !this.gl ||
       this.paused ||
-      !this.drawn ||
       !this.layers.every((l) => l.whole?.() ?? true)
     ) {
       then();
       return () => {};
     }
-    if (!this.urgent && !this.dirty && this.ahead === 0) {
+    // Browser WebGL has no endFrameEXP and composites the drawn buffer directly.
+    const asyncPresent =
+      this.drawn !== undefined || typeof this.gl.endFrameEXP === "function";
+    if (!asyncPresent) {
+      then();
+      return () => {};
+    }
+    const pending = this.urgent || this.dirty;
+    if (this.drawn) {
+      if (!pending && this.ahead === 0) {
+        then();
+        return () => {};
+      }
+    } else if (!pending && this.settled >= this.frames) {
       then();
       return () => {};
     }
@@ -155,13 +173,15 @@ export class Director {
         clearTimeout(timer);
         then();
       },
-      frame: this.urgent || this.dirty ? 0 : this.frames,
+      frame: pending ? 0 : this.frames,
       onStop: true,
     };
     timer = setTimeout(() => {
       if (this.watchers.delete(watcher)) then();
-    }, 350);
+    }, 500);
     this.watchers.add(watcher);
+    // Without `Drawn` (iOS), push frames so `sent()` advances past `LATER`.
+    if (!this.drawn) this.redraw();
     return () => {
       clearTimeout(timer);
       this.watchers.delete(watcher);
@@ -175,6 +195,7 @@ export class Director {
 
   /** The screen shows this frame. */
   private shown(frame: number) {
+    if (frame > this.settled) this.settled = frame;
     for (const w of [...this.watchers])
       if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.run();
   }
@@ -301,9 +322,10 @@ export class Director {
     this.ahead++;
     const done = (ms: number) => {
       if (this.gl !== gl) return;
-      this.shown(frame);
       this.ahead--;
       this.slow = ms > SLOW_MS;
+      this.shown(frame);
+      if (this.gl !== gl || this.paused) return;
       if (this.urgent) {
         if (this.resting !== null) {
           clearTimeout(this.resting);
