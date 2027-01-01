@@ -221,6 +221,8 @@ type RightSide = Pick<
   fill: Pick<DraftSet["fill"], "rightWeight" | "rightReps">;
   /** The set its numbers went along with. Undefined if it came first. */
   leadKey: string | undefined;
+  /** Whether that set had two sides then. */
+  leadSplit: boolean;
   /** The ones that only went along with that, and still do when they come back. */
   along: readonly (keyof typeof LEFT_OF)[];
   /** The ones of those that were also the same as its own left. */
@@ -372,6 +374,7 @@ function rightSideOf(sets: readonly DraftSet[], index: number, set: DraftSet) {
     loadedRightWeight,
     fill: { rightWeight: fill.rightWeight, rightReps: fill.rightReps },
     leadKey: leadOf(sets, index)?.key,
+    leadSplit: leadOf(sets, index)?.split ?? false,
     along,
     even: along.filter((c) => set[c] === set[LEFT_OF[c]]),
   } satisfies RightSide;
@@ -379,8 +382,9 @@ function rightSideOf(sets: readonly DraftSet[], index: number, set: DraftSet) {
 
 /**
  * Brings back the right side a joined set had. What only went along takes its
- * lead's number of now, because that may have changed. With another lead it
- * takes its own left's if it had the same, or else the number it had.
+ * lead's number of now, because that may have changed. With another lead, or one
+ * whose right side is still joined, it takes its own left's if it had the same,
+ * or else the number it had.
  */
 function withRightSide(
   sets: readonly DraftSet[],
@@ -389,7 +393,8 @@ function withRightSide(
   had: RightSide,
 ): DraftSet {
   const lead = leadOf(sets, index);
-  const sameLead = lead?.key === had.leadKey;
+  const sameLead =
+    lead?.key === had.leadKey && (!had.leadSplit || lead?.split === true);
   const { rightWeight, rightReps, loadedRightWeight } = had;
   const next: DraftSet = {
     ...set,
@@ -581,17 +586,33 @@ export function addSet(
     return linkSets(next, sets);
   const lastLeads = leadOf(sets, from) === null;
   // Nobody typed in the copy itself.
-  const copied = (column: FillColumn): FillState => {
-    const fill = last.fill[column];
+  const copied = (column: FillColumn, from = last.fill): FillState => {
+    const fill = from[column];
     // A number typed in this session fills the copy, as if the copy had been there.
     if (lastLeads)
       return fill === "typed" || fill === "filled" ? "filled" : "follows";
     return fill === "typed" ? "differs" : fill;
   };
+  const had = added.type === "drop" ? undefined : last.joinedRight;
   return [
     ...sets,
     {
       ...added,
+      // A joined set's copy gets its right side too, once you split them.
+      joinedRight: had && {
+        ...had,
+        fill: {
+          rightWeight: copied("rightWeight", { ...last.fill, ...had.fill }),
+          rightReps: copied("rightReps", { ...last.fill, ...had.fill }),
+        },
+        ...(lastLeads
+          ? {
+              leadKey: last.key,
+              leadSplit: true,
+              along: ["rightWeight", "rightReps"] as const,
+            }
+          : {}),
+      },
       fill: {
         weight: copied("weight"),
         reps: copied("reps"),
