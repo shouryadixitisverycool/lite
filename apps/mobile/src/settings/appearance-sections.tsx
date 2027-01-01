@@ -62,6 +62,7 @@ export function LookSection() {
             size={40}
           />
         )}
+        <Icon name="chevron_right" color="muted" />
       </Pressable>
       <Segmented
         label="Light or dark"

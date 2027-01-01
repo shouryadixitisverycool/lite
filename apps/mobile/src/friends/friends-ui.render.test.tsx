@@ -846,6 +846,27 @@ describe("friends and live follow-along", () => {
     }
   });
 
+  it("keeps the emoji in their buttons, and big lines together, at 2x text", async () => {
+    const before = Dimensions.get("window");
+    Dimensions.set({ window: { ...before, fontScale: 2 } });
+    const line = (text: ReturnType<typeof screen.getByText>) => {
+      expect(text.props.allowFontScaling).toBe(false);
+      return Number(StyleSheet.flatten(text.props.style).lineHeight);
+    };
+    try {
+      await open("/friends");
+      const emoji = await screen.findByRole("button", {
+        name: /^React with 💪 to Mira/,
+      });
+      expect(line(within(emoji).getByText("💪"))).toBeLessThan(48);
+      for (const w of net.server.workouts) w.private = true;
+      await net.changed(MIRA);
+      expect(line(await screen.findByText("Quiet two weeks"))).toBeLessThan(90);
+    } finally {
+      await act(async () => Dimensions.set({ window: before }));
+    }
+  });
+
   it("keeps a private workout off the page, finished or not", async () => {
     for (const w of net.server.workouts) w.private = true;
     await open("/friends");

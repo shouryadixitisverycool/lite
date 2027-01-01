@@ -1,6 +1,6 @@
 import { REACTION_EMOJI, type ReactionEmoji } from "@lite/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { Animated, View } from "react-native";
+import { Animated, useWindowDimensions, View } from "react-native";
 import { spaceUnit } from "@/history/logic";
 import { Icon } from "@/ui/icon";
 import { useLargeText } from "@/ui/large-text";
@@ -254,6 +254,9 @@ function Emoji({
 }) {
   const styles = useStyles();
   const still = useReduceMotion() !== false;
+  // Six of them share a narrow phone's width. They scale themselves, because
+  // Android stops the emoji at `maxFontSizeMultiplier` but lets the line grow on.
+  const size = 26 * Math.min(1.3, useWindowDimensions().fontScale);
   const pop = useRef(new Animated.Value(1)).current;
   return (
     <Pressable
@@ -282,8 +285,10 @@ function Emoji({
       style={[styles.pickerEmoji, on && styles.pickerEmojiOn]}
     >
       <Animated.View style={{ transform: [{ scale: pop }] }}>
-        {/* Six of them share a narrow phone's width. */}
-        <Text style={styles.pickerText} maxFontSizeMultiplier={1.3}>
+        <Text
+          allowFontScaling={false}
+          style={{ fontSize: size, lineHeight: size * 1.3 }}
+        >
           {emoji}
         </Text>
       </Animated.View>
@@ -603,6 +608,5 @@ const useStyles = themedStyles((c, dark) => ({
     justifyContent: "center",
   },
   pickerEmojiOn: { backgroundColor: c.secondary },
-  pickerText: { fontSize: 26, lineHeight: 34 },
   pickerNames: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 6 },
 }));
