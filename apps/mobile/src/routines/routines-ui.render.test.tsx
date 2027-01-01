@@ -1480,7 +1480,9 @@ describe("routines, folders and the tab bar", () => {
         screen.getByText("Each set here has a left and a right side."),
       ).toBeTruthy();
       // Android's back goes to the exercise's menu.
-      await fireEvent(radio(LEFT_RIGHT), "requestClose");
+      let sheet = button("Back to the exercise's menu");
+      while (sheet.type !== "Modal" && sheet.parent) sheet = sheet.parent;
+      await fireEvent(sheet, "requestClose");
       expect(
         await findButton("How you do it, The same on each side"),
       ).toBeTruthy();
