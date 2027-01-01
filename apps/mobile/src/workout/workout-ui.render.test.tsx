@@ -666,11 +666,12 @@ describe("active workout", () => {
     await screen.findByRole("button", {
       name: "How you do it, Left, then right",
     });
+    // A split set's first side. It had none.
     expect(
       db()
         .prepare("SELECT side FROM sets WHERE entry_id = ? ORDER BY side")
         .all(ROW_ENTRY),
-    ).toEqual([{ side: "left" }, { side: "right" }]);
+    ).toEqual([{ side: "left" }]);
   });
 
   it("edits the title and notes, reorders exercises, overrides rest and adds a note for this workout", async () => {
