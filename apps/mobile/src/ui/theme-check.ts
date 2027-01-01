@@ -14,11 +14,14 @@ import { WALLPAPER } from "./wallpaper-colors";
 
 const SYSTEM = systemPalettes(WALLPAPER);
 
+// The bar stays as the test has it.
+const { nav: _, ...COLOURS } = DEFAULT_APPEARANCE;
+
 const LOOKS = themesFor(SYSTEM).flatMap(({ id, name, palettes }) =>
   (["light", "dark"] as const).map((mode) => ({
     name: `${name}, ${mode}`,
     mode,
-    choice: { ...DEFAULT_APPEARANCE, mode, [mode]: id },
+    choice: { ...COLOURS, mode, [mode]: id },
     palette: palettes[mode],
   })),
 );

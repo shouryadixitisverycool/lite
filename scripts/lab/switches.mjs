@@ -41,8 +41,8 @@ export const SWITCHES = {
   nav: {
     label: "Bottom bar",
     values: [
-      ["material", "Material"],
       ["one-ui", "One UI"],
+      ["material", "Material"],
     ],
   },
   w: {

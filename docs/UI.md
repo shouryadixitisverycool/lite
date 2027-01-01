@@ -86,8 +86,8 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 
 Workout, Routines, Friends and Settings have a bar at the bottom. Every other screen hides it. "Themes and bottom bar" in Settings offers two:
 
-- **Material**, the default. Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
-- **One UI.** A pill with the four icons, floating over the screen, and a separate accent button. That one is the start button, below, so Home has none of its own. The in-progress bar floats above the pill as a card. On a screen with no tabs the same card floats alone at the bottom. It has an up arrow there, but not above the pill, where the button already goes back to the workout. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, behind the keyboard, so the field you type in gets the room.
+- **One UI**, the default. A pill with the four icons, floating over the screen, and a separate accent button. That one is the start button, below, so Home has none of its own. The in-progress bar floats above the pill as a card. On a screen with no tabs the same card floats alone at the bottom. It has an up arrow there, but not above the pill, where the button already goes back to the workout. Icons have no visible labels, so each keeps its name for screen readers. While the keyboard is up the pill and the button hide, and the in-progress bar docks at the bottom of the window, behind the keyboard, so the field you type in gets the room.
+- **Material.** Docked under the screens, with a label under each icon. The in-progress bar sits on top of it.
 
 ### The start button
 

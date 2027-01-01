@@ -28,7 +28,7 @@ const DEFAULTS: LabState = {
   scheme: "light",
   theme: "lite",
   text: "1",
-  nav: "material",
+  nav: "one-ui",
   now: "2026-12-30T17:40",
 };
 

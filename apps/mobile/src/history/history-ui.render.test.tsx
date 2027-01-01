@@ -472,7 +472,8 @@ describe("home, history and progress", () => {
     expect(within(push).queryByText("Jun")).toBeNull();
   });
 
-  it("leaves the bottom inset under Start to the tab bar", async () => {
+  it("leaves the bottom inset under Start to the docked tab bar", async () => {
+    await act(async () => changeAppearance({ nav: "material" }));
     jest
       .spyOn(safeArea, "useSafeAreaInsets")
       .mockReturnValue({ top: 0, right: 0, bottom: 34, left: 0 });

@@ -258,17 +258,17 @@ const NAVS: readonly {
   spoken: string;
 }[] = [
   {
-    nav: "material",
-    label: "Material",
-    about: "Names under the icons",
-    spoken: "A bar along the bottom, with a name under each icon.",
-  },
-  {
     nav: "one-ui",
     label: "One UI",
     about: "Floating icons and a start button",
     spoken:
       "A floating bar of icons, with a separate button that starts or resumes a workout.",
+  },
+  {
+    nav: "material",
+    label: "Material",
+    about: "Names under the icons",
+    spoken: "A bar along the bottom, with a name under each icon.",
   },
 ];
 

@@ -48,7 +48,7 @@ import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
-import { DEFAULT_APPEARANCE } from "@/ui/themes";
+import { DEFAULT_APPEARANCE, type NavStyle } from "@/ui/themes";
 import { movesOf, moveTo } from "@/workout/order.testing";
 
 // When set, the routine reads fail, so a test can see the error states.
@@ -577,6 +577,7 @@ describe("routines, folders and the tab bar", () => {
     let unhandled: string[] = [];
     try {
       await cleanup();
+      changeAppearance(DEFAULT_APPEARANCE);
       await Promise.resolve();
       await Promise.resolve();
     } finally {
@@ -679,6 +680,7 @@ describe("routines, folders and the tab bar", () => {
   const openPlanned = async (
     days: Partial<Record<Uuid, Weekday[]>>,
     now = NOW,
+    nav: NavStyle = "material",
   ) => {
     const rows = seededRows();
     Object.assign(net.state, {
@@ -688,11 +690,23 @@ describe("routines, folders and the tab bar", () => {
         weekdays: days[r.id] ?? [],
       })),
     });
+    // With Material the page has the only Start. One UI's bar has one too, for today's routine.
+    await act(async () => changeAppearance({ nav }));
     jest.useFakeTimers({ now });
     const router = await renderRouter("./src/app", { initialUrl: "/routines" });
-    await findButton(/^Start /);
+    await screen.findAllByRole("button", { name: /^Start / });
     return router;
   };
+
+  it("starts the routine it shows, while One UI's bar keeps to today's", async () => {
+    await openPlanned({ [TRAVEL]: [1] }, NOW, "one-ui");
+    expect(
+      screen.getAllByRole("button", { name: "Start Travel" }),
+    ).toHaveLength(2);
+    await openFolder("PPL, 2 routines");
+    expect(button("Start Push")).toBeTruthy();
+    expect(button("Start Travel").props.testID).toBe("floating-action");
+  });
 
   it("opens on today's routine, and moves on at midnight and on return", async () => {
     // A minute before Monday ends.
@@ -798,6 +812,7 @@ describe("routines, folders and the tab bar", () => {
   });
 
   it("has one accent button, and none on Start while a workout runs", async () => {
+    await act(async () => changeAppearance({ nav: "material" }));
     const router = await openRoutines();
     const color = () =>
       StyleSheet.flatten(button("Start Push").props.style).backgroundColor;
