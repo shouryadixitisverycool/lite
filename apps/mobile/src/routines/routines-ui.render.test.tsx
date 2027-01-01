@@ -923,6 +923,143 @@ describe("routines, folders and the tab bar", () => {
     }
   });
 
+  it("previews short fast flicks mid-drag and counts 10 rapid swipes without swallowing any", async () => {
+    const chest = MUSCLES.indexOf("chest");
+    const middleBack = MUSCLES.indexOf("middle_back");
+    const heatOfActor = () => {
+      const actors = (
+        people as unknown as {
+          actors: Map<string, { heat: Float32Array }>;
+        }
+      ).actors;
+      return [...actors.values()][0]?.heat;
+    };
+
+    const rows = seededRows();
+    rows.routines.push(
+      {
+        id: "00000000-0000-4000-8000-0000000000a3",
+        ownerId: USER_ID,
+        updatedAt: ago(50),
+        name: "Legs",
+        folderId: PPL,
+        position: 2,
+        notes: null,
+        exercises: [planned(SQUAT, [[100, 5]])],
+      },
+      {
+        id: "00000000-0000-4000-8000-0000000000a4",
+        ownerId: USER_ID,
+        updatedAt: ago(50),
+        name: "Arms",
+        folderId: PPL,
+        position: 3,
+        notes: null,
+        exercises: [planned(BENCH, [[60, 8]])],
+      },
+    );
+    await openRoutines({ rows });
+    expect(button("Start Push")).toBeTruthy();
+
+    people.calm = false;
+    const queue: (() => void)[] = [];
+    const readySpy = jest
+      .spyOn(stageBox, "whenStageReady")
+      .mockImplementation((then) => {
+        queue.push(then);
+        return () => {
+          const i = queue.indexOf(then);
+          if (i >= 0) queue.splice(i, 1);
+        };
+      });
+    const flushReady = () =>
+      act(async () => {
+        while (queue.length > 0) queue.shift()?.();
+      });
+
+    try {
+      // 1. Short fast flick (|dx| = 40 < FAR = 70, vx = -0.8) previews Pull DURING onMove before release.
+      await act(async () => {
+        type Node = ReturnType<typeof screen.getByTestId> | string;
+        const find = (n: Node): Record<string, unknown> | null => {
+          if (typeof n === "string") return null;
+          if (n.props.onMoveShouldSetResponder) return n.props;
+          for (const child of n.children) {
+            const found = find(child);
+            if (found) return found;
+          }
+          return null;
+        };
+        const on = find(screen.getByTestId("routine")) as Record<
+          string,
+          (e: unknown) => unknown
+        >;
+        let last = 0;
+        const step = (x: number, dt: number) => {
+          jest.setSystemTime(Date.now() + dt);
+          const t = Date.now();
+          const before = last;
+          last = x;
+          return {
+            nativeEvent: { pageX: 180 + x, pageY: 300, touches: [{}] },
+            touchHistory: {
+              touchBank: [
+                {
+                  touchActive: true,
+                  startPageX: 180,
+                  startPageY: 300,
+                  startTimeStamp: 0,
+                  previousPageX: 180 + before,
+                  previousPageY: 300,
+                  previousTimeStamp: t - dt,
+                  currentPageX: 180 + x,
+                  currentPageY: 300,
+                  currentTimeStamp: t,
+                },
+              ],
+              numberActiveTouches: 1,
+              indexOfSingleActiveTouch: 0,
+              mostRecentTimeStamp: t,
+            },
+          };
+        };
+        on.onStartShouldSetResponderCapture?.(step(0, 10));
+        const first = step(-15, 25);
+        on.onMoveShouldSetResponderCapture?.(first);
+        expect(on.onMoveShouldSetResponder?.(first)).toBe(true);
+        on.onResponderGrant?.(first);
+        on.onResponderMove?.(step(-40, 30));
+        // Before finger lift: Pull's muscles are already previewed!
+        expect(heatOfActor()?.[middleBack]).toBeCloseTo(0.85);
+        expect(heatOfActor()?.[chest]).toBe(0);
+        // Cancel drag back without lifting -> restores Push.
+        on.onResponderTerminate?.(step(-40, 10));
+      });
+      expect(heatOfActor()?.[chest]).toBeCloseTo(0.85);
+      expect(heatOfActor()?.[middleBack]).toBe(0);
+      expect(button("Start Push")).toBeTruthy();
+
+      // 2. 10 rapid swipes in a row while whenStageReady never resolves between them:
+      // 0->1->2->3->2->1->0->1->2->3->2 (must land on Legs, index 2, with 0 swallowed).
+      const previewSpy = jest.spyOn(people, "previewHeat");
+      const dirs: (1 | -1)[] = [1, 1, 1, -1, -1, -1, 1, 1, 1, -1];
+      for (const dir of dirs) {
+        await swipe(dir === 1 ? -200 : 200);
+      }
+      // None of the rapid swipes should have called previewHeat(null) on onStart after flushing.
+      expect(
+        previewSpy.mock.calls.filter(([h]) => h === null).length,
+      ).toBeLessThanOrEqual(1);
+      previewSpy.mockRestore();
+      // Only the 10th swipe is still waiting; flushing it lands on Legs (index 2).
+      expect(queue).toHaveLength(1);
+      await flushReady();
+      expect(button("Start Legs")).toBeTruthy();
+    } finally {
+      readySpy.mockRestore();
+    }
+  });
+
   it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {
     const router = await openRoutines();
     const bench = () => button(`${BENCH}, 60 kg, 3 sets of 8`);

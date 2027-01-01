@@ -160,12 +160,15 @@ const NO_LIFTS: readonly LiftView[] = [];
 /** Coordinates pending GL-synced switches across RoutinesScreen and RoutineStage. */
 export interface SwitchGate {
   schedule: (commit: () => void, onCancel?: () => void) => void;
+  /** Commits the pending switch right away instead of dropping it. */
+  flush: () => boolean;
   cancel: () => void;
 }
 
 export function createSwitchGate(): SwitchGate {
   let active: {
     cancelWait: () => void;
+    commit: () => void;
     onCancel?: (() => void) | undefined;
   } | null = null;
   const cancel = () => {
@@ -175,19 +178,29 @@ export function createSwitchGate(): SwitchGate {
     prev.cancelWait();
     prev.onCancel?.();
   };
+  const flush = () => {
+    const prev = active;
+    active = null;
+    if (!prev) return false;
+    prev.cancelWait();
+    prev.commit();
+    return true;
+  };
   return {
     cancel,
+    flush,
     schedule(commit, onCancel) {
       cancel();
       let done = false;
-      const entry = { cancelWait: () => {}, onCancel };
-      active = entry;
-      const cancelWait = whenStageReady(() => {
+      const run = () => {
         if (done) return;
         done = true;
         if (active === entry) active = null;
         commit();
-      });
+      };
+      const entry = { cancelWait: () => {}, commit: run, onCancel };
+      active = entry;
+      const cancelWait = whenStageReady(run);
       if (!done) entry.cancelWait = cancelWait;
     },
   };
@@ -204,6 +217,7 @@ export function RoutineStage({
   unit,
   hasNext,
   hasPrevious,
+  canStep,
   refreshControl,
   onStep,
   onEdit,
@@ -222,6 +236,8 @@ export function RoutineStage({
   unit: WeightUnit;
   hasNext: boolean;
   hasPrevious: boolean;
+  /** Live bounds check that stays accurate while rapid swipes flush before React commits. */
+  canStep?: ((by: 1 | -1) => boolean) | undefined;
   refreshControl: ReactElement<RefreshControlProps>;
   /** 1 for the next routine, -1 for the one before. */
   onStep: (by: 1 | -1) => void;
@@ -267,6 +283,7 @@ export function RoutineStage({
   if (wantedLift.current && wantedLift.current.routineId !== routine.id)
     wantedLift.current = undefined;
   const slideInWay = useRef<1 | -1 | 0>(0);
+  const dragging = useRef(false);
   useEffect(() => () => gate.cancel(), [gate]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top
   useEffect(() => {
@@ -287,6 +304,12 @@ export function RoutineStage({
   // Apply the incoming slide offset only once the new routine actually commits.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when a swiped routine commits
   useLayoutEffect(() => {
+    if (dragging.current) {
+      slideInWay.current = 0;
+      if (previewWay.current !== 0)
+        people.previewHeat(previewWay.current === 1 ? nextHeat : previousHeat);
+      return;
+    }
     const way = slideInWay.current;
     if (way === 0) return;
     slideInWay.current = 0;
@@ -297,6 +320,12 @@ export function RoutineStage({
 
   const hasNeighbour = useRef({ next: hasNext, prev: hasPrevious });
   hasNeighbour.current = { next: hasNext, prev: hasPrevious };
+  const canGo = (by: 1 | -1) =>
+    canStep
+      ? canStep(by)
+      : by === 1
+        ? hasNeighbour.current.next
+        : hasNeighbour.current.prev;
   const hold = useMemo(() => people.hold(), []);
   const last = useRef(0);
   const previewWay = useRef<1 | -1 | 0>(0);
@@ -309,42 +338,64 @@ export function RoutineStage({
     origin: useRef({ x: 0, y: 0 }),
     axis: "x",
     onStart: ({ dx }) => {
-      gate.cancel();
+      dragging.current = true;
       slide.stopAnimation();
       previewWay.current = 0;
-      people.previewHeat(null);
+      // If a routine switch was waiting on GL, commit it now so rapid swipes are never swallowed.
+      // Only a pending lift tap is cancelled when the user starts swiping away.
+      if (wantedLift.current !== undefined) {
+        gate.cancel();
+        people.previewHeat(null);
+      } else if (!gate.flush()) {
+        people.previewHeat(null);
+      }
       hold.stop();
       last.current = dx;
     },
-    onMove: ({ dx }) => {
-      const end = dx > 0 ? !hasPrevious : !hasNext;
+    onMove: ({ dx, vx }) => {
+      const end = dx > 0 ? !canGo(-1) : !canGo(1);
+      const way: 1 | -1 = dx < 0 ? 1 : -1;
+      const fast =
+        Math.abs(vx) >= FAST * 0.75 && vx * dx > 0 && Math.abs(dx) >= 12;
+      // Preview before hold.by so any frame sent here carries the new heat.
+      if (!end && (Math.abs(dx) >= FAR || fast)) preview(way);
+      else if (
+        end ||
+        (Math.abs(dx) < FAR && (vx * dx < 0 || Math.abs(vx) < FAST * 0.25))
+      )
+        preview(0);
       slide.setValue(end ? dx * STIFF : dx);
       hold.by((dx - last.current) * TURN, 0);
       last.current = dx;
-      preview(!end && Math.abs(dx) >= FAR ? (dx < 0 ? 1 : -1) : 0);
     },
     onEnd: ({ dx, vx }, cancelled) => {
+      dragging.current = false;
       // A flick the other way at the end takes it back.
       const flicked = Math.abs(vx) >= FAST;
       const way = (flicked ? vx : dx) < 0 ? 1 : -1;
       const goes =
         !cancelled &&
         (flicked ? vx * dx > 0 : Math.abs(dx) >= FAR) &&
-        (way === 1 ? hasNext : hasPrevious);
+        canGo(way);
       hold.home();
       preview(goes ? way : 0);
       if (!goes) return springBack();
+      // Start sliding the old page out right at release so the swipe never feels frozen.
+      if (!still)
+        Animated.timing(slide, {
+          toValue: -way * screen * 0.45,
+          duration: 90,
+          useNativeDriver: true,
+        }).start();
       gate.schedule(
         () => {
           previewWay.current = 0;
-          const stillHas =
-            way === 1 ? hasNeighbour.current.next : hasNeighbour.current.prev;
-          if (!stillHas) {
+          if (!canGo(way)) {
             people.previewHeat(null);
-            springBack();
+            if (!dragging.current) springBack();
             return;
           }
-          slideInWay.current = way;
+          if (!dragging.current) slideInWay.current = way;
           onStep(way);
         },
         () => {

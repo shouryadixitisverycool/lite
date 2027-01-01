@@ -35,6 +35,8 @@ const AHEAD = 2;
 const SLOW_MS = 40;
 /** After a slow frame the rest of the app gets the GPU for as long as that took, up to this. */
 const REST_MS = 150;
+/** Longest a UI switch waits for a GL frame before showing the new label anyway. */
+const READY_MS = 60;
 
 type Rgb = readonly [number, number, number];
 
@@ -184,7 +186,7 @@ export class Director {
     };
     timer = setTimeout(() => {
       if (this.watchers.delete(watcher)) then();
-    }, 500);
+    }, READY_MS);
     this.watchers.add(watcher);
     // Without `Drawn` (iOS), push frames so `sent()` advances past `LATER`.
     if (!this.drawn) this.pump();
@@ -251,7 +253,9 @@ export class Director {
     }
     if (this.paused || !this.gl) return;
     if (this.urgent) {
-      if (this.ahead >= AHEAD) {
+      // Allow one extra slot past AHEAD so urgent muscle changes enter the GL
+      // command buffer right away instead of waiting for a full frame round-trip.
+      if (this.ahead > AHEAD) {
         this.due = true;
         return;
       }

@@ -105,8 +105,29 @@ export default function RoutinesScreen() {
   const folder = place?.tab.folder ?? null;
   const routine = place?.routine;
   const list = place?.tab.routines ?? [];
+  const livePlace = useRef<{
+    tab: string;
+    index: number;
+    list: typeof list;
+  } | null>(null);
+  livePlace.current = place
+    ? { tab: place.tab.key, index: place.index, list }
+    : null;
   const turnTo = (index: number) =>
     place && pick({ tab: place.tab.key, index, id: list[index]?.id ?? null });
+  const stepBy = (by: 1 | -1) => {
+    const cur = livePlace.current;
+    if (!cur) return;
+    const nextIndex = cur.index + by;
+    if (nextIndex < 0 || nextIndex >= cur.list.length) return;
+    cur.index = nextIndex;
+    Haptic.tick();
+    pick({
+      tab: cur.tab,
+      index: nextIndex,
+      id: cur.list[nextIndex]?.id ?? null,
+    });
+  };
   const switchGate = useMemo(createSwitchGate, []);
   useEffect(() => () => switchGate.cancel(), [switchGate]);
   const switchWithHeat = (next: Picked, routineId: Uuid | undefined) => {
@@ -252,11 +273,14 @@ export default function RoutinesScreen() {
           unit={app.weightUnit}
           hasPrevious={place.index > 0}
           hasNext={place.index < list.length - 1}
-          refreshControl={refreshControl}
-          onStep={(by) => {
-            Haptic.tick();
-            turnTo(place.index + by);
+          canStep={(by) => {
+            const cur = livePlace.current;
+            if (!cur) return false;
+            const i = cur.index + by;
+            return i >= 0 && i < cur.list.length;
           }}
+          refreshControl={refreshControl}
+          onStep={stepBy}
           onEdit={() => edit(routine.id)}
           onLook={stay}
           onOpenLift={({ exerciseId }) =>

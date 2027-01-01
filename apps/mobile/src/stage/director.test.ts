@@ -244,18 +244,22 @@ describe("Director", () => {
       expect(painted()).toBe(2);
     });
 
-    it("flushes a queued urgent request as soon as a full GPU queue frees a slot", async () => {
+    it("flushes an urgent request past AHEAD and queues once one extra slot is already in flight", async () => {
       const people = layer("people", () => true);
       const d = new Director([people], fail);
       d.attach(gl(), drawn);
       tick();
       tick();
       expect(painted()).toBe(2);
+      // Urgent flushes straight into the GL queue even when AHEAD (2) normal frames are in flight.
       people.request(true);
-      expect(painted()).toBe(2);
-      // Even after a slow frame, the urgent frame draws immediately without resting.
-      await land(90);
       expect(painted()).toBe(3);
+      // A second urgent request while 3 frames are in flight queues until a slot opens.
+      people.request(true);
+      expect(painted()).toBe(3);
+      // Even after a slow frame, the queued urgent frame draws immediately without resting.
+      await land(90);
+      expect(painted()).toBe(4);
     });
 
     it("whenReady runs immediately when idle and waits for an urgent frame without extra draws", async () => {
@@ -294,18 +298,23 @@ describe("Director", () => {
       d.attach(gl(), drawn);
       tick();
       tick();
-      expect(painted()).toBe(2);
+      // Fill the urgent slot too (ahead === 3) so the next urgent request must queue.
       people.request(true);
+      expect(painted()).toBe(3);
+      people.request(true);
+      expect(painted()).toBe(3);
       const ready = vi.fn();
       d.whenReady(ready);
-      // First stale frame lands -> urgent frame #3 is now sent; callback must wait for #3.
+      // First stale frame lands -> urgent frame #4 is now sent; callback must wait for #4.
       await land(4);
-      expect(painted()).toBe(3);
+      expect(painted()).toBe(4);
       expect(ready).not.toHaveBeenCalled();
-      // Second stale frame lands -> still waiting for #3.
+      // Earlier frames land -> still waiting for #4.
       await land(4);
       expect(ready).not.toHaveBeenCalled();
-      // Urgent frame #3 lands -> ready fires!
+      await land(4);
+      expect(ready).not.toHaveBeenCalled();
+      // Urgent frame #4 lands -> ready fires!
       await land(4);
       expect(ready).toHaveBeenCalledTimes(1);
     });
@@ -326,20 +335,22 @@ describe("Director", () => {
       await land(4);
       expect(nested).toHaveBeenCalledTimes(1);
 
-      // Cancelling stops both the frame callback and the 500 ms safety timer.
+      // Cancelling stops both the frame callback and the 60 ms safety timer.
       people.request(true);
       const cancelled = vi.fn();
       const stop = d.whenReady(cancelled);
       stop();
-      vi.advanceTimersByTime(600);
+      vi.advanceTimersByTime(100);
       await land(4);
       expect(cancelled).not.toHaveBeenCalled();
 
-      // Safety timeout fires if the GPU never reports back.
+      // Safety timeout fires at 60 ms if the GPU hasn't reported back yet.
       people.request(true);
       const timedOut = vi.fn();
       d.whenReady(timedOut);
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(59);
+      expect(timedOut).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
       expect(timedOut).toHaveBeenCalledTimes(1);
       await land(4);
       expect(timedOut).toHaveBeenCalledTimes(1);
