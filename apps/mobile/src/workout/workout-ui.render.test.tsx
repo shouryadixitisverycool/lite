@@ -3416,6 +3416,84 @@ describe("active workout", () => {
       expect(inView()).toBe("the weight");
     });
 
+    it("doesn't open the deck for a finger that drags along a row", async () => {
+      await open();
+      await press("Show fewer controls");
+      const set3 = screen.getByRole("button", { name: /^Set 3, \d/ });
+      const at = (pageX: number, pageY: number) => ({
+        nativeEvent: { pageX, pageY },
+      });
+      await fireEvent(set3, "pressIn", at(200, 300));
+      await fireEvent.press(set3, at(260, 300));
+      expect(inView()).toBe("one row");
+      await fireEvent(set3, "pressIn", at(200, 300));
+      await fireEvent.press(set3, at(204, 303));
+      expect(inView()).toBe("the weight");
+      // A press without a finger has nowhere it came from.
+      await press("Show fewer controls");
+      await fireEvent.press(set3, at(200, 300));
+      expect(inView()).toBe("the weight");
+    });
+
+    it("opens the deck on a drop you tap, and not for the arrow that adds one", async () => {
+      await open();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+      await screen.findByLabelText("Set 3 of 3");
+      await later(2000);
+      await press("Add a drop to set 2");
+      const drop = await screen.findByRole("button", {
+        name: /^Set 2, drop 1, \d/,
+      });
+      // It ends the rest. A deck you close then stays closed.
+      await later(1500);
+      if (inView() !== "one row") await press("Show fewer controls");
+      await press(/^Set 3, \d/);
+      await press("Show fewer controls");
+      await fireEvent.press(drop);
+      expect(inView()).toBe("the weight");
+      expect(screen.getByLabelText(/^Set 2 of 3, drop 1/)).toBeTruthy();
+    });
+
+    it("puts the keyboard away for the deck, and brings a row the card half covers into view", async () => {
+      await open();
+      await press("Show fewer controls");
+      const { scrollTo } = (
+        ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
+      ).prototype;
+      const layout = (y: number, height: number) => ({
+        nativeEvent: { layout: { x: 0, y, width: 390, height } },
+      });
+      const bench = screen.getByRole("button", {
+        name: `${BENCH_NAME} options`,
+      }).parent?.parent;
+      if (!bench) throw new Error("no open exercise");
+      await fireEvent(bench, "layout", layout(0, 500));
+      await fireEvent(
+        screen.getAllByRole("button", { name: /^Set 2, / })[0] as never,
+        "layout",
+        layout(400, 52),
+      );
+      await fireEvent(
+        screen.getByTestId("workout-list"),
+        "layout",
+        layout(0, 430),
+      );
+      await later(2000);
+      await fireEvent.scroll(screen.getByTestId("workout-list"), {
+        nativeEvent: { contentOffset: { x: 0, y: 0 } },
+      });
+      scrollTo.mockClear();
+      jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+      const dismiss = jest.spyOn(Keyboard, "dismiss");
+      await press(/^Set 2, \d/);
+      await later(100);
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      expect(inView()).toBe("the weight");
+      expect(scrollTo).toHaveBeenCalledWith({ y: 30 });
+    });
+
     it("saves what you typed in the card before a tap on a set opens the deck", async () => {
       await open();
       await press("Show fewer controls");
@@ -5822,6 +5900,15 @@ describe("active workout", () => {
       // A tap on the closed deck's letter only switches sides.
       await fireEvent.press(screen.getByRole("button", { name: "Left side" }));
       await wait(500);
+      expect(rowOf("Show more controls")).toBeTruthy();
+      // Logging a side leaves it closed too.
+      await fireEvent(
+        screen.getByRole("button", { name: /^Set 1, left, / }),
+        "accessibilityAction",
+        { nativeEvent: { actionName: "toggle" } },
+      );
+      await wait(2000);
+      expect(stored(CURL_1)).toMatchObject({ done: 1 });
       expect(rowOf("Show more controls")).toBeTruthy();
       await press(/^Set 2, right, /);
       await wait(500);

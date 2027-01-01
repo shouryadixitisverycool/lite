@@ -679,17 +679,18 @@ export function WorkoutScreen({
 
   // Set by a tap on a set in the list, until the deck shows that set.
   const [opening, setOpening] = useState(false);
-  const pick = async (next: Focus, opens = false) => {
+  const pick = async (next: Focus, inList = false) => {
+    const opens = inList && deckClosed;
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
       next?.entryId !== target.entryId ||
       next?.setId !== target.setId ||
       (next?.side && next.side !== target.side) ||
-      (opens && deckClosed)
+      opens
     )
       Haptic.tick();
     setFocus(next);
-    if (opens) setOpening(true);
+    setOpening(opens);
   };
   const leave = async () => {
     // The save can be slow. By then a second tap or another screen may have taken over.
@@ -1071,17 +1072,6 @@ export function WorkoutScreen({
     onOpen: (open) => stageView.setClosed(!open),
     onHold: stageView.dragScreen,
   });
-  // Once the tapped set is in the deck, or a choice made for the last one could end at once.
-  useLayoutEffect(() => {
-    if (!opening) return;
-    // The card's number pad goes first, and the deck then opens from the card's own height.
-    if (cardPhase !== "closed") return cardPad.current?.close();
-    setOpening(false);
-    if (!deckClosed) return;
-    // It would cover the deck.
-    if (Keyboard.isVisible()) Keyboard.dismiss();
-    stageView.setClosed(false);
-  });
   // On its way out, the deck still shows what it did. Once closed, it opens with the weight.
   const lastShow = useRef(stageView.show);
   useLayoutEffect(() => {
@@ -1095,6 +1085,18 @@ export function WorkoutScreen({
   const { deckGrows } = added;
   const latestAdded = useRef(added);
   latestAdded.current = added;
+  // Once the tapped set is in the deck, or a choice made for the last one could end at once.
+  useLayoutEffect(() => {
+    if (!opening) return;
+    // The card's number pad goes first, and the deck then opens from the card's own height.
+    if (cardPhase !== "closed") return cardPad.current?.close();
+    setOpening(false);
+    // It would cover the deck.
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    // You tapped its row, so it stays in view even if the card covered part of it.
+    if (deckKey) latestAdded.current.showSet(deckKey);
+    stageView.setClosed(false);
+  });
   // A closing deck gives the list room, so nothing goes out of view.
   useLayoutEffect(() => {
     if (!deckClosed || padPhase !== "closed" || cardPhase !== "closed")
@@ -2665,6 +2667,8 @@ function SetValue(props: {
   onMenu(): void;
 }) {
   const styles = useStyles();
+  /** Where the finger landed. Null for a press without one, as from a screen reader. */
+  const from = useRef<{ pageX: number; pageY: number } | null>(null);
   const { app, assisted, onToggle } = props;
   const { set, part, hint, timed } = props.member;
   const running = useStopwatchState(timed?.stopwatch ?? null);
@@ -2702,7 +2706,17 @@ function SetValue(props: {
       feedback="dim"
       style={[styles.setValue, props.isLast && styles.lastValue]}
       onLayout={props.onLayout}
-      onPress={props.onPick}
+      onPressIn={(e) => {
+        from.current = e.nativeEvent;
+      }}
+      onPress={({ nativeEvent: to }) => {
+        // A drag the list doesn't take, like a sideways one, still ends as a press.
+        const at = from.current;
+        from.current = null;
+        if (at && Math.hypot(to.pageX - at.pageX, to.pageY - at.pageY) > DRAG)
+          return;
+        props.onPick();
+      }}
       onLongPress={props.onMenu}
       accessibilityRole="button"
       accessibilityLabel={`${props.name}, ${spoken}${preset ? ", preset" : half ? `, ${half} preset` : ""}${props.shared && done ? ", logged" : ""}${pr ? ", new best" : ""}`}
@@ -2763,6 +2777,9 @@ function SetValue(props: {
     </Pressable>
   );
 }
+
+/** A finger that moves further than this on a row isn't tapping it. */
+const DRAG = 16;
 
 /** Between the weight and the reps. Non-breaking spaces keep them on one line. */
 const TIMES = "\u00a0×\u00a0";
