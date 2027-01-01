@@ -50,12 +50,13 @@ export function usePan(options: {
     /** Took the touch on the way down (for taps), so it isn't a drag yet. */
     let pressed = false;
     let lead = 0;
+    const byEdge = (x: number) => x < EDGE || x > w.current - EDGE;
     const wants = (dx: number, dy: number, x0: number) => {
       const { axis } = latest.current;
       const ax = Math.abs(dx);
       const ay = Math.abs(dy);
       if (Math.max(ax, ay) < SLOP) return false;
-      if (ax > ay && (x0 < EDGE || x0 > w.current - EDGE)) return false;
+      if (ax > ay && byEdge(x0)) return false;
       if (axis === "x") return ax > ay * 1.3;
       if (axis === "y") return ay > ax * 1.3;
       return true;
@@ -87,7 +88,10 @@ export function usePan(options: {
         // `x0` isn't set yet, and one move can go a long way from where the finger came down.
         const x = g.moveX - g.dx;
         const y = g.moveY - g.dy;
-        return wants(g.dx, g.dy, x) && claims(x, y, g.dx, g.dy);
+        // From the edge it counts once the finger is clear of it, if the system hasn't taken it.
+        return (
+          wants(g.dx, g.dy, byEdge(x) ? g.moveX : x) && claims(x, y, g.dx, g.dy)
+        );
       },
       onPanResponderGrant: (_e, g) => {
         // Granted mid-drag, it's already past the slop.

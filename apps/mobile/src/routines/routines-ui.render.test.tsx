@@ -459,11 +459,13 @@ const newFolder = async () => {
 /**
  * Drags the words sideways by `dx`, slowly enough that only the distance counts.
  * `path` is where the finger is at each move, in place of halfway and the end.
+ * `from` is where it comes down.
  */
 const swipe = (
   dx: number,
   end: "lets go" | "is taken" = "lets go",
   path = [dx / 2, dx],
+  from = 180,
 ) =>
   act(async () => {
     type Node = ReturnType<typeof screen.getByTestId> | string;
@@ -488,18 +490,18 @@ const swipe = (
       const before = last;
       last = x;
       return {
-        nativeEvent: { pageX: 180 + x, pageY: 300, touches: [{}] },
+        nativeEvent: { pageX: from + x, pageY: 300, touches: [{}] },
         touchHistory: {
           touchBank: [
             {
               touchActive: true,
-              startPageX: 180,
+              startPageX: from,
               startPageY: 300,
               startTimeStamp: 0,
-              previousPageX: 180 + before,
+              previousPageX: from + before,
               previousPageY: 300,
               previousTimeStamp: now - 400,
-              currentPageX: 180 + x,
+              currentPageX: from + x,
               currentPageY: 300,
               currentTimeStamp: now,
             },
@@ -788,6 +790,9 @@ describe("routines, folders and the tab bar", () => {
     expect(button("Start Pull")).toBeTruthy();
     await swipe(200, "lets go", [200]);
     expect(button("Start Push")).toBeTruthy();
+    // From the screen's edge, once the finger is clear of it. The screen is 750 wide here.
+    await swipe(-200, "lets go", [-30, -200], 740);
+    expect(button("Start Pull")).toBeTruthy();
   });
 
   it("goes back to you standing once you turn to another routine", async () => {
