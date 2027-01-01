@@ -634,7 +634,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(tabSelected("Friends")).toBe(true);
-    expect(await screen.findByText("No friends yet")).toBeTruthy();
+    expect(await screen.findByText("Train with a friend")).toBeTruthy();
     // Friends replaced Routines rather than stacking on it: back is home.
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));

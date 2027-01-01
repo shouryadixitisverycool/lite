@@ -95,7 +95,7 @@ jest.mock("@/stage/studio", () => ({
       ready: async () => {},
       begin: () => {},
       develop: async () => `file:///picture-${++mockPictures}.png`,
-      close: () => {},
+      close: async () => {},
     };
   },
 }));

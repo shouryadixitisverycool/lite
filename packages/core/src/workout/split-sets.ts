@@ -216,7 +216,7 @@ export function setReps(set: SplitFields): number | null {
 }
 
 /** Sorts the better lift first, by the order `BEST_SET_SCORE_EXPR` in sqlite/compare.ts scores them. */
-function compareLifts(a: SideLift, b: SideLift): number {
+export function compareLifts(a: SideLift, b: SideLift): number {
   const key = ({ weightG, reps }: SideLift): number[] => {
     const w = weightG ?? 0;
     const r = reps ?? 0;

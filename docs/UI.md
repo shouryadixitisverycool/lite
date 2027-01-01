@@ -69,7 +69,7 @@ The button at the header's right end opens it as a popover, from the top:
 
 ## When something fails
 
-- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. Friends and the workout list have their own readers and still alert, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
+- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. The workout list has its own reader and still alerts, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
 ## Large text
@@ -376,8 +376,7 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
   - All of a turned model stays in view, through the whole rep. The eye goes back as far as that takes, or the equipment gets smaller.
   - A new exercise starts at its best angle. Yours stays through reps, sets, rests and another weight, and until then nothing else turns the model. Another exercise or a double tap eases it back. On a turned bar or stack that works on the plates and slabs too, and the weight stays what it was before the two taps. One tap does nothing to the angle.
   - On a page that scrolls, a drag has to start sideways to turn the model, and then up and down tilts it too. In the workout's deck any direction turns it.
-  - On the friends floor a sideways drag turns the one person under your finger, only round and not up or down. The others still turn by themselves to face a new lift. Someone with a weight in their hands steps forward to clear the others. A tap opens them.
-  - A screen reader gets "Turn left", "Turn right", "Look from higher", "Look from lower" and "Back to the start angle" as actions, and hears which side is in view. The friends floor leaves out higher and lower.
+  - A screen reader gets "Turn left", "Turn right", "Look from higher", "Look from lower" and "Back to the start angle" as actions, and hears which side is in view.
 - It draws only while something moves. A still screen costs nothing.
 - Don't animate the box's size. Android can't resize a GL view's drawing, so each new size makes a new GL view.
 - `/dev/stage` shows all the equipment, to check it on a phone.
@@ -480,7 +479,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - The month's name at the top of Home opens your month: four numbers against the same days of the month before, the days you trained, and your best lifts. It shows once you have a finished workout.
 - The arrows in the header change the month, and Back still leaves in one step. The earlier one stops at your first month.
-- Under your month are the year, and the group's month once you have a friend. Friends has a row for the group's month too, under Leaderboards. The year has a tile per month that opens it.
+- Under your month are the year, and the group's month once you have a friend. Friends has a button for the group's month too, beside Leaderboards. The year has a tile per month that opens it.
 - The group's month has a bar per person in the friends' order, not ranked, and who did the most of each thing. Your bar is accent and your friends' are the grey Compare uses (`muted`). Private workouts don't count there, your own included. They do count in your own recap.
 - Until the first sync is done there are no numbers, only a line that says your history is still syncing.
 
@@ -532,16 +531,19 @@ The page shows one routine at a time (`src/routines/routine-stage.tsx`). What it
 
 ARCHITECTURE.md describes the screen. From the research:
 
-- Up to four friends stand at the top in 3D (`src/friends/friends-floor.tsx`). Whoever is training comes first, then whoever trained last. The rest are a number, like "+1", and everyone is in the list below. Tapping someone who is training opens their workout, and anyone else their profile.
-- Someone training has an accent ring around their feet while the app is connected (see "Training now" below) and repeats the lift of their latest set, with their weight and the muscles it works. Ten minutes after that set they stand still. Everyone else stands with the muscles they worked in the last nine days: recent sets count most, helping muscles count half, and a muscle that did less than a third of the most worked one isn't lit.
+- Whoever is training now comes first, large and moving, repeating the lift of their latest set with their weight and the muscles it works. Ten minutes after that set they stand still. With more than one, a swipe or a tick goes to the next, and whoever you're looking at stays when another one starts. It opens their workout, and the six emoji under it react to the whole workout. It's the page's only live 3D, and it stops once it's scrolled away (`src/friends/live-stage.tsx`).
+- Then come the last two weeks' finished workouts, newest first, at most 20, each as a poster with a still picture of that friend doing their best set (`src/friends/poster.tsx`). The best set is the best record, or else the best other set, by estimated max. Warm-ups don't count. A record gets a taller poster, a bigger number and "New best".
+- A tap on a poster reacts with 🔥, and another tap takes your reaction back. Holding it opens the six emoji by your finger. The name opens the workout. A screen reader gets the name first, which says the whole workout, then the reaction, with the other emoji as actions.
+- The pictures are drawn one at a time, off screen, and kept until the app closes, and none is drawn while you scroll or after its poster is gone. Until one is there the poster has its words, and its size doesn't change.
+- Three pills above it all lead on. Everyone is a sheet with who trained on which day this week, and a row in it opens that friend's profile. The others are the leaderboards and the month you all had.
+- With friends but no workouts in two weeks it says "Quiet two weeks".
 - A friend's workout says "Today", "Yesterday" or "3 days ago" for up to 6 days, then its date.
 - A profile and a live workout start with that friend alone, with a few words on the left. Drag sideways to turn them.
 - With no friends yet you stand there with a hand up, across from an outline of whoever comes. The Add friend sheet starts the same way (`src/friends/pair-stage.tsx`). An invite link shows who sent it, once the server has said who. When either is accepted, they stand there and you high five.
 - Add friend asks who it's for: "Already on lite" makes a link, "New to lite" a sign-up invite, a link with the server and a one-time code in it. From the Friends page in Settings it opens on "New to lite". A sign-up invite has an "Add as friend" switch, on at first. Off, the new person gets an account and neither of you sees the other's workouts. Each side of the switch keeps its own code, so the text always describes the code you see. On a server too old for the choice, off gives an error and no code, and the button goes, because each try uses up one of the week's invites. "Have an invite?" is under both. Its Accept invite button is plain and disabled until you type something, then accent. A sign-up invite pasted there, or a friend invite pasted in onboarding, gets a message saying where it belongs.
-- Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends starts at the tabs, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
-- The "last workout" row shows only a summary block like "3 sets Bench Press", the one part of Hevy's feed card worth keeping.
-- "Training now" shows the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
-- lite says a friend is training now only while it knows: the live socket is open and a sync has worked since it opened (`src/sync/live-data.ts`). A lost connection has 15 seconds to come back, so a short reconnect changes nothing. After that the dot, the ring at their feet and the elapsed time go, and "Training now" becomes "Last seen training". The row stays and still opens the sets that got here. Their profile says the same, and their workout says it in place of the elapsed time. With no sets logged, "Just started" becomes "No sets yet". They come back with the first sync. A connection that dies silently takes up to 50 seconds longer to notice, unless a sync fails first.
+- Private workouts never show, and warm-ups don't count as recent work. Without 3D, Friends has the same words with no figures, a profile has their initial, and a live workout starts at its numbers. Accepting an invite link then goes straight to Friends, which says who you added.
+- Someone training shows how long they've been at it ("Now, 20 min"), the current exercise and the count of completed sets, or "Just started" (see [visibility](sync/push-pull.md#visibility)).
+- lite says a friend is training now only while it knows: the live socket is open and a sync has worked since it opened (`src/sync/live-data.ts`). A lost connection has 15 seconds to come back, so a short reconnect changes nothing. After that the dot, the ring at their feet and the elapsed time go, and "Now, 20 min" becomes "Last seen training". The words stay and still open the sets that got here. Their profile says the same, and their workout says it in place of the elapsed time. With no sets logged, "Just started" becomes "No sets yet". They come back with the first sync. A connection that dies silently takes up to 50 seconds longer to notice, unless a sync fails first.
 - On Leaderboards, the last board stays until the one you picked is read, and an exercise's title changes with its numbers. If that read fails, the old numbers go and "Try again" takes their place, with no alert.
 - In a friend's workout the summary, the notes, the reactions, the buttons and each exercise or superset are 24 apart. What's inside one is 8 to 16 apart.
 - A superset in a friend's workout is one block: a "Superset" tag with the number of exercises, no lines between them, and a line after the last.

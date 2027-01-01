@@ -50,16 +50,6 @@ export function durationLabel(ms: number | null): string | null {
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
-/** The summary block line, like "3 sets Bench press" (docs/UI.md, "Friends screen"). */
-export function setsLabel(
-  count: number,
-  exerciseId: string,
-  nameOf: NameOf,
-): string {
-  const name = nameOf(exerciseId) ?? "Unknown exercise";
-  return `${count} ${count === 1 ? "set" : "sets"} ${name}`;
-}
-
 export function trainingNowLabel(
   activity: { completedSetCount: number; currentExerciseId: string | null },
   nameOf: NameOf,

@@ -83,6 +83,11 @@ export interface FriendPrSet {
   reactions: StoredReaction[];
 }
 
+export interface FriendBestSet {
+  set: StoredWorkoutSet;
+  exerciseId: Uuid;
+}
+
 export interface FriendWorkoutSummary {
   workout: StoredWorkout;
   /** finishedAt - startedAt, or null when either doesn't parse. */
@@ -110,6 +115,8 @@ export interface FriendWorkoutSummary {
    */
   primaryMuscles: string[];
   prSets: FriendPrSet[];
+  /** The set the workout is remembered by: its best record, or else its best set. Null when nothing but warm-ups was logged. */
+  bestSet: FriendBestSet | null;
   /** Active reactions on the workout and its completed sets, yours included. */
   reactionCount: number;
   /**
@@ -128,6 +135,8 @@ export interface FriendOverview {
   liveWorkoutTitle: string | null;
   /** Completed PR sets (with active reactions) from the live workout, or `[]` when not training now. */
   livePrSets: FriendPrSet[];
+  /** Reactions to the whole live workout, oldest first, or `[]` when not training now. */
+  liveReactions: StoredReaction[];
   /** Latest finished workout, whether or not the friend is training now. */
   lastWorkout: FriendWorkoutSummary | null;
   /** One flag per week-strip day: did a workout start that day. */
@@ -223,6 +232,7 @@ interface FriendReadDraft {
   activity: FriendActivityStatus;
   liveWorkoutTitle: string | null;
   livePrSets: FriendPrSet[];
+  liveReactions: StoredReaction[];
   lastDetails: FriendWorkoutWithDetails | null;
   lastSocial: WorkoutSocial;
   trainedDays: boolean[];
@@ -266,7 +276,7 @@ async function readFriendDraft(
   const last = boundaries[boundaries.length - 1];
   if (first !== undefined && last !== undefined && boundaries.length > 1) {
     const starts = await db.all<{ started_at_ms: number }>(
-      "SELECT started_at_ms FROM workouts WHERE owner_id = ? AND started_at_ms >= ? AND started_at_ms < ?",
+      "SELECT started_at_ms FROM workouts WHERE owner_id = ? AND private = 0 AND started_at_ms >= ? AND started_at_ms < ?",
       [owner.userId, first, last],
     );
     for (const { started_at_ms } of starts) {
@@ -287,19 +297,18 @@ async function readFriendDraft(
     serverClockOffsetMs,
     windowMs,
   );
-  const livePrSets =
+  const shownLive =
     activity.kind === "training_now" &&
-    liveDetails &&
-    activity.workout.id === liveDetails.workout.id
-      ? await readPrSetsForDetails(db, liveDetails)
-      : [];
-
-  const lastSocial =
-    (lastDetails &&
-      (await readSocialByWorkout(db, [lastDetails.workout.id])).get(
-        lastDetails.workout.id,
-      )) ||
-    emptyWorkoutSocial();
+    activity.workout.id === liveDetails?.workout.id
+      ? liveDetails
+      : null;
+  const livePrSets = shownLive ? await readPrSetsForDetails(db, shownLive) : [];
+  const social = await readSocialByWorkout(
+    db,
+    [shownLive, lastDetails].flatMap((d) => (d ? [d.workout.id] : [])),
+  );
+  const socialOf = (d: FriendWorkoutWithDetails | null) =>
+    (d && social.get(d.workout.id)) || emptyWorkoutSocial();
 
   return {
     owner,
@@ -307,8 +316,9 @@ async function readFriendDraft(
     liveWorkoutTitle:
       activity.kind === "training_now" ? activity.workout.title : null,
     livePrSets,
+    liveReactions: socialOf(shownLive).workoutReactions,
     lastDetails,
-    lastSocial,
+    lastSocial: socialOf(lastDetails),
     trainedDays,
   };
 }
@@ -382,6 +392,7 @@ export async function readFriendsOverview(
     activity: draft.activity,
     liveWorkoutTitle: draft.liveWorkoutTitle,
     livePrSets: draft.livePrSets,
+    liveReactions: draft.liveReactions,
     lastWorkout: draft.lastDetails
       ? buildSummaryFromParts(draft.lastDetails, draft.lastSocial, customInfo)
       : null,
@@ -392,7 +403,7 @@ export async function readFriendsOverview(
     ownerNames,
     shownReactions(
       friends.map((f) => f.lastWorkout),
-      friends.flatMap((f) => f.livePrSets),
+      friends.flatMap((f) => [...f.livePrSets, { reactions: f.liveReactions }]),
     ),
   );
 
