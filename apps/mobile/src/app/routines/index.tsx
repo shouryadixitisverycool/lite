@@ -1,95 +1,79 @@
-import {
-  type RoutineSummary,
-  resolveExerciseName,
-  type Uuid,
-} from "@lite/core";
+import type { RoutineFolderView, Uuid } from "@lite/core";
 import { useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   RefreshControl,
   View,
   type ViewInstance,
 } from "react-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAppStore } from "@/data/app-store";
-import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
+import { useRoutinePage } from "@/routines/data";
+import { takeSaved } from "@/routines/last-saved";
+import { plural } from "@/routines/logic";
 import {
-  EmptyRoutines,
-  FolderHeader,
-  RoutineCard,
-  SectionLabel,
-} from "@/routines/components";
-import { useRoutineList } from "@/routines/data";
-import { type SectionKey, UNFILED } from "@/routines/drag";
-import {
-  DraggableCard,
-  DragScrollView,
-  DropSection,
-  useRoutineDrag,
-} from "@/routines/drag-list";
-import { exercisePreview, groupRoutines } from "@/routines/logic";
+  folderTabs,
+  OTHER,
+  type Picked,
+  placeOf,
+  spokenWhen,
+  whenText,
+} from "@/routines/page";
 import { useRoutineMenus } from "@/routines/routine-menus";
-import { useToday } from "@/routines/use-today";
-import { routinesOn } from "@/routines/weekdays";
+import { EmptyStage, RoutineStage } from "@/routines/routine-stage";
+import { useNowToday } from "@/routines/use-today";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
-import { useLargeText } from "@/ui/large-text";
+import { IconButton } from "@/ui/icon-button";
 import { FailedRead } from "@/ui/message-page";
-import { Pressable } from "@/ui/pressable";
+import { PillButton } from "@/ui/pill-button";
+import { Popover, useBeside } from "@/ui/popover";
 import { ScreenTitle } from "@/ui/screen-title";
+import { Segmented } from "@/ui/segmented";
 import { useTabRoom } from "@/ui/tab-room";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { themedStyles, useColors } from "@/ui/theme";
+import { Ticks } from "@/ui/ticks";
+import { useActiveWorkout } from "@/workout/active-workout";
+
+const NO_LIFTS: never[] = [];
 
 /**
- * The Routines tab: folders with their routines, then unfiled routines. Each
- * card starts a workout in one tap. Folders fold away, and their overflow button renames or
- * deletes them. Deleting a folder keeps its routines, unfiled. A long press on
- * a card drags it to another folder or back to My routines.
+ * The Routines tab: one routine at a time, today's first. A sideways swipe or
+ * a line under it goes to the next one in the folder, and the folders are
+ * tabs. Deleting a folder keeps its routines, under Other.
  */
 export default function RoutinesScreen() {
   const styles = useStyles();
-  const large = useLargeText();
   const c = useColors();
   const room = useTabRoom();
   const app = useAppStore();
   const router = useRouter();
-  const { data, failed, refresh } = useRoutineList();
-  const catalog = useExerciseCatalog();
-  const today = useToday();
+  const { data, failed, refresh } = useRoutinePage();
+  const { workout } = useActiveWorkout();
+  const nowMs = useNowToday();
   const actions = useRoutineActions(refresh);
-  const drag = useRoutineDrag(data, actions.move, room);
-  const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
-
-  const edit = (id: Uuid) =>
-    router.push({ pathname: "/routines/edit", params: { id } });
-  const menus = useRoutineMenus({
-    routines: data?.routines ?? [],
-    folders: data?.folders ?? [],
-    actions,
-    onEdit: edit,
-  });
-  const newFolder = useRef<ViewInstance>(null);
-
-  const names = useMemo(
-    () => new Map(catalog.items.map((e) => [e.id, e.name])),
-    [catalog.items],
-  );
-  const nameOf = useCallback(
-    (id: Uuid) => names.get(id) ?? resolveExerciseName(id) ?? undefined,
-    [names],
-  );
-  const groups = useMemo(() => (data ? groupRoutines(data) : null), [data]);
-  const planned = useMemo(
-    () => new Set(data ? routinesOn(data, today).map((r) => r.id) : []),
-    [data, today],
-  );
-  const listContentStyle = useMemo(
-    () => [styles.screen, room > 0 && { paddingBottom: room }],
-    [styles.screen, room],
-  );
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const tabs = useMemo(() => (data ? folderTabs(data.list) : null), [data]);
+  // One you just copied. The list may not have it yet.
+  const [copied, setCopied] = useState<Uuid | null>(null);
+  const copyIsIn = copied !== null && data?.lifts.has(copied) === true;
+  if (copyIsIn) {
+    setCopied(null);
+    setPicked({ id: copied, tab: OTHER, index: 0 });
+  }
+  // Once you look at something else, a copy that comes late doesn't move you.
+  const pick = useCallback((p: Picked) => {
+    setCopied(null);
+    setPicked(p);
+  }, []);
+  // One you just made or saved is the one to see. What was saved before this page opened isn't news.
+  useEffect(() => void takeSaved(() => true), []);
+  useEffect(() => {
+    const id = takeSaved((r) => data?.lifts.has(r) === true);
+    if (id) pick({ id, tab: OTHER, index: 0 });
+  }, [data, pick]);
 
   const onRefresh = () => {
     Haptic.tick();
@@ -99,23 +83,92 @@ export default function RoutinesScreen() {
       .then(refresh)
       .finally(() => setRefreshing(false));
   };
-  const newRoutine = (folderId?: Uuid) =>
-    router.push(
-      folderId
-        ? { pathname: "/routines/edit", params: { folderId } }
-        : "/routines/edit",
-    );
-  const toggle = (id: Uuid) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
+  const newRoutine = useCallback(
+    (folderId?: Uuid) =>
+      router.push(
+        folderId
+          ? { pathname: "/routines/edit", params: { folderId } }
+          : "/routines/edit",
+      ),
+    [router],
+  );
+  const edit = (id: Uuid) =>
+    router.push({ pathname: "/routines/edit", params: { id } });
 
-  const header = <ScreenTitle title="Routines" />;
-  if (!data || !groups)
+  const place = data && tabs ? placeOf(tabs, picked, data, nowMs) : null;
+  const folder = place?.tab.folder ?? null;
+  const routine = place?.routine;
+  const list = place?.tab.routines ?? [];
+  const turnTo = (index: number) =>
+    place && pick({ tab: place.tab.key, index, id: list[index]?.id ?? null });
+  // Keeps to the routine that shows, wherever it goes next.
+  const stay = () => place && turnTo(place.index);
+  // Note which one shows, for when it moves or goes: you may have picked it by
+  // its folder or its id alone, or it's the neighbour of one that's deleted.
+  if (
+    picked &&
+    routine &&
+    !copyIsIn &&
+    // A folder you just made may not be in the list yet.
+    (picked.id !== null || picked.tab === place.tab.key) &&
+    (picked.id !== routine.id ||
+      picked.tab !== place.tab.key ||
+      picked.index !== place.index)
+  )
+    setPicked({ tab: place.tab.key, index: place.index, id: routine.id });
+  const more = useRef<ViewInstance>(null);
+  // Where the header's menus open. Android can report a wrong place for a button in the stack's own header.
+  const corner = useRef<ViewInstance>(null);
+  const create = useBeside();
+  const menus = useRoutineMenus({
+    routines: data?.list.routines ?? [],
+    folders: data?.list.folders ?? [],
+    actions: {
+      ...actions,
+      // What you make is what you see, and a deleted one's neighbour takes its place.
+      duplicate: async (id) => {
+        const copy = await actions.duplicate(id);
+        if (copy) setCopied(copy);
+        return copy;
+      },
+      createFolder: async (name) => {
+        const r = await actions.createFolder(name);
+        if (r.ok) pick({ tab: r.folderId, index: 0, id: null });
+        return r;
+      },
+      remove: (id) => {
+        stay();
+        return actions.remove(id);
+      },
+      move: (id, to) => {
+        stay();
+        return actions.move(id, to);
+      },
+      deleteFolder: (id) => {
+        stay();
+        return actions.deleteFolder(id);
+      },
+    },
+    onEdit: edit,
+  });
+  const header = (
+    <ScreenTitle
+      title="Routines"
+      beside={folder ? 96 : 48}
+      headerRight={() =>
+        data ? (
+          <HeaderMenus
+            folder={folder}
+            onNew={() => create.open(corner.current)}
+            onFolder={(f) => menus.openFolder(f, corner.current)}
+          />
+        ) : null
+      }
+    />
+  );
+  if (!data || !tabs)
     return (
-      <View style={styles.screen}>
+      <View style={styles.message}>
         {header}
         {!failed ? (
           <ActivityIndicator
@@ -133,145 +186,186 @@ export default function RoutinesScreen() {
       </View>
     );
 
-  // On the web, letting go of a card also clicks what's under the pointer.
-  const tap = (fn: () => void) => () => {
-    if (!drag.justDragged()) fn();
-  };
-  // `section` is where it's listed. A routine whose folder is gone is under My routines.
-  const card = (section: SectionKey) => (r: RoutineSummary) => (
-    <DraggableCard
-      key={r.id}
-      drag={drag}
-      id={r.id}
-      section={section}
-      // With no folders there's nowhere to take it.
-      enabled={data.folders.length > 0 && actions.busy === null}
-    >
-      <RoutineCard
-        routine={r}
-        today={today}
-        planned={planned.has(r.id)}
-        preview={exercisePreview(r.exerciseIds, nameOf)}
-        starting={actions.busy?.kind === "start" && actions.busy.id === r.id}
-        startDisabled={actions.busy !== null}
-        onOpen={tap(() => edit(r.id))}
-        onStart={tap(() => void actions.start(r))}
-        onMore={(button) => {
-          if (!drag.justDragged()) menus.openRoutine(r, button);
-        }}
-      />
-    </DraggableCard>
+  const refreshControl = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      tintColor={c.primary}
+      colors={[c.primary]}
+    />
   );
-  const empty = data.routines.length === 0 && data.folders.length === 0;
 
   return (
-    <GestureHandlerRootView>
+    <View style={styles.page}>
       {header}
-      <DragScrollView
-        drag={drag}
-        contentContainerStyle={listContentStyle}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={c.primary}
-            colors={[c.primary]}
-          />
-        }
+      <View ref={corner} collapsable={false} style={styles.corner} />
+      {place && tabs.length > 1 && (
+        <Segmented
+          scrolls
+          label="Folder"
+          options={tabs.map((t) => ({
+            value: t.key,
+            label: t.name,
+            spoken: `${t.name}, ${plural(t.routines.length, "routine")}`,
+          }))}
+          value={place.tab.key}
+          onChange={(tab) =>
+            tab !== place.tab.key && pick({ tab, index: 0, id: null })
+          }
+        />
+      )}
+      {routine && place ? (
+        <RoutineStage
+          routine={routine}
+          lifts={data.lifts.get(routine.id) ?? NO_LIFTS}
+          when={whenText(routine, data.lastMs.get(routine.id), nowMs)}
+          spokenWhen={spokenWhen(routine, data.lastMs.get(routine.id), nowMs)}
+          unit={app.weightUnit}
+          hasPrevious={place.index > 0}
+          hasNext={place.index < list.length - 1}
+          refreshControl={refreshControl}
+          onStep={(by) => {
+            Haptic.tick();
+            turnTo(place.index + by);
+          }}
+          onEdit={() => edit(routine.id)}
+          onLook={stay}
+          onOpenLift={({ exerciseId }) =>
+            router.push({
+              pathname: "/exercises/[id]",
+              params: { id: exerciseId },
+            })
+          }
+        />
+      ) : (
+        <EmptyStage
+          title={place ? "Empty" : "Plan your first routine"}
+          refreshControl={refreshControl}
+        />
+      )}
+      <Ticks
+        items={list.map((r) => ({ key: r.id, name: r.name }))}
+        index={place?.index ?? 0}
+        onPick={(i) => {
+          Haptic.tick();
+          turnTo(i);
+        }}
+      />
+      <View
+        style={[
+          styles.foot,
+          !routine && styles.alone,
+          { paddingBottom: room + 12 },
+        ]}
       >
-        {empty ? (
-          <EmptyRoutines
-            onCreate={() => newRoutine()}
-            onCreateFolder={menus.openNewFolder}
-          />
-        ) : (
-          <>
-            <View style={[styles.topActions, large && styles.stacked]}>
-              <View style={!large && styles.grow}>
-                <Button
-                  haptic="none"
-                  label="New routine"
-                  onPress={() => newRoutine()}
-                />
-              </View>
-              <View ref={newFolder} collapsable={false}>
-                <Button
-                  label="New folder"
-                  onPress={() => menus.openNewFolder(newFolder.current)}
-                />
-              </View>
-            </View>
-            {groups.folders.map(({ folder, routines }) => {
-              const isCollapsed = collapsed.has(folder.id);
-              return (
-                <DropSection key={folder.id} drag={drag} section={folder.id}>
-                  <FolderHeader
-                    folder={folder}
-                    collapsed={isCollapsed}
-                    onToggle={() => toggle(folder.id)}
-                    onMore={(button) => menus.openFolder(folder, button)}
-                  />
-                  {!isCollapsed &&
-                    (routines.length > 0 ? (
-                      routines.map(card(folder.id))
-                    ) : (
-                      <Pressable
-                        onPress={() => newRoutine(folder.id)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`New routine in ${folder.name}`}
-                        style={styles.emptyFolder}
-                      >
-                        <Text style={styles.emptyFolderText}>
-                          Empty folder. Add a routine
-                        </Text>
-                      </Pressable>
-                    ))}
-                </DropSection>
-              );
-            })}
-            {/* While a card is up, My routines is there to drop on even with none in it. */}
-            {(groups.unfiled.length > 0 || drag.lifted !== null) && (
-              <DropSection drag={drag} section={UNFILED}>
-                {groups.folders.length > 0 && (
-                  <SectionLabel
-                    title={`My routines ${groups.unfiled.length}`}
-                  />
-                )}
-                {groups.unfiled.length > 0 ? (
-                  groups.unfiled.map(card(UNFILED))
-                ) : (
-                  <View style={styles.emptyFolder}>
-                    <Text style={styles.emptyFolderText}>
-                      Drop here to take it out of its folder
-                    </Text>
-                  </View>
-                )}
-              </DropSection>
-            )}
-          </>
+        <View style={styles.main}>
+          {routine ? (
+            <Button
+              haptic="none"
+              label="Start"
+              // The workout that runs is the one to go on with.
+              kind={workout ? "secondary" : "primary"}
+              tall
+              busy={
+                actions.busy?.kind === "start" && actions.busy.id === routine.id
+              }
+              disabled={actions.busy !== null && actions.busy.kind !== "start"}
+              accessibilityLabel={`Start ${routine.name}`}
+              onPress={() => void actions.start(routine)}
+            />
+          ) : (
+            <Button
+              haptic="none"
+              label="New routine"
+              kind="primary"
+              accessibilityLabel={
+                folder ? `New routine in ${folder.name}` : "New routine"
+              }
+              onPress={() => newRoutine(folder?.id)}
+            />
+          )}
+        </View>
+        {routine && (
+          <View ref={more} collapsable={false}>
+            <IconButton
+              icon="more_horiz"
+              label={`More for ${routine.name}`}
+              onPress={() => menus.openRoutine(routine, more.current)}
+            />
+          </View>
         )}
-      </DragScrollView>
+      </View>
+      <Popover spot={create.spot} onClose={create.close}>
+        <PillButton
+          label="New routine"
+          haptic="none"
+          onPress={() => {
+            create.close();
+            newRoutine(folder?.id);
+          }}
+        />
+        <PillButton
+          label="New folder"
+          onPress={() => {
+            create.close();
+            menus.openNewFolder(corner.current);
+          }}
+        />
+      </Popover>
       {menus.card}
-    </GestureHandlerRootView>
+    </View>
   );
 }
 
-const useStyles = themedStyles((c) => ({
-  screen: { padding: 16, gap: 10, paddingBottom: 32 },
-  stacked: { flexDirection: "column" },
-  topActions: { flexDirection: "row", gap: 8 },
-  grow: { flex: 1 },
-  emptyFolder: {
-    minHeight: 52,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderStyle: "dashed",
-    borderColor: c.secondary,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 16,
+/** What's in the header. */
+function HeaderMenus({
+  folder,
+  onNew,
+  onFolder,
+}: {
+  /** The one whose routines show. */
+  folder: RoutineFolderView | null;
+  onNew: () => void;
+  onFolder: (folder: RoutineFolderView) => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.header}>
+      <IconButton icon="add" label="New" color="text" onPress={onNew} />
+      {folder && (
+        <IconButton
+          icon="more_horiz"
+          label={`More for ${folder.name} folder`}
+          color="text"
+          onPress={() => onFolder(folder)}
+        />
+      )}
+    </View>
+  );
+}
+
+const useStyles = themedStyles(() => ({
+  page: { flex: 1, paddingTop: 12 },
+  // As wide as the button over it, and low enough for the menu to clear the header.
+  corner: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 48,
+    height: 0,
+    pointerEvents: "none",
   },
-  emptyFolderText: { fontSize: 14, fontWeight: "600", color: c.muted },
+  header: { flexDirection: "row" },
+  message: { padding: 16 },
   loading: { marginTop: 48 },
-  muted: { fontSize: 14, color: c.muted },
+  foot: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingTop: 8,
+    paddingLeft: 16,
+    paddingRight: 4,
+  },
+  alone: { paddingRight: 16 },
+  main: { flex: 1 },
 }));

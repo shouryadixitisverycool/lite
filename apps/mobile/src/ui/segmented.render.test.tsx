@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
-import { AccessibilityInfo, Dimensions, StyleSheet } from "react-native";
+import {
+  AccessibilityInfo,
+  Dimensions,
+  ScrollView,
+  StyleSheet,
+} from "react-native";
 import { Haptic } from "./haptic";
 import { Segmented } from "./segmented";
 import { themeFaults } from "./theme-check";
@@ -188,4 +193,45 @@ it("ends the slide when the row changes under it", async () => {
 it("reads in every theme", async () => {
   await show();
   expect(await themeFaults()).toEqual([]);
+});
+
+const FOLDERS = ["Push", "A very long folder name", "Travel"];
+
+function Folders({ value }: { value: string }) {
+  return (
+    <Segmented
+      scrolls
+      label="Folder"
+      options={FOLDERS.map((label) => ({ value: label, label }))}
+      value={value}
+      onChange={() => {}}
+    />
+  );
+}
+
+it("scrolls names that don't fit, with the choice in sight, instead of stacking them", async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo" as never);
+  const page = await render(<Folders value="Push" />);
+  await act(async () => {});
+  const row = screen.getByLabelText("Folder");
+  const edges = row.parent?.parent;
+  if (!edges) throw new Error("no row");
+  let box: typeof edges | null = edges;
+  while (box && !box.props.onLayout) box = box.parent;
+  // 320 wide, less the page's margins.
+  await fireEvent(box ?? edges, "layout", at(320));
+  for (const [i, width] of [40, 200, 60].entries())
+    await measure(FOLDERS[i] as string, width);
+  expect(StyleSheet.flatten(row.props.style).flexDirection).toBe("row");
+  for (const name of FOLDERS)
+    expect(StyleSheet.flatten(tab(name).props.style)).toMatchObject({
+      flexShrink: 0,
+      minHeight: 48,
+    });
+  await fireEvent(tab("Travel"), "layout", at(73, 270));
+  await page.rerender(<Folders value="Travel" />);
+  expect(scrollTo).toHaveBeenLastCalledWith({
+    x: 270 + 73 / 2 - 288 / 2,
+    animated: true,
+  });
 });
