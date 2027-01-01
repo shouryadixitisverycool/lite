@@ -2709,10 +2709,16 @@ function SetValue(props: {
       onPressIn={(e) => {
         from.current = e.nativeEvent;
       }}
+      onPressOut={() => {
+        // The press comes just after, or never, when a scroll took the finger.
+        const at = from.current;
+        setTimeout(() => {
+          if (from.current === at) from.current = null;
+        });
+      }}
       onPress={({ nativeEvent: to }) => {
         // A drag the list doesn't take, like a sideways one, still ends as a press.
         const at = from.current;
-        from.current = null;
         if (at && Math.hypot(to.pageX - at.pageX, to.pageY - at.pageY) > DRAG)
           return;
         props.onPick();

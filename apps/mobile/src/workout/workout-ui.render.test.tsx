@@ -3429,9 +3429,13 @@ describe("active workout", () => {
       await fireEvent(set3, "pressIn", at(200, 300));
       await fireEvent.press(set3, at(204, 303));
       expect(inView()).toBe("the weight");
-      // A press without a finger has nowhere it came from.
+      // A scroll takes the finger, and then a screen reader presses the row.
       await press("Show fewer controls");
-      await fireEvent.press(set3, at(200, 300));
+      await fireEvent(set3, "pressIn", at(200, 300));
+      await fireEvent(set3, "pressOut", at(200, 320));
+      await later(100);
+      expect(inView()).toBe("one row");
+      await fireEvent.press(set3, at(0, 0));
       expect(inView()).toBe("the weight");
     });
 
@@ -3441,16 +3445,16 @@ describe("active workout", () => {
         screen.getByRole("checkbox", { name: "Set 2 done" }),
       );
       await screen.findByLabelText("Set 3 of 3");
+      // The arrow also ends a rest, and that opens the deck. So no rest here.
+      await press("Skip rest");
       await later(2000);
+      await press("Show fewer controls");
       await press("Add a drop to set 2");
       const drop = await screen.findByRole("button", {
         name: /^Set 2, drop 1, \d/,
       });
-      // It ends the rest. A deck you close then stays closed.
-      await later(1500);
-      if (inView() !== "one row") await press("Show fewer controls");
-      await press(/^Set 3, \d/);
-      await press("Show fewer controls");
+      await later(2000);
+      expect(inView()).toBe("one row");
       await fireEvent.press(drop);
       expect(inView()).toBe("the weight");
       expect(screen.getByLabelText(/^Set 2 of 3, drop 1/)).toBeTruthy();
