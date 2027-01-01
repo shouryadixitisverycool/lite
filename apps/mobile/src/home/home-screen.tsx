@@ -5,10 +5,10 @@ import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLateAchievements } from "@/achievements/use-achievements";
 import { useAppStore } from "@/data/app-store";
-import { OnYourWorkouts } from "@/friends/on-your-workouts";
 import { WorkoutSummaryRow } from "@/history/components";
 import { weekStrip } from "@/history/logic";
 import { useSelfRead } from "@/history/use-self-read";
+import { Bell } from "@/inbox/bell";
 import { currentMonth, periodName } from "@/recap/logic";
 import { useNowToday } from "@/routines/use-today";
 import { useAppearance } from "@/ui/appearance";
@@ -30,8 +30,8 @@ const EARLIER_SHOWN = 2;
 
 /**
  * Home (docs/UI.md, "Home"): the week on one line, the lifts of today's routine
- * on the bar, this week as a list, the next achievement, what others left on
- * your workouts, and the last two from before this week.
+ * on the bar, this week as a list, the next achievement and the last two from
+ * before this week. The bell opens what others left for you.
  */
 export function HomeScreen({ running }: { running: boolean }) {
   const styles = useStyles();
@@ -78,7 +78,7 @@ export function HomeScreen({ running }: { running: boolean }) {
           <ScrollView
             contentContainerStyle={{ paddingBottom: floating ? bottom : 24 }}
           >
-            <View style={styles.sides}>
+            <View style={styles.top}>
               <Head
                 // "1 week in a row" says nothing. The strip has the day's number.
                 title={
@@ -95,6 +95,7 @@ export function HomeScreen({ running }: { running: boolean }) {
                   })
                 }
               />
+              <Bell count={data.unread} />
             </View>
             <WeekStrip days={days} rows={week.rows} />
             <Today sessions={data.sessions} started={started} />
@@ -106,13 +107,6 @@ export function HomeScreen({ running }: { running: boolean }) {
                 <ThisWeek {...week} />
                 <View style={styles.plate}>
                   <NextPlate list={achievements} />
-                </View>
-                <View style={styles.sides}>
-                  <OnYourWorkouts
-                    activity={data.incoming}
-                    unit={weightUnit}
-                    nowMs={serverNow}
-                  />
                 </View>
                 <View style={styles.section}>
                   <Head
@@ -220,7 +214,8 @@ function PinnedStart({ bottom }: { bottom: number }) {
 
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
-  sides: { paddingHorizontal: 16 },
+  // The bell's picture ends at the edge, not its touch target.
+  top: { flexDirection: "row", paddingLeft: 16, paddingRight: 4, gap: 8 },
   section: { paddingHorizontal: 16, marginTop: 24 },
   plate: { paddingHorizontal: 16, marginTop: 16 },
   steps: { paddingHorizontal: 16, gap: 8 },

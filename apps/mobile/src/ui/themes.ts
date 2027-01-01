@@ -20,7 +20,7 @@ export const DEFAULT_APPEARANCE: AppearanceChoice = {
   mode: "system",
   light: "lite",
   dark: "lite",
-  nav: "material",
+  nav: "one-ui",
 };
 
 /** Every theme by its name, in the order the screen shows them. */
@@ -99,6 +99,6 @@ export function parseAppearance(json: string | null): AppearanceChoice {
     mode: oneOf(saved.mode, ["system", "light", "dark"], "system"),
     light: oneOf(saved.light, ids, "lite"),
     dark: oneOf(saved.dark, ids, "lite"),
-    nav: oneOf(saved.nav, ["material", "one-ui"], "material"),
+    nav: oneOf(saved.nav, ["material", "one-ui"], DEFAULT_APPEARANCE.nav),
   };
 }

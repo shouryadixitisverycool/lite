@@ -1,0 +1,403 @@
+// One routine as large as the page: its name, its lifts and you, with the
+// muscles it works lit up. Another lift tapped shows you doing it. It has no
+// TurnArea on purpose: here a sideways drag changes the routine.
+import { MUSCLES, type RoutineSummary, type WeightUnit } from "@lite/core";
+import {
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  Animated,
+  type RefreshControlProps,
+  ScrollView,
+  type ScrollViewInstance,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { type LiftView, weightText } from "@/home/lifts";
+import { usePan } from "@/iron/use-pan";
+import { type Heat, people, type Scene } from "@/stage/engine";
+import { useGlWorks } from "@/stage/gl-support";
+import { heatForExercise } from "@/stage/heat";
+import { isLow, moveOf } from "@/stage/moves";
+import { me } from "@/stage/people";
+import {
+  doingSet,
+  figureSpec,
+  type PersonFigure,
+  showing,
+  standing,
+} from "@/stage/person-figure";
+import { wordsPart } from "@/stage/person-panel";
+import { StageBox } from "@/stage/stage-box";
+import { useRoom } from "@/stage/use-room";
+import { useLargeText } from "@/ui/large-text";
+import { Pressable } from "@/ui/pressable";
+import { useReduceMotion } from "@/ui/reduce-motion";
+import { useScreenReader } from "@/ui/screen-reader";
+import { Text, themedStyles } from "@/ui/theme";
+import { notePreview, routineCounts } from "./logic";
+import { nameSize } from "./page";
+
+const NO_EQUIPMENT: readonly never[] = [];
+/** Radians a point of drag turns the body. The width of the page is most of a turn. */
+const TURN = 0.014;
+/** How far a swipe has to go, or how fast, in points a millisecond. */
+const FAR = 70;
+const FAST = 0.4;
+/** What a drag past the last routine still moves. */
+const STIFF = 0.25;
+/** The most of the page a name takes, so the lifts fit below it. */
+const NAME = 0.4;
+
+/** What the routine works, each muscle as warm as in the lift that works it most. */
+const heatOf = (lifts: readonly LiftView[]): Heat => {
+  const each = lifts.flatMap((l) => (l.item ? [heatForExercise(l.item)] : []));
+  return MUSCLES.map((_, i) => Math.max(0, ...each.map((h) => h[i] ?? 0)));
+};
+
+const figureFor = (
+  lift: LiftView | undefined,
+  lifts: readonly LiftView[],
+  unit: WeightUnit,
+): PersonFigure => {
+  if (!lift?.item) return standing(heatOf(lifts));
+  return lift.weightG === null
+    ? showing(lift.item, unit)
+    : doingSet(lift.item, { id: lift.key, weightG: lift.weightG }, unit);
+};
+
+/** A lift's key is only its place, and an edit can put another one there. */
+const idOf = (l: LiftView) => `${l.key} ${l.exerciseId}`;
+
+/** You, on the right of the words. */
+function useYou(
+  lift: LiftView | undefined,
+  lifts: readonly LiftView[],
+  unit: WeightUnit,
+  left: number,
+): Scene {
+  const room = useRoom();
+  return useMemo(() => {
+    const person = me();
+    const figure = figureFor(lift, lifts, unit);
+    const { tall = 1.95, wide = 1.3 } = moveOf(figure.move);
+    return {
+      room,
+      subject: "routine",
+      figures: [
+        { id: person.id, person, at: [0, 0], ...figureSpec(figure, false) },
+      ],
+      camera: {
+        at: [0, tall / 2 - 0.05, 0],
+        height: tall + 0.2,
+        width: isLow(figure.move)
+          ? 2
+          : lift
+            ? Math.max(wide, figure.tool === "bar" ? 1.7 : 0)
+            : 0.95,
+        pitch: 0.12,
+      },
+      inset: { top: 8, bottom: 8, left, right: 0 },
+      floor: { radius: 0.6 },
+    };
+  }, [lift, lifts, unit, left, room]);
+}
+
+/** The page's middle: the 3D stands still behind words that scroll when they don't fit. */
+function Stage({
+  scene,
+  children,
+}: {
+  scene: Scene;
+  children: (size: { width: number; height: number }) => ReactNode;
+}) {
+  const styles = useStyles();
+  const { width } = useWindowDimensions();
+  const [size, setSize] = useState({ width, height: 430 });
+  return (
+    <View
+      style={styles.stage}
+      onLayout={(e) => {
+        const { width: w, height } = e.nativeEvent.layout;
+        setSize({ width: w, height });
+      }}
+    >
+      <StageBox
+        testID="routine-stage"
+        nodes={NO_EQUIPMENT}
+        scene={scene}
+        style={styles.behind}
+      />
+      {children(size)}
+    </View>
+  );
+}
+
+const NO_LIFTS: readonly LiftView[] = [];
+
+export function RoutineStage({
+  routine,
+  lifts,
+  when,
+  spokenWhen,
+  unit,
+  hasNext,
+  hasPrevious,
+  refreshControl,
+  onStep,
+  onEdit,
+  onLook,
+  onOpenLift,
+}: {
+  routine: RoutineSummary;
+  lifts: readonly LiftView[];
+  /** "Today", or when it comes next. */
+  when: string;
+  /** The same for a screen reader. */
+  spokenWhen: string;
+  unit: WeightUnit;
+  hasNext: boolean;
+  hasPrevious: boolean;
+  refreshControl: ReactElement<RefreshControlProps>;
+  /** 1 for the next routine, -1 for the one before. */
+  onStep: (by: 1 | -1) => void;
+  onEdit: () => void;
+  /** You do one of its lifts now. */
+  onLook: () => void;
+  onOpenLift: (lift: LiftView) => void;
+}) {
+  const styles = useStyles();
+  const large = useLargeText();
+  const { width: screen, fontScale } = useWindowDimensions();
+  const still = useReduceMotion() !== false;
+  const works = useGlWorks();
+  // The 3D says nothing to a screen reader, so there a lift opens its own page.
+  const shows = !useScreenReader() && works;
+  const [shown, setShown] = useState<string | null>(null);
+  const lift = lifts.find((l) => idOf(l) === shown);
+  const part = works ? wordsPart(fontScale, large, screen) : 1;
+  const scene = useYou(lift, lifts, unit, screen * part);
+  const list = useRef<ScrollViewInstance>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top, with you standing
+  useEffect(() => {
+    setShown(null);
+    list.current?.scrollTo({ y: 0, animated: false });
+  }, [routine.id]);
+
+  const slide = useRef(new Animated.Value(0)).current;
+  const hold = useMemo(() => people.hold(), []);
+  const last = useRef(0);
+  const pan = usePan({
+    origin: useRef({ x: 0, y: 0 }),
+    axis: "x",
+    onStart: ({ dx }) => {
+      hold.stop();
+      last.current = dx;
+    },
+    onMove: ({ dx }) => {
+      const end = dx > 0 ? !hasPrevious : !hasNext;
+      slide.setValue(end ? dx * STIFF : dx);
+      hold.by((dx - last.current) * TURN, 0);
+      last.current = dx;
+    },
+    onEnd: ({ dx, vx }, cancelled) => {
+      hold.home();
+      // A flick the other way at the end takes it back.
+      const flicked = Math.abs(vx) >= FAST;
+      const way = (flicked ? vx : dx) < 0 ? 1 : -1;
+      const goes =
+        !cancelled &&
+        (flicked ? vx * dx > 0 : Math.abs(dx) >= FAR) &&
+        (way === 1 ? hasNext : hasPrevious);
+      if (goes) onStep(way);
+      if (still) return slide.setValue(0);
+      // The next one comes in from the side it was on.
+      if (goes) slide.setValue(way * screen * 0.6);
+      Animated.spring(slide, {
+        toValue: 0,
+        stiffness: 260,
+        damping: 28,
+        mass: 1,
+        useNativeDriver: true,
+      }).start();
+    },
+  });
+
+  const note = notePreview(routine.notes);
+  return (
+    <Stage scene={scene}>
+      {({ width, height }) => {
+        const size = nameSize(
+          routine.name,
+          { width: (width - 32) * part, height: height * NAME },
+          // Still larger than the lifts under it when the phone's text is.
+          [28 * Math.min(fontScale, 1.6), 112],
+        );
+        return (
+          <ScrollView
+            ref={list}
+            testID="routine"
+            contentContainerStyle={styles.scroll}
+            refreshControl={refreshControl}
+          >
+            <Animated.View
+              {...pan}
+              style={[styles.words, { transform: [{ translateX: slide }] }]}
+            >
+              <Pressable
+                feedback="dim"
+                onPress={onEdit}
+                accessibilityRole="button"
+                accessibilityLiveRegion="polite"
+                accessibilityLabel={[
+                  routine.name,
+                  spokenWhen,
+                  routineCounts(routine),
+                  routine.syncError && "not synced",
+                  note,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
+                accessibilityHint="Edits the routine"
+                style={{ width: `${part * 100}%` }}
+              >
+                <Text
+                  role="readout"
+                  // Fitted to the width, so the phone's text size can't make it bigger.
+                  allowFontScaling={false}
+                  style={{
+                    fontSize: size,
+                    lineHeight: size * 1.1,
+                  }}
+                >
+                  {routine.name}
+                </Text>
+                <Text style={styles.quiet}>{when}</Text>
+                {routine.syncError && (
+                  <Text style={styles.failed}>Not synced</Text>
+                )}
+                {note !== null && (
+                  <Text role="small" numberOfLines={large ? 3 : 2}>
+                    {note}
+                  </Text>
+                )}
+              </Pressable>
+              <View style={{ width: `${part * 100}%` }}>
+                {lifts.length === 0 && <Text>No exercises yet</Text>}
+                {lifts.map((l) => {
+                  const on = l === lift;
+                  const weight = weightText(l, unit);
+                  return (
+                    <Pressable
+                      key={l.key}
+                      haptic={shows ? "tick" : "none"}
+                      feedback="dim"
+                      disabled={shows && !l.item}
+                      onPress={() => {
+                        onLook();
+                        if (!shows) return onOpenLift(l);
+                        setShown(on ? null : idOf(l));
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={[l.name, weight, l.sets]
+                        .filter(Boolean)
+                        .join(", ")}
+                      accessibilityHint={
+                        shows
+                          ? "Shows you doing it"
+                          : "Shows your progress on it"
+                      }
+                      accessibilityState={shows ? { selected: on } : {}}
+                      style={styles.lift}
+                    >
+                      <Text
+                        style={[styles.name, lift && !on && styles.quiet]}
+                        numberOfLines={large ? undefined : 2}
+                      >
+                        {l.name}
+                      </Text>
+                      <Text role="small">
+                        {weight ? `${weight}, ${l.sets}` : l.sets}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Animated.View>
+          </ScrollView>
+        );
+      }}
+    </Stage>
+  );
+}
+
+/** Large words on their own with you beside them, for an empty folder or before the first routine. */
+export function EmptyStage({
+  title,
+  refreshControl,
+}: {
+  title: string;
+  refreshControl: ReactElement<RefreshControlProps>;
+}) {
+  const styles = useStyles();
+  const { width, fontScale } = useWindowDimensions();
+  const beside = wordsPart(fontScale, useLargeText(), width);
+  const part = useGlWorks() ? beside : 1;
+  const scene = useYou(undefined, NO_LIFTS, "kg", width * part);
+  return (
+    <Stage scene={scene}>
+      {(box) => {
+        const size = nameSize(
+          title,
+          { width: (box.width - 32) * part, height: box.height * NAME },
+          [28 * Math.min(fontScale, 1.6), 64],
+        );
+        return (
+          <ScrollView
+            contentContainerStyle={styles.scroll}
+            refreshControl={refreshControl}
+          >
+            <View style={styles.words}>
+              <Text
+                role="readout"
+                // Fitted to the width, as a routine's name is.
+                allowFontScaling={false}
+                accessibilityRole="header"
+                style={{
+                  fontSize: size,
+                  lineHeight: size * 1.1,
+                  width: `${part * 100}%`,
+                }}
+              >
+                {title}
+              </Text>
+            </View>
+          </ScrollView>
+        );
+      }}
+    </Stage>
+  );
+}
+
+const useStyles = themedStyles((c) => ({
+  stage: { flex: 1, overflow: "hidden" },
+  behind: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
+  scroll: { flexGrow: 1 },
+  words: {
+    flexGrow: 1,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 24,
+    justifyContent: "space-between",
+  },
+  quiet: { color: c.muted },
+  failed: { color: c.error, fontWeight: "600" },
+  lift: { minHeight: 48, paddingVertical: 4, justifyContent: "center" },
+  name: { fontWeight: "600" },
+}));

@@ -90,6 +90,7 @@ export async function seedFakeFriends(
       self: false,
       displayName: "Noa",
       friendsSince: ago(2 * DAY_MIN),
+      invited: true,
     },
     ...(crowd
       ? [
@@ -456,7 +457,7 @@ export async function seedFakeFriends(
     });
   }
 
-  // Comments on the same two workouts, two of them new to you.
+  // Comments on the same workouts. Some are new to you.
   const comments: [
     Uuid,
     (typeof prSets)[number] | undefined,
@@ -466,6 +467,7 @@ export async function seedFakeFriends(
     [JUN, mine[0], "80 at last. Dinner is on you.", 5],
     [selfId, mine[0], "Only if you spot me on 85.", 3],
     [MIRA, mine[2], "Straps or no straps?", 26 * 60],
+    [selfId, juns, "Those moved fast.", 140],
     [MIRA, juns, "That last set looked easy.", 130],
     [JUN, juns, "Slept ten hours. That is the whole program.", 70],
     [DEE, juns, "Teach me.", 40],

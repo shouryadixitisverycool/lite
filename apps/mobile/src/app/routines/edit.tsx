@@ -44,6 +44,7 @@ import { useRoutineList } from "@/routines/data";
 import { DoneAsRow, DoneAsSheet, useDoneAs } from "@/routines/done-as-sheet";
 import { ExerciseBlock, useNote } from "@/routines/editor";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
+import { routineSaved } from "@/routines/last-saved";
 import {
   changedFields,
   checkDraft,
@@ -467,6 +468,7 @@ export default function RoutineEditorScreen() {
         return kept;
       });
       leavingNow = true;
+      routineSaved(routineId ?? createId);
       if (!mounted.current) return;
       Haptic.confirm();
       leave();

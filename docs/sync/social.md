@@ -220,7 +220,7 @@ An unfriending that removed something nudges each side's remaining friends too.
 
 ## Unread activity
 
-The app shows one list of reactions and comments on your workouts. What you've seen is one server timestamp, the [inbox mark](data-model.md#inboxmark) with the key `all`, which syncs between your phones. An item is unread if it's newer. Pushes to one owner's workouts are serialized, so a later arrival never has an earlier time. When the first full sync ends on a phone, everything it brought counts as read, unless the mark says you hadn't got that far.
+The app shows one list of notifications, and works it out from what the phone has. What you've seen is one server timestamp, the [inbox mark](data-model.md#inboxmark) with the key `all`, which syncs between your phones. An item is unread if it's newer. Pushes to one owner's workouts are serialized, so a later arrival never has an earlier time. When the first full sync ends on a phone, everything it brought counts as read, unless the mark says you hadn't got that far.
 
 ## Migration
 

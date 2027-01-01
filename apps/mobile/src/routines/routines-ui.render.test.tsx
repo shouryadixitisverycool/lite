@@ -38,18 +38,17 @@ import {
   DeviceEventEmitter,
   Dimensions,
   Keyboard,
-  ScrollView,
   StyleSheet,
   TextInput,
 } from "react-native";
-import { createGestureController } from "react-native-gesture-handler/jest-utils";
+import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { changeAppearance } from "@/ui/appearance";
 
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
-import { DEFAULT_APPEARANCE } from "@/ui/themes";
+import { DEFAULT_APPEARANCE, type NavStyle } from "@/ui/themes";
 import { movesOf, moveTo } from "@/workout/order.testing";
 
 // When set, the routine reads fail, so a test can see the error states.
@@ -438,7 +437,76 @@ const findButton = (name: string | RegExp) =>
   screen.findByRole("button", { name });
 const tab = (name: string) => screen.getByRole("tab", { name });
 /** The bar's container isn't an accessibility element, so look for its tabs. */
-const tabBarShown = () => screen.queryAllByRole("tab").length === 4;
+const tabBarShown = () =>
+  ["Workout", "Routines", "Friends", "Settings"].every(
+    (name) => screen.queryByRole("tab", { name }) !== null,
+  );
+/** Turns the Routines page to another routine of the folder. */
+const turnTo = async (name: string) =>
+  fireEvent.press(await findButton(new RegExp(`^Show ${name}, `)));
+/** Picks a folder's tab, by what a screen reader says. */
+const openFolder = (name: string | RegExp) =>
+  fireEvent.press(screen.getByRole("tab", { name }));
+const newFolder = async () => {
+  await fireEvent.press(button("New"));
+  await fireEvent.press(button("New folder"));
+};
+/** Drags the words sideways by `dx`, slowly enough that only the distance counts. */
+const swipe = (dx: number, end: "lets go" | "is taken" = "lets go") =>
+  act(async () => {
+    type Node = ReturnType<typeof screen.getByTestId> | string;
+    const find = (n: Node): Record<string, unknown> | null => {
+      if (typeof n === "string") return null;
+      if (n.props.onMoveShouldSetResponder) return n.props;
+      for (const child of n.children) {
+        const found = find(child);
+        if (found) return found;
+      }
+      return null;
+    };
+    const on = find(screen.getByTestId("routine")) as Record<
+      string,
+      (e: unknown) => unknown
+    > | null;
+    if (!on) throw new Error("nothing to swipe");
+    let last = 0;
+    const at = (x: number) => {
+      jest.setSystemTime(Date.now() + 400);
+      const now = Date.now();
+      const before = last;
+      last = x;
+      return {
+        nativeEvent: { pageX: 180 + x, pageY: 300, touches: [{}] },
+        touchHistory: {
+          touchBank: [
+            {
+              touchActive: true,
+              startPageX: 180,
+              startPageY: 300,
+              startTimeStamp: 0,
+              previousPageX: 180 + before,
+              previousPageY: 300,
+              previousTimeStamp: now - 400,
+              currentPageX: 180 + x,
+              currentPageY: 300,
+              currentTimeStamp: now,
+            },
+          ],
+          numberActiveTouches: 1,
+          indexOfSingleActiveTouch: 0,
+          mostRecentTimeStamp: now,
+        },
+      };
+    };
+    on.onStartShouldSetResponderCapture?.(at(0));
+    const first = at(dx / 2);
+    on.onMoveShouldSetResponderCapture?.(first);
+    expect(on.onMoveShouldSetResponder?.(first)).toBe(true);
+    on.onResponderGrant?.(first);
+    on.onResponderMove?.(at(dx));
+    if (end === "lets go") on.onResponderRelease?.(at(dx));
+    else on.onResponderTerminate?.(at(dx));
+  });
 const tabSelected = (name: string) =>
   tab(name).props.accessibilityState?.selected === true;
 /** A picker row: its label starts with the name, then muscles and equipment. */
@@ -466,6 +534,7 @@ describe("routines, folders and the tab bar", () => {
 
   beforeEach(() => {
     mockFailRoutineReads = false;
+    forgetGlFailure();
     mockSecureStore.clear();
     mockKvStore.clear();
     mockSecureStore.set(
@@ -508,6 +577,7 @@ describe("routines, folders and the tab bar", () => {
     let unhandled: string[] = [];
     try {
       await cleanup();
+      changeAppearance(DEFAULT_APPEARANCE);
       await Promise.resolve();
       await Promise.resolve();
     } finally {
@@ -556,14 +626,16 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(tab("Routines"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(tabSelected("Routines")).toBe(true);
-    expect(await screen.findByText("Plan your first routine")).toBeTruthy();
+    // Fitted to the page, so large text can't break a word of it.
+    const title = await screen.findByText("Plan your first routine");
+    expect(title.props.allowFontScaling).toBe(false);
     // Home stays underneath, so back goes there.
     expect(expoRouter.canGoBack()).toBe(true);
 
     await fireEvent.press(tab("Friends"));
     await waitFor(() => expect(router.getPathname()).toBe("/friends"));
     expect(tabSelected("Friends")).toBe(true);
-    expect(await screen.findByText("No friends yet")).toBeTruthy();
+    expect(await screen.findByText("Train with a friend")).toBeTruthy();
     // Friends replaced Routines rather than stacking on it: back is home.
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
@@ -604,136 +676,163 @@ describe("routines, folders and the tab bar", () => {
     expect(replace).toHaveBeenCalledWith("/settings");
   });
 
-  it("shows each routine's days, with today's marked, and moves on at midnight and on return", async () => {
+  /** Opens Routines at `now` with these days planned. */
+  const openPlanned = async (
+    days: Partial<Record<Uuid, Weekday[]>>,
+    now = NOW,
+    nav: NavStyle = "material",
+  ) => {
     const rows = seededRows();
-    const days: Record<Uuid, Weekday[]> = {
-      [PUSH]: [1, 4],
-      [PULL]: [2],
-      [TRAVEL]: [1, 2, 3, 4, 5, 6, 7],
-    };
     Object.assign(net.state, {
       ...rows,
-      routines: rows.routines.map((r) => ({ ...r, weekdays: days[r.id] })),
+      routines: rows.routines.map((r) => ({
+        ...r,
+        weekdays: days[r.id] ?? [],
+      })),
     });
+    // With Material the page has the only Start. One UI's bar has one too, for today's routine.
+    await act(async () => changeAppearance({ nav }));
+    jest.useFakeTimers({ now });
+    const router = await renderRouter("./src/app", { initialUrl: "/routines" });
+    await screen.findAllByRole("button", { name: /^Start / });
+    return router;
+  };
+
+  it("starts the routine it shows, while One UI's bar keeps to today's", async () => {
+    await openPlanned({ [TRAVEL]: [1] }, NOW, "one-ui");
+    expect(
+      screen.getAllByRole("button", { name: "Start Travel" }),
+    ).toHaveLength(2);
+    await openFolder("PPL, 2 routines");
+    expect(button("Start Push")).toBeTruthy();
+    expect(button("Start Travel").props.testID).toBe("floating-action");
+  });
+
+  it("opens on today's routine, and moves on at midnight and on return", async () => {
     // A minute before Monday ends.
     const late = new Date(NOW).setHours(23, 59, 0, 0);
-    jest.useFakeTimers({ now: late });
-    await renderRouter("./src/app", { initialUrl: "/routines" });
+    await openPlanned({ [PULL]: [2, 5], [TRAVEL]: [1, 4] }, late);
+    // Its folder is open too: Travel is in none.
     expect(
-      await findButton("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
+      screen.getByRole("tab", { name: "Other, 1 routine" }),
+    ).toBeSelected();
+    expect(
+      button("Travel, Monday, Thursday, today, 1 exercise, 1 set"),
     ).toBeTruthy();
-    expect(button("Pull, Tuesday, 1 exercise, 1 set")).toBeTruthy();
-    expect(button("Travel, Every day, today, 1 exercise, 1 set")).toBeTruthy();
-    const hidden = { includeHiddenElements: true };
-    const color = (text: string) =>
-      StyleSheet.flatten(screen.getByText(text, hidden).props.style).color;
-    const plain = color("Thu");
-    // Pull's Tuesday is tomorrow, Push's Monday and Travel's every day are today.
-    expect(color("Tue")).toBe(plain);
-    expect(color("Mon")).not.toBe(plain);
-    expect(color("Every day")).toBe(color("Mon"));
+    expect(screen.getByText("Today, then Thu")).toBeTruthy();
 
     await act(() => jest.advanceTimersByTimeAsync(61_000));
-    expect(button("Push, Monday, Thursday, 2 exercises, 5 sets")).toBeTruthy();
-    expect(button("Pull, Tuesday, today, 1 exercise, 1 set")).toBeTruthy();
-    expect(color("Mon")).toBe(plain);
-    expect(color("Tue")).not.toBe(plain);
+    expect(
+      button("Pull, Tuesday, Friday, today, 1 exercise, 1 set"),
+    ).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "PPL, 2 routines" })).toBeSelected();
 
     // Timers don't run in the background, so coming back on Thursday has to do it.
     jest.setSystemTime(late + 3 * 24 * 60 * 60_000);
     await act(async () => {
       for (const listener of [...appStateListeners]) listener("active");
     });
-    expect(
-      button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
-    ).toBeTruthy();
+    expect(button("Start Travel")).toBeTruthy();
+
+    // One you turned to stays, whatever the day.
+    await openFolder("PPL, 2 routines");
+    await act(() => jest.advanceTimersByTimeAsync(24 * 60 * 60_000));
+    expect(button("Start Push")).toBeTruthy();
   });
 
-  describe("the accent Start", () => {
-    /** Opens Routines at a time on Monday, with these days planned. */
-    const openPlanned = async (
-      days: Partial<Record<Uuid, Weekday[]>>,
-      now = NOW,
-    ) => {
-      const rows = seededRows();
-      Object.assign(net.state, {
-        ...rows,
-        routines: rows.routines.map((r) => ({
-          ...r,
-          weekdays: days[r.id] ?? [],
-        })),
-      });
-      jest.useFakeTimers({ now });
-      const router = await renderRouter("./src/app", {
-        initialUrl: "/routines",
-      });
-      await findButton("Start Push");
-      return router;
-    };
-    const look = (name: string) =>
-      StyleSheet.flatten(button(`Start ${name}`).props.style);
-    /**
-     * The routines with an accent Start. The others have to be the outlined
-     * button in light mode and the filled one in dark, all the same size.
-     */
-    const accented = (mode: "light" | "dark" = "light") => {
-      const c = PALETTES.lite[mode];
-      return ["Push", "Pull", "Travel"].filter((name) => {
-        const s = look(name);
-        const outline = Number(s.borderWidth ?? 0);
-        expect(s.minHeight).toBe(56);
-        expect(Number(s.paddingHorizontal) + outline).toBe(20);
-        if (s.backgroundColor === c.accent) return true;
-        if (mode === "dark") expect(s.backgroundColor).toBe(c.secondary);
-        else expect([outline, s.borderColor]).toEqual([1.5, c.text]);
-        return false;
-      });
-    };
+  it("turns to the next routine with a swipe or a line, and stops at the ends", async () => {
+    await openRoutines();
+    const tick = jest.spyOn(Haptic, "tick");
+    expect(button("Show Push, 1 of 2")).toBeSelected();
+    // Nothing before the first, a short drag, and one the system took.
+    await swipe(200);
+    await swipe(-40);
+    await swipe(-200, "is taken");
+    expect(button("Start Push")).toBeTruthy();
+    expect(tick).not.toHaveBeenCalled();
 
-    it("is on the one routine planned for today, at the size of the others", async () => {
-      const router = await openPlanned({ [PUSH]: [1, 4], [PULL]: [2] });
-      expect(accented()).toEqual(["Push"]);
-      await act(async () =>
-        changeAppearance({ ...DEFAULT_APPEARANCE, mode: "dark" }),
-      );
-      try {
-        expect(accented("dark")).toEqual(["Push"]);
-      } finally {
-        await act(async () => changeAppearance(DEFAULT_APPEARANCE));
-      }
+    await swipe(-200);
+    expect(button("Start Pull")).toBeTruthy();
+    expect(button("Show Pull, 2 of 2")).toBeSelected();
+    expect(screen.queryByRole("button", { name: "Start Push" })).toBeNull();
+    expect(tick).toHaveBeenCalledTimes(1);
+    await swipe(-200);
+    expect(button("Start Pull")).toBeTruthy();
+    await swipe(200);
+    expect(button("Start Push")).toBeTruthy();
+
+    await fireEvent.press(button("Show Pull, 2 of 2"));
+    expect(button("Start Pull")).toBeTruthy();
+    expect(tick).toHaveBeenCalledTimes(3);
+  });
+
+  it("goes back to you standing once you turn to another routine", async () => {
+    await openRoutines();
+    const bench = () => button(`${BENCH}, 60 kg, 3 sets of 8`);
+    await fireEvent.press(bench());
+    expect(bench()).toBeSelected();
+    await turnTo("Pull");
+    await turnTo("Push");
+    expect(bench()).not.toBeSelected();
+  });
+
+  it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {
+    const router = await openRoutines();
+    const bench = () => button(`${BENCH}, 60 kg, 3 sets of 8`);
+    expect(bench()).not.toBeSelected();
+    await fireEvent.press(bench());
+    expect(bench()).toBeSelected();
+    expect(router.getPathname()).toBe("/routines");
+    await fireEvent.press(bench());
+    expect(bench()).not.toBeSelected();
+
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await act(async () => glFailed(new Error("no GL")));
+    // Everything's still there without it.
+    expect(button("Start Push")).toBeTruthy();
+    await fireEvent.press(bench());
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/exercises/${exerciseId(BENCH)}`),
+    );
+  });
+
+  it("opens a lift's page with a screen reader, which the 3D says nothing to", async () => {
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockResolvedValue(true);
+    const router = await openRoutines();
+    await act(async () => {});
+    await fireEvent.press(button(`${BENCH}, 60 kg, 3 sets of 8`));
+    await waitFor(() =>
+      expect(router.getPathname()).toBe(`/exercises/${exerciseId(BENCH)}`),
+    );
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockResolvedValue(false);
+  });
+
+  it("has one accent button, and none on Start while a workout runs", async () => {
+    await act(async () => changeAppearance({ nav: "material" }));
+    const router = await openRoutines();
+    const color = () =>
+      StyleSheet.flatten(button("Start Push").props.style).backgroundColor;
+    expect(color()).toBe(PALETTES.lite.light.accent);
+    expect(await themeFaults()).toEqual([]);
+    await act(async () =>
+      changeAppearance({ ...DEFAULT_APPEARANCE, mode: "dark" }),
+    );
+    try {
+      expect(color()).toBe(PALETTES.lite.dark.accent);
       expect(await themeFaults()).toEqual([]);
-
-      // The quieter one still starts its routine.
-      await fireEvent.press(button("Start Pull"));
-      await waitFor(() => expect(router.getPathname()).toBe("/workout"));
-      await settle();
-      expect(openWorkouts()).toMatchObject([{ routine_id: PULL }]);
-    });
-
-    it("is on both of two planned for today, in a folder or out of one", async () => {
-      await openPlanned({ [PUSH]: [1], [PULL]: [2], [TRAVEL]: [1] });
-      expect(accented()).toEqual(["Push", "Travel"]);
-    });
-
-    it("is on none when nothing is planned for today", async () => {
-      await openPlanned({ [PULL]: [2] });
-      expect(accented()).toEqual([]);
-      expect(await themeFaults()).toEqual([]);
-    });
-
-    it("moves on at midnight and when the app comes back", async () => {
-      const late = new Date(NOW).setHours(23, 59, 0, 0);
-      await openPlanned({ [PUSH]: [1], [PULL]: [2], [TRAVEL]: [4] }, late);
-      expect(accented()).toEqual(["Push"]);
-      await act(() => jest.advanceTimersByTimeAsync(61_000));
-      expect(accented()).toEqual(["Pull"]);
-
-      jest.setSystemTime(late + 3 * 24 * 60 * 60_000);
-      await act(async () => {
-        for (const listener of [...appStateListeners]) listener("active");
-      });
-      expect(accented()).toEqual(["Travel"]);
-    });
+    } finally {
+      await act(async () => changeAppearance(DEFAULT_APPEARANCE));
+    }
+    await fireEvent.press(button("Start Push"));
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    await act(() => expoRouter.back());
+    await fireEvent.press(tab("Routines"));
+    await findButton("Start Push");
+    expect(color()).not.toBe(PALETTES.lite.light.accent);
   });
 
   it("plans days in the editor, and sends them on their own", async () => {
@@ -784,7 +883,9 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(
-      await findButton("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
+      await findButton(
+        "Push, Monday, Thursday, today, 2 exercises, 5 sets, Heavy first.",
+      ),
     ).toBeTruthy();
     await settle();
     expect(net.pushed).toMatchObject([
@@ -795,21 +896,24 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("More for Push"));
     await fireEvent.press(await findButton("Duplicate Push"));
     expect(
-      await screen.findAllByRole("button", {
-        name: /^Push.*, Monday, Thursday, today, /,
-      }),
-    ).toHaveLength(2);
+      await findButton(/^Push \(Copy\), Monday, Thursday, today, /),
+    ).toBeTruthy();
+    await turnTo("Push");
 
     // Clearing them all makes it unscheduled again.
     await fireEvent.press(
-      button("Push, Monday, Thursday, today, 2 exercises, 5 sets"),
+      button(
+        "Push, Monday, Thursday, today, 2 exercises, 5 sets, Heavy first.",
+      ),
     );
     await screen.findByLabelText("Routine name");
     expect(on()).toEqual(["Monday", "Thursday"]);
     await fireEvent.press(day("Monday"));
     await fireEvent.press(day("Thursday"));
     await fireEvent.press(button("Save"));
-    expect(await findButton("Push, 2 exercises, 5 sets")).toBeTruthy();
+    expect(
+      await findButton("Push, Not done yet, 2 exercises, 5 sets, Heavy first."),
+    ).toBeTruthy();
   });
 
   it("creates a routine with its days", async () => {
@@ -881,6 +985,7 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Close"));
 
     await fireEvent.press(tab("Routines"));
+    await turnTo("Pull");
     await fireEvent.press(await findButton("More for Pull"));
     await fireEvent.press(button("Duplicate Pull"));
     await settle();
@@ -891,48 +996,86 @@ describe("routines, folders and the tab bar", () => {
     expect(openWorkouts()).toMatchObject([{ title: "Pull (Copy)" }]);
   });
 
-  it("lists pulled folders and routines with previews and counts, and folds a folder away", async () => {
+  it("shows pulled folders as tabs, and one routine with its lifts", async () => {
     await openRoutines();
-    // Folder headers with their counts, then unfiled routines.
-    expect(button("PPL folder, 2 routines")).toBeTruthy();
-    expect(button("Accessories folder, 0 routines")).toBeTruthy();
-    expect(screen.getByText("My routines 1")).toBeTruthy();
-    expect(button("Push, 2 exercises, 5 sets")).toBeTruthy();
-    expect(screen.getByText(`${BENCH}, ${DB_BENCH}`)).toBeTruthy();
-    // Only the first line of notes previews.
-    expect(screen.getByText("Heavy first.")).toBeTruthy();
-    expect(button("Pull, 1 exercise, 1 set")).toBeTruthy();
-    expect(button("Travel, 1 exercise, 1 set")).toBeTruthy();
-    expect(button("New routine in Accessories")).toBeTruthy();
-
-    await fireEvent.press(button("PPL folder, 2 routines"));
-    expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull();
+    const folders = () =>
+      screen
+        .getAllByRole("tab")
+        .map((t) => t.props.accessibilityLabel as string)
+        .filter((label) => label.includes("routine"));
+    expect(folders()).toEqual([
+      "PPL, 2 routines",
+      "Accessories, 0 routines",
+      "Other, 1 routine",
+    ]);
     expect(
-      button("PPL folder, 2 routines").props.accessibilityState?.expanded,
-    ).toBe(false);
-    expect(button(/^Travel, /)).toBeTruthy();
-    await fireEvent.press(button("PPL folder, 2 routines"));
-    expect(button(/^Push, /)).toBeTruthy();
+      button("Push, Not done yet, 2 exercises, 5 sets, Heavy first."),
+    ).toBeTruthy();
+    expect(button(`${BENCH}, 60 kg, 3 sets of 8`)).toBeTruthy();
+    expect(button(`${DB_BENCH}, 22.5 kg, 2 sets of 10`)).toBeTruthy();
+    expect(screen.getByText("Not done yet")).toBeTruthy();
+    // Only the first line of notes shows.
+    expect(screen.getByText("Heavy first.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull();
+
+    // An empty folder has only a way to fill it.
+    await openFolder("Accessories, 0 routines");
+    expect(screen.getByText("Empty")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Start / })).toBeNull();
+    await fireEvent.press(button("New routine in Accessories"));
+    await screen.findByLabelText("Routine name");
+    expect(button("Folder, Accessories")).toBeTruthy();
+    await act(() => expoRouter.back());
+
+    await openFolder("Other, 1 routine");
+    expect(button("Travel, Not done yet, 1 exercise, 1 set")).toBeTruthy();
+    // Routines in no folder have no folder to change.
+    expect(screen.queryByRole("button", { name: /folder$/ })).toBeNull();
 
     // A routine edited on another device shows after the next pull.
     net.state.routines = net.state.routines.map((r) =>
-      r.id === PULL
-        ? { ...r, name: "Pull (heavy)", updatedAt: new Date().toISOString() }
+      r.id === TRAVEL
+        ? { ...r, name: "Travel light", updatedAt: new Date().toISOString() }
         : r,
     );
     await net.changed(USER_ID);
-    expect(await findButton(/^Pull \(heavy\), /)).toBeTruthy();
+    expect(await findButton(/^Travel light, /)).toBeTruthy();
+    // And one deleted there makes way for what's left.
+    net.state.routines = net.state.routines.filter((r) => r.id !== TRAVEL);
+    net.deleted.push({ entity: "routine", id: TRAVEL } as never);
+    await net.changed(USER_ID);
+    expect(await findButton(/^Push, /)).toBeTruthy();
+    expect(folders()).toHaveLength(2);
+  });
+
+  it("goes to a routine you just made", async () => {
+    const router = await openRoutines();
+    await fireEvent.press(button("New"));
+    await fireEvent.press(button("New routine"));
+    await fireEvent.changeText(
+      await screen.findByLabelText("Routine name"),
+      "Swings",
+    );
+    // It starts in the folder you were in.
+    expect(button("Folder, PPL")).toBeTruthy();
+    await fireEvent.press(button("Save"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+    expect(await findButton("Start Swings")).toBeTruthy();
+    expect(screen.getByText("No exercises yet")).toBeTruthy();
+    expect(button("Show Swings, 3 of 3")).toBeSelected();
   });
 
   it("creates, renames and deletes folders, and deleting one keeps its routines", async () => {
     await openRoutines();
 
-    await fireEvent.press(button("New folder"));
+    await newFolder();
     const name = await screen.findByLabelText("Folder name");
     expect(button("Create").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(name, "  Arms  ");
     await fireEvent.press(button("Create"));
-    expect(await findButton("Arms folder, 0 routines")).toBeTruthy();
+    expect(
+      await screen.findByRole("tab", { name: "Arms, 0 routines" }),
+    ).toBeSelected();
     expect(folderRows().map((f) => f.name)).toEqual([
       "PPL",
       "Accessories",
@@ -955,21 +1098,25 @@ describe("routines, folders and the tab bar", () => {
     expect(rename.props.value).toBe("Arms");
     await fireEvent.changeText(rename, "Arms & abs");
     await fireEvent.press(button("Save"));
-    expect(await findButton("Arms & abs folder, 0 routines")).toBeTruthy();
+    expect(
+      await screen.findByRole("tab", { name: "Arms & abs, 0 routines" }),
+    ).toBeSelected();
     expect(folderRows().map((f) => f.name)).toContain("Arms & abs");
     expect(screen.queryByLabelText("Folder name")).toBeNull();
 
+    await openFolder("PPL, 2 routines");
     await fireEvent.press(button("More for PPL folder"));
     await fireEvent.press(button("Delete PPL folder"));
     expect(askedOnSheet()).toEqual({
       title: "Delete PPL?",
-      message: "Its 2 routines move to My routines.",
+      message: "Its 2 routines stay.",
     });
     await answerSheet("Delete folder");
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /^PPL folder/ })).toBeNull(),
-    );
-    expect(screen.getByText("My routines 3")).toBeTruthy();
+    // The page stays on the routine it was on, in its new place.
+    expect(
+      await screen.findByRole("tab", { name: "Other, 3 routines" }),
+    ).toBeSelected();
+    expect(screen.queryByRole("tab", { name: /^PPL/ })).toBeNull();
     expect(button(/^Push, /)).toBeTruthy();
     expect(routineRows().map((r) => [r.name, r.folder_id])).toEqual(
       expect.arrayContaining([
@@ -1101,8 +1248,12 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Push, 2 exercises, 6 sets")).toBeTruthy();
-    expect(button("PPL folder, 1 routine")).toBeTruthy();
+    expect(
+      await findButton(/^Push, Not done yet, 2 exercises, 6 sets/),
+    ).toBeTruthy();
+    // One folder needs no tabs, and can still be renamed.
+    expect(screen.queryByRole("tab", { name: /^PPL/ })).toBeNull();
+    expect(button("More for PPL folder")).toBeTruthy();
 
     const row = routineRow("Push");
     expect(row.folder_id).toBe(folderRows()[0]?.id);
@@ -1176,8 +1327,13 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("No folder"));
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
-    expect(await findButton("Push A, 2 exercises, 4 sets")).toBeTruthy();
-    expect(screen.getByText("My routines 2")).toBeTruthy();
+    expect(
+      await findButton(/^Push A, Not done yet, 2 exercises, 4 sets/),
+    ).toBeTruthy();
+    // It left the folder, and the page went with it.
+    expect(
+      screen.getByRole("tab", { name: "Other, 2 routines" }),
+    ).toBeSelected();
     const row = routineRow("Push A");
     expect(row.folder_id).toBeNull();
     expect(row.exercises.map((e) => [e.exerciseId, e.sets.length])).toEqual([
@@ -1767,7 +1923,36 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRows()).toHaveLength(before);
   });
 
-  it("edits, duplicates, moves and deletes routines from the card menu", async () => {
+  it("stays on a routine that moves, and on one whose folder is deleted", async () => {
+    // Travel is today's, so that's where the page would go if it lost its place.
+    await openPlanned({ [TRAVEL]: [1] });
+    const move = async (name: string, from: string, to: string) => {
+      await fireEvent.press(button(`More for ${name}`));
+      await fireEvent.press(button(`Folder, ${from}`));
+      await fireEvent.press(button(to));
+    };
+    // Before you picked anything, and after only a folder.
+    await move("Travel", "None", "Accessories");
+    await screen.findByRole("tab", { name: "Accessories, 1 routine" });
+    expect(button("Start Travel")).toBeTruthy();
+    await openFolder("PPL, 2 routines");
+    await move("Push", "PPL", "Accessories");
+    expect(
+      await screen.findByRole("tab", { name: "Accessories, 2 routines" }),
+    ).toBeSelected();
+    expect(button("Start Push")).toBeTruthy();
+
+    await openFolder("PPL, 1 routine");
+    await fireEvent.press(button("More for PPL folder"));
+    await fireEvent.press(button("Delete PPL folder"));
+    await answerSheet("Delete folder");
+    expect(
+      await screen.findByRole("tab", { name: "Other, 1 routine" }),
+    ).toBeSelected();
+    expect(button("Start Pull")).toBeTruthy();
+  });
+
+  it("edits, duplicates, moves and deletes routines from the menu", async () => {
     const router = await openRoutines();
 
     await fireEvent.press(button("More for Push"));
@@ -1778,9 +1963,9 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("More for Push"));
     await fireEvent.press(button("Duplicate Push"));
     expect(
-      await findButton(/^Push \(Copy\), 2 exercises, 5 sets/),
+      await findButton(/^Push \(Copy\), Not done yet, 2 exercises, 5 sets/),
     ).toBeTruthy();
-    expect(button("PPL folder, 3 routines")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "PPL, 3 routines" })).toBeSelected();
     expect(routineRow("Push (Copy)").exercises).toEqual(
       routineRow("Push").exercises,
     );
@@ -1792,9 +1977,14 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Folder, PPL"));
     expect(button("PPL").props.accessibilityState?.selected).toBe(true);
     await fireEvent.press(button("Accessories"));
-    expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
+    // The page goes along to the folder it moved to.
+    expect(
+      await screen.findByRole("tab", { name: "Accessories, 1 routine" }),
+    ).toBeSelected();
+    expect(button("Start Push (Copy)")).toBeTruthy();
     expect(routineRow("Push (Copy)").folder_id).toBe(EMPTY_FOLDER);
 
+    await openFolder("Other, 1 routine");
     await fireEvent.press(button("More for Travel"));
     await fireEvent.press(button("Delete Travel"));
     expect(askedOnSheet()?.title).toBe("Delete Travel?");
@@ -1807,376 +1997,93 @@ describe("routines, folders and the tab bar", () => {
       expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull(),
     );
     expect(routineRows().map((r) => r.name)).not.toContain("Travel");
-    expect(screen.queryByText(/^My routines/)).toBeNull();
+    expect(screen.queryByRole("tab", { name: /^Other/ })).toBeNull();
     await settle();
     expect(
       net.pushed.filter(
         (op) => op.entity === "routine" && op.kind === "delete",
       ),
     ).toHaveLength(1);
-    expect(alertSpy).not.toHaveBeenCalled();
-  });
 
-  /**
-   * Gives the list a layout, since Jest has none: a 600 pt tall view with PPL
-   * at 70, Accessories at 400 and My routines at 500. Push starts 50 into PPL.
-   */
-  async function layOut() {
-    const box = (id: string, y: number, height: number) =>
-      fireEvent(screen.getByTestId(id), "layout", {
-        nativeEvent: { layout: { x: 0, y, width: 358, height } },
-      });
-    await box("routine-list", 0, 600);
-    await box(`section-${PPL}`, 70, 320);
-    await box(`section-${EMPTY_FOLDER}`, 400, 90);
-    if (screen.queryByTestId("section-unfiled"))
-      await box("section-unfiled", 500, 180);
-    if (screen.queryByTestId(`card-${PUSH}`))
-      await box(`card-${PUSH}`, 50, 120);
-  }
-  const isUp = () =>
-    StyleSheet.flatten(screen.getByTestId(`card-${PUSH}`).props.style)
-      .zIndex === 1;
-  const frames = (ms = 100) => act(() => jest.advanceTimersByTimeAsync(ms));
-  /** Picks up Push with the finger 20 into the card, at 140 in the list. The list starts 100 down the screen. */
-  async function pickUpPush() {
-    const finger = createGestureController(`drag-${PUSH}`);
-    await act(async () => {
-      finger.begin({ y: 20, absoluteY: 240 });
-      finger.activate({ y: 20, absoluteY: 240 });
-    });
-    await frames();
-    expect(isUp()).toBe(true);
-    return {
-      /** Moves the finger to `y` in the visible list. */
-      async to(y: number) {
-        await act(async () => finger.update({ absoluteY: y + 100 }));
-        await frames();
-      },
-      async drop() {
-        await act(async () => finger.end());
-        await frames(400);
-      },
-      async cancel() {
-        await act(async () => finger.cancel());
-        await frames(400);
-      },
-    };
-  }
-  const moves = () =>
-    net.pushed.filter((op) => op.entity === "routine" && op.kind !== "delete");
-
-  it("keeps drag sections and cards unflattened so Android doesn't cancel the touch at pick-up", async () => {
-    await openRoutines();
-    type Host = ReturnType<typeof screen.getByTestId>;
-    const section = screen.getByTestId(`section-${PPL}`);
-    const unfiled = screen.getByTestId("section-unfiled");
-    const outerCard = screen.getByTestId(`card-${PUSH}`);
-    const detector = outerCard.children[0] as Host;
-    const innerCard = detector.children[0] as Host;
-    expect(detector.props.handlerTags).toBeDefined();
-    expect(section.props.collapsable).toBe(false);
-    expect(unfiled.props.collapsable).toBe(false);
-    expect(outerCard.props.collapsable).toBe(false);
-    expect(innerCard.props.collapsable).toBe(false);
-  });
-
-  it("drags a routine into a folder, and out to My routines", async () => {
-    await openRoutines();
-    await layOut();
-    let finger = await pickUpPush();
-    await finger.to(430);
-    expect(routineRow("Push").folder_id).toBe(PPL);
-    await finger.drop();
-    expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
-    expect(button("PPL folder, 1 routine")).toBeTruthy();
-    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
-
-    // It's in Accessories now, 50 into it. A finger 20 into the card is at 470.
-    await layOut();
-    finger = await pickUpPush();
-    await finger.to(260);
-    await finger.drop();
-    expect(routineRow("Push").folder_id).toBeNull();
-    expect(await screen.findByText("My routines 2")).toBeTruthy();
-    await settle();
-    expect(moves()).toHaveLength(2);
-    expect(alertSpy).not.toHaveBeenCalled();
-  });
-
-  const spyScrollTo = () =>
-    jest
-      .spyOn(
-        ScrollView.prototype as unknown as {
-          scrollTo: (opts?: { y?: number; animated?: boolean }) => void;
-        },
-        "scrollTo",
-      )
-      .mockImplementation(() => {});
-  const scrollOffsets = (
-    spy: jest.SpiedFunction<
-      (opts?: { y?: number; animated?: boolean }) => void
-    >,
-  ) => spy.mock.calls.map((call) => call[0]?.y ?? 0);
-
-  it("scrolls the list while the card is held near an edge", async () => {
-    await openRoutines();
-    await layOut();
-    await fireEvent(
-      screen.getByTestId("routine-list"),
-      "contentSizeChange",
-      358,
-      1_000,
-    );
-    const scrolled = spyScrollTo();
-    const finger = await pickUpPush();
-    await finger.to(300);
-    scrolled.mockClear();
-    await frames(300);
-    expect(scrolled).not.toHaveBeenCalled();
-    await finger.to(590);
-    expect(screen.getByText("Move to My routines")).toBeTruthy();
-    await frames(300);
-    const offsets = scrollOffsets(scrolled);
-    expect(offsets.length).toBeGreaterThan(3);
-    expect(offsets).toEqual([...offsets].sort((a, b) => a - b));
-    // It stops at the end of the content.
-    await frames(2_000);
-    expect(scrollOffsets(scrolled).at(-1)).toBe(400);
-    // The target is what's under the finger now, before any scroll event says so.
-    expect(screen.queryByText(/^Move to/)).toBeNull();
-    // It stays right when the finger leaves the edge: 240 down is 640 in the content.
-    await finger.to(240);
-    expect(screen.getByText("Move to My routines")).toBeTruthy();
-    await finger.cancel();
-    scrolled.mockClear();
-    await frames(300);
-    expect(scrolled).not.toHaveBeenCalled();
-  });
-
-  it("treats the top of the One UI bar as the end of the list", async () => {
-    await openRoutines();
-    await act(async () => changeAppearance({ nav: "one-ui" }));
-    try {
-      await layOut();
-      await fireEvent(
-        screen.getByTestId("routine-list"),
-        "contentSizeChange",
-        358,
-        1_000,
-      );
-      const scrolled = spyScrollTo();
-      const finger = await pickUpPush();
-      scrolled.mockClear();
-      // The bar covers the last 76 of 600. Scrolling starts 88 above it.
-      await finger.to(430);
-      await frames(300);
-      expect(scrolled).not.toHaveBeenCalled();
-      await finger.to(480);
-      await frames(300);
-      expect(scrolled.mock.calls.length).toBeGreaterThan(3);
-      expect(screen.getByText(/^Move to/)).toBeTruthy();
-      // Behind the bar there's nowhere to drop.
-      await finger.to(560);
-      expect(screen.queryByText(/^Move to/)).toBeNull();
-      await finger.drop();
-      expect(moves()).toHaveLength(0);
-    } finally {
-      await act(async () => changeAppearance({ nav: "material" }));
-    }
-  });
-
-  it("scrolls the next drag from where the list is, not where the last drag left it", async () => {
-    await openRoutines();
-    await layOut();
-    await fireEvent(
-      screen.getByTestId("routine-list"),
-      "contentSizeChange",
-      358,
-      1_000,
-    );
-    const scrolled = spyScrollTo();
-    await fireEvent(screen.getByTestId("section-unfiled"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 500, width: 358, height: 500 } },
-    });
-    let finger = await pickUpPush();
-    await finger.to(590);
-    await frames(2_000);
-    expect(scrollOffsets(scrolled).at(-1)).toBe(400);
-    await finger.drop();
-    expect(routineRow("Push").folder_id).toBeNull();
-
-    // `scrollTo` is a mock, so the list is still at the top.
-    await layOut();
-    scrolled.mockClear();
-    finger = await pickUpPush();
-    await finger.to(590);
-    expect(scrollOffsets(scrolled)[0]).toBeLessThan(50);
-    await finger.cancel();
-  });
-
-  it("doesn't pick a card up while the app is in the background", async () => {
-    await openRoutines();
-    await layOut();
-    const appState = (s: "background" | "active") =>
-      act(async () => {
-        for (const listener of appStateListeners) listener(s);
-      });
-    await appState("background");
-    const finger = createGestureController(`drag-${PUSH}`);
-    await act(async () => {
-      finger.begin({ y: 20, absoluteY: 240 });
-      finger.activate({ y: 20, absoluteY: 240 });
-    });
-    await frames(400);
-    expect(isUp()).toBe(false);
-    await act(async () => finger.end());
-    await appState("active");
-    await (await pickUpPush()).cancel();
-    expect(moves()).toHaveLength(0);
-  });
-
-  it("keeps a saved card up until the list shows it moved, for a second at most", async () => {
-    await openRoutines();
-    await layOut();
-    let finger = await pickUpPush();
-    await finger.to(430);
-    // The list can't be read again after the save.
-    mockFailRoutineReads = true;
-    await finger.drop();
-    mockFailRoutineReads = false;
-    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
-    expect(isUp()).toBe(true);
-    await frames(1_000);
-    expect(isUp()).toBe(false);
-    expect(alertSpy).toHaveBeenCalledTimes(1);
-
-    // The next drag works, and a good read puts the card down at once.
-    finger = await pickUpPush();
-    await finger.to(550);
-    await finger.drop();
-    expect(isUp()).toBe(false);
-    expect(routineRow("Push").folder_id).toBeNull();
-  });
-
-  it("drags a routine whose folder is gone", async () => {
-    await openRoutines();
-    net.state.routineFolders = net.state.routineFolders.filter(
-      (f) => f.id !== PPL,
-    );
-    net.deleted.push({ entity: "routineFolder", id: PPL, ownerId: USER_ID });
-    await net.changed(USER_ID);
-    expect(await screen.findByText("My routines 3")).toBeTruthy();
-    expect(routineRow("Push").folder_id).toBe(PPL);
-    const box = (id: string, y: number, height: number) =>
-      fireEvent(screen.getByTestId(id), "layout", {
-        nativeEvent: { layout: { x: 0, y, width: 358, height } },
-      });
-    await box("routine-list", 0, 600);
-    await box(`section-${EMPTY_FOLDER}`, 70, 90);
-    await box("section-unfiled", 200, 300);
-    await box(`card-${PUSH}`, 50, 120);
-    // The finger is at 270 in the list, so `to` is 130 out. This is 110.
-    const finger = await pickUpPush();
-    await finger.to(-20);
-    await finger.drop();
-    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
-  });
-
-  it("drops on a collapsed folder", async () => {
-    await openRoutines();
-    await fireEvent.press(button("Accessories folder, 0 routines"));
-    await layOut();
-    const finger = await pickUpPush();
-    // The card can hide a folded folder, so it names where it would go.
-    expect(screen.queryByText(/^Move to/)).toBeNull();
-    await finger.to(410);
-    expect(screen.getByText("Move to Accessories")).toBeTruthy();
-    await finger.to(300);
-    expect(screen.queryByText(/^Move to/)).toBeNull();
-    await finger.to(410);
-    await finger.drop();
-    expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
-    expect(routineRow("Push").folder_id).toBe(EMPTY_FOLDER);
-  });
-
-  it("shows My routines to drop on when it has none", async () => {
-    await openRoutines();
-    await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete Travel"));
+    // The last one gone leaves the one before it.
+    await openFolder("PPL, 2 routines");
+    await turnTo("Pull");
+    await fireEvent.press(button("More for Pull"));
+    await fireEvent.press(button("Delete Pull"));
     await answerSheet("Delete");
-    await waitFor(() => expect(screen.queryByText(/^My routines/)).toBeNull());
-
-    await layOut();
-    const finger = await pickUpPush();
-    expect(screen.getByText("My routines 0")).toBeTruthy();
-    await layOut();
-    await finger.to(550);
-    await finger.drop();
-    expect(routineRow("Push").folder_id).toBeNull();
-    expect(await screen.findByText("My routines 1")).toBeTruthy();
+    expect(await findButton("Start Push")).toBeTruthy();
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 
-  it("puts the card back and writes nothing on its own folder, off the list, or when cancelled", async () => {
+  it("turns to a copy once it's in the list, also when the first read after it fails", async () => {
     await openRoutines();
-    await layOut();
-    let finger = await pickUpPush();
-    await finger.to(300);
-    await finger.drop();
-    expect(isUp()).toBe(false);
-    finger = await pickUpPush();
-    await finger.to(640);
-    await finger.drop();
-    finger = await pickUpPush();
-    await finger.to(430);
-    await finger.cancel();
-    // The app goes to the background with the card over another folder. Letting go after does nothing.
-    finger = await pickUpPush();
-    await finger.to(430);
-    await act(async () => {
-      for (const listener of appStateListeners) listener("inactive");
-    });
-    await finger.drop();
-
+    await turnTo("Pull");
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await fireEvent.press(button("More for Pull"));
+    mockFailRoutineReads = true;
+    await fireEvent.press(button("Duplicate Pull"));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     await settle();
-    expect(moves()).toHaveLength(0);
-    expect(routineRow("Push").folder_id).toBe(PPL);
-    // The card is down again, so a tap opens it.
-    await frames(500);
-    await fireEvent.press(button(/^Push, /));
-    expect(await findButton("Save")).toBeTruthy();
+    expect(button("Start Pull")).toBeTruthy();
+    mockFailRoutineReads = false;
+    net.state.routines = net.state.routines.map((r) =>
+      r.id === TRAVEL ? { ...r, updatedAt: new Date().toISOString() } : r,
+    );
+    await net.changed(USER_ID);
+    expect(await findButton("Start Pull (Copy)")).toBeTruthy();
+
+    // The tab you're on already doesn't go back to the first one.
+    await fireEvent.press(screen.getByRole("tab", { name: /^PPL, / }));
+    expect(button("Start Pull (Copy)")).toBeTruthy();
   });
 
-  it("writes nothing when a sync deletes the folder or the routine mid-drag", async () => {
+  it("stays on what you look at when a copy comes late", async () => {
     await openRoutines();
-    await layOut();
-    let finger = await pickUpPush();
-    await finger.to(430);
-    net.state.routineFolders = net.state.routineFolders.filter(
-      (f) => f.id !== EMPTY_FOLDER,
-    );
-    net.deleted.push({
-      entity: "routineFolder",
-      id: EMPTY_FOLDER,
-      ownerId: USER_ID,
+    await turnTo("Pull");
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    await fireEvent.press(button("More for Pull"));
+    mockFailRoutineReads = true;
+    await fireEvent.press(button("Duplicate Pull"));
+    await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+    await settle();
+    await turnTo("Push");
+    mockFailRoutineReads = false;
+    await net.changed(USER_ID);
+    expect(await findButton(/^Show Pull \(Copy\), /)).toBeTruthy();
+    expect(button("Start Push")).toBeTruthy();
+  });
+
+  it("keeps to the routine that takes a deleted one's place when more come in", async () => {
+    await openRoutines();
+    await openFolder("PPL, 2 routines");
+    await fireEvent.press(button("More for Push"));
+    await fireEvent.press(button("Delete Push"));
+    await answerSheet("Delete");
+    expect(await findButton("Start Pull")).toBeTruthy();
+    await settle();
+
+    // Another device puts one before it and one after it.
+    const pull = net.state.routines.find((r) => r.name === "Pull");
+    if (!pull) throw new Error("no Pull");
+    const at = new Date().toISOString();
+    const added = (id: string, name: string, position: number) => ({
+      ...pull,
+      id,
+      name,
+      position,
+      updatedAt: at,
     });
+    net.state.routines = [
+      added("0192a000-0000-7000-8000-00000000d001", "Arms", pull.position - 1),
+      ...net.state.routines,
+      added("0192a000-0000-7000-8000-00000000d002", "Legs", pull.position + 1),
+    ] as typeof net.state.routines;
     await net.changed(USER_ID);
     expect(
-      screen.queryByRole("button", { name: /^Accessories folder/ }),
-    ).toBeNull();
-    await finger.drop();
-    expect(routineRow("Push").folder_id).toBe(PPL);
-
-    finger = await pickUpPush();
-    await finger.to(550);
-    net.state.routines = net.state.routines.filter((r) => r.id !== PUSH);
-    net.deleted.push({ entity: "routine", id: PUSH, ownerId: USER_ID });
-    await net.changed(USER_ID);
-    expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull();
-    await frames(400);
-    await settle();
-    expect(moves()).toHaveLength(0);
-    expect(alertSpy).not.toHaveBeenCalled();
+      await screen.findByRole("tab", { name: "PPL, 3 routines" }),
+    ).toBeSelected();
+    expect(button("Show Pull, 2 of 3")).toBeSelected();
+    expect(button("Start Pull")).toBeTruthy();
   });
 
   it("starts a workout from a routine, and offers the running one instead of a second", async () => {
@@ -2211,6 +2118,7 @@ describe("routines, folders and the tab bar", () => {
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
     await fireEvent.press(tab("Routines"));
+    await turnTo("Pull");
     await fireEvent.press(await findButton("Start Pull"));
     await waitFor(() =>
       expect(askedOnSheet()).toEqual({
@@ -2229,6 +2137,7 @@ describe("routines, folders and the tab bar", () => {
 
   it("ignores a double tap on Start and on Save", async () => {
     const router = await openRoutines();
+    await openFolder("Other, 1 routine");
     await doubleTap(button("Start Travel"));
     await waitFor(() => expect(router.getPathname()).toBe("/workout"));
     expect(openWorkouts()).toHaveLength(1);
@@ -2238,7 +2147,8 @@ describe("routines, folders and the tab bar", () => {
     await act(() => expoRouter.back());
     await waitFor(() => expect(router.getPathname()).toBe("/"));
     await fireEvent.press(tab("Routines"));
-    await fireEvent.press(await findButton("New routine"));
+    await fireEvent.press(await findButton("New"));
+    await fireEvent.press(button("New routine"));
     await fireEvent.changeText(
       await screen.findByLabelText("Routine name"),
       "Once",
@@ -2310,6 +2220,7 @@ describe("routines, folders and the tab bar", () => {
     Object.assign(net.state, rows);
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/routines" });
+    await turnTo("Pull");
     await fireEvent.press(await findButton(/^Pull, /));
     await fireEvent.changeText(
       await screen.findByLabelText("Routine name"),
@@ -2345,6 +2256,7 @@ describe("routines, folders and the tab bar", () => {
     Object.assign(net.state, rows);
     jest.useFakeTimers({ now: NOW });
     const router = await renderRouter("./src/app", { initialUrl: "/routines" });
+    await turnTo("Pull");
     await fireEvent.press(await findButton(/^Pull, /));
     await screen.findByLabelText("Routine name");
     return router;
@@ -2425,7 +2337,7 @@ describe("routines, folders and the tab bar", () => {
 
   it("hides a refused folder name's error once the name changes", async () => {
     await openRoutines();
-    await fireEvent.press(button("New folder"));
+    await newFolder();
     const name = await screen.findByLabelText("Folder name");
     // Core refuses a NUL byte in a name.
     await fireEvent.changeText(name, "Arms\u0000");
@@ -2441,7 +2353,9 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.changeText(name, "Arms");
     expect(screen.queryByText("Remove the unusual characters.")).toBeNull();
     await fireEvent.press(button("Create"));
-    expect(await findButton("Arms folder, 0 routines")).toBeTruthy();
+    expect(
+      await screen.findByRole("tab", { name: "Arms, 0 routines" }),
+    ).toBeSelected();
   });
 
   it("adds picked exercises once even when Add is tapped twice", async () => {

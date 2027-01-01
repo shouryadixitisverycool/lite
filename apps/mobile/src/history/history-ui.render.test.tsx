@@ -440,17 +440,7 @@ describe("home, history and progress", () => {
     expect(screen.getByRole("button", { name: /^Legs, / })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Old bench, / })).toBeNull();
 
-    // Newest first, also the one on the whole workout. A row opens it.
-    expect(screen.getByText("On your workouts")).toBeTruthy();
-    expect(
-      screen.getByRole("button", {
-        name: "Mira reacted 💪. 50 min. Push, Yesterday",
-      }),
-    ).toBeTruthy();
-    const reaction = screen.getByRole("button", {
-      name: `Jun reacted 🔥. 59 min. ${BENCH_NAME} 100 kg × 5, Push`,
-    });
-    await fireEvent.press(reaction);
+    await fireEvent.press(screen.getByRole("button", { name: /^Push, / }));
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
@@ -458,29 +448,6 @@ describe("home, history and progress", () => {
     // Oldest first on the set itself.
     expect(
       screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
-    ).toBeTruthy();
-  });
-
-  it("shows the time of a Plank someone reacted to on Home", async () => {
-    const w = finished("Core", 1, [[exerciseId("Plank"), 0, 0]]);
-    const only = w.entries[0]?.sets[0];
-    if (!only) throw new Error("fixture");
-    Object.assign(only, { weightG: null, reps: null, durationS: 95 });
-    w.reactions = [
-      {
-        id: nextUuid(),
-        ownerId: MIRA,
-        updatedAt: ago(30),
-        setId: only.id,
-        emoji: "👏",
-      },
-    ];
-    net.server.workouts.push(w);
-    await open("/");
-    expect(
-      await screen.findByRole("button", {
-        name: "Mira reacted 👏. 30 min. Plank 1:35, Core",
-      }),
     ).toBeTruthy();
   });
 
@@ -505,7 +472,8 @@ describe("home, history and progress", () => {
     expect(within(push).queryByText("Jun")).toBeNull();
   });
 
-  it("leaves the bottom inset under Start to the tab bar", async () => {
+  it("leaves the bottom inset under Start to the docked tab bar", async () => {
+    await act(async () => changeAppearance({ nav: "material" }));
     jest
       .spyOn(safeArea, "useSafeAreaInsets")
       .mockReturnValue({ top: 0, right: 0, bottom: 34, left: 0 });

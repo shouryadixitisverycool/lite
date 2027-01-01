@@ -1,5 +1,7 @@
 import {
+  type ExerciseItem,
   getTimedLibraryExerciseIds,
+  resolveExercise,
   resolveExerciseName,
 } from "../library/catalog.ts";
 import { epley1RM } from "../one-rep-max.ts";
@@ -12,6 +14,7 @@ import {
 import type { StoredWorkout } from "../sync/store.ts";
 import { betterLift, lastLoggedAt } from "../workout/split-sets.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
+import { readCustoms } from "./friend-bodies.ts";
 import {
   type FriendPrSet,
   type FriendWorkoutSummary,
@@ -193,6 +196,8 @@ export interface ReadRecentFriendActivityOptions {
 export interface RecentFriendActivityItem {
   owner: PullOwner;
   summary: FriendWorkoutSummary;
+  /** What `summary.bestSet` was of. Null when there's none, or it's a custom exercise that hasn't arrived. */
+  bestExercise: ExerciseItem | null;
 }
 
 export interface RecentFriendActivity {
@@ -764,6 +769,7 @@ export async function readRecentFriendActivity(
       `${selectSql(workoutCodec)} INDEXED BY workouts_owner_finished
        WHERE owner_id = ?
          AND finished_at IS NOT NULL
+         AND private = 0
          AND started_at_ms >= ?
          AND started_at_ms <= ?
          ${options.onlyPrs ? HAS_PR_SQL : ""}
@@ -792,12 +798,22 @@ export async function readRecentFriendActivity(
     selected.map((c) => c.workout),
   );
 
+  const customs = await readCustoms(
+    db,
+    summaries.flatMap((s) => (s.bestSet ? [s.bestSet.exerciseId] : [])),
+  );
   const items: RecentFriendActivityItem[] = [];
   for (let i = 0; i < selected.length; i++) {
     const candidate = selected[i];
     const summary = summaries[i];
     if (candidate && summary) {
-      items.push({ owner: candidate.owner, summary });
+      items.push({
+        owner: candidate.owner,
+        summary,
+        bestExercise:
+          summary.bestSet &&
+          resolveExercise(summary.bestSet.exerciseId, customs),
+      });
     }
   }
   await addAuthorNames(db, ownerNames, shownReactions(summaries));

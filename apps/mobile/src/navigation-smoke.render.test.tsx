@@ -496,7 +496,7 @@ describe("navigation render smoke test", () => {
     // 5. Opening Friends navigates to /friends and renders both empty and populated states.
     await fireEvent.press(friendsLink);
     await waitFor(() => {
-      expect(screen.getByText("No friends yet")).toBeTruthy();
+      expect(screen.getByText("Train with a friend")).toBeTruthy();
     });
     expect(router.getPathname()).toBe("/friends");
     // Without a size of its own, Android's title doesn't grow with the system text size.
