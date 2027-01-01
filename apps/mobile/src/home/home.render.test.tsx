@@ -95,7 +95,7 @@ jest.mock("@/stage/studio", () => ({
       ready: async () => {},
       begin: () => {},
       develop: async () => `file:///picture-${++mockPictures}.png`,
-      close: () => {},
+      close: async () => {},
     };
   },
 }));
@@ -241,7 +241,7 @@ describe("Home", () => {
     await t.routine("Push", [3], [[BENCH, [kg(80, 5)]]]);
     changeAppearance({ ...DEFAULT_APPEARANCE, nav: "one-ui" });
     await open();
-    expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
   });
 
   it("shows pounds when that's your unit", async () => {
@@ -296,6 +296,8 @@ describe("Home", () => {
         [CURL, [kg(30, 10), kg(30, 10, { done: false })]],
       ],
     );
+    // With One UI, Home never has a button of its own.
+    changeAppearance({ ...DEFAULT_APPEARANCE, nav: "material" });
     await open(true);
     expect(screen.getByText("Training now")).toBeTruthy();
     expect(

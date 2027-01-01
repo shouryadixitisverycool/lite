@@ -1,5 +1,6 @@
 // A friend as a figure: the lift they're on, or the muscles they worked lately.
 import {
+  betterLift,
   type FriendBody,
   type FriendWork,
   MUSCLES,
@@ -64,7 +65,12 @@ export function friendLifting(
   const lift = body?.lift;
   if (!lift) return friendAtRest(body);
   const { exercise, set, ageMs } = lift;
-  if (ageMs < LIFTING_MS) return doingSet(exercise, set, unit);
+  if (ageMs < LIFTING_MS)
+    return doingSet(
+      exercise,
+      { id: set.id, weightG: betterLift(set).weightG },
+      unit,
+    );
   return {
     ...standing(heatForExercise(exercise)),
     about: exercise.name,

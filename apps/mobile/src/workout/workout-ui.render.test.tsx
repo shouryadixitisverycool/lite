@@ -9002,7 +9002,9 @@ describe("active workout", () => {
       it("fit the deck, the docked bar, and the screen without it, in the app's mode and not the phone's", async () => {
         await open();
         // The phone is in light mode.
-        await act(async () => changeAppearance({ mode: "dark" }));
+        await act(async () =>
+          changeAppearance({ mode: "dark", nav: "material" }),
+        );
         expect(bar()).toEqual([lite.dark.surface, false]);
         await act(async () => expoRouter.back());
         await waitFor(() => expect(bar()).toEqual([lite.dark.surface, false]));
@@ -9012,9 +9014,9 @@ describe("active workout", () => {
         expect(bar()).toEqual([lite.light.background, true]);
       });
 
-      it("fit the in-progress bar on a screen with no tabs, which turns accent when the rest is up", async () => {
+      it("fit the docked in-progress bar on a screen with no tabs, which turns accent when the rest is up", async () => {
         await act(async () =>
-          changeAppearance({ mode: "light", light: "iris" }),
+          changeAppearance({ mode: "light", light: "iris", nav: "material" }),
         );
         await openZen();
         await press("Done");

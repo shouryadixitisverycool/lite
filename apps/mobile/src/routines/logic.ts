@@ -67,22 +67,6 @@ export function routineCounts(r: {
   return `${plural(r.exerciseCount, "exercise")}, ${plural(r.setCount, "set")}`;
 }
 
-/**
- * The exercise line on a routine card: names in order, cut after `max` with
- * "+N more". An id the catalog doesn't know yet (a custom exercise still
- * syncing) reads as "Exercise".
- */
-export function exercisePreview(
-  ids: readonly Uuid[],
-  nameOf: (id: Uuid) => string | undefined,
-  max = 3,
-): string {
-  if (ids.length === 0) return "No exercises yet";
-  const names = ids.slice(0, max).map((id) => nameOf(id) ?? "Exercise");
-  const rest = ids.length - names.length;
-  return rest > 0 ? `${names.join(", ")} +${rest} more` : names.join(", ");
-}
-
 /** The first line of a note, for a one-line preview. Null when it's blank. */
 export function notePreview(notes: string | null): string | null {
   const line = notes

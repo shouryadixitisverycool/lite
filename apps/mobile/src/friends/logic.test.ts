@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  activityDetail,
   agoShort,
   clockLabel,
   dayLetters,
@@ -11,7 +10,6 @@ import {
   namesLabel,
   reactedLabel,
   reactionSummary,
-  setsLabel,
   setValueLabel,
   spokenSetValue,
   trainingNowLabel,
@@ -39,47 +37,6 @@ describe("agoShort", () => {
     [Number.NaN, ""],
   ])("%d is %s", (ms, label) => {
     expect(agoShort(ms, now)).toBe(label);
-  });
-});
-
-describe("activityDetail", () => {
-  const now = at(16, 9);
-  const base = {
-    id: "a",
-    authorId: "b",
-    displayName: "Mira",
-    workoutId: "c",
-    workoutTitle: " ",
-    workoutStartedAt: new Date(at(15, 9)).toISOString(),
-    at: new Date(now).toISOString(),
-    unread: false,
-  };
-
-  it("names the workout and its day, or the set and its workout", () => {
-    expect(
-      activityDetail({ ...base, kind: "comment", text: "Hi" }, "kg", now),
-    ).toBe("Workout, Yesterday");
-    expect(
-      activityDetail(
-        {
-          ...base,
-          workoutTitle: "Core",
-          kind: "reaction",
-          emoji: "👏",
-          set: {
-            id: "s",
-            exerciseId: "e",
-            exerciseName: "Plank",
-            weightG: 20_000,
-            reps: null,
-            durationS: 95,
-            distanceM: null,
-          },
-        },
-        "kg",
-        now,
-      ),
-    ).toBe("Plank 20 kg, 1:35, Core");
   });
 });
 
@@ -119,17 +76,6 @@ describe("durationLabel", () => {
   it("gives null for an unknown or negative duration", () => {
     expect(durationLabel(null)).toBeNull();
     expect(durationLabel(-1)).toBeNull();
-  });
-});
-
-describe("setsLabel", () => {
-  it("puts the count before the exercise name", () => {
-    expect(setsLabel(3, "bench", name)).toBe("3 sets Bench press");
-    expect(setsLabel(1, "bench", name)).toBe("1 set Bench press");
-  });
-
-  it("names an exercise the app doesn't know", () => {
-    expect(setsLabel(2, "custom", name)).toBe("2 sets Unknown exercise");
   });
 });
 

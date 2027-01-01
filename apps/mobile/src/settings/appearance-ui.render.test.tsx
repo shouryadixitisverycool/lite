@@ -101,12 +101,18 @@ describe("the Appearance screen", () => {
       { initialUrl: "/" },
     );
 
-  it("starts on the system's mode, Lite and the Material bar, with no Material You here", async () => {
+  it("starts on the system's mode, Lite and the One UI bar, with no Material You here", async () => {
     await open();
     expect(radio("System")).toBeChecked();
     expect(radio("Lite, light theme")).toBeChecked();
     expect(radio("Lite, dark theme")).toBeChecked();
-    expect(radio(/^Material\./)).toBeChecked();
+    expect(radio(/^One UI\./)).toBeChecked();
+    // The default comes first.
+    expect(
+      screen
+        .getAllByRole("radio", { name: /^(One UI|Material)\./ })
+        .map((r) => r.props.accessibilityLabel.split(".")[0]),
+    ).toEqual(["One UI", "Material"]);
     expect(screen.queryByText("Material You")).toBeNull();
     // Looking changes nothing.
     expect(saved()).toBeNull();
@@ -126,7 +132,7 @@ describe("the Appearance screen", () => {
       mode: "light",
       light: "lite",
       dark: "iris",
-      nav: "material",
+      nav: "one-ui",
     });
   });
 
@@ -149,6 +155,9 @@ describe("the Appearance screen", () => {
     radio(
       "One UI. A floating bar of icons, with a separate button that starts or resumes a workout.",
     );
+    await fireEvent.press(radio(/^Material\./));
+    expect(radio(/^Material\./)).toBeChecked();
+    expect(saved()).toMatchObject({ nav: "material" });
     await fireEvent.press(radio(/^One UI\./));
     expect(radio(/^One UI\./)).toBeChecked();
     expect(saved()).toMatchObject({ nav: "one-ui" });
@@ -190,6 +199,7 @@ describe("the two bottom bars", () => {
   const TABS = ["Workout", "Routines", "Friends", "Settings"];
 
   it("docks the Material one, with labels", async () => {
+    await act(async () => changeAppearance({ nav: "material" }));
     await open();
     for (const name of TABS) {
       screen.getByRole("tab", { name });
@@ -317,6 +327,7 @@ describe("the two bottom bars", () => {
   });
 
   it("docks the Material one on every screen, with no extra room", async () => {
+    await act(async () => changeAppearance({ nav: "material" }));
     mockWorkout = running();
     await open("/history");
     expect(screen.queryByTestId("floating-card")).toBeNull();

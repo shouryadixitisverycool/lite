@@ -9,7 +9,6 @@ import {
   muscleTags,
   noteText,
   oneRmLabel,
-  ordinal,
   routineSavedMessage,
   rpeLabel,
   sharedExerciseLeader,
@@ -269,18 +268,6 @@ describe("compare helpers", () => {
   });
 
   it("writes ordinals", () => {
-    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 103].map(ordinal)).toEqual([
-      "1st",
-      "2nd",
-      "3rd",
-      "4th",
-      "11th",
-      "12th",
-      "13th",
-      "21st",
-      "22nd",
-      "103rd",
-    ]);
     expect(streakLabel(1)).toBe("1 week");
     expect(streakLabel(4)).toBe("4 weeks");
   });

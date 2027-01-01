@@ -11,7 +11,6 @@ import {
   type DraftSet,
   draftFromRoutine,
   EMPTY_DRAFT,
-  exercisePreview,
   groupRoutines,
   keptLeft,
   newExercise,
@@ -117,17 +116,6 @@ describe("labels", () => {
     expect(routineCounts({ exerciseCount: 4, setCount: 12 })).toBe(
       "4 exercises, 12 sets",
     );
-  });
-
-  it("previews exercise names and cuts after three", () => {
-    const names: Record<string, string> = { a: "Squat", b: "Bench", c: "Row" };
-    const nameOf = (id: string) => names[id];
-    expect(exercisePreview([], nameOf)).toBe("No exercises yet");
-    expect(exercisePreview(["a", "b"], nameOf)).toBe("Squat, Bench");
-    expect(exercisePreview(["a", "b", "c", "d", "e"], nameOf)).toBe(
-      "Squat, Bench, Row +2 more",
-    );
-    expect(exercisePreview(["zzz"], nameOf)).toBe("Exercise");
   });
 
   it("previews the first non-blank note line", () => {

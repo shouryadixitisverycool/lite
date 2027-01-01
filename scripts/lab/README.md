@@ -79,7 +79,7 @@ They are in the link, so a link shows someone else what you see. A note's link a
 | `scheme` | `light`, `dark` |
 | `theme` | `lite`, `grove`, `ocean`, `ember`, `iris` |
 | `text` | `1`, `1.3`, `2` |
-| `nav` | `material`, `one-ui` |
+| `nav` | `one-ui`, `material` |
 | `w` | `fit`, `320`, `360`, `412` |
 | `now` | the local time on the phone, `2026-12-30T17:40` if you leave it out |
 

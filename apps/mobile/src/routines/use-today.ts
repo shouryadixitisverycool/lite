@@ -1,7 +1,5 @@
-import type { Weekday } from "@lite/core";
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
-import { weekdayAt } from "./weekdays";
 
 /**
  * A moment today, by the phone's clock. It moves on at midnight, and when the
@@ -26,6 +24,3 @@ export function useNowToday(): number {
   }, []);
   return now;
 }
-
-/** Today's day of the week, by the phone's clock and time zone. */
-export const useToday = (): Weekday => weekdayAt(useNowToday());

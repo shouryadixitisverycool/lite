@@ -22,7 +22,7 @@
     { "op": "waitText", "text": "Friends" },
     { "op": "wait", "ms": 900 },
     { "op": "assertNoOverflow" },
-    { "op": "shot", "name": "03-friends-floor-light" },
+    { "op": "shot", "name": "03-friends-light" },
 
     { "op": "goto", "path": "/achievements" },
     { "op": "waitText", "text": "Achievements" },

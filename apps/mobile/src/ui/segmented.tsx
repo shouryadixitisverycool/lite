@@ -3,6 +3,8 @@ import {
   Animated,
   Easing,
   type LayoutRectangle,
+  ScrollView,
+  type ScrollViewInstance,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -21,6 +23,8 @@ const PADDING = 6;
 /** Room to spare for each label. Android rounds to whole pixels, and cuts a label that's a fraction of one short. */
 const SPARE = 1;
 const SLIDE_MS = 220;
+/** The page's, for a row that scrolls to its edges. */
+const MARGIN = 16;
 
 /**
  * One choice out of a few: a rounded track with a pill on the chosen one, which
@@ -28,12 +32,15 @@ const SLIDE_MS = 220;
  *
  * The choices share the width evenly. When a label needs more than its share,
  * each gets what its label needs, and when one row can't hold them they stack.
+ * With `scrolls` that row runs from edge to edge of the page and scrolls instead,
+ * for names you make up, which can be many and long.
  */
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
   label,
+  scrolls = false,
 }: {
   options: readonly {
     value: T;
@@ -46,6 +53,7 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   /** What the choice is, for screen readers: "Time range". */
   label: string;
+  scrolls?: boolean;
 }) {
   const styles = useStyles();
   const { fontScale } = useWindowDimensions();
@@ -60,7 +68,8 @@ export function Segmented<T extends string>({
   // Until a new label has been measured, the row stays as it was.
   if (track > 0 && wants.every((w) => w !== undefined))
     fit.current = fitFor(track, wants);
-  const stacked = fit.current === "stacked";
+  const over = fit.current === "stacked";
+  const stacked = over && !scrolls;
   const boxes = useRef(new Map<T, LayoutRectangle>());
 
   // The chosen segment draws the pill itself. A second one covers the way there, so it's always in the right place at rest.
@@ -77,12 +86,31 @@ export function Segmented<T extends string>({
     setSlide(from && to && !still ? { from, to, at: Date.now() } : null);
   }
 
-  return (
+  // The choice is in sight, also once the labels have their widths.
+  const row = useRef<ScrollViewInstance>(null);
+  const seen = useRef("");
+  const look = (animated: boolean) => {
+    const box = boxes.current.get(value);
+    if (!scrolls || !over || !box) return;
+    const now = `${value} ${box.x} ${box.width} ${track}`;
+    if (seen.current === now) return;
+    seen.current = now;
+    row.current?.scrollTo({
+      x: Math.max(0, box.x + box.width / 2 - track / 2),
+      animated,
+    });
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another choice, by a tap or from outside
+  useEffect(() => look(!still), [value]);
+
+  const control = (
     <View
-      style={[styles.control, stacked && styles.stack]}
+      style={[styles.control, stacked && styles.stack, scrolls && styles.inRow]}
       accessibilityRole="tablist"
       accessibilityLabel={label}
-      onLayout={(e) => setTrack(e.nativeEvent.layout.width)}
+      onLayout={
+        scrolls ? undefined : (e) => setTrack(e.nativeEvent.layout.width)
+      }
     >
       <View style={styles.track} />
       {slide && (
@@ -115,17 +143,23 @@ export function Segmented<T extends string>({
                 (old.x !== box.x || old.y !== box.y || old.width !== box.width)
               )
                 setSlide(null);
+              if (o.value === value) look(false);
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected: on }}
             accessibilityLabel={o.spoken ?? o.label}
             style={[
               styles.segment,
-              fit.current !== "stacked" && styles[fit.current],
+              !stacked && styles[fit.current === "even" ? "even" : "fitted"],
             ]}
           >
             <View style={[styles.fill, on && !slide && styles.pill]}>
-              <Label option={o} on={on} lines={stacked ? undefined : 1} />
+              <Label
+                option={o}
+                on={on}
+                lines={stacked ? undefined : 1}
+                short={scrolls}
+              />
             </View>
           </Pressable>
         );
@@ -140,7 +174,8 @@ export function Segmented<T extends string>({
         <View style={styles.roomy}>
           {options.map((o) => (
             <View
-              key={nameOf(o)}
+              // Two folders can have the same name.
+              key={`${o.value} ${nameOf(o)}`}
               testID={`width of ${o.label}`}
               onLayout={(e) => {
                 const { width } = e.nativeEvent.layout;
@@ -151,11 +186,27 @@ export function Segmented<T extends string>({
                 );
               }}
             >
-              <Label option={o} on={false} lines={1} />
+              <Label option={o} on={false} lines={1} short={scrolls} />
             </View>
           ))}
         </View>
       </View>
+    </View>
+  );
+  if (!scrolls) return control;
+  return (
+    <View
+      style={styles.edges}
+      onLayout={(e) => setTrack(e.nativeEvent.layout.width - 2 * MARGIN)}
+    >
+      <ScrollView
+        ref={row}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.row}
+      >
+        {control}
+      </ScrollView>
     </View>
   );
 }
@@ -173,10 +224,13 @@ function Label({
   option,
   on,
   lines,
+  short,
 }: {
   option: { label: string; icon?: IconName };
   on: boolean;
   lines: number | undefined;
+  /** Cuts a very long one off, so others stay in sight. */
+  short: boolean;
 }) {
   const styles = useStyles();
   return (
@@ -184,7 +238,10 @@ function Label({
       {option.icon && (
         <Icon name={option.icon} size="small" color={on ? "text" : "muted"} />
       )}
-      <Text style={[styles.label, on && styles.labelOn]} numberOfLines={lines}>
+      <Text
+        style={[styles.label, on && styles.labelOn, short && styles.short]}
+        numberOfLines={lines}
+      >
         {option.label}
       </Text>
     </View>
@@ -269,6 +326,10 @@ const useStyles = themedStyles((c, dark) => ({
     marginVertical: -TOUCH,
     paddingHorizontal: INSET,
   },
+  // A ScrollView clips, so there the touch area takes its room and `edges` gives it back.
+  inRow: { flexGrow: 1, marginVertical: 0 },
+  edges: { marginVertical: -TOUCH },
+  row: { flexGrow: 1, paddingHorizontal: MARGIN },
   stack: { flexDirection: "column" },
   track: {
     position: "absolute",
@@ -307,5 +368,6 @@ const useStyles = themedStyles((c, dark) => ({
   sliding: { position: "absolute" },
   // One weight for both, so a label keeps its width while the pill moves.
   label: { flexShrink: 1, fontSize: 14, fontWeight: "600", color: c.muted },
+  short: { maxWidth: 200 },
   labelOn: { color: c.text },
 }));

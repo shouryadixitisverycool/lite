@@ -326,7 +326,7 @@ export function useRoutineMenus({
     const yes = await confirmAction({
       title: `Delete ${f.name}?`,
       ...(f.routineCount > 0 && {
-        message: `Its ${plural(f.routineCount, "routine")} ${f.routineCount === 1 ? "moves" : "move"} to My routines.`,
+        message: `Its ${plural(f.routineCount, "routine")} ${f.routineCount === 1 ? "stays" : "stay"}.`,
       }),
       confirm: "Delete folder",
       destructive: true,

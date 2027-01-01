@@ -1,10 +1,10 @@
-import { readFriendNames } from "@lite/core";
+import { readPeopleNames } from "@lite/core";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import type { AppStore } from "@/data/app-store";
 import { PushNative } from "./native";
 
-/** Registers this phone for push while signed in, and keeps friends' names ready for alerts. */
+/** Registers this phone for push while signed in, and keeps names ready for alerts. */
 export function usePushRegistration(app: AppStore | null) {
   useEffect(() => {
     if (!app || !PushNative.supported) return;
@@ -16,7 +16,7 @@ export function usePushRegistration(app: AppStore | null) {
     let last = "";
     const saveNames = () =>
       app.store
-        .read(readFriendNames)
+        .read(readPeopleNames)
         .then((names) => {
           const json = JSON.stringify(names);
           // A read that ends after signing out must not put the names back.

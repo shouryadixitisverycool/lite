@@ -70,7 +70,8 @@ interface WorkRow {
   [column: string]: unknown;
 }
 
-async function readCustoms(
+/** The custom exercises among these, in full. */
+export async function readCustoms(
   db: SqlDatabase,
   exerciseIds: Iterable<Uuid>,
 ): Promise<Map<Uuid, StoredCustomExercise>> {

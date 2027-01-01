@@ -18,6 +18,6 @@ export async function openStudio(px: number): Promise<Studio | null> {
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r));
       return blob && URL.createObjectURL(blob);
     },
-    close: () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
+    close: async () => gl.getExtension("WEBGL_lose_context")?.loseContext(),
   };
 }

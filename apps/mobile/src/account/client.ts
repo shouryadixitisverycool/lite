@@ -38,13 +38,18 @@ export interface AccountDevice {
   current: boolean;
 }
 
-/** The alerts a user can turn off, in the order Settings lists them. */
+/**
+ * The alerts a user can turn off, in the order Settings lists them. The server
+ * only sends this phone these, so each needs an entry in `PushAlerts.kt`.
+ */
 export const PUSH_CATEGORIES = [
   "friendStarted",
   "friendFinished",
   "friendPr",
   "reaction",
   "comment",
+  "answer",
+  "joined",
 ] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number];
 
@@ -242,6 +247,8 @@ export async function setPushToken(
 ): Promise<AccountApiResult> {
   const res = await sendAuthenticated(params, "PUT", "/v1/push/token", {
     token: params.pushToken,
+    // An older server ignores it. A newer one sends no kind this app can't show.
+    kinds: PUSH_CATEGORIES,
   });
   if (!res.ok) return res;
   if (res.reply.status >= 200 && res.reply.status < 300) return { ok: true };

@@ -189,21 +189,27 @@ export function useRoutineActions(
     [app, router, openStarted, openWorkout, write, failed, mounted],
   );
 
+  /** The copy's id, or null when there is none. */
   const duplicate = useCallback(
-    async (routineId: Uuid) => {
+    async (routineId: Uuid): Promise<Uuid | null> => {
+      const copyId = app.newId();
       const r = await write(
         { kind: "duplicate", id: routineId },
         (tx) =>
           duplicateRoutine(tx, app.writer, app.db, {
             ownerId: app.ownerId,
             sourceRoutineId: routineId,
-            routineId: app.newId(),
+            routineId: copyId,
           }),
         onChanged,
       );
-      if (r === null) return;
-      if (!r.ok) return failed("Couldn't duplicate the routine", r.error);
+      if (r === null) return null;
+      if (!r.ok) {
+        failed("Couldn't duplicate the routine", r.error);
+        return null;
+      }
       Haptic.confirm();
+      return copyId;
     },
     [app, write, failed, onChanged],
   );

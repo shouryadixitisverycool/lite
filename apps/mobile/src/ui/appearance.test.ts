@@ -64,7 +64,7 @@ describe("the appearance", () => {
       mode: "system",
       light: "lite",
       dark: "lite",
-      nav: "material",
+      nav: "one-ui",
       system: null,
     });
     expect(applyMode).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe("the appearance", () => {
   it("has the last choice as soon as the app loads", async () => {
     const first = await launch();
     first.changeAppearance({ dark: "iris" });
-    first.changeAppearance({ mode: "dark", nav: "one-ui" });
+    first.changeAppearance({ mode: "dark", nav: "material" });
     expect(applyMode.mock.calls).toEqual([["dark"]]);
     applyMode.mockClear();
 
@@ -94,9 +94,44 @@ describe("the appearance", () => {
       mode: "dark",
       light: "lite",
       dark: "iris",
-      nav: "one-ui",
+      nav: "material",
     });
     expect(applyMode.mock.calls).toEqual([["dark"]]);
+  });
+
+  it.each([
+    ["nothing", null, "one-ui"],
+    [
+      "a theme from before there was a choice of bar",
+      '{"mode":"dark","light":"grove","dark":"iris"}',
+      "one-ui",
+    ],
+    [
+      "Material",
+      '{"mode":"system","light":"lite","dark":"lite","nav":"material"}',
+      "material",
+    ],
+    [
+      "One UI",
+      '{"mode":"system","light":"lite","dark":"lite","nav":"one-ui"}',
+      "one-ui",
+    ],
+  ])(
+    "has the right bar from the start with %s saved, and saves nothing itself",
+    async (_, before, nav) => {
+      saved = before;
+      const { useAppearance } = await launch();
+      expect(useAppearance().nav).toBe(nav);
+      expect(saved).toBe(before);
+    },
+  );
+
+  it("keeps Material when something else changes later", async () => {
+    saved = '{"mode":"system","light":"lite","dark":"lite","nav":"material"}';
+    const { changeAppearance } = await launch();
+    changeAppearance({ dark: "iris" });
+    const { useAppearance } = await launch();
+    expect(useAppearance()).toMatchObject({ dark: "iris", nav: "material" });
   });
 
   it("starts, and still changes, when storage fails", async () => {

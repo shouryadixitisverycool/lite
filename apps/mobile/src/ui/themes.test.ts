@@ -238,14 +238,24 @@ describe("Material You", () => {
 });
 
 describe("a saved choice", () => {
-  it("comes back as it was", () => {
-    const choice = {
-      mode: "dark",
-      light: "grove",
-      dark: "material-you",
-      nav: "one-ui",
-    } as const;
-    expect(parseAppearance(JSON.stringify(choice))).toEqual(choice);
+  it.each(["material", "one-ui"] as const)(
+    "comes back as it was, with the %s bar",
+    (nav) => {
+      const choice = {
+        mode: "dark",
+        light: "grove",
+        dark: "material-you",
+        nav,
+      } as const;
+      expect(parseAppearance(JSON.stringify(choice))).toEqual(choice);
+    },
+  );
+
+  it("has the One UI bar when none was chosen", () => {
+    expect(DEFAULT_APPEARANCE.nav).toBe("one-ui");
+    expect(parseAppearance(null).nav).toBe("one-ui");
+    expect(parseAppearance('{"dark":"iris"}').nav).toBe("one-ui");
+    expect(parseAppearance('{"nav":"from a newer app"}').nav).toBe("one-ui");
   });
 
   it("falls back to the default, each part on its own", () => {

@@ -12,7 +12,8 @@ export interface Studio {
   begin(): void;
   /** The picture's address. */
   develop(): Promise<string | null>;
-  close(): void;
+  /** Its memory is back once this is done. */
+  close(): Promise<unknown>;
 }
 
 /** iOS ends an app that draws in the background. */
@@ -61,7 +62,7 @@ export async function openStudio(px: number): Promise<Studio | null> {
       });
       return localUri || null;
     },
-    close: () => void GLView.destroyContextAsync(gl),
+    close: () => GLView.destroyContextAsync(gl),
   };
 }
 
