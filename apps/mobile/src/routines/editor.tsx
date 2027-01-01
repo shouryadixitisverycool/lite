@@ -12,6 +12,7 @@ import {
   type TextInputInstance,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { clockLabel } from "@/friends/logic";
 import { Chip } from "@/ui/chip";
@@ -64,11 +65,10 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badSets,
   badNotes,
   badRest,
+  usualRest,
   onChange,
   onMenu,
-  onRest,
-  onSetType,
-  onAddSet,
+  onSetMenu,
 }: {
   exercise: DraftExercise;
   name: string;
@@ -83,15 +83,21 @@ export const ExerciseBlock = memo(function ExerciseBlock({
   badNotes: boolean;
   /** Its rest is out of range (only a pulled routine can do that). */
   badRest: boolean;
+  /** The rest a workout uses when the routine has none for it, if that's your own for this exercise. */
+  usualRest: number | null;
   onChange: (next: DraftExercise) => void;
+  /** Its rest, moving it and removing it. The rest chip opens it too. */
   onMenu: (key: string) => void;
-  onRest: (key: string) => void;
-  onSetType: (exerciseKey: string, setKey: string) => void;
-  /** Opens the types, to add a set of another one. */
-  onAddSet: (exerciseKey: string) => void;
+  /** Opens a set's menu beside `button`. Without a key it's the types, to add a set of another one. */
+  onSetMenu: (
+    exerciseKey: string,
+    setKey: string | null,
+    button: ViewInstance | null,
+  ) => void;
 }) {
   const styles = useStyles();
   const large = useLargeText();
+  const rest = exercise.restSeconds ?? usualRest;
   const columns = setFields(kind);
   const assisted = isAssisted(kind);
   // Weights that are "added" while there's no number to go by.
@@ -115,6 +121,9 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 
   // The keyboard's Next goes across a row, then down to the next set.
   const inputs = useRef(new Map<string, TextInputInstance>());
+  /** The buttons with a set's number, by set key. */
+  const badges = useRef(new Map<string, ViewInstance>());
+  const caret = useRef<ViewInstance>(null);
   const hasSides = (s: DraftSet) => s.split && columns.includes("reps");
   /** A set's fields by line: one line, or the left and then the right. */
   const linesOf = (s: DraftSet): FillColumn[][] =>
@@ -156,15 +165,15 @@ export const ExerciseBlock = memo(function ExerciseBlock({
       <View style={styles.chips}>
         <Chip
           label={
-            exercise.restSeconds === null
+            rest === null
               ? "Default rest"
-              : `Rest ${restLabel(exercise.restSeconds)}`
+              : `Rest ${restLabel(rest).toLowerCase()}`
           }
-          accessibilityLabel={`Rest for ${name}, ${restLabel(exercise.restSeconds)}`}
+          accessibilityLabel={`Rest for ${name}, ${restLabel(rest)}`}
           trailingIcon="keyboard_arrow_down"
           invalid={badRest}
           haptic="tap"
-          onPress={() => onRest(exercise.key)}
+          onPress={() => onMenu(exercise.key)}
         />
         {!note.shown && (
           <Chip
@@ -232,8 +241,18 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           return (
             <View key={s.key} style={styles.setRow}>
               <Pressable
+                ref={(badge: ViewInstance | null) => {
+                  if (badge) badges.current.set(s.key, badge);
+                  else badges.current.delete(s.key);
+                }}
                 haptic="tap"
-                onPress={() => onSetType(exercise.key, s.key)}
+                onPress={() =>
+                  onSetMenu(
+                    exercise.key,
+                    s.key,
+                    badges.current.get(s.key) ?? null,
+                  )
+                }
                 accessibilityRole="button"
                 accessibilityLabel={`${what}, ${setTypeName(s.type)}`}
                 accessibilityHint="Changes the set type or removes the set"
@@ -385,7 +404,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
             onPress={() => changeSets(addSet(exercise.sets))}
             onLongPress={() => {
               Haptic.tap();
-              onAddSet(exercise.key);
+              onSetMenu(exercise.key, null, caret.current);
             }}
             disabled={full}
             accessibilityRole="button"
@@ -407,8 +426,9 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           </Pressable>
           {!full && (
             <Pressable
+              ref={caret}
               haptic="tap"
-              onPress={() => onAddSet(exercise.key)}
+              onPress={() => onSetMenu(exercise.key, null, caret.current)}
               accessibilityRole="button"
               accessibilityLabel={`Add a warm-up, drop or failure set to ${name}`}
               style={[styles.colSet, styles.badge]}

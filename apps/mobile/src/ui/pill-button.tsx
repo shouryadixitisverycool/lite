@@ -1,5 +1,6 @@
 import { View } from "react-native";
 import { Icon, type IconName } from "./icon";
+import { useLargeText } from "./large-text";
 import { Pressable, type PressHaptic } from "./pressable";
 import { Text, themedStyles } from "./theme";
 
@@ -13,6 +14,7 @@ export function PillButton({
   value,
   expanded,
   share = false,
+  disabled = false,
   haptic = "tap",
   onPress,
   accessibilityLabel,
@@ -25,28 +27,37 @@ export function PillButton({
   expanded?: boolean;
   /** Shares its row evenly with the others. */
   share?: boolean;
+  disabled?: boolean;
   haptic?: PressHaptic;
   onPress: () => void;
   accessibilityLabel?: string;
 }) {
   const styles = useStyles();
+  const large = useLargeText();
   return (
     <Pressable
       haptic={haptic}
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
       accessibilityLabel={
         accessibilityLabel ?? (value ? `${label}, ${value}` : label)
       }
-      {...(expanded !== undefined && { accessibilityState: { expanded } })}
-      style={[styles.touch, share && styles.share]}
+      accessibilityState={
+        expanded === undefined ? { disabled } : { disabled, expanded }
+      }
+      style={[styles.touch, share && styles.share, disabled && styles.disabled]}
     >
       <View style={[styles.pill, value !== undefined && styles.apart]}>
         {icon && <Icon name={icon} size="small" />}
-        <Text style={styles.text} numberOfLines={1}>
+        <Text style={styles.text} numberOfLines={large ? 2 : 1}>
           {label}
         </Text>
-        {value ? <Text role="small">{value}</Text> : null}
+        {value ? (
+          <Text role="small" style={styles.value}>
+            {value}
+          </Text>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -56,10 +67,12 @@ export function PillButton({
 export function RoundButton({
   icon,
   label,
+  disabled = false,
   onPress,
 }: {
   icon: IconName;
   label: string;
+  disabled?: boolean;
   onPress: () => void;
 }) {
   const styles = useStyles();
@@ -69,7 +82,9 @@ export function RoundButton({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={styles.roundTouch}
+      disabled={disabled}
+      accessibilityState={{ disabled }}
+      style={[styles.roundTouch, disabled && styles.disabled]}
     >
       <View style={styles.round}>
         <Icon name={icon} />
@@ -100,7 +115,9 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 2,
     paddingHorizontal: 16,
   },
-  text: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
+  text: { flexShrink: 1, textAlign: "center", fontSize: 14, fontWeight: "600" },
+  value: { flexShrink: 1 },
+  disabled: { opacity: 0.35 },
   roundTouch: { width: 48, height: 48, margin: -4, padding: 4 },
   round: {
     flex: 1,

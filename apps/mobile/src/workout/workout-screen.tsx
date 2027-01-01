@@ -17,6 +17,7 @@ import {
   SideMissingError,
   type SideName,
   SideNotFoundError,
+  type StoredWorkoutSet,
   type SyncStoreTx,
   setReps as setRepsOf,
   startRest,
@@ -44,6 +45,7 @@ import {
   ScrollView,
   useWindowDimensions,
   View,
+  type ViewInstance,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -55,7 +57,6 @@ import { setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
   type KnownSetType,
-  moveEntry,
   nextSetType,
   prBannerTitle,
   restLabel,
@@ -63,6 +64,7 @@ import {
 } from "@/history/logic";
 import { useKit } from "@/iron/gym";
 import { type Kit, nextLighter, rigFor } from "@/iron/load";
+import { DoneAsRow, useDoneAs } from "@/routines/done-as-sheet";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
@@ -77,7 +79,7 @@ import { useLargeText } from "@/ui/large-text";
 import { ScreenNavigationBar } from "@/ui/navigation-bar";
 import { NumberPad } from "@/ui/number-pad";
 import { NumberStepper, type StepperHandle } from "@/ui/number-stepper";
-import { usePopover } from "@/ui/popover";
+import { useBeside, usePopover } from "@/ui/popover";
 import { Pop, Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
 import { MAX_GRAMS, typedWeight } from "@/ui/stepper-controller";
@@ -87,14 +89,7 @@ import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { useActiveWorkout, useStopwatchState } from "./active-workout";
 import { Barbell } from "./barbell";
-import {
-  ActionSheet,
-  type Drafts,
-  NotesInput,
-  type SheetAction,
-  TitleInput,
-  useDrafts,
-} from "./components";
+import { type Drafts, NotesInput, TitleInput, useDrafts } from "./components";
 import {
   DeckArrow,
   DeckFrame,
@@ -147,6 +142,8 @@ import {
   shownWeightG,
   timeHint,
 } from "./logic";
+import { keepOrder } from "./order-logic";
+import { OrderSheet } from "./order-sheet";
 import {
   asSplit,
   bestSide,
@@ -165,10 +162,13 @@ import { PrBanner } from "./pr-banner";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepSlider } from "./rep-slider";
-import { RestBar, RestPresets } from "./rest-bar";
+import { RestBar } from "./rest-bar";
+import { RestNowSheet } from "./rest-menu";
 import { WorkoutFinishedError } from "./set-actions";
+import { SetMenu, type SetMenuContent } from "./set-menu";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
+import { hasDoneAs } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
 import { StillGoing } from "./still-going-sheet";
 import {
@@ -275,6 +275,8 @@ type Write = (fn: (tx: SyncStoreTx) => Promise<unknown>) => Promise<boolean>;
 
 type SheetState =
   | { kind: "entry"; entryId: Uuid }
+  /** All of them, opened from that one's menu. */
+  | { kind: "order"; entryId: Uuid }
   | { kind: "set"; entryId: Uuid; setId: Uuid }
   | { kind: "addSet"; entryId: Uuid }
   | null;
@@ -350,8 +352,8 @@ export function WorkoutScreen({
   const [cardPhase, setCardPhase] = useState<PadPhase>("closed");
   const padOpen = padPhase === "open";
   const cardPadOpen = cardPhase === "open";
-  const [presetsOpen, setPresetsOpen] = useState(false);
-  const closePresets = useCallback(() => setPresetsOpen(false), []);
+  const [restOpen, setRestOpen] = useState(false);
+  const closeRest = useCallback(() => setRestOpen(false), []);
   const [confirming, setConfirming] = useState(false);
   // Holding Finish asks who can see this workout. A tap doesn't.
   const [askingPrivacy, setAskingPrivacy] = useState(false);
@@ -359,6 +361,13 @@ export function WorkoutScreen({
   const [pickedPrivate, setPickedPrivate] = useState<boolean | null>(null);
   const [sheet, setSheet] = useState<SheetState>(null);
   const menu = usePopover(largeText ? 0 : undefined);
+  const setMenu = useBeside();
+  // The set whose menu is open, as it was before you tried Drop.
+  const beforeDrop = useRef<StoredWorkoutSet | null>(null);
+  const closeSetMenu = () => {
+    setMenu.close();
+    setSheet(null);
+  };
   const drafts = useDrafts();
   // Lasting notes aren't part of the workout, so discarding it still saves them.
   const lastingDrafts = useDrafts();
@@ -374,8 +383,8 @@ export function WorkoutScreen({
     seconds: number | null;
     done: Promise<unknown>;
   } | null>(null);
-  // The order a move is saving.
-  const order = useRef<Uuid[] | null>(null);
+  // The order you dragged them into, until it's saved.
+  const [newOrder, setNewOrder] = useState<readonly string[] | null>(null);
   const pad = useRef<PadHandle>(null);
   const cardPad = useRef<PadHandle>(null);
   const {
@@ -690,6 +699,13 @@ export function WorkoutScreen({
     router.push({ pathname: "/exercises/[id]", params: { id } });
   };
 
+  const editDoneAs = async (id: Uuid) => {
+    // The same as for its page: this can change the set in the deck.
+    if (!(await savePad()) || !navigation.isFocused()) return;
+    lastingDrafts.flush();
+    router.push({ pathname: "/exercises/edit", params: { id } });
+  };
+
   const openZen = async () => {
     // What you typed or loaded on this screen saves first. A running stopwatch runs on.
     if (!(await savePad())) return;
@@ -754,21 +770,12 @@ export function WorkoutScreen({
     setConfirming(true);
   };
 
-  /** Returns its new place, from 1. Null when it can't move. */
-  const move = (entryId: Uuid, direction: -1 | 1) => {
-    // A second tap can come before the first one is read back.
-    const ids = view.entries.map((e) => e.id);
-    const saving = order.current;
-    // Unless another phone added or removed one meanwhile.
-    const same =
-      saving?.length === ids.length && ids.every((id) => saving.includes(id));
-    const next = moveEntry(same ? saving : ids, entryId, direction);
-    if (!next) return null;
-    order.current = next;
-    void write((tx) => edits.reorder(tx, workoutId, next)).then(() => {
-      if (order.current === next) order.current = null;
-    });
-    return next.indexOf(entryId) + 1;
+  const reorder = (ids: string[]) => {
+    setNewOrder(ids);
+    void write((tx) => edits.reorder(tx, workoutId, ids as Uuid[])).then(() =>
+      // Unless you moved another one meanwhile.
+      setNewOrder((now) => (now === ids ? null : now)),
+    );
   };
 
   const addExercise = async () => {
@@ -938,6 +945,10 @@ export function WorkoutScreen({
     sheet !== null
       ? view.entries.find((e) => e.id === sheet.entryId)
       : undefined;
+  const sheetKind = sheetEntry && exerciseOf(sheetEntry.exerciseId)?.kind;
+  const sheetDoneAs = useDoneAs(
+    sheet?.kind === "entry" ? sheetEntry?.exerciseId : undefined,
+  );
   const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
 
   const deckEntry = view.entries.find((e) => e.id === target.entryId);
@@ -1139,7 +1150,19 @@ export function WorkoutScreen({
   };
 
   const changeType = async (entry: EntryView, setId: Uuid, type: SetType) => {
-    if (!(await write((tx) => edits.setType(tx, setId, type)))) return;
+    const saved = await write(async (tx) => {
+      // Read here, as the last pick may still be saving.
+      const before = beforeDrop.current;
+      const was = await edits.setType(
+        tx,
+        setId,
+        type,
+        before?.id === setId ? before : undefined,
+      );
+      if (was && was.type !== "drop" && type === "drop")
+        beforeDrop.current = was;
+    });
+    if (!saved) return;
     if (type !== "drop") return;
     // It joins the set above. With anything open in the two, that set isn't over.
     const groups = groupSets(entry.sets);
@@ -1190,11 +1213,11 @@ export function WorkoutScreen({
     }).then((ok) => ok && go());
   };
 
-  const content: SheetContent | null = (() => {
+  const setMenuContent: SetMenuContent | null = (() => {
     if (!sheetEntry) return null;
     const name = nameOf(sheetEntry.exerciseId);
     if (sheet?.kind === "set")
-      return setSheetContent({
+      return contentFor({
         entry: sheetEntry,
         setId: sheet.setId,
         name,
@@ -1208,8 +1231,8 @@ export function WorkoutScreen({
       const parent = dropTarget(sheetEntry.sets);
       return {
         title: "Add set",
-        subtitle: name,
-        actions: typeActions(
+        name,
+        types: typeActions(
           setNumber(types, types.length),
           (type) =>
             void (type === "drop" && parent
@@ -1221,6 +1244,7 @@ export function WorkoutScreen({
               parent !== null && !isTimed(exerciseOf(sheetEntry.exerciseId)),
           },
         ),
+        remove: null,
       };
     }
     return null;
@@ -1464,7 +1488,7 @@ export function WorkoutScreen({
       direction={restDirection}
       onChange={(timer) => changeRest(workoutId, timer)}
       onSwap={swapRests}
-      onPresets={() => setPresetsOpen(true)}
+      onTime={() => setRestOpen(true)}
     />
   );
   // A timed set has its Start there, so the strip shows only while resting.
@@ -1611,9 +1635,13 @@ export function WorkoutScreen({
                   lastingDrafts.flush();
                   setSheet({ kind: "entry", entryId: entry.id });
                 }}
-                onSetMenu={(setId) =>
-                  setSheet({ kind: "set", entryId: entry.id, setId })
-                }
+                onSetMenu={async (setId, button) => {
+                  // Drop joins a set's sides, and the deck then forgets what you typed.
+                  if (!(await savePad())) return;
+                  beforeDrop.current = null;
+                  setSheet({ kind: "set", entryId: entry.id, setId });
+                  setMenu.open(button);
+                }}
                 onCycleType={(set) => {
                   Haptic.tick();
                   // Never into a drop, which would join the set above, or into a warm-up with drops.
@@ -1630,9 +1658,10 @@ export function WorkoutScreen({
                 onPick={(part) => void pick({ entryId: entry.id, ...part })}
                 onToggle={(set, side) => void toggle(entry, set, side)}
                 onAddSet={() => void addSet(entry)}
-                onAddMenu={() =>
-                  setSheet({ kind: "addSet", entryId: entry.id })
-                }
+                onAddMenu={(button) => {
+                  setSheet({ kind: "addSet", entryId: entry.id });
+                  setMenu.open(button);
+                }}
               />
             );
             const closed = () => (
@@ -1784,12 +1813,12 @@ export function WorkoutScreen({
           )
         }
       />
-      <RestPresets
-        open={presetsOpen}
+      <RestNowSheet
+        open={restOpen}
         timer={rest}
         side={restSide}
         onChange={(timer) => changeRest(workoutId, timer)}
-        onClose={closePresets}
+        onClose={closeRest}
       />
 
       {finishSheet}
@@ -1818,18 +1847,17 @@ export function WorkoutScreen({
         onDiscard={discard}
         onClose={menu.close}
       />
-      <ActionSheet
-        visible={content !== null}
-        title={content?.title ?? ""}
-        subtitle={content?.subtitle ?? null}
-        actions={content?.actions ?? []}
-        onClose={() => setSheet(null)}
+      <SetMenu
+        spot={setMenu.spot}
+        content={setMenuContent}
+        onClose={closeSetMenu}
       />
       {sheet?.kind === "entry" && sheetEntry && (
         <ExerciseMenu
           key={sheetEntry.id}
           name={nameOf(sheetEntry.exerciseId)}
-          index={sheetIndex}
+          // Where you dragged it to, also before that's saved.
+          index={newOrder?.indexOf(sheetEntry.id) ?? sheetIndex}
           count={view.entries.length}
           rest={restOf(sheetEntry)}
           defaultRest={restSettings.defaultSeconds}
@@ -1847,8 +1875,55 @@ export function WorkoutScreen({
             },
           }}
           onDetails={() => void openExercise(sheetEntry.exerciseId)}
-          onMove={(direction) => move(sheetEntry.id, direction)}
+          doneAs={
+            sheetKind &&
+            hasDoneAs(sheetKind) && (
+              <DoneAsRow
+                doneAs={sheetDoneAs.doneAs}
+                failed={sheetDoneAs.failed}
+                kind={sheetKind}
+                onPress={() => {
+                  if (sheetDoneAs.failed) return sheetDoneAs.retry();
+                  setSheet(null);
+                  void editDoneAs(sheetEntry.exerciseId);
+                }}
+              />
+            )
+          }
+          onOrder={() => setSheet({ kind: "order", entryId: sheetEntry.id })}
           onRemove={() => removeEntry(sheetEntry)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet?.kind === "order" && sheetEntry && (
+        <OrderSheet
+          visible
+          items={(newOrder
+            ? keepOrder(
+                newOrder,
+                view.entries.map((e) => e.id),
+              )
+            : view.entries.map((e) => e.id)
+          ).flatMap((id) => {
+            const e = view.entries.find((x) => x.id === id);
+            if (!e) return [];
+            const sets = groupSets(e.sets);
+            return {
+              key: e.id,
+              name: nameOf(e.exerciseId),
+              about: [
+                `${countLogged(sets)} of ${countLabel(sets.length, "set")}`,
+                e.lastingNote?.trim(),
+                e.notes?.trim(),
+              ]
+                .filter(Boolean)
+                .join(", "),
+              superset: e.supersetGroup,
+            };
+          })}
+          marked={sheetEntry.id}
+          onOrder={reorder}
+          onBack={() => setSheet({ kind: "entry", entryId: sheetEntry.id })}
           onClose={() => setSheet(null)}
         />
       )}
@@ -1981,13 +2056,7 @@ function FinishSheet(props: {
   );
 }
 
-interface SheetContent {
-  title: string;
-  subtitle: string | null;
-  actions: SheetAction[];
-}
-
-function setSheetContent({
+function contentFor({
   entry,
   setId,
   name,
@@ -2003,7 +2072,7 @@ function setSheetContent({
   onType: (setId: Uuid, type: SetType) => void;
   onAddDrop: (set: SetRow) => void;
   onDelete: (set: SetRow) => void;
-}): SheetContent | null {
+}): SetMenuContent | null {
   const set = entry.sets.find((s) => s.id === setId);
   // The set was deleted, e.g. by Finish on another phone.
   if (!set) return null;
@@ -2019,40 +2088,27 @@ function setSheetContent({
       place > 0 || set.type === "normal"
         ? memberName(headLabel, place)
         : (SET_TYPE_LABELS[set.type as KnownSetType] ?? "Set"),
-    subtitle: name,
-    actions: [
-      ...typeActions(
-        number,
-        (type) => {
-          if (set.type !== type) onType(set.id, type);
-        },
-        {
-          current: set.type,
-          // A drop needs a working set above it, and a weight to drop.
-          drops: !timed && !!above && !isWarmup(above[0]),
-          warmups: !hasDrops(entry, set),
-        },
-      ),
-      ...(timed || isWarmup(head)
-        ? []
-        : [
-            {
-              label: "Add drop",
-              haptic: "none" as const,
-              onPress: () => onAddDrop(set),
-            },
-          ]),
-      {
-        label:
-          place > 0
-            ? `Delete drop ${place}`
-            : group.length > 1
-              ? "Delete set, keep its drops"
-              : "Delete set",
-        danger: true,
-        onPress: () => onDelete(set),
-      },
-    ],
+    titled: group.length > 1,
+    name,
+    types: typeActions(number, (type) => onType(set.id, type), {
+      current: set.type,
+      // A drop needs a working set above it, and a weight to drop.
+      drops: !timed && !!above && !isWarmup(above[0]),
+      warmups: !hasDrops(entry, set),
+    }),
+    more:
+      timed || isWarmup(head)
+        ? null
+        : { label: "Add drop", icon: "add", onPress: () => onAddDrop(set) },
+    remove: {
+      label:
+        place > 0
+          ? `Delete drop ${place}`
+          : group.length > 1
+            ? "Delete set, keep its drops"
+            : "Delete set",
+      onPress: () => onDelete(set),
+    },
   };
 }
 
@@ -2232,7 +2288,8 @@ function OpenEntry(props: {
   onAddDrop(set: SetRow): void;
   onClose(): void;
   onMenu(): void;
-  onSetMenu(setId: Uuid): void;
+  /** Opens it beside `button`. */
+  onSetMenu(setId: Uuid, button: ViewInstance | null): void;
   onCycleType(set: SetRow): void;
   drafts: Drafts;
   lastingDrafts: Drafts;
@@ -2241,10 +2298,11 @@ function OpenEntry(props: {
   onPick(part: Part): void;
   onToggle(set: SetRow, side: SideName | null): void;
   onAddSet(): void;
-  /** Opens the types, to add a set of another one. */
-  onAddMenu(): void;
+  /** Opens the types beside `button`, to add a set of another one. */
+  onAddMenu(button: ViewInstance | null): void;
 }) {
   const styles = useStyles();
+  const caret = useRef<ViewInstance>(null);
   const { entry, deck, showSet } = props;
   // The exercise that just closed keeps its drop button in view.
   const above = entry.sets.some((s) => s.id === props.dropOn)
@@ -2372,18 +2430,20 @@ function OpenEntry(props: {
           onPress={props.onAddSet}
           onLongPress={() => {
             Haptic.tap();
-            props.onAddMenu();
+            props.onAddMenu(caret.current);
           }}
         />
-        <IconButton
-          icon="keyboard_arrow_down"
-          label={
-            timed
-              ? "Add a warm-up or failure set"
-              : "Add a warm-up, drop or failure set"
-          }
-          onPress={props.onAddMenu}
-        />
+        <View ref={caret} collapsable={false}>
+          <IconButton
+            icon="keyboard_arrow_down"
+            label={
+              timed
+                ? "Add a warm-up or failure set"
+                : "Add a warm-up, drop or failure set"
+            }
+            onPress={() => props.onAddMenu(caret.current)}
+          />
+        </View>
       </View>
     </View>
   );
@@ -2417,7 +2477,7 @@ function SetRowView(props: {
   justTicked: string | null;
   onLayout(e: LayoutChangeEvent): void;
   onValueLayout(key: string, e: LayoutChangeEvent): void;
-  onMenu(setId: Uuid): void;
+  onMenu(setId: Uuid, button: ViewInstance | null): void;
   onCycleType(set: SetRow): void;
   onPick(part: Part): void;
   onToggle(set: SetRow, side: SideName | null): void;
@@ -2426,6 +2486,7 @@ function SetRowView(props: {
 }) {
   const styles = useStyles();
   const { app, members, sets, label, assisted } = props;
+  const number = useRef<ViewInstance>(null);
   const inDeck = members.findIndex((m) => partKey(m.part) === props.deck);
   const deckPart = members[inDeck]?.part;
   const open = sets.findIndex((s) => !isDone(s));
@@ -2451,11 +2512,14 @@ function SetRowView(props: {
       {/* Over the row, so selecting a set moves nothing in it. */}
       {inDeck >= 0 && <View pointerEvents="none" style={styles.inDeck} />}
       <Pressable
+        ref={number}
         haptic="tap"
-        onPress={() => props.onMenu(mySet.id)}
+        onPress={() => props.onMenu(mySet.id, number.current)}
         // A drop has nothing to cycle to that keeps it in its set.
         onLongPress={() =>
-          mine > 0 ? props.onMenu(mySet.id) : props.onCycleType(mySet)
+          mine > 0
+            ? props.onMenu(mySet.id, number.current)
+            : props.onCycleType(mySet)
         }
         accessibilityRole="button"
         accessibilityLabel={
@@ -2520,7 +2584,7 @@ function SetRowView(props: {
             }
             onMenu={() => {
               Haptic.tap();
-              props.onMenu(m.set.id);
+              props.onMenu(m.set.id, number.current);
             }}
           />
         ))}
@@ -2558,7 +2622,7 @@ function SetRowView(props: {
   );
 }
 
-/** The weight and reps of a set, one side of it or a drop. A tap opens it in the deck, holding it opens its sheet. */
+/** The weight and reps of a set, one side of it or a drop. A tap opens it in the deck, holding it opens its menu. */
 function SetValue(props: {
   app: AppStore;
   assisted: boolean;

@@ -35,6 +35,7 @@ import {
   Alert,
   AppState,
   type AppStateStatus,
+  DeviceEventEmitter,
   Dimensions,
   Keyboard,
   ScrollView,
@@ -43,12 +44,13 @@ import {
 } from "react-native";
 import { createGestureController } from "react-native-gesture-handler/jest-utils";
 import { changeAppearance } from "@/ui/appearance";
-import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
+
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
 import { PALETTES } from "@/ui/palettes";
 import { themeFaults } from "@/ui/theme-check";
 import { DEFAULT_APPEARANCE } from "@/ui/themes";
+import { movesOf, moveTo } from "@/workout/order.testing";
 
 // When set, the routine reads fail, so a test can see the error states.
 let mockFailRoutineReads = false;
@@ -791,7 +793,7 @@ describe("routines, folders and the tab bar", () => {
 
     // A copy keeps them.
     await fireEvent.press(button("More for Push"));
-    await fireEvent.press(await findButton("Duplicate"));
+    await fireEvent.press(await findButton("Duplicate Push"));
     expect(
       await screen.findAllByRole("button", {
         name: /^Push.*, Monday, Thursday, today, /,
@@ -880,7 +882,7 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(tab("Routines"));
     await fireEvent.press(await findButton("More for Pull"));
-    await fireEvent.press(button("Duplicate"));
+    await fireEvent.press(button("Duplicate Pull"));
     await settle();
     await fireEvent.press(tab("Workout"));
     await fireEvent.press(await findButton("Choose a workout"));
@@ -927,10 +929,6 @@ describe("routines, folders and the tab bar", () => {
 
     await fireEvent.press(button("New folder"));
     const name = await screen.findByLabelText("Folder name");
-    // A slip would lose the name.
-    expect(sheetDrags()).toBe(false);
-    await dragSheet(200);
-    expect(screen.getByLabelText("Folder name")).toBeTruthy();
     expect(button("Create").props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(name, "  Arms  ");
     await fireEvent.press(button("Create"));
@@ -942,22 +940,27 @@ describe("routines, folders and the tab bar", () => {
     ]);
 
     await fireEvent.press(button("More for Arms folder"));
-    await dragSheet(200);
-    expect(screen.queryByRole("button", { name: "Rename folder" })).toBeNull();
+    const wide = () =>
+      StyleSheet.flatten(screen.getByTestId("popover").props.style).width;
+    // No wider than its two buttons at Jest's 2x text, until the name is a field.
+    expect(wide()).toBe(296);
+    await fireEvent.press(button("Close"));
+    expect(
+      screen.queryByRole("button", { name: "Rename Arms folder" }),
+    ).toBeNull();
     await fireEvent.press(button("More for Arms folder"));
-    await fireEvent.press(button("Rename folder"));
+    await fireEvent.press(button("Rename Arms folder"));
     const rename = await screen.findByLabelText("Folder name");
-    expect(sheetDrags()).toBe(false);
-    await dragSheet(200);
-    expect(screen.getByLabelText("Folder name")).toBeTruthy();
+    expect(wide()).toBe(320);
     expect(rename.props.value).toBe("Arms");
     await fireEvent.changeText(rename, "Arms & abs");
     await fireEvent.press(button("Save"));
     expect(await findButton("Arms & abs folder, 0 routines")).toBeTruthy();
     expect(folderRows().map((f) => f.name)).toContain("Arms & abs");
+    expect(screen.queryByLabelText("Folder name")).toBeNull();
 
     await fireEvent.press(button("More for PPL folder"));
-    await fireEvent.press(button("Delete folder"));
+    await fireEvent.press(button("Delete PPL folder"));
     expect(askedOnSheet()).toEqual({
       title: "Delete PPL?",
       message: "Its 2 routines move to My routines.",
@@ -1003,16 +1006,21 @@ describe("routines, folders and the tab bar", () => {
 
     // A folder made here is picked for the routine.
     await fireEvent.press(button("Folder, none"));
-    expect(sheetDrags()).toBe(true);
+    expect(
+      (await findButton("No folder")).props.accessibilityState?.selected,
+    ).toBe(true);
     await fireEvent.press(await findButton("New folder"));
     await fireEvent.changeText(
       await screen.findByLabelText("Folder name"),
       "PPL",
     );
-    expect(sheetDrags()).toBe(false);
-    await dragSheet(200);
     await fireEvent.press(button("Create"));
     expect(await findButton("Folder, PPL")).toBeTruthy();
+    // It opens at the list again, not at the name.
+    await fireEvent.press(button("Folder, PPL"));
+    expect(await findButton("New folder")).toBeTruthy();
+    expect(screen.queryByLabelText("Folder name")).toBeNull();
+    await fireEvent.press(await findButton("PPL"));
 
     // The note field opens from its chip.
     expect(screen.queryByLabelText("Routine notes")).toBeNull();
@@ -1054,7 +1062,7 @@ describe("routines, folders and the tab bar", () => {
 
     // Set 1 is a warm-up, set 3 goes, and the barbell rests 2 minutes.
     await fireEvent.press(button(`${BENCH} set 1, Normal`));
-    await fireEvent.press(await findButton("Warm-up"));
+    await fireEvent.press(tab("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 1, Warm-up`)).toBeTruthy());
     // The arrow beside "Add set" adds one of a type. A warm-up joins the first.
     await fireEvent.press(
@@ -1063,25 +1071,28 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(await findButton("Warm-up"));
     await waitFor(() => expect(button(`${BENCH} set 2, Warm-up`)).toBeTruthy());
     await fireEvent.press(button(`${BENCH} set 2, Warm-up`));
-    expect(await screen.findByText(`${BENCH}, Warm-up`)).toBeTruthy();
+    expect(tab("Warm-up").props.accessibilityState.selected).toBe(true);
     await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button(`Remove the last set from ${BENCH}`));
     await fireEvent.press(button(`Add a note for ${BENCH}`));
     const benchBlock = screen.getByLabelText(`Notes for ${BENCH}`);
     await fireEvent.changeText(benchBlock, "Pause the last rep");
     await fireEvent.press(button(`Rest for ${BENCH}, Default`));
-    await fireEvent.press(await findButton("Rest 2:00"));
+    expect(screen.getByText("Your default rest")).toBeTruthy();
+    for (const _ of [105, 120])
+      await fireEvent.press(await findButton("15 seconds more"));
+    expect(screen.getByLabelText("Rest, 2 minutes")).toBeTruthy();
+    await fireEvent.press(await findButton("Close"));
     expect(button(`Rest for ${BENCH}, 2:00`)).toBeTruthy();
 
     // Dumbbells first, then the barbell.
     await fireEvent.press(button(`Options for ${DB_BENCH}`));
-    await fireEvent.press(await findButton("Reorder"));
-    await fireEvent.press(await findButton("Move up"));
-    expect(button(`1, ${DB_BENCH}`).props.accessibilityState?.selected).toBe(
-      true,
-    );
-    expect(button("Move up").props.accessibilityState?.disabled).toBe(true);
-    await fireEvent.press(button("Done"));
+    await fireEvent.press(await findButton("Move exercise, 2 of 2"));
+    await moveTo(DB_BENCH, "up");
+    expect(movesOf(DB_BENCH)).toEqual(["Move down"]);
+    await fireEvent.press(await findButton("Back to the exercise's menu"));
+    expect(button("Move exercise, 1 of 2")).toBeTruthy();
+    await fireEvent.press(button("Close"));
     // A new set takes the last one's numbers.
     await fireEvent.press(button(`Add set to ${DB_BENCH}`));
     expect(
@@ -1156,9 +1167,9 @@ describe("routines, folders and the tab bar", () => {
     expect(router.getPathname()).toBe("/routines/edit");
 
     await fireEvent.press(button(`Options for ${BENCH}`));
-    await fireEvent.press(await findButton("Reorder"));
-    await fireEvent.press(await findButton("Move down"));
-    await fireEvent.press(button("Done"));
+    await fireEvent.press(await findButton("Move exercise, 1 of 2"));
+    await moveTo(BENCH, "down");
+    await fireEvent.press(button("Close"));
     await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
     await fireEvent.press(await findButton("Remove set"));
     await fireEvent.press(button("Folder, PPL"));
@@ -1291,6 +1302,23 @@ describe("routines, folders and the tab bar", () => {
     expect(rightSides("Push")).toEqual([]);
   });
 
+  it("keeps a split set's right side when you try Drop and go back", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(button("Split left and right"));
+    const right = () =>
+      screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
+    await fireEvent.changeText(right() as never, "20");
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    expect(await themeFaults()).toEqual([]);
+    await fireEvent.press(tab("Drop set"));
+    expect(right()).toBeNull();
+    await fireEvent.press(tab("Normal"));
+    expect(right()?.props.value).toBe("20");
+  });
+
   it("starts a new exercise split when you do it left, then right", async () => {
     await openRoutines();
     mockSqliteDb
@@ -1316,14 +1344,208 @@ describe("routines, folders and the tab bar", () => {
     expect(screen.getByLabelText(`${SQUAT} set 3 weight in kg`)).toBeTruthy();
   });
 
+  it("says it kept the left's numbers when you join a set, and gives the right's back", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    const right = () =>
+      screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
+    const KEPT = "Kept the left side. Split again to undo.";
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(button("Split left and right"));
+    // The same on both sides, so joining has nothing to say.
+    await fireEvent.press(button("Join left and right"));
+    expect(screen.queryByText(KEPT)).toBeNull();
+    await fireEvent.press(button("Split left and right"));
+    await fireEvent.changeText(right() as never, "20");
+    await fireEvent.press(button("Join left and right"));
+    expect(right()).toBeNull();
+    expect(screen.getByText(KEPT)).toBeTruthy();
+    await fireEvent.press(button("Split left and right"));
+    expect(right()?.props.value).toBe("20");
+    expect(screen.queryByText(KEPT)).toBeNull();
+    // A drop set can't split, so it doesn't offer to.
+    await fireEvent.press(button("Join left and right"));
+    await fireEvent.press(tab("Drop set"));
+    expect(screen.queryByText(KEPT)).toBeNull();
+  });
+
+  it("keeps a split or a join when you pick a type after it", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    const right = () =>
+      screen.queryByLabelText(`${DB_BENCH} set 2 right weight in kg`);
+    await fireEvent.press(button(`${DB_BENCH} set 2, Normal`));
+    await fireEvent.press(button("Split left and right"));
+    await fireEvent.press(tab("Failure"));
+    expect(right()).toBeTruthy();
+    await fireEvent.press(tab("Drop set"));
+    expect(right()).toBeNull();
+    await fireEvent.press(tab("Normal"));
+    expect(right()).toBeTruthy();
+    await fireEvent.press(button("Join left and right"));
+    await fireEvent.press(tab("Drop set"));
+    await fireEvent.press(tab("Normal"));
+    expect(right()).toBeNull();
+  });
+
+  describe("How you do it, in an exercise's menu", () => {
+    const saved = () =>
+      mockSqliteDb
+        ?.prepare("SELECT done_as FROM exercise_settings WHERE exercise_id = ?")
+        .get(exerciseId(DB_BENCH))?.done_as;
+    const LEFT_RIGHT = "Left, then right. You log each side.";
+    const ONCE = "Both sides together. Like a barbell. Counts once.";
+    const radio = (name: string) => screen.getByRole("radio", { name });
+    const openMenu = async () => {
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      await fireEvent.press(await findButton(/^How you do it, /));
+      await screen.findByRole("radio", { name: LEFT_RIGHT });
+    };
+    const right = (n: number) =>
+      screen.queryByLabelText(`${DB_BENCH} set ${n} right weight in kg`);
+
+    it("changes the planned sets at once, and saves with the routine", async () => {
+      const router = await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      expect(right(1)).toBeTruthy();
+      expect(
+        screen.getByText("Each set here has a left and a right side."),
+      ).toBeTruthy();
+      expect(await themeFaults()).toEqual([]);
+      // Nothing is saved until Save.
+      expect(saved()).toBeUndefined();
+      await fireEvent.press(button("Back to the exercise's menu"));
+      expect(await findButton("How you do it, Left, then right")).toBeTruthy();
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button("Save"));
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+      expect(saved()).toBe("leftRight");
+      expect(
+        rightSides("Push").filter(
+          (r: { exerciseId: string }) => r.exerciseId === exerciseId(DB_BENCH),
+        ).length,
+      ).toBeGreaterThan(0);
+    });
+
+    it("saves an answer that changes no set, and leaves the routine alone", async () => {
+      const router = await openRoutines();
+      const before = routineRow("Push");
+      await openMenu();
+      await fireEvent.press(radio(ONCE));
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button("Save"));
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+      expect(saved()).toBe("once");
+      expect(routineRow("Push")).toEqual(before);
+    });
+
+    it("keeps the left's numbers, says so, and gives the right's back", async () => {
+      await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      await fireEvent.changeText(right(1) as never, "15");
+      await fireEvent.press(radio(ONCE));
+      expect(right(1)).toBeNull();
+      expect(
+        screen.getByText(
+          'Kept the left\'s weight and reps. Pick "Left, then right" to undo.',
+        ),
+      ).toBeTruthy();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      expect(right(1)?.props.value).toBe("15");
+    });
+
+    it("doesn't offer to undo for a set that's a drop now", async () => {
+      await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(LEFT_RIGHT));
+      const last = screen.getAllByLabelText(
+        new RegExp(`^${DB_BENCH} set \\d+ right weight`),
+      ).length;
+      await fireEvent.changeText(right(last) as never, "15");
+      await fireEvent.press(radio(ONCE));
+      expect(screen.getByText(/^Kept the left's/)).toBeTruthy();
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button(`${DB_BENCH} set ${last}, Normal`));
+      await fireEvent.press(tab("Drop set"));
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      await fireEvent.press(await findButton(/^How you do it, /));
+      await screen.findByRole("radio", { name: LEFT_RIGHT });
+      expect(screen.queryByText(/^Kept the left's/)).toBeNull();
+    });
+
+    it("leaves a plan that differs when you tap the answer it already has", async () => {
+      await openRoutines();
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      await fireEvent.press(button(`${DB_BENCH} set 1, Normal`));
+      await fireEvent.press(button("Split left and right"));
+      await fireEvent.press(button("Close"));
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      await fireEvent.press(
+        await findButton("How you do it, The same on each side"),
+      );
+      await fireEvent.press(
+        await screen.findByRole("radio", { name: /^The same on each side/ }),
+      );
+      expect(right(1)).toBeTruthy();
+      // The line goes by the sets, not by the answer.
+      expect(
+        screen.getByText("Each set here has a left and a right side."),
+      ).toBeTruthy();
+      // Android's back goes to the exercise's menu.
+      let sheet = button("Back to the exercise's menu");
+      while (sheet.type !== "Modal" && sheet.parent) sheet = sheet.parent;
+      await fireEvent(sheet, "requestClose");
+      expect(
+        await findButton("How you do it, The same on each side"),
+      ).toBeTruthy();
+    });
+
+    it("says so when it can't read the answer, and tries again", async () => {
+      await openRoutines();
+      await fireEvent.press(button(/^Push, /));
+      await screen.findByLabelText("Routine name");
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+      mockSqliteDb?.exec("ALTER TABLE exercise_settings RENAME TO gone");
+      await fireEvent.press(button(`Options for ${DB_BENCH}`));
+      const again = await findButton(
+        "How you do it, Couldn't load it. Tap to retry",
+      );
+      mockSqliteDb?.exec("ALTER TABLE gone RENAME TO exercise_settings");
+      warn.mockRestore();
+      await fireEvent.press(again);
+      expect(
+        await findButton("How you do it, The same on each side"),
+      ).toBeTruthy();
+    });
+
+    it("drops the answer when you discard your changes", async () => {
+      const router = await openRoutines();
+      await openMenu();
+      await fireEvent.press(radio(ONCE));
+      await fireEvent.press(button("Close"));
+      await act(() => expoRouter.back());
+      await answerSheet("Discard");
+      await waitFor(() => expect(router.getPathname()).toBe("/routines"));
+      expect(saved()).toBeUndefined();
+    });
+  });
+
   it("offers no sides for a drop set", async () => {
     await openRoutines();
     await fireEvent.press(button(/^Push, /));
     await screen.findByLabelText("Routine name");
     await fireEvent.press(button(`${BENCH} set 3, Normal`));
-    await fireEvent.press(await findButton("Drop set"));
-    await fireEvent.press(button(`${BENCH} set 3, Drop set`));
-    await findButton("Remove set");
+    expect(button("Split left and right")).toBeTruthy();
+    await fireEvent.press(tab("Drop set"));
+    expect(button("Remove set")).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: "Split left and right" }),
     ).toBeNull();
@@ -1344,19 +1566,57 @@ describe("routines, folders and the tab bar", () => {
     expect(button(`Add a note for ${BENCH}`)).toBeTruthy();
 
     await fireEvent.press(button(`Options for ${DB_BENCH}`));
-    await fireEvent.press(await findButton("Remove exercise"));
-    expect(screen.queryByText(DB_BENCH)).toBeNull();
-    // One exercise left, so there's nothing to reorder.
+    await fireEvent.press(await findButton(`Remove ${DB_BENCH}`));
+    await waitFor(() => expect(screen.queryByText(DB_BENCH)).toBeNull());
+    // One exercise left, so there's nowhere to move it.
     await fireEvent.press(button(`Options for ${BENCH}`));
-    await findButton("Remove exercise");
-    expect(screen.queryByRole("button", { name: "Reorder" })).toBeNull();
-    await fireEvent.press(button("Cancel"));
+    await findButton(`Remove ${BENCH}`);
+    expect(screen.queryByText("Move exercise")).toBeNull();
+    await fireEvent.press(button("Close"));
 
     await fireEvent.press(button("Save"));
     await waitFor(() => expect(router.getPathname()).toBe("/routines"));
     expect(routineRow("Push").exercises.map((e) => e.exerciseId)).toEqual([
       exerciseId(BENCH),
     ]);
+  });
+
+  it("goes back to the rest you picked for the exercise in a workout", async () => {
+    mockKvStore.set(
+      "restSettings",
+      JSON.stringify({ exercises: { [exerciseId(DB_BENCH)]: 180 } }),
+    );
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button(`Options for ${DB_BENCH}`));
+    await fireEvent.press(await findButton("15 seconds more"));
+    await fireEvent.press(await findButton("Back to yours, 3:00"));
+    expect(screen.getByText("Your rest for this exercise")).toBeTruthy();
+    expect(button(`Rest for ${DB_BENCH}, 3:00`)).toBeTruthy();
+  });
+
+  it("sets an exercise's rest to off, to a typed time and back to the default", async () => {
+    await openRoutines();
+    await fireEvent.press(button(/^Push, /));
+    await screen.findByLabelText("Routine name");
+    // The dots and the rest chip open the same sheet.
+    await fireEvent.press(button(`Options for ${DB_BENCH}`));
+    for (let left = 6; left > 0; left--)
+      await fireEvent.press(await findButton("15 seconds less"));
+    expect(button(`Rest for ${DB_BENCH}, Off`)).toBeTruthy();
+    expect(screen.getByText("Rest off")).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText("Rest, off"));
+    await fireEvent.press(await findButton("4"));
+    await fireEvent.press(await findButton("5"));
+    await fireEvent.press(await findButton("Done"));
+    expect(await findButton(`Rest for ${DB_BENCH}, 0:45`)).toBeTruthy();
+
+    await fireEvent.press(await findButton("Back to default, 1:30"));
+    expect(button(`Rest for ${DB_BENCH}, Default`)).toBeTruthy();
+    // It's still open for the rest of the menu.
+    expect(button(`Remove ${DB_BENCH}`)).toBeTruthy();
   });
 
   it("moves the keyboard's next key across a row, then down, and ends on the last field", async () => {
@@ -1406,21 +1666,24 @@ describe("routines, folders and the tab bar", () => {
     expect(screen.getByText("Weight must be a number.")).toBeTruthy();
   });
 
-  it("closes the keyboard before any sheet opens", async () => {
+  it("closes the keyboard before any sheet or menu opens", async () => {
     await openRoutines();
     await fireEvent.press(button(/^Push, /));
     await screen.findByLabelText("Routine name");
-    const dismiss = jest.spyOn(Keyboard, "dismiss");
+    const dismiss = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {
+      DeviceEventEmitter.emit("keyboardDidHide");
+    });
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
     for (const [opener, close] of [
-      [/^Folder, /, "Cancel"],
-      [new RegExp(`^Rest for ${BENCH}`), "Cancel"],
-      [new RegExp(`^${BENCH} set 1, `), "Cancel"],
-      [`Options for ${BENCH}`, "Cancel"],
+      [/^Folder, /, "Close"],
+      [new RegExp(`^Rest for ${BENCH}`), "Close"],
+      [new RegExp(`^${BENCH} set 1, `), "Close"],
+      [`Options for ${BENCH}`, "Close"],
     ] as const) {
       dismiss.mockClear();
       await fireEvent.press(button(opener));
       expect(dismiss).toHaveBeenCalledTimes(1);
-      await fireEvent.press(button(close));
+      await fireEvent.press(await findButton(close));
     }
   });
 
@@ -1471,7 +1734,7 @@ describe("routines, folders and the tab bar", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const duplicatePush = async () => {
       await fireEvent.press(button("More for Push"));
-      await fireEvent.press(await findButton("Duplicate"));
+      await fireEvent.press(await findButton("Duplicate Push"));
     };
     const before = routineRows().length;
 
@@ -1504,11 +1767,16 @@ describe("routines, folders and the tab bar", () => {
     expect(routineRows()).toHaveLength(before);
   });
 
-  it("duplicates, moves and deletes routines from the card menu", async () => {
-    await openRoutines();
+  it("edits, duplicates, moves and deletes routines from the card menu", async () => {
+    const router = await openRoutines();
 
     await fireEvent.press(button("More for Push"));
-    await fireEvent.press(button("Duplicate"));
+    await fireEvent.press(button("Edit Push"));
+    await waitFor(() => expect(router.getPathname()).toBe("/routines/edit"));
+    await act(() => expoRouter.back());
+
+    await fireEvent.press(button("More for Push"));
+    await fireEvent.press(button("Duplicate Push"));
     expect(
       await findButton(/^Push \(Copy\), 2 exercises, 5 sets/),
     ).toBeTruthy();
@@ -1518,19 +1786,22 @@ describe("routines, folders and the tab bar", () => {
     );
 
     await fireEvent.press(button("More for Push (Copy)"));
-    await fireEvent.press(button("Move to folder"));
+    expect(button("Folder, PPL").props.accessibilityState?.expanded).toBe(
+      false,
+    );
+    await fireEvent.press(button("Folder, PPL"));
     expect(button("PPL").props.accessibilityState?.selected).toBe(true);
     await fireEvent.press(button("Accessories"));
     expect(await findButton("Accessories folder, 1 routine")).toBeTruthy();
     expect(routineRow("Push (Copy)").folder_id).toBe(EMPTY_FOLDER);
 
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete Travel"));
     expect(askedOnSheet()?.title).toBe("Delete Travel?");
     await answerSheet("Cancel");
     expect(routineRows().map((r) => r.name)).toContain("Travel");
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete Travel"));
     await answerSheet("Delete");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: /^Travel, / })).toBeNull(),
@@ -1832,7 +2103,7 @@ describe("routines, folders and the tab bar", () => {
   it("shows My routines to drop on when it has none", async () => {
     await openRoutines();
     await fireEvent.press(button("More for Travel"));
-    await fireEvent.press(button("Delete routine"));
+    await fireEvent.press(button("Delete Travel"));
     await answerSheet("Delete");
     await waitFor(() => expect(screen.queryByText(/^My routines/)).toBeNull());
 

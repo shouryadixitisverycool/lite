@@ -35,6 +35,7 @@ import {
   AccessibilityInfo,
   Alert,
   AppState,
+  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -1004,9 +1005,21 @@ describe("home, history and progress", () => {
       "Push A",
     );
     await openMenu();
+    let release = () => {};
+    mockReadGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     await fireEvent.press(
       screen.getByRole("button", { name: "Save as routine" }),
     );
+    const options = () =>
+      screen.getByRole("button", { name: "Workout options" }).props
+        .accessibilityState?.disabled;
+    // Or you could delete it while it saves.
+    expect(options()).toBe(true);
+    mockReadGate = null;
+    await act(async () => release());
+    await waitFor(() => expect(options()).toBe(false));
     await waitFor(() =>
       expect(alertSpy).toHaveBeenCalledWith(
         "Saved as routine",
@@ -1023,6 +1036,62 @@ describe("home, history and progress", () => {
     ).toEqual({ title: "Push A" });
   });
 
+  it("opens the menu under the header, or under its own button after Finish", async () => {
+    const { push } = seedHistory();
+    const measure = jest
+      .spyOn(
+        View.prototype as unknown as {
+          measureInWindow: (done: (...box: number[]) => void) => void;
+        },
+        "measureInWindow",
+      )
+      .mockImplementation((done) => done(300, 200, 48, 48));
+    const top = () =>
+      StyleSheet.flatten(screen.getByTestId("popover").props.style).top;
+    await open(`/history/${push.id}`);
+    await openMenu();
+    // It can't measure a button in the phone's own header.
+    expect(measure).not.toHaveBeenCalled();
+    // The header is 56 here.
+    expect(top()).toBe(60);
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    // The browser can measure the page, which starts under the header.
+    const { OS } = Platform;
+    Platform.OS = "web";
+    try {
+      await openMenu();
+      expect(top()).toBe(204);
+      await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    } finally {
+      Platform.OS = OS;
+    }
+    await act(() => expoRouter.push(`/history/${push.id}?done=1`));
+    await screen.findByRole("button", { name: "Done" });
+    await fireEvent.press(
+      screen
+        .getAllByRole("button", { name: "Workout options" })
+        .at(-1) as never,
+    );
+    expect(top()).toBe(252);
+  });
+
+  it("has no routine to save from a workout without a logged set", async () => {
+    const { push } = seedHistory();
+    await open("/");
+    await screen.findByRole("button", { name: /^Push, / });
+    db()
+      .prepare(
+        "UPDATE sets SET completed_at = NULL WHERE entry_id IN (SELECT id FROM exercise_entries WHERE workout_id = ?)",
+      )
+      .run(push.id);
+    await act(() => expoRouter.push(`/history/${push.id}`));
+    await openMenu();
+    expect(screen.getByRole("button", { name: "Delete workout" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Save as routine" }),
+    ).toBeNull();
+  });
+
   it("hides a workout from friends in its menu, marks it, and shares it again", async () => {
     const { push } = seedHistory();
     await open("/history");
@@ -1031,16 +1100,18 @@ describe("home, history and progress", () => {
     );
     await openMenu();
     expect(screen.queryByText("Only you can see this")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
     expect(await screen.findByText("Only you can see this")).toBeTruthy();
     const isPrivate = () =>
       db().prepare("SELECT private FROM workouts WHERE id = ?").get(push.id);
     expect(isPrivate()).toEqual({ private: 1 });
 
-    // The menu offers the way back, and the list says it too.
-    await openMenu();
-    expect(screen.queryByRole("button", { name: "Make private" })).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+    // The menu stays open and shows it, and the list says it too.
+    expect(
+      screen.getByRole("tab", { name: "Only me", selected: true }),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("tab", { name: "Only me" })).toBeNull();
     await act(async () => expoRouter.back());
     expect(
       await screen.findByRole("button", {
@@ -1118,7 +1189,8 @@ describe("home, history and progress", () => {
     );
 
     await openMenu();
-    await fireEvent.press(screen.getByRole("button", { name: "Make private" }));
+    await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Close" }));
     expect(
       await screen.findByText("No new comments while it's private."),
     ).toBeTruthy();

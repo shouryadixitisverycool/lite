@@ -68,17 +68,12 @@ import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
+import { usePopover } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import {
-  ActionSheet,
-  NotesInput,
-  privacyAction,
-  TitleInput,
-  useDrafts,
-} from "@/workout/components";
+import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
 import { SetValue } from "@/workout/set-value";
@@ -93,6 +88,7 @@ import {
   recordRows,
   timeRange,
 } from "@/workout/summary-logic";
+import { FinishedMenu } from "@/workout/workout-menu";
 
 const noMenu = () => null;
 
@@ -176,7 +172,7 @@ export default function SelfWorkoutScreen() {
   const reached = moment.fresh ? moment.reached : before;
   const { save, saving } = useSaveAsRoutine(id);
   const [deleting, setDeleting] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const menu = usePopover();
   // The entry whose sides sheet is open.
   const [sidesFor, setSidesFor] = useState<Uuid | null>(null);
   // Set when the delete lands and the screen goes back, so the "gone" card doesn't flash while leaving.
@@ -208,6 +204,10 @@ export default function SelfWorkoutScreen() {
   useAndroidBack(inMoment ? moment.close : afterFinish ? goHome : null);
   const goBack = () =>
     router.canGoBack() ? router.back() : router.replace("/history");
+  const openMenu = useRef(() => {});
+  openMenu.current = () =>
+    afterFinish ? menu.open() : menu.openUnderHeader(headerHeight);
+  const busy = deleting || saving;
   // Stable, so the header isn't reset on every render.
   const menuButton = useCallback(
     () => (
@@ -215,10 +215,11 @@ export default function SelfWorkoutScreen() {
         icon="more_horiz"
         color="text"
         label="Workout options"
-        onPress={() => setMenuOpen(true)}
+        disabled={busy}
+        onPress={() => openMenu.current()}
       />
     ),
-    [],
+    [busy],
   );
   // A failed read has no Done button, so it needs the back arrow, also while "Try again" reads.
   const hasFailed = useRef(false);
@@ -366,6 +367,7 @@ export default function SelfWorkoutScreen() {
 
   return (
     <View
+      ref={menu.page}
       style={[styles.screen, afterFinish && { paddingTop: insets.top + 12 }]}
     >
       {header}
@@ -382,7 +384,11 @@ export default function SelfWorkoutScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={[styles.pad, styles.head]}>
+          <View
+            ref={menu.row}
+            collapsable={false}
+            style={[styles.pad, styles.head]}
+          >
             <View style={styles.grow}>
               <TitleInput
                 value={workout.title}
@@ -396,7 +402,11 @@ export default function SelfWorkoutScreen() {
               />
               <Text role="small">{longDateLabel(startMs)}</Text>
             </View>
-            {afterFinish && menuButton()}
+            {afterFinish && (
+              <View ref={menu.button} collapsable={false}>
+                {menuButton()}
+              </View>
+            )}
           </View>
 
           <View style={[styles.hero, large && styles.heroLarge]}>
@@ -609,26 +619,13 @@ export default function SelfWorkoutScreen() {
           <Button haptic="none" label="Done" kind="primary" onPress={goHome} />
         </View>
       )}
-      <ActionSheet
-        visible={menuOpen}
-        title={title}
-        subtitle={longDateLabel(startMs)}
-        actions={[
-          { ...privacyAction(workout.private, setPrivate), disabled: deleting },
-          {
-            label: "Save as routine",
-            haptic: "none",
-            disabled: deleting || saving || data.completedSetCount === 0,
-            onPress: saveAsRoutine,
-          },
-          {
-            label: "Delete workout",
-            danger: true,
-            disabled: deleting || saving,
-            onPress: remove,
-          },
-        ]}
-        onClose={() => setMenuOpen(false)}
+      <FinishedMenu
+        spot={menu.spot}
+        isPrivate={workout.private}
+        onPrivate={setPrivate}
+        onSave={data.completedSetCount === 0 ? null : saveAsRoutine}
+        onDelete={remove}
+        onClose={menu.close}
       />
       <SidesSheet
         open={

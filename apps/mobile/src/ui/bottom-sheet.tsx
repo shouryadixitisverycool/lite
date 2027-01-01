@@ -53,6 +53,7 @@ export function BottomSheet({
   style,
   onShow,
   onClose,
+  onBack = onClose,
   children,
 }: {
   visible?: boolean;
@@ -71,6 +72,8 @@ export function BottomSheet({
   /** Once it's on screen. */
   onShow?: () => void;
   onClose(): void;
+  /** The system's back, for a sheet you came to from another one. */
+  onBack?: () => void;
   children: ReactNode;
 }) {
   const styles = useStyles();
@@ -85,7 +88,7 @@ export function BottomSheet({
       transparent
       animationType="slide"
       onShow={onShow}
-      onRequestClose={onClose}
+      onRequestClose={onBack}
       statusBarTranslucent
       navigationBarTranslucent
     >
