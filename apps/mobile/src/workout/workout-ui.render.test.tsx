@@ -8790,6 +8790,29 @@ describe("active workout", () => {
       expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     });
 
+    // After the last set, the reps slider comes where Undo was.
+    it("takes no tap in either deck for half a second after Undo", async () => {
+      const takes = (deck: string) =>
+        screen.getByTestId(deck).props.pointerEvents;
+      await open();
+      await later(600);
+      await tap();
+      await press("Undo set 2");
+      await later(400);
+      expect(takes("deck-panel")).toBe("box-only");
+      await later(200);
+      expect(takes("deck-panel")).toBe("box-none");
+      await press("Show fewer controls");
+      await later(2000);
+      await tap();
+      expect(takes("deck-card")).toBe("auto");
+      await press("Undo set 2");
+      await later(400);
+      expect(takes("deck-card")).toBe("box-only");
+      await later(200);
+      expect(takes("deck-card")).toBe("auto");
+    });
+
     it("brings back a rest that wasn't read yet when you logged", async () => {
       await open();
       await later(600);

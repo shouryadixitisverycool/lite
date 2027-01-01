@@ -151,37 +151,47 @@ export function RepSlider(props: {
     >
       <View
         testID="rep-slider"
-        style={[styles.track, Platform.OS === "web" && WEB_DRAG]}
-        // Touches land on the track itself, so a tap's place counts from its edge.
-        pointerEvents="box-only"
+        style={Platform.OS === "web" && WEB_DRAG}
         onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
         {...pan.panHandlers}
       >
-        <Text style={styles.end} numberOfLines={1} maxFontSizeMultiplier={1.6}>
-          −1
-        </Text>
-        <Text style={styles.end} numberOfLines={1} maxFontSizeMultiplier={1.6}>
-          +1
-        </Text>
-        {marks.map((x) => (
-          <View key={x} style={[styles.mark, { marginLeft: x - 1 }]} />
-        ))}
-        <Animated.View
-          style={[styles.thumb, { transform: [{ translateX: thumbX }] }]}
-        >
-          {by === null ? (
-            <View style={styles.dot} />
-          ) : (
-            <Text
-              style={styles.by}
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.5}
-              adjustsFontSizeToFit
-            >
-              {by > 0 ? `+${by}` : by < 0 ? `−${-by}` : "0"}
-            </Text>
-          )}
-        </Animated.View>
+        {/* Touches land on the view around it, so a tap's place counts from its edge. "box-only" there
+            would take taps on the web while the deck takes none. */}
+        <View pointerEvents="none" style={styles.track}>
+          <Text
+            style={styles.end}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.6}
+          >
+            −1
+          </Text>
+          <Text
+            style={styles.end}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.6}
+          >
+            +1
+          </Text>
+          {marks.map((x) => (
+            <View key={x} style={[styles.mark, { marginLeft: x - 1 }]} />
+          ))}
+          <Animated.View
+            style={[styles.thumb, { transform: [{ translateX: thumbX }] }]}
+          >
+            {by === null ? (
+              <View style={styles.dot} />
+            ) : (
+              <Text
+                style={styles.by}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.5}
+                adjustsFontSizeToFit
+              >
+                {by > 0 ? `+${by}` : by < 0 ? `−${-by}` : "0"}
+              </Text>
+            )}
+          </Animated.View>
+        </View>
       </View>
     </View>
   );

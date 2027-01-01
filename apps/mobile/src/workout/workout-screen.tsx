@@ -383,9 +383,14 @@ export function WorkoutScreen({
     atMs: number;
     entryId: Uuid;
     group: string;
-    /** It was the Undo button. */
-    undo?: boolean;
   } | null>(null);
+  /** Undo goes away when you use it, so a double tap's second would land on what comes there. */
+  const [justUndid, setJustUndid] = useState(false);
+  useEffect(() => {
+    if (!justUndid) return;
+    const timer = setTimeout(() => setJustUndid(false), DOUBLE_TAP_MS);
+    return () => clearTimeout(timer);
+  }, [justUndid]);
   /** The set you logged last, if you had closed the deck by hand before. */
   const closedBefore = useRef<string | null>(null);
   // Sets whose check is being written.
@@ -825,9 +830,6 @@ export function WorkoutScreen({
       : null;
   };
 
-  /** Undo goes away when you use it, so its double tap lands on what moves there. */
-  const justUndid = () => justToggled()?.undo === true;
-
   // Logs or unlogs a set, or one side of it. Logging starts its rest, may land a PR and moves the deck on.
   // False if it did neither.
   async function toggle(
@@ -879,7 +881,7 @@ export function WorkoutScreen({
     // It may be the set being timed that holds the deck.
     if (toggling.current.size > 0 || !(await stopTiming())) return;
     if (!(await toggle(entry, set, side, "named"))) return;
-    if (lastToggle.current) lastToggle.current.undo = true;
+    setJustUndid(true);
     setClosedId(null);
     setFocus({ entryId: entry.id, setId: set.id, side });
     // The button goes away, and a screen reader says nothing about the set it opened.
@@ -1607,13 +1609,9 @@ export function WorkoutScreen({
       side={restSide}
       other={otherRest}
       direction={restDirection}
-      onChange={(timer) => {
-        // The times come where Undo was, so a double tap on it would start a rest.
-        if (rest || !justUndid()) changeRest(workoutId, timer);
-      }}
-      // The rest that comes back puts its time, or the other side's, there too.
-      onSwap={() => justUndid() || swapRests()}
-      onTime={() => justUndid() || setRestOpen(true)}
+      onChange={(timer) => changeRest(workoutId, timer)}
+      onSwap={swapRests}
+      onTime={() => setRestOpen(true)}
     />
   );
   // A timed set has its Start there, so the strip shows only while resting.
@@ -1637,7 +1635,6 @@ export function WorkoutScreen({
           ref={own}
           small={small}
           away={away}
-          locked={() => small && justUndid()}
           app={app}
           set={deckSet}
           hintS={deckHintS}
@@ -1660,8 +1657,6 @@ export function WorkoutScreen({
         ref={own}
         small={small}
         away={away}
-        // The closed deck moves down when Undo goes, and its numbers come where that was.
-        locked={() => small && justUndid()}
         app={app}
         entry={deckEntry}
         set={onSide(deckSet, target.side)}
@@ -1672,21 +1667,14 @@ export function WorkoutScreen({
             set={deckSet}
             side={target.side}
             small={small}
-            onPick={(side) => {
-              // The sides move when Undo goes.
-              if (!justUndid())
-                void pick({ entryId: deckEntry.id, setId: deckSet.id, side });
-            }}
+            onPick={(side) =>
+              void pick({ entryId: deckEntry.id, setId: deckSet.id, side })
+            }
           />
         }
         hint={deckHint}
         in3D={in3D}
-        view={{
-          ...stageView,
-          canSwap,
-          // "Muscles" comes where Undo was.
-          swap: () => justUndid() || stageView.swap(),
-        }}
+        view={{ ...stageView, canSwap }}
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
         write={writeNumber}
         justTicked={deckKey === justTicked}
@@ -1863,6 +1851,7 @@ export function WorkoutScreen({
       <ScreenNavigationBar color={deckClosed ? c.background : c.surface} />
       <DeckFrame
         deck={deck}
+        still={justUndid}
         onPanelHeight={setPanelHeight}
         onCardHeight={setCardHeight}
         panel={
@@ -3163,8 +3152,6 @@ function Deck(props: {
   small: boolean;
   /** Set while it slides away. Its numbers open the pad there. */
   away: ((field: Field) => void) | null;
-  /** Whether a tap on a number may be a double tap's second. */
-  locked(): boolean;
   app: AppStore;
   entry: EntryView;
   /** The set, with the numbers and the time of the side in the deck. */
@@ -3219,7 +3206,6 @@ function Deck(props: {
   const asStored = (grams: number) => signed(grams, help?.on ?? false);
 
   const press = (f: Field) => {
-    if (props.locked()) return;
     if (props.away) return props.away(f);
     const start = f === "weight" ? shownWeight : reps;
     const open = { draft: start === null ? "" : String(start), fresh: true };
@@ -3556,8 +3542,6 @@ function TimedDeck(props: {
   small: boolean;
   /** Set while it slides away. Its time opens the pad there. */
   away: ((field: Field) => void) | null;
-  /** Whether a tap on a number may be a double tap's second. */
-  locked(): boolean;
   app: AppStore;
   set: SetRow;
   hintS: number | null;
@@ -3599,7 +3583,6 @@ function TimedDeck(props: {
     });
 
   const pressTime = () => {
-    if (props.locked()) return;
     if (props.away) return props.away("reps");
     padHaptic();
     if (pad) return closePad();

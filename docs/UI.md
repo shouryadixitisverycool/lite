@@ -283,7 +283,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - Of a split set it takes back the side you logged last.
 - It works once. Then it's gone until you log again, so a second tap can't take back the set before. It stays after the rest is over, and after a restart. Zen's "Undo last set" works the same way.
 - With a logged set open in the deck, it takes back that one. So does its check, in the deck or in its row.
-- For half a second after a set is saved, another tap on its row's check or on the deck's check does nothing. The second tap of a double tap would undo the set, or log the next one. Undo waits as long, because after the last set it shows up where the check was. Ticking an exercise's rows one after another still works. After Undo, what moves to its place waits too: the rest's times and its dial, the side's letters, "Muscles", and the closed deck's numbers.
+- For half a second after a set is saved, another tap on its row's check or on the deck's check does nothing. The second tap of a double tap would undo the set, or log the next one. Undo waits as long, because after the last set it shows up where the check was. Ticking an exercise's rows one after another still works. After Undo, nothing in the deck takes a tap for as long, because something else moves to where Undo was.
 - A PR push to friends waits five minutes and checks the set again, so undoing within that time sends none.
 - Screen readers hear "Undo set 2", and after it "Set 2 is open again".
 
