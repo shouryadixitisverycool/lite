@@ -27,6 +27,12 @@ const BUTTON_PAD = 6;
 
 const presetLabel = (s: number) => `Rest ${s / 60} minute${s > 60 ? "s" : ""}`;
 
+/** Takes back the last set. `spoken` names it. */
+export interface UndoButton {
+  spoken: string;
+  onPress(): void;
+}
+
 /**
  * The rest strip at the bottom of the deck (docs/UI.md, "Rest timer"), full in
  * the open deck and small in the closed one. With no timer it shows the presets,
@@ -52,6 +58,10 @@ export function RestBar(props: {
   direction: RestDirection;
   /** The closed deck's strip. */
   small?: boolean;
+  /** At the left of the small strip, away from the rest's own buttons. The open deck has it above its check. */
+  undo?: UndoButton | null;
+  /** There's no rest to show or start, so the small strip has only Undo. */
+  off?: boolean;
   /** How much you see of what's in the strip, as the deck slides. The strip itself stays. */
   fade?: Animated.AnimatedInterpolation<number> | null;
   onChange(timer: RestTimer | null): void;
@@ -76,10 +86,22 @@ export function RestBar(props: {
         onPress={props.onSwap}
       />
     );
+  const undoIcon = (onAccent: boolean) =>
+    props.undo && (
+      <SmallButton
+        icon="undo"
+        spoken={props.undo.spoken}
+        haptic="none"
+        onAccent={onAccent}
+        onPress={props.undo.onPress}
+      />
+    );
   const spokenSide = side ? `${SIDE_NAMES[side]}, ` : "";
   const letter = small ? styles.letterSmall : styles.letter;
-  const row = small ? styles.rowSmall : styles.row;
-  const sides = small ? styles.sidesSmall : styles.sides;
+  const row = small ? [styles.rowSmall, props.undo && styles.undo] : styles.row;
+  const sides = small
+    ? [styles.sidesSmall, props.undo && styles.undo]
+    : styles.sides;
   const times = small ? styles.timesSmall : styles.times;
   // One tree for every phase, so a rest that ends halfway a slide doesn't start its fade over.
   const strip = (content: ReactNode, inverted: boolean, track?: ReactNode) => (
@@ -91,10 +113,16 @@ export function RestBar(props: {
     </View>
   );
 
+  if (props.off && small)
+    return strip(<View style={row}>{undoIcon(false)}</View>, false);
+
   if (!timer || !state)
     return strip(
       other ? (
-        <View style={row}>{second(false)}</View>
+        <View style={row}>
+          {undoIcon(false)}
+          {second(false)}
+        </View>
       ) : (
         <View
           style={[
@@ -102,6 +130,7 @@ export function RestBar(props: {
             small ? styles.presetsSmall : large && styles.presetsLarge,
           ]}
         >
+          {undoIcon(false)}
           {PRESETS.map((s) => (
             <View key={s} style={styles.grow}>
               {small ? (
@@ -188,6 +217,7 @@ export function RestBar(props: {
       other ? (
         <View style={sides}>
           <View style={times}>
+            {undoIcon(true)}
             {label}
             {second(true)}
           </View>
@@ -195,6 +225,7 @@ export function RestBar(props: {
         </View>
       ) : (
         <View style={row}>
+          {undoIcon(true)}
           {small ? <View style={styles.overSmall}>{label}</View> : label}
           {done}
         </View>
@@ -282,6 +313,7 @@ export function RestBar(props: {
     other ? (
       <View style={sides}>
         <View style={times}>
+          {undoIcon(false)}
           {time}
           {second(false)}
         </View>
@@ -289,6 +321,7 @@ export function RestBar(props: {
       </View>
     ) : (
       <View style={row}>
+        {undoIcon(false)}
         {time}
         {buttons}
       </View>
@@ -371,7 +404,7 @@ function SmallButton(props: {
   spoken: string;
   /** It's on the solid accent strip. */
   onAccent?: boolean;
-  haptic?: "tick" | "tap";
+  haptic?: "tick" | "tap" | "none";
   /** How far the label grows with the system font. */
   maxText?: number;
   onPress(): void;
@@ -438,6 +471,8 @@ const useStyles = themedStyles((c) => ({
   },
   // At 2x on a narrow phone, "1:00" only just fits in a third of the width.
   presetsLarge: { gap: 4, paddingHorizontal: 12 },
+  // Its box starts where the time would.
+  undo: { paddingLeft: 16 - BUTTON_PAD },
   presetsSmall: { gap: 0, paddingLeft: 16 - BUTTON_PAD },
   grow: { flex: 1 },
   // Two times don't fit beside the buttons, so those go under them.

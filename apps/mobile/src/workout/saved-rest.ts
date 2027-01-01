@@ -138,6 +138,44 @@ export function endRests(
   };
 }
 
+/** The rests a log ended, for when you undo it. */
+export const endedRests = (before: SavedRests, after: SavedRests) =>
+  before.rests.filter((r) => !after.rests.includes(r));
+
+/**
+ * The rests once you undo a log: without the one it started, and with the ones it ended that still
+ * run. Those stay away when they can't be there together with a rest you started since.
+ */
+export function restsAfterUndo(
+  saved: SavedRests,
+  log: {
+    setId: Uuid;
+    side: SideName | null;
+    ended: readonly SavedRest[];
+    upNext: SideName | null;
+  },
+  nowMs: number,
+): SavedRests {
+  const left = endRests(saved, log.setId, nowMs, log.side);
+  const back = log.ended.filter(
+    (r) =>
+      nowMs < r.timer.endsAt &&
+      left.rests.every(
+        (l) =>
+          l.side !== null &&
+          r.side !== null &&
+          l.side !== r.side &&
+          l.entryId === r.entryId,
+      ),
+  );
+  if (back.length === 0) return left;
+  return {
+    ...left,
+    rests: [...back, ...left.rests],
+    upNext: log.upNext,
+  };
+}
+
 /** The rests a set started belong to another one now. */
 export function passRests(
   saved: SavedRests,

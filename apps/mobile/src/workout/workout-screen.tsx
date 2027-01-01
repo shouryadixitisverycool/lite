@@ -38,6 +38,7 @@ import {
   useState,
 } from "react";
 import {
+  AccessibilityInfo,
   Animated,
   type GestureResponderEvent,
   KeyboardAvoidingView,
@@ -162,7 +163,7 @@ import { PrBanner } from "./pr-banner";
 import { PrMark } from "./pr-mark";
 import type { EntryView, SetRow, WorkoutView } from "./read-workout";
 import { RepSlider } from "./rep-slider";
-import { RestBar } from "./rest-bar";
+import { RestBar, type UndoButton } from "./rest-bar";
 import { RestNowSheet } from "./rest-menu";
 import { WorkoutFinishedError } from "./set-actions";
 import { SetMenu, type SetMenuContent } from "./set-menu";
@@ -200,6 +201,8 @@ const HEADER_TEXT_ROOM = 230;
 
 /** How long the PR banner stays before it tucks itself away. */
 const PR_BANNER_MS = 6000;
+/** A second tap this soon after a set saved belongs to the first one. */
+const DOUBLE_TAP_MS = 500;
 
 /** Sets of this exercise log one time instead of weight and reps. */
 const isTimed = (exercise: ExerciseItem | null) =>
@@ -374,6 +377,10 @@ export function WorkoutScreen({
   const added = useRevealAdded();
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
+  /** When the last set was logged or unlogged, and which. Null after you did something else, as then a tap isn't a double tap's second. */
+  const lastToggle = useRef<{ atMs: number; group: string } | null>(null);
+  /** The set you logged last, if you had closed the deck by hand before. */
+  const closedBefore = useRef<string | null>(null);
   // Sets whose check is being written.
   const toggling = useRef(new Set<Uuid>());
   const addingDrop = useRef(false);
@@ -398,6 +405,8 @@ export function WorkoutScreen({
     turnRestTo,
     showRestSides,
     endRestOf,
+    undoRestOf,
+    lastLog,
     passRestOn,
     restDirection,
     restSettings,
@@ -677,6 +686,7 @@ export function WorkoutScreen({
   const settleDeck = async () => (await stopTiming()) && (await savePad());
 
   const pick = async (next: Focus) => {
+    lastToggle.current = null;
     if (next?.setId !== timing?.setId && !(await settleDeck())) return;
     if (
       next?.entryId !== target.entryId ||
@@ -797,28 +807,61 @@ export function WorkoutScreen({
   };
 
   // Logs or unlogs a set, or one side of it. Logging starts its rest, may land a PR and moves the deck on.
-  async function toggle(entry: EntryView, set: SetRow, side: SideName | null) {
+  // False if it did neither.
+  async function toggle(
+    entry: EntryView,
+    set: SetRow,
+    side: SideName | null,
+    from: "row" | "deck" | "named" = "row",
+  ): Promise<boolean> {
+    const group = groupOf(entry, set.id).group[0]?.id ?? set.id;
+    // The second tap of a double tap would undo the set, or log the one the deck moved on to.
+    // Rows are apart, so ticking them one after the other is never one. Undo and a screen reader's
+    // "Untick" say what they do, so those always count.
+    const last = lastToggle.current;
+    if (
+      last &&
+      from !== "named" &&
+      Math.abs(Date.now() - last.atMs) < DOUBLE_TAP_MS &&
+      (from === "deck" || last.group === group)
+    )
+      return false;
     // One write per set at a time, so a quick second tap neither undoes the
     // set nor restarts the rest timer.
-    if (toggling.current.has(set.id)) return;
+    if (toggling.current.has(set.id)) return false;
     toggling.current.add(set.id);
     try {
       // The weight on the bar and the number on the pad are what the user sees, so they're what gets logged.
       // Another set's number saves too, because the deck may move on from it.
-      if (!(await savePad())) return;
+      if (!(await savePad())) return false;
       // The countdown and 0:00 aren't a time, and logging the hint instead isn't what the deck shows.
       if (
         timing?.setId === set.id &&
         stopwatchState(timing, Date.now()).seconds === 0
       )
-        return;
+        return false;
       // Logging another set moves on too, and starts its rest. Unticking one doesn't.
       if (onSide(set, side).completedAt === null && !(await stopTiming()))
-        return;
-      await toggleNow(entry, set, side);
+        return false;
+      if (!(await toggleNow(entry, set, side))) return false;
+      lastToggle.current = { atMs: Date.now(), group };
+      return true;
     } finally {
       toggling.current.delete(set.id);
     }
+  }
+
+  /** Takes back a set, or the side of it, and puts it in the deck again. */
+  async function undo(entry: EntryView, set: SetRow, side: SideName | null) {
+    // It may be the set being timed that holds the deck.
+    if (toggling.current.size > 0 || !(await stopTiming())) return;
+    if (!(await toggle(entry, set, side, "named"))) return;
+    setClosedId(null);
+    setFocus({ entryId: entry.id, setId: set.id, side });
+    // The button goes away, and a screen reader says nothing about the set it opened.
+    AccessibilityInfo.announceForAccessibility(
+      `${spokenSet(entry, set, side)} is open again`,
+    );
   }
 
   /**
@@ -833,24 +876,27 @@ export function WorkoutScreen({
     entry: EntryView,
     set: SetRow,
     side: SideName | null,
-  ) {
+  ): Promise<boolean> {
     if (onSide(set, side).completedAt !== null) {
       const saved = await write((tx) =>
         app.actions.uncompleteSet(tx, set.id, side),
       );
       // Its rest goes with it, also when one of its drops started it. The rest after a later set stays,
       // and so does the one of its other side.
-      if (!saved) return;
+      if (!saved) return false;
       Haptic.tick();
       endGroupRest(groupOf(entry, set.id).group.filter((s) => s.id !== set.id));
-      endRestOf(set.id, side);
+      undoRestOf(set.id, side);
+      if (closedBefore.current === partKey({ setId: set.id, side }))
+        stageView.closeAgain();
+      closedBefore.current = null;
       // Its exercise stays open, also when the deck moved on while this saved. A set you picked stays.
       setFocus((f) =>
         f && (f.setId || isEmpty(f.entryId))
           ? f
           : { entryId: entry.id, setId: null },
       );
-      return;
+      return true;
     }
     const at = now();
     const out: { earned: PrKind[] | null } = { earned: null };
@@ -865,7 +911,10 @@ export function WorkoutScreen({
     });
     const { earned } = out;
     // Null: a second tap on a set that was already done. No haptic, no new rest.
-    if (!saved || earned === null) return;
+    if (!saved || earned === null) return false;
+    closedBefore.current = stageView.closedByHand
+      ? partKey({ setId: set.id, side })
+      : null;
     // One haptic: the PR one outranks "set done" (docs/UI.md, "Haptics").
     if (earned.length > 0) Haptic.success();
     else Haptic.confirm();
@@ -904,6 +953,7 @@ export function WorkoutScreen({
       entryId: entry.id,
       // A drop comes next, without a rest on either side.
       side: sideOpen || group.every(isDone) ? side : null,
+      logged: side,
       upNext: waiting
         ? sideToShow(after, waiting, picked?.side)
         : (nextPart(after)?.side ?? null),
@@ -927,6 +977,7 @@ export function WorkoutScreen({
         ? { entryId: entry.id, setId: open?.id ?? null }
         : f,
     );
+    return true;
   }
 
   /** You tapped the small rest, so its side is the one you do next. */
@@ -1115,6 +1166,7 @@ export function WorkoutScreen({
     stageView.touchScreen(e.nativeEvent.touches.length > 0);
 
   const addSet = async (entry: EntryView, type: SetType = "normal") => {
+    lastToggle.current = null;
     if (!(await settleDeck())) return;
     Haptic.tap();
     const setId = app.newId();
@@ -1133,6 +1185,7 @@ export function WorkoutScreen({
     // One at a time, so a quick second tap doesn't add another.
     if (addingDrop.current) return;
     addingDrop.current = true;
+    lastToggle.current = null;
     setClosedId(null);
     try {
       if (!(await settleDeck())) return;
@@ -1284,14 +1337,6 @@ export function WorkoutScreen({
   );
 
   if (zen) {
-    const undo = async () => {
-      const last = lastLogged(view.entries);
-      if (!last) return;
-      const side = lastLoggedSide(asSplit(last.set));
-      await toggle(last.entry, last.set, side);
-      // Back to that set and side, also when the deck had moved on to its drop.
-      setFocus({ entryId: last.entry.id, setId: last.set.id, side });
-    };
     return (
       <>
         {/* A swipe back would leave the workout, not Zen. */}
@@ -1323,9 +1368,17 @@ export function WorkoutScreen({
           kit={kit}
           onLog={() => {
             if (deckEntry && deckSet)
-              void toggle(deckEntry, deckSet, target.side);
+              void toggle(deckEntry, deckSet, target.side, "deck");
           }}
-          onUndo={() => void undo()}
+          onUndo={() => {
+            const last = lastLogged(view.entries);
+            if (last)
+              void undo(
+                last.entry,
+                last.set,
+                lastLoggedSide(asSplit(last.set)),
+              );
+          }}
           onRest={(timer) => changeRest(workoutId, timer)}
           onStart={() => deckSet && startTiming(deckSet)}
           onCancel={() => void stopTiming()}
@@ -1478,8 +1531,39 @@ export function WorkoutScreen({
     </View>
   );
 
+  // A logged set you opened, or else the last one you logged here.
+  const undoable = (() => {
+    const find = (entryId: Uuid, setId: Uuid, side: SideName | null) => {
+      const entry = view.entries.find((e) => e.id === entryId);
+      const set = entry?.sets.find((s) => s.id === setId);
+      if (!entry || !set) return null;
+      // Split or joined since.
+      const part = partsOf(set).includes(side)
+        ? side
+        : lastLoggedSide(asSplit(set));
+      return onSide(set, part).completedAt === null
+        ? null
+        : { entry, set, side: part };
+    };
+    return (
+      (deckEntry &&
+        deckSet &&
+        find(deckEntry.id, deckSet.id, deckTimed ? null : target.side)) ||
+      (lastLog?.workoutId === workoutId
+        ? find(lastLog.entryId, lastLog.setId, lastLog.side)
+        : null)
+    );
+  })();
+  const undoButton = undoable && {
+    spoken: `Undo ${lowerFirst(spokenSet(undoable.entry, undoable.set, undoable.side))}`,
+    onPress: () => void undo(undoable.entry, undoable.set, undoable.side),
+  };
+  const undoPill = undoButton && <UndoPill {...undoButton} />;
+
   const restBar = (small: boolean, fade: Fade = null) => (
     <RestBar
+      undo={small ? undoButton : null}
+      off={noRest}
       small={small}
       fade={fade}
       timer={rest}
@@ -1493,7 +1577,8 @@ export function WorkoutScreen({
   );
   // A timed set has its Start there, so the strip shows only while resting.
   const noRest =
-    !restSettings.on || (deckSet && deckTimed && !rest && !otherRest);
+    !restSettings.on ||
+    (deckSet !== undefined && deckTimed && !rest && !otherRest);
   /** The set in the deck, for the open deck or the closed one. */
   const setDeck = (small: boolean) => {
     if (!deckEntry || !deckSet) return null;
@@ -1521,7 +1606,8 @@ export function WorkoutScreen({
           write={write}
           onStart={() => startTiming(deckSet)}
           onStop={() => void stopTiming()}
-          onToggle={() => void toggle(deckEntry, deckSet, null)}
+          undo={undoPill}
+          onToggle={() => void toggle(deckEntry, deckSet, null, "deck")}
           onPadPhase={onPadPhase}
         />
       );
@@ -1553,7 +1639,8 @@ export function WorkoutScreen({
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
         write={writeNumber}
         justTicked={deckKey === justTicked}
-        onToggle={() => void toggle(deckEntry, deckSet, target.side)}
+        undo={undoPill}
+        onToggle={() => void toggle(deckEntry, deckSet, target.side, "deck")}
         onPadPhase={onPadPhase}
       />
     );
@@ -1656,7 +1743,9 @@ export function WorkoutScreen({
                 onLastingNoteCommit={(text) => saveLastingNote(entry, text)}
                 onNoteCommit={(text) => saveNote(entry, text)}
                 onPick={(part) => void pick({ entryId: entry.id, ...part })}
-                onToggle={(set, side) => void toggle(entry, set, side)}
+                onToggle={(set, side, from) =>
+                  void toggle(entry, set, side, from)
+                }
                 onAddSet={() => void addSet(entry)}
                 onAddMenu={(button) => {
                   setSheet({ kind: "addSet", entryId: entry.id });
@@ -1768,7 +1857,14 @@ export function WorkoutScreen({
                 }}
               />
             )}
-            {deck.panel && setDeck(false)}
+            {deck.panel &&
+              (setDeck(false) ??
+                (undoPill && (
+                  <View style={styles.panelDone}>
+                    <Text role="small">All sets done</Text>
+                    {undoPill}
+                  </View>
+                )))}
           </>
         }
         rest={(fade) =>
@@ -1788,7 +1884,11 @@ export function WorkoutScreen({
         }
         cardDrags={!cardPadOpen}
         cardRest={
-          hasDeck && deck.card && !cardPadOpen && !noRest && restBar(true)
+          hasDeck &&
+          deck.card &&
+          !cardPadOpen &&
+          (!noRest || undoButton !== null) &&
+          restBar(true)
         }
         card={
           hasDeck &&
@@ -2296,7 +2396,8 @@ function OpenEntry(props: {
   onNoteCommit(text: string): Promise<boolean>;
   onLastingNoteCommit(text: string): Promise<boolean>;
   onPick(part: Part): void;
-  onToggle(set: SetRow, side: SideName | null): void;
+  /** `from` is "named" when a screen reader picked "Log" or "Untick". */
+  onToggle(set: SetRow, side: SideName | null, from?: "named"): void;
   onAddSet(): void;
   /** Opens the types beside `button`, to add a set of another one. */
   onAddMenu(button: ViewInstance | null): void;
@@ -2480,7 +2581,8 @@ function SetRowView(props: {
   onMenu(setId: Uuid, button: ViewInstance | null): void;
   onCycleType(set: SetRow): void;
   onPick(part: Part): void;
-  onToggle(set: SetRow, side: SideName | null): void;
+  /** `from` is "named" when a screen reader picked "Log" or "Untick". */
+  onToggle(set: SetRow, side: SideName | null, from?: "named"): void;
   /** Null when this isn't the set you just logged. */
   onAddDrop: (() => void) | null;
 }) {
@@ -2578,7 +2680,7 @@ function SetRowView(props: {
               m.part.side
                 ? () => {
                     const set = sets[m.place];
-                    if (set) props.onToggle(set, m.part.side);
+                    if (set) props.onToggle(set, m.part.side, "named");
                   }
                 : null
             }
@@ -2942,6 +3044,37 @@ function BigCheck(props: {
   );
 }
 
+/** Above the open deck's check. The closed deck has an icon in its rest strip (`RestBar`). */
+function UndoPill(props: UndoButton) {
+  const styles = useStyles();
+  return (
+    <Pressable
+      // The set's own haptic says that it worked.
+      haptic="none"
+      onPress={props.onPress}
+      hitSlop={{ top: 10, bottom: 6 }}
+      accessibilityRole="button"
+      accessibilityLabel={props.spoken}
+      style={[styles.swap, styles.undo]}
+    >
+      <Icon name="undo" size="small" color="text" />
+      <Text style={styles.swapText} maxFontSizeMultiplier={1.3}>
+        Undo
+      </Text>
+    </Pressable>
+  );
+}
+
+/** "Set 2, drop 1, left", for a screen reader. */
+function spokenSet(entry: EntryView, set: SetRow, side: SideName | null) {
+  const { group, place } = groupOf(entry, set.id);
+  const types = entry.sets.map((s) => s.type);
+  const label = setLabels(types)[entry.sets.indexOf(group[0] ?? set)] ?? "";
+  return `${memberName(label, place)}${side ? `, ${side}` : ""}`;
+}
+
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 type Field = "weight" | "reps";
 
 /**
@@ -2965,6 +3098,8 @@ function Deck(props: {
   part: Part;
   /** Switches sides. */
   sides: ReactNode;
+  /** Takes back the last log. Null when there's nothing to take back. */
+  undo: ReactNode;
   hint: Hint | null;
   in3D: boolean;
   view: StageView;
@@ -3143,6 +3278,7 @@ function Deck(props: {
     <View>
       {!small && (
         <View style={styles.controls}>
+          {!pad && props.undo}
           {props.sides}
           {!pad && view.canSwap && (
             <Pressable
@@ -3354,6 +3490,7 @@ function TimedDeck(props: {
   timedBefore: boolean;
   write: Write;
   justTicked: boolean;
+  undo: ReactNode;
   onStart(): void;
   /** Keeps the time, or cancels the countdown. */
   onStop(): void;
@@ -3428,6 +3565,9 @@ function TimedDeck(props: {
 
   return (
     <View>
+      {!small && !pad && props.undo && (
+        <View style={styles.controls}>{props.undo}</View>
+      )}
       <View
         style={[
           styles.readout,
@@ -3738,6 +3878,16 @@ const useStyles = themedStyles((c, dark) => ({
     borderRadius: 8,
     justifyContent: "center",
     backgroundColor: c.secondary,
+  },
+  undo: { flexDirection: "row", alignItems: "center", gap: 4 },
+  panelDone: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   swapText: { fontSize: 14, fontWeight: "600" },
   markGroup: { flexDirection: "row", gap: 2 },

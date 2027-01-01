@@ -48,6 +48,10 @@ export interface StageView {
   resting: boolean;
   /** Shows you instead of the weight, or the weight again. */
   swap(): void;
+  /** You closed the deck without a rest, so only you or the next rest change it. */
+  closedByHand: boolean;
+  /** Closes it again like that, after you undo the set whose rest took that over. */
+  closeAgain(): void;
   /** Closes or opens the deck by hand. */
   setClosed(closed: boolean): void;
   /** A finger went down on the 3D area or the slider, or came off them. */
@@ -252,6 +256,8 @@ export function useStageView({
     resting: running && restingHere,
     quietMs,
     letGo,
+    closedByHand: asked?.moment === IDLE,
+    closeAgain: () => setAsked({ moment: IDLE, show: "closed" }),
     swap: () => ask(show === "figure" ? "weight" : "figure"),
     setClosed: (closed) => ask(closed ? "closed" : "weight"),
     touch: (down) => {

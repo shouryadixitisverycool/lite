@@ -47,12 +47,15 @@ import {
 import {
   applyRestChange,
   changeMain,
+  endedRests,
   endRests,
   freshRests,
   loadRests,
   NO_RESTS,
   passRests,
   restsAfterLog,
+  restsAfterUndo,
+  type SavedRest,
   type SavedRests,
   saveRests,
   showSides,
@@ -84,10 +87,41 @@ interface RestingSet {
   entryId: Uuid;
   id: Uuid;
   side: SideName | null;
+  /** The side you logged, also when its drop comes next and nothing rests. */
+  logged: SideName | null;
   /** The side you do next in this exercise, if that's one. */
   upNext: SideName | null;
   /** "Bench press, set 2", for the lock screen. */
   label: string;
+}
+
+/** What the last tap on a check logged, for Undo. */
+export interface LastLog {
+  workoutId: Uuid;
+  entryId: Uuid;
+  setId: Uuid;
+  side: SideName | null;
+}
+
+/** With the rests it ended, and the side that was next then. */
+interface Undoable extends LastLog {
+  ended: readonly SavedRest[];
+  upNext: SideName | null;
+}
+
+/** After a restart, the rest that still runs says what you logged last. */
+function logOfRest({ rests }: SavedRests): Undoable | null {
+  const r = rests.at(-1);
+  return r?.setId && r.entryId
+    ? {
+        workoutId: r.workoutId,
+        entryId: r.entryId,
+        setId: r.setId,
+        side: r.side,
+        ended: [],
+        upNext: null,
+      }
+    : null;
 }
 
 export interface OtherRest {
@@ -116,6 +150,8 @@ interface ActiveWorkoutState {
   otherRest: OtherRest | null;
   /** Ends the rests you had and starts one, after a set you logged. Starts none without a timer or while rests are off. */
   logRest(workoutId: Uuid, timer: RestTimer | null, set: RestingSet): void;
+  /** What Undo takes back. Null once it has, so a second tap can't take back an older set. */
+  lastLog: LastLog | null;
   /** Moves or ends (null) `rest`, or starts one when nothing rests. */
   changeRest(workoutId: Uuid, timer: RestTimer | null): void;
   /** Ends every rest. */
@@ -126,6 +162,8 @@ interface ActiveWorkoutState {
   showRestSides(split: boolean): void;
   /** Ends the rests this set started, or only the one of a side. */
   endRestOf(setId: Uuid, side?: SideName | null): void;
+  /** You unticked this set, or one side of it. Like `endRestOf`, and if it was your last log, the rests it ended come back. */
+  undoRestOf(setId: Uuid, side: SideName | null): void;
   /** The rests this set started now belong to another one, for when it's deleted. */
   passRestOn(setId: Uuid, to: Uuid): void;
   /** The timed set being timed, if any. It runs on while you're off the workout screen too. */
@@ -199,6 +237,25 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const [savedRests, setSavedRests] = useState(NO_RESTS);
   // The same, before the next render: a set's save can end after the next set started its rest.
   const latestRests = useRef(NO_RESTS);
+  // Undefined until this run of the app logs something or reads a rest. The ref has a change before the next render.
+  const [lastLog, setLastLog] = useState<Undoable | null | undefined>(
+    undefined,
+  );
+  const latestLog = useRef<Undoable | null | undefined>(undefined);
+  const changeLog = useCallback((next: Undoable | null | undefined) => {
+    latestLog.current = next;
+    setLastLog(next);
+  }, []);
+  /** Changes the rests Undo would bring back, as the ones that run change. */
+  const changeEnded = useCallback(
+    (change: RestsChange) => {
+      const log = latestLog.current;
+      if (!log || log.ended.length === 0) return;
+      const { rests } = change({ rests: log.ended, upNext: null });
+      changeLog({ ...log, ended: rests });
+    },
+    [changeLog],
+  );
   /**
    * Changes from before the read landed, to go on top of what it finds. They save together with it,
    * so a rest it hasn't read yet stays on disk. Null once it has.
@@ -233,6 +290,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
           earlyRests.current = null;
           latestRests.current = early.reduce((now, change) => change(now), r);
           setSavedRests(latestRests.current);
+          if (latestLog.current === undefined)
+            changeLog(logOfRest(latestRests.current));
           if (early.length > 0) saveRests(latestRests.current).catch(() => {});
         },
         () => {
@@ -253,7 +312,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         setSavedStopwatch((current) => (current === undefined ? s : current)),
       () => {}, // Unreadable: no stopwatch.
     );
-  }, []);
+  }, [changeLog]);
   const changeRests = useCallback((change: RestsChange) => {
     const now = latestRests.current;
     earlyRests.current?.push(change);
@@ -273,15 +332,24 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     (
       workoutId: Uuid,
       timer: RestTimer | null,
-      { id: setId, upNext, ...set }: RestingSet,
+      { id: setId, upNext, logged, ...set }: RestingSet,
     ) => {
       // Before a drop there's no new rest to end the other side's alert.
       endRestAlerts();
-      updateRests((now) =>
-        restsAfterLog(now, { ...set, workoutId, setId, timer }, upNext),
-      );
+      const before = latestRests.current;
+      const after = (now: SavedRests) =>
+        restsAfterLog(now, { ...set, workoutId, setId, timer }, upNext);
+      changeLog({
+        workoutId,
+        entryId: set.entryId,
+        setId,
+        side: logged,
+        ended: endedRests(before, after(before)),
+        upNext: before.upNext,
+      });
+      updateRests(after);
     },
-    [updateRests],
+    [updateRests, changeLog],
   );
   const changeRest = useCallback(
     (workoutId: Uuid, timer: RestTimer | null) =>
@@ -295,10 +363,10 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       ),
     [updateRests],
   );
-  const clearRests = useCallback(
-    () => updateRests(() => NO_RESTS),
-    [updateRests],
-  );
+  const clearRests = useCallback(() => {
+    updateRests(() => NO_RESTS);
+    changeEnded(() => NO_RESTS);
+  }, [updateRests, changeEnded]);
   const turnRestTo = useCallback(
     (entryId: Uuid, side: SideName) =>
       updateRests((now) => turnTo(now, entryId, side)),
@@ -325,13 +393,30 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     return onRestChange(apply);
   }, [restLoaded, changeRests]);
   const endRestOf = useCallback(
-    (setId: Uuid, side?: SideName | null) =>
-      updateRests((now) => endRests(now, setId, Date.now(), side)),
-    [updateRests],
+    (setId: Uuid, side?: SideName | null) => {
+      const end = (now: SavedRests) => endRests(now, setId, Date.now(), side);
+      updateRests(end);
+      changeEnded(end);
+    },
+    [updateRests, changeEnded],
+  );
+  const undoRestOf = useCallback(
+    (setId: Uuid, side: SideName | null) => {
+      const log = latestLog.current;
+      if (log?.setId !== setId || (side !== null && side !== log.side))
+        return endRestOf(setId, side);
+      changeLog(null);
+      updateRests((now) => restsAfterUndo(now, { ...log, side }, Date.now()));
+    },
+    [updateRests, endRestOf, changeLog],
   );
   const passRestOn = useCallback(
-    (setId: Uuid, to: Uuid) => updateRests((now) => passRests(now, setId, to)),
-    [updateRests],
+    (setId: Uuid, to: Uuid) => {
+      const pass = (now: SavedRests) => passRests(now, setId, to);
+      updateRests(pass);
+      changeEnded(pass);
+    },
+    [updateRests, changeEnded],
   );
   const setStopwatch = useCallback((next: Stopwatch | null) => {
     setSavedStopwatch(next);
@@ -494,11 +579,13 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       restSide,
       otherRest,
       logRest,
+      lastLog: lastLog ?? null,
       changeRest,
       clearRests,
       turnRestTo,
       showRestSides,
       endRestOf,
+      undoRestOf,
       passRestOn,
       stopwatch,
       setStopwatch,
@@ -517,11 +604,13 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       restSide,
       otherRest,
       logRest,
+      lastLog,
       changeRest,
       clearRests,
       turnRestTo,
       showRestSides,
       endRestOf,
+      undoRestOf,
       passRestOn,
       stopwatch,
       setStopwatch,
