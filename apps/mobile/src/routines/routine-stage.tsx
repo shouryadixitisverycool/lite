@@ -235,13 +235,17 @@ export function RoutineStage({
     },
   });
 
-  // Where the lifts' words are, so the page never ends halfway a line of them.
+  // Where the lifts' words are, so the page doesn't open with a line of them cut off.
   const [boxes, setBoxes] = useState<Readonly<Record<string, Box>>>({});
   const at =
     (key: string) =>
     ({ nativeEvent }: LayoutChangeEvent) => {
       const { y, height } = nativeEvent.layout;
-      setBoxes((was) => ({ ...was, [key]: { y, height } }));
+      setBoxes((was) =>
+        was[key]?.y === y && was[key].height === height
+          ? was
+          : { ...was, [key]: { y, height } },
+      );
     };
   const blocks = lifts.flatMap((l) =>
     (["name", "sets"] as const).flatMap((words) => {
@@ -324,6 +328,8 @@ export function RoutineStage({
                   )}
                 </Pressable>
                 <View
+                  // The web doesn't say when this only moves, so measure it anew.
+                  key={routine.id}
                   style={{ width: `${part * 100}%` }}
                   onLayout={at("lifts")}
                 >
