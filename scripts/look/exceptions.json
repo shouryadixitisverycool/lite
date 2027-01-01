@@ -43,17 +43,6 @@
       "26": 1
     }
   },
-<<<<<<< HEAD
-  "friends/friends-floor.tsx": {
-    "text-size": {
-      "15": 1
-=======
-  "routines/drag-list.tsx": {
-    "corner-radius": {
-      "12": 1
->>>>>>> cda10e33a8c70b64209802bc935742862d92d577
-    }
-  },
   "settings/appearance-sections.tsx": {
     "corner-radius": {
       "6": 1,
