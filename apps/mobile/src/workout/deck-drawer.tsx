@@ -369,7 +369,6 @@ const away = (leaves: boolean) =>
  */
 export function DeckFrame({
   deck,
-  still,
   panel,
   rest,
   card,
@@ -379,8 +378,6 @@ export function DeckFrame({
   onCardHeight,
 }: {
   deck: DeckDrawer;
-  /** Taps on either deck do nothing. They don't reach the list under it either. */
-  still: boolean;
   panel: ReactNode;
   /** The rest strip of the open deck. It stays in sight as the rest of it closes. */
   rest(fade: Fade): ReactNode;
@@ -485,9 +482,7 @@ export function DeckFrame({
         testID="deck-panel"
         onLayout={(e) => onPanelHeight(e.nativeEvent.layout.height)}
         collapsable={false}
-        pointerEvents={
-          deck.front !== "panel" ? "none" : still ? "box-only" : "box-none"
-        }
+        pointerEvents={deck.front === "panel" ? "box-none" : "none"}
         {...away(!open)}
         style={[
           !deck.panel && styles.hidden,
@@ -544,9 +539,7 @@ export function DeckFrame({
               testID="deck-card"
               onLayout={(e) => onCardHeight(e.nativeEvent.layout.height)}
               collapsable={false}
-              pointerEvents={
-                deck.front !== "card" ? "none" : still ? "box-only" : "auto"
-              }
+              pointerEvents={deck.front === "card" ? "auto" : "none"}
               {...away(open)}
               style={[styles.card, rig?.card, deck.stands && styles.unseen]}
             >

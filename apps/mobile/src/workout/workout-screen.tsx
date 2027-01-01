@@ -45,6 +45,7 @@ import {
   KeyboardAvoidingView,
   type LayoutChangeEvent,
   ScrollView,
+  StyleSheet,
   useWindowDimensions,
   View,
   type ViewInstance,
@@ -1403,6 +1404,15 @@ export function WorkoutScreen({
       doneIn(deckEntry.id, deckSet.id, deckTimed ? null : target.side)) ||
     justLogged;
 
+  /** Over the whole screen: the deck can shrink too, and then the list is under your finger. */
+  const tapCover = justUndid && (
+    <View
+      testID="tap-cover"
+      collapsable={false}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+
   if (zen) {
     return (
       <>
@@ -1468,6 +1478,7 @@ export function WorkoutScreen({
             onClose={() => setZen({ started: true, quietSeen: true })}
           />
         )}
+        {tapCover}
       </>
     );
   }
@@ -1851,7 +1862,6 @@ export function WorkoutScreen({
       <ScreenNavigationBar color={deckClosed ? c.background : c.surface} />
       <DeckFrame
         deck={deck}
-        still={justUndid}
         onPanelHeight={setPanelHeight}
         onCardHeight={setCardHeight}
         panel={
@@ -2069,6 +2079,7 @@ export function WorkoutScreen({
           onClose={() => setSheet(null)}
         />
       )}
+      {tapCover}
     </GestureHandlerRootView>
   );
 }

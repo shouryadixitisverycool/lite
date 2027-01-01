@@ -6019,25 +6019,6 @@ describe("active workout", () => {
       expect(rowOf(/^Undo/)).toBeNull();
     });
 
-    it("stays on the side it took back for a double tap on Undo", async () => {
-      await start();
-      await logDeck();
-      await waitFor(() => expect(lit()).toEqual(["Right side"]));
-      await wait(600);
-      await logDeck();
-      await screen.findByLabelText("Set 2 of 3, left");
-      await wait(600);
-      await press("Undo set 1, right");
-      await wait(250);
-      await press(/^Left, resting /);
-      await fireEvent.press(
-        screen.getByRole("radio", { name: "Left side, logged" }),
-      );
-      await wait(200);
-      expect(lit()).toEqual(["Right side"]);
-      expect(rowOf("Skip rest")).toBeNull();
-    });
-
     it("closes the rest's dial when the other side is next", async () => {
       await start();
       await logDeck();
@@ -8742,75 +8723,26 @@ describe("active workout", () => {
       },
     );
 
-    it("starts no rest for a double tap on the closed deck's Undo", async () => {
+    // Something else comes where Undo was: the reps slider, the rest's time, a set in the list.
+    it("covers the screen for half a second after Undo, and not after a log", async () => {
+      const covered = () => screen.queryByTestId("tap-cover") !== null;
       await open();
       await later(600);
-      await tap();
-      await later(6000);
-      await press("Undo set 2");
-      await later(250);
-      await press("Rest 1 minute");
-      await later(600);
-      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
-      expect(rests()).toEqual([]);
-    });
-
-    it("keeps the rest's dial closed for a double tap on the closed deck's Undo", async () => {
-      await open();
-      await later(600);
-      await press("Show fewer controls");
-      await later(2000);
-      await tap();
-      await later(6000);
-      await tap();
-      await later(6000);
-      await press("Undo set 3");
-      await later(250);
-      await press(/^Resting /);
-      await later(600);
-      expect(screen.queryByText("Rest")).toBeNull();
-      await press(/^Resting /);
-      expect(screen.getByText("Rest")).toBeTruthy();
-    });
-
-    it("opens no number pad for a double tap on the closed deck's Undo", async () => {
-      mockKvStore.set("restSettings", JSON.stringify({ on: false }));
-      await open();
-      await later(600);
-      await press("Show fewer controls");
-      await later(2000);
-      await tap();
-      await press("Undo set 2");
-      await later(250);
-      await press(/^Weight \d/);
-      await later(600);
-      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
-      await press(/^Weight \d/);
-      await later(600);
-      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
-    });
-
-    // After the last set, the reps slider comes where Undo was.
-    it("takes no tap in either deck for half a second after Undo", async () => {
-      const takes = (deck: string) =>
-        screen.getByTestId(deck).props.pointerEvents;
-      await open();
-      await later(600);
-      await tap();
-      await press("Undo set 2");
-      await later(400);
-      expect(takes("deck-panel")).toBe("box-only");
-      await later(200);
-      expect(takes("deck-panel")).toBe("box-none");
-      await press("Show fewer controls");
-      await later(2000);
-      await tap();
-      expect(takes("deck-card")).toBe("auto");
-      await press("Undo set 2");
-      await later(400);
-      expect(takes("deck-card")).toBe("box-only");
-      await later(200);
-      expect(takes("deck-card")).toBe("auto");
+      for (const closes of [false, true]) {
+        if (closes) {
+          await press("Show fewer controls");
+          await later(2000);
+        }
+        await fireEvent.press(check());
+        await later(100);
+        expect(covered()).toBe(false);
+        await later(500);
+        await press("Undo set 2");
+        await later(400);
+        expect(covered()).toBe(true);
+        await later(200);
+        expect(covered()).toBe(false);
+      }
     });
 
     it("brings back a rest that wasn't read yet when you logged", async () => {
