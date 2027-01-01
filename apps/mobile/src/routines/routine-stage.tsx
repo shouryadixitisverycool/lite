@@ -58,6 +58,8 @@ const TURN = 0.014;
 /** How far a swipe has to go, or how fast, in points a millisecond. */
 const FAR = 70;
 const FAST = 0.4;
+/** A flick goes at least this far, so a twitch isn't one. */
+const FLICK = 12;
 /** What a drag past the last routine still moves. */
 const STIFF = 0.25;
 /** The most of the page a name takes, so the lifts fit below it. */
@@ -357,7 +359,7 @@ export function RoutineStage({
     onMove: ({ dx, vx }) => {
       const end = dx > 0 ? !canGo(-1) : !canGo(1);
       const way: 1 | -1 = dx < 0 ? 1 : -1;
-      const fast = Math.abs(vx) >= FAST && vx * dx > 0 && Math.abs(dx) >= 12;
+      const fast = Math.abs(vx) >= FAST && vx * dx > 0 && Math.abs(dx) >= FLICK;
       // Preview before hold.by so any frame sent here carries the new heat.
       if (!end && (Math.abs(dx) >= FAR || fast)) preview(way);
       else if (
@@ -375,7 +377,7 @@ export function RoutineStage({
       // A fast swipe can arrive as one move while the app is busy, and then all of it is in `lead`.
       const gone = dx + lead;
       // A flick the other way at the end takes it back.
-      const flicked = Math.abs(vx) >= FAST;
+      const flicked = Math.abs(vx) >= FAST && Math.abs(gone) >= FLICK;
       const way = (flicked ? vx : gone) < 0 ? 1 : -1;
       const goes =
         !cancelled &&
@@ -475,132 +477,134 @@ export function RoutineStage({
               contentContainerStyle={styles.scroll}
               refreshControl={refreshControl}
             >
-              <Animated.View
-                {...pan}
-                style={[styles.words, { transform: [{ translateX: slide }] }]}
-              >
-                <Pressable
-                  feedback="dim"
-                  onPress={() => {
-                    gate.cancel();
-                    people.previewHeat(null);
-                    onEdit();
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLiveRegion="polite"
-                  accessibilityLabel={[
-                    routine.name,
-                    spokenWhen,
-                    routineCounts(routine),
-                    routine.syncError && "not synced",
-                    note,
-                  ]
-                    .filter(Boolean)
-                    .join(", ")}
-                  accessibilityHint="Edits the routine"
-                  style={{ width: `${part * 100}%` }}
+              {/* Holds still while the words slide, so a swipe that starts where they just left counts too. */}
+              <View {...pan} style={styles.still}>
+                <Animated.View
+                  style={[styles.words, { transform: [{ translateX: slide }] }]}
                 >
-                  <Text
-                    role="readout"
-                    // Fitted to the width, so the phone's text size can't make it bigger.
-                    allowFontScaling={false}
-                    style={{
-                      fontSize: size,
-                      lineHeight: size * 1.1,
+                  <Pressable
+                    feedback="dim"
+                    onPress={() => {
+                      gate.cancel();
+                      people.previewHeat(null);
+                      onEdit();
                     }}
+                    accessibilityRole="button"
+                    accessibilityLiveRegion="polite"
+                    accessibilityLabel={[
+                      routine.name,
+                      spokenWhen,
+                      routineCounts(routine),
+                      routine.syncError && "not synced",
+                      note,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    accessibilityHint="Edits the routine"
+                    style={{ width: `${part * 100}%` }}
                   >
-                    {routine.name}
-                  </Text>
-                  <Text style={styles.quiet}>{when}</Text>
-                  {routine.syncError && (
-                    <Text style={styles.failed}>Not synced</Text>
-                  )}
-                  {note !== null && (
-                    <Text role="small" numberOfLines={large ? 3 : 2}>
-                      {note}
+                    <Text
+                      role="readout"
+                      // Fitted to the width, so the phone's text size can't make it bigger.
+                      allowFontScaling={false}
+                      style={{
+                        fontSize: size,
+                        lineHeight: size * 1.1,
+                      }}
+                    >
+                      {routine.name}
                     </Text>
-                  )}
-                </Pressable>
-                <View
-                  // The web doesn't say when this only moves, so measure it anew.
-                  key={routine.id}
-                  style={{ width: `${part * 100}%` }}
-                  onLayout={at("lifts")}
-                >
-                  {lifts.length === 0 && <Text>No exercises yet</Text>}
-                  {lifts.map((l) => {
-                    const on = l === lift;
-                    const weight = weightText(l, unit);
-                    return (
-                      <Pressable
-                        key={l.key}
-                        onLayout={at(l.key)}
-                        haptic={shows ? "tick" : "none"}
-                        feedback="dim"
-                        disabled={shows && !l.item}
-                        onPress={() => {
-                          onLook();
-                          if (!shows) return onOpenLift(l);
-                          const current =
-                            wantedLift.current !== undefined
-                              ? wantedLift.current
-                              : shown;
-                          const wasOn =
-                            current?.routineId === routine.id &&
-                            current.id === idOf(l);
-                          const next = wasOn
-                            ? null
-                            : { routineId: routine.id, id: idOf(l) };
-                          // Cancel any pending swipe or tick before applying the lift's heat.
-                          gate.cancel();
-                          wantedLift.current = next;
-                          people.previewHeat(
-                            next && l.item
-                              ? heatForExercise(l.item)
-                              : routineHeat,
-                          );
-                          gate.schedule(
-                            () => {
-                              wantedLift.current = undefined;
-                              setShown(next);
-                            },
-                            () => {
-                              wantedLift.current = undefined;
-                            },
-                          );
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={[l.name, weight, l.sets]
-                          .filter(Boolean)
-                          .join(", ")}
-                        accessibilityHint={
-                          shows
-                            ? "Shows you doing it"
-                            : "Shows your progress on it"
-                        }
-                        accessibilityState={shows ? { selected: on } : {}}
-                        style={styles.lift}
-                      >
-                        <Text
-                          onLayout={at(`${l.key} name`)}
-                          onTextLayout={count(`${l.key} name`)}
-                          style={[styles.name, lift && !on && styles.quiet]}
-                          numberOfLines={large ? undefined : 2}
+                    <Text style={styles.quiet}>{when}</Text>
+                    {routine.syncError && (
+                      <Text style={styles.failed}>Not synced</Text>
+                    )}
+                    {note !== null && (
+                      <Text role="small" numberOfLines={large ? 3 : 2}>
+                        {note}
+                      </Text>
+                    )}
+                  </Pressable>
+                  <View
+                    // The web doesn't say when this only moves, so measure it anew.
+                    key={routine.id}
+                    style={{ width: `${part * 100}%` }}
+                    onLayout={at("lifts")}
+                  >
+                    {lifts.length === 0 && <Text>No exercises yet</Text>}
+                    {lifts.map((l) => {
+                      const on = l === lift;
+                      const weight = weightText(l, unit);
+                      return (
+                        <Pressable
+                          key={l.key}
+                          onLayout={at(l.key)}
+                          haptic={shows ? "tick" : "none"}
+                          feedback="dim"
+                          disabled={shows && !l.item}
+                          onPress={() => {
+                            onLook();
+                            if (!shows) return onOpenLift(l);
+                            const current =
+                              wantedLift.current !== undefined
+                                ? wantedLift.current
+                                : shown;
+                            const wasOn =
+                              current?.routineId === routine.id &&
+                              current.id === idOf(l);
+                            const next = wasOn
+                              ? null
+                              : { routineId: routine.id, id: idOf(l) };
+                            // Cancel any pending swipe or tick before applying the lift's heat.
+                            gate.cancel();
+                            wantedLift.current = next;
+                            people.previewHeat(
+                              next && l.item
+                                ? heatForExercise(l.item)
+                                : routineHeat,
+                            );
+                            gate.schedule(
+                              () => {
+                                wantedLift.current = undefined;
+                                setShown(next);
+                              },
+                              () => {
+                                wantedLift.current = undefined;
+                              },
+                            );
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={[l.name, weight, l.sets]
+                            .filter(Boolean)
+                            .join(", ")}
+                          accessibilityHint={
+                            shows
+                              ? "Shows you doing it"
+                              : "Shows your progress on it"
+                          }
+                          accessibilityState={shows ? { selected: on } : {}}
+                          style={styles.lift}
                         >
-                          {l.name}
-                        </Text>
-                        <Text
-                          role="small"
-                          onLayout={at(`${l.key} sets`)}
-                          onTextLayout={count(`${l.key} sets`)}
-                        >
-                          {weight ? `${weight}, ${l.sets}` : l.sets}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </Animated.View>
+                          <Text
+                            onLayout={at(`${l.key} name`)}
+                            onTextLayout={count(`${l.key} name`)}
+                            style={[styles.name, lift && !on && styles.quiet]}
+                            numberOfLines={large ? undefined : 2}
+                          >
+                            {l.name}
+                          </Text>
+                          <Text
+                            role="small"
+                            onLayout={at(`${l.key} sets`)}
+                            onTextLayout={count(`${l.key} sets`)}
+                          >
+                            {weight ? `${weight}, ${l.sets}` : l.sets}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </Animated.View>
+              </View>
             </ScrollView>
           </View>
         );
@@ -661,6 +665,7 @@ const useStyles = themedStyles((c) => ({
   stage: { flex: 1, overflow: "hidden" },
   behind: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   scroll: { flexGrow: 1 },
+  still: { flexGrow: 1 },
   words: {
     flexGrow: 1,
     paddingHorizontal: 16,

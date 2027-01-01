@@ -84,10 +84,10 @@ export function usePan(options: {
       },
       onMoveShouldSetPanResponder: (_e, g) => {
         lead = g.dx;
-        return (
-          wants(g.dx, g.dy, g.x0 || g.moveX) &&
-          claims(g.x0 || g.moveX, g.y0 || g.moveY, g.dx, g.dy)
-        );
+        // `x0` isn't set yet, and one move can go a long way from where the finger came down.
+        const x = g.moveX - g.dx;
+        const y = g.moveY - g.dy;
+        return wants(g.dx, g.dy, x) && claims(x, y, g.dx, g.dy);
       },
       onPanResponderGrant: (_e, g) => {
         // Granted mid-drag, it's already past the slop.
