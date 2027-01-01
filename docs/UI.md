@@ -54,12 +54,12 @@ The button at the header's right end opens it as a popover, from the top:
 
 [LOOK.md](LOOK.md) says what each is for. This is where they go. In Lite, the default theme, `accent` (`palettes.ts`) is orange. `ink` is near black in light mode and near white in dark. Each theme changes the colours and none of the jobs.
 
-- Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, today's weekday on a routine, and the docked bar's selected tab. The floating bar's button is accent too.
+- Accent: a screen's main button, logged sets and records, trained days, progress bars, charts, your side of a comparison, your own avatar, rest, the live dot, and the docked bar's selected tab. The floating bar's button is accent too.
 - `ink`: selected chips, switches, checkboxes in pickers, focused fields, the set you're on, the deck's big check before you log, the number pad's Done, the plates on the flat bar, and the rings around the chosen themes.
 - The pill of a segmented control is neither. It's `surface` on a `secondary` track in light mode and a lighter grey in dark (`pillColor`), so a row of choices stays quieter than the chart or list it changes. The chosen label is `text` and the others are `muted`.
 - 3D equipment and people have their real colours in every theme: competition colours for plates and kettlebells, steel for bars. The floor, shadows and worked muscles come from the theme. Where the accent is too close to someone's body colour, their muscles light up in a lighter accent (`heatOn`). Buttons and text on top of the 3D are still ink and accent.
 - On Lite's light background the accent's contrast is about 2.6 to 1. Text and icons on the accent use `onAccent`, which is dark in some themes and light in others. Two things turn that around, with the accent on `onAccent`: the large label on Zen's main button and the plate of an achievement you just reached.
-- On Routines, two routines planned for today both have an accent Start. New routine and New folder above the cards are secondary buttons, like every other Start.
+- On Routines, Start is accent for whichever routine shows. While a workout runs it's secondary, because that workout is the one to go on with. An empty folder has New routine there instead.
 - `themes.test.ts` checks the contrast of every pair the app draws, for each theme in both modes. A new theme has to pass it.
 
 ## Routine and folder menus
@@ -101,7 +101,7 @@ With One UI it sits beside the pill on all four screens. With Material it's pinn
 | None planned, or all of them done | Opens the drawer | Plus |
 
 - Holding it opens the drawer too, except while a workout runs. Then a hold does what a tap does.
-- A routine is done once you finish a workout from it today. "Today" is the phone's own day, as in "A routine's days".
+- A routine is done once you finish a workout from it today. "Today" is the phone's own day, as in "Routines".
 - The drawer has the routines still to do today, then the others, then "Empty workout". The others start with the one finished longest ago. The ones you never did come after that, then the ones you haven't done in the three weeks before your latest routine, and at the end the ones you did today (`planStart` in `apps/mobile/src/workout/start-plan.ts`).
 - The top one of the others says "Up next" when nothing is left for today and you've finished a routine before.
 - With no routines, the drawer has "New routine" and "Empty workout".
@@ -109,7 +109,7 @@ With One UI it sits beside the pill on all four screens. With Material it's pinn
 - The icons shrink and grow into each other. With reduced motion they swap at once.
 - A screen reader hears what a tap does, like "Start Push day" or "Choose a workout, 2 planned today", and has the drawer as an action when a tap would start a routine.
 
-A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Any other screen ends its list with `useListEnd(padding)`, which adds what the card covers. What's pinned to the bottom of such a screen only needs its bottom inset, which already has the card in it. Dragging a routine treats the bar's top as the end of the list.
+A tab screen ends its list with `useTabRoom()`, which is how much the floating bar covers, so the last row scrolls clear of it. Any other screen ends its list with `useListEnd(padding)`, which adds what the card covers. What's pinned to the bottom of such a screen only needs its bottom inset, which already has the card in it.
 
 The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`). It has one line, so on Android it stops growing where it would be cut off. Give a screen its title with `ScreenTitle` in `apps/mobile/src/ui/screen-title.tsx`.
 
@@ -311,7 +311,7 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | One stepper step, one rep on the slider | Tick |
 | Chip, segmented choice, preset, unit, set type, -15 s, +15 s, moving the deck to another set or side, how you do an exercise, swapping two rests, opening or closing an exercise or the deck | Tick |
 | A routine's day on or off | Tick |
-| Another lift or another routine on Home | Tick |
+| Another lift or another routine on Home, another routine or a lift on Routines | Tick |
 | Unticking a set | Tick |
 | Each second of the stopwatch countdown, with the app in front. The tap on Start is the first | Tick |
 | Pull to refresh, when it triggers | Tick |
@@ -330,9 +330,6 @@ Kenko ticks on every step and does nothing else. lite grades them:
 | Rest timer phase change | Android: three half-second pulses, or three of a second with Long, in front or not. iOS: one haptic in front. None with Silent or Sound |
 | PR | Success |
 | An achievement's plate lands, right after Finish | One firm buzz, the same as a rest phase |
-| Routine card picked up | Firmer click |
-| Dragged card enters another folder | Tick |
-| Dragged card dropped and saved | Confirm |
 
 - One haptic per tap. When the result plays its own, like a save's confirm, the button stays quiet (`haptic="none"`).
 - Silent: rows, cards and links that only open another screen, back, scrolling, typing on the system keyboard, and anything you didn't do, such as sync or a friend's change.
@@ -349,12 +346,13 @@ Screens ask for the meaning (`Haptic.tick()`, `Haptic.success()`). The kit maps 
 - `Segmented` (`src/ui/segmented.tsx`) is a rounded track, 40 tall in a 48 touch area, with a pill on the choice. The look follows T3 Code's usage tab. The pill slides there in 220 ms, on the native driver. With "Remove animations" on it's there at once.
   - The choices share the width evenly. When a label needs more than its share, such as "Estimated max" on a narrow phone, each choice gets what its label needs.
   - Labels that don't fit in one row, as with large text, stack in the same track. They never shrink or lose words.
+  - With `scrolls` they stay in one row that runs from edge to edge of the page and scrolls, for names you make up, like folders. It keeps the choice in sight, and cuts a name off at 200 wide.
 - `BottomSheet` dims the whole screen the same, and Android's back, a tap outside or dragging it down closes it. All three do the same thing, on a sheet that drags.
   - A short drag springs back, or with reduced motion goes back at once. A flick closes. A small grabber at the top shows that a sheet drags, and screen readers don't get it.
   - A list in a sheet is a `SheetScroll`. A drag down closes the sheet only when the list is at its top. Until then the list scrolls, the rest of the sheet keeps still and the grabber is gone.
   - `drags={false}` is for a sheet where a slip would lose something typed, or that needs an answer. It has no grabber. "Still going?" never drags. A number pad sheet doesn't drag once you've typed on it, and Add friend doesn't while there's something in its invite field, or from the tap that makes an invite link or a sign-up code. If making it fails, it drags again.
 - `Popover` (`src/ui/popover.tsx`) is a card that springs out of the button that opens it over a lightly dimmed screen. The running workout's menu and a finished workout's are two, under a button at the top right (`usePopover`). A set's, a routine's, a folder's and the routine editor's folders open beside what you tapped, wherever that is (`useBeside`).
-  - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button. For a button in the stack's own header use `openUnderHeader` with the header's height, as Android can report a wrong place for that button.
+  - It opens under the whole row its button is in, so it doesn't cut through a title or a taller button beside it. Give that row `usePopover`'s `row`. With large text the workout's sets and Finish are a second row, and the menu covers that one to stay near its button. For a button in the stack's own header use `openUnderHeader` with the header's height, as Android can report a wrong place for that button. Routines opens its header's menus beside an empty view at the top of the page (`corner`).
   - A tap outside or Android's back closes it, and screen readers find "Close" on the dim. It doesn't drag and has no Cancel. With reduced motion it doesn't grow.
   - Its rows are pills, `PillButton` and `RoundButton` (`src/ui/pill-button.tsx`), as tall as a `Segmented`: 40 to see in a 48 touch area, 8 apart and 12 from the card's edge. With large text, two that share a row stack.
 - `confirmAction` asks a yes or no question in that same sheet. `Alert.alert` would look like another app, and in a browser it does nothing.
@@ -516,11 +514,18 @@ People remember Kenko's first screen, and it's a single animated splash, not a f
 - Then comes the achievement you're closest to. It's read after Home has drawn, because it goes through your whole history, and its room is held until then. It opens the collection.
 - Last come the last two workouts from before this week. With nothing to train there's a way to make a routine, look at the exercises and invite a friend, and to import from Hevy before your first finished workout. Routines and Friends are tabs, so Home has no button for them.
 
-## A routine's days
+## Routines
 
-- A card on the Routines tab lists its days above the counts ("Mon Thu") with today's filled in. All seven read "Every day". A routine with none shows nothing.
-- Start is accent on the cards planned for today and secondary on the rest, at the same size. With two planned, both are accent. With none, no card is. The day on the card says the same without colour, and a screen reader hears "today".
-- "Today" is the phone's own date and time zone, here and on Home. It moves on at midnight and when the app comes back to the front.
+The page shows one routine at a time (`src/routines/routine-stage.tsx`). What it shows and says is in `src/routines/page.ts`.
+
+- It opens on what's planned today and not done, and otherwise on the routine that comes next, the same one Home shows. Once you pick another, it stays there.
+- The name is as large as fits in the words' column (`nameSize`), so a long one never covers you. The phone's text size only raises the smallest it gets, and one long word can still take it lower. Only a word too long for even 16 points breaks. Under it is when it's planned: "Today, then Thu", "Next on Mon", "Done today, next on Thu". A routine with no days says when you last did it.
+- You stand beside it with the muscles it works lit up. A tap on a lift shows you doing it, with its weight, and a second tap goes back. The figure stays where it is and the words scroll over it when they don't fit. Without 3D or with a screen reader, a lift opens its progress.
+- A sideways swipe goes to the next routine in the folder, and turns you a little as your finger moves. The lines at the bottom do the same with a tap (`Ticks`, the ones on Home). So you don't turn on this page, as with the bar on Home.
+- Folders are a `Segmented` that scrolls. Routines in no folder are under Other, last. With one tab there's no row. Each folder opens on its first routine.
+- A tap on the name edits the routine. The dots beside Start have the rest of its menu. The dots in the header are the folder's, and + makes a routine in this folder, or a new folder.
+- A new routine, one you saved, a copy and a new folder show at once. Moving a routine takes the page to its new folder. When one is deleted, its neighbour shows. Deleting a folder leaves its routines under Other.
+- "Today" is the phone's own date and time zone, here and on Home. It moves on at midnight and when the app comes back to the front. A screen reader hears a routine's days, "today" and "Done today", or when you last did it if it has no days, and its note.
 
 ## Friends screen
 
