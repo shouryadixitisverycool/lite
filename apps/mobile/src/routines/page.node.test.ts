@@ -10,6 +10,7 @@ import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { BENCH, homeFixture, kg, ME, PLANK } from "../home/home.testing";
 import {
+  cutLine,
   folderTabs,
   nameSize,
   OTHER,
@@ -259,5 +260,31 @@ describe("nameSize", () => {
     expect(size("A")).toBe(112);
     expect(size("Upper body ".repeat(12))).toBe(28);
     expect(size("")).toBe(112);
+  });
+});
+
+describe("cutLine", () => {
+  // Two lines of a name at 2x text, and its sets under it.
+  const blocks = [
+    { top: 100, height: 70, fontSize: 32 },
+    { top: 170, height: 30, fontSize: 28 },
+  ];
+  it.each([
+    ["above the words", 90, 0],
+    ["in the first line", 110, 10],
+    ["in the second line", 155, 20],
+    ["between the lines", 135, 0],
+    ["in the sets", 175, 5],
+    ["under the letters only", 199, 0],
+    ["below it all", 300, 0],
+  ])("ends the page %s", (_, end, cut) =>
+    expect(cutLine(end, blocks)).toBeCloseTo(cut),
+  );
+
+  it("goes by the phone's own count of the lines", () => {
+    // Android 14 draws 32 as about 28, so four lines are as tall as three and a half.
+    const name = { top: 0, height: 122, fontSize: 32 };
+    expect(cutLine(61, [{ ...name, lines: 4 }])).toBe(0);
+    expect(cutLine(61, [name])).toBeGreaterThan(0);
   });
 });
