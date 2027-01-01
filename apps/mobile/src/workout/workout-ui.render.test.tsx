@@ -674,6 +674,28 @@ describe("active workout", () => {
     ).toEqual([{ side: "left" }]);
   });
 
+  it("reads how you do an exercise again when that failed, and keeps the menu open", async () => {
+    const router = await open();
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
+    );
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    db().exec("ALTER TABLE exercise_settings RENAME TO gone");
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${ROW_NAME} options` }),
+    );
+    const again = await screen.findByRole("button", {
+      name: "How you do it, Couldn't load it. Tap to retry",
+    });
+    db().exec("ALTER TABLE gone RENAME TO exercise_settings");
+    warn.mockRestore();
+    await fireEvent.press(again);
+    await screen.findByRole("button", {
+      name: "How you do it, Both sides together",
+    });
+    expect(router.getPathname()).toBe("/workout");
+  });
+
   it("edits the title and notes, reorders exercises, overrides rest and adds a note for this workout", async () => {
     await open();
 

@@ -1883,6 +1883,7 @@ export function WorkoutScreen({
                 failed={sheetDoneAs.failed}
                 kind={sheetKind}
                 onPress={() => {
+                  if (sheetDoneAs.failed) return sheetDoneAs.retry();
                   setSheet(null);
                   void editDoneAs(sheetEntry.exerciseId);
                 }}
