@@ -2197,6 +2197,32 @@ describe("friends and live follow-along", () => {
         );
       });
 
+      // Android stops letters at a maximum and lets their line grow on.
+      it("keeps the number on the bell small at 2x text", async () => {
+        const before = Dimensions.get("window");
+        const w = mine();
+        await open("/");
+        await bell("Notifications");
+        jest.setSystemTime(NOW + 10 * 60_000);
+        w.comments = [comment(JUN, "Nice.", -9)];
+        await net.changed(USER_ID);
+        await bell("Notifications, 1 new");
+        await act(() =>
+          Dimensions.set({ window: { ...before, fontScale: 2 } }),
+        );
+        const badge = screen.getByTestId("bell-count");
+        const { height, bottom } = StyleSheet.flatten(badge.props.style);
+        expect(height).toBeCloseTo(18 * 1.15);
+        // The bell's top is 12 down its 48 button, so most of it stays clear.
+        expect(48 - bottom).toBeLessThan(24);
+        const number = within(badge).getByText("1").props;
+        expect(number.allowFontScaling).toBe(false);
+        expect(StyleSheet.flatten(number.style).lineHeight).toBeLessThan(
+          height,
+        );
+        await act(() => Dimensions.set({ window: before }));
+      });
+
       it("clears one, and brings it back with Undo until something saves it", async () => {
         mine().comments = [comment(JUN, "First", 30)];
         mine("Lower").comments = [comment(JUN, "Second", 20)];
