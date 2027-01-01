@@ -6019,6 +6019,25 @@ describe("active workout", () => {
       expect(rowOf(/^Undo/)).toBeNull();
     });
 
+    it("stays on the side it took back for a double tap on Undo", async () => {
+      await start();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(600);
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await wait(600);
+      await press("Undo set 1, right");
+      await wait(250);
+      await press(/^Left, resting /);
+      await fireEvent.press(
+        screen.getByRole("radio", { name: "Left side, logged" }),
+      );
+      await wait(200);
+      expect(lit()).toEqual(["Right side"]);
+      expect(rowOf("Skip rest")).toBeNull();
+    });
+
     it("closes the rest's dial when the other side is next", async () => {
       await start();
       await logDeck();
@@ -8734,6 +8753,41 @@ describe("active workout", () => {
       await later(600);
       expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
       expect(rests()).toEqual([]);
+    });
+
+    it("keeps the rest's dial closed for a double tap on the closed deck's Undo", async () => {
+      await open();
+      await later(600);
+      await press("Show fewer controls");
+      await later(2000);
+      await tap();
+      await later(6000);
+      await tap();
+      await later(6000);
+      await press("Undo set 3");
+      await later(250);
+      await press(/^Resting /);
+      await later(600);
+      expect(screen.queryByText("Rest")).toBeNull();
+      await press(/^Resting /);
+      expect(screen.getByText("Rest")).toBeTruthy();
+    });
+
+    it("opens no number pad for a double tap on the closed deck's Undo", async () => {
+      mockKvStore.set("restSettings", JSON.stringify({ on: false }));
+      await open();
+      await later(600);
+      await press("Show fewer controls");
+      await later(2000);
+      await tap();
+      await press("Undo set 2");
+      await later(250);
+      await press(/^Weight \d/);
+      await later(600);
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+      await press(/^Weight \d/);
+      await later(600);
+      expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
     });
 
     it("brings back a rest that wasn't read yet when you logged", async () => {
