@@ -55,7 +55,7 @@ import { hideRestNotifications } from "@/ui/rest-notification";
 import { tabForPath } from "@/ui/tab-paths";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
-import { NO_RESTS, saveRests } from "@/workout/saved-rest";
+import { NO_RESTS, saveLastLog, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
 import { createSetActions, type SetActions } from "@/workout/set-actions";
 import { loadZen } from "@/workout/zen-store";
@@ -250,6 +250,7 @@ export function AppStoreProvider({
     if (session !== null) return;
     hideRestNotifications();
     saveRests(NO_RESTS).catch(() => {});
+    saveLastLog(null).catch(() => {});
     saveStopwatch(null).catch(() => {});
     // After the workout has closed, which can still save the bar of its last set.
     if (leftOnPurpose.current) forgetBars().catch(() => {});

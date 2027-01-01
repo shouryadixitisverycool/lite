@@ -38,6 +38,7 @@ export const glyphs = {
   schedule: 0xefd6,
   skip_next: 0xe044,
   tune: 0xe429,
+  undo: 0xe166,
 } as const;
 
 export type IconName = keyof typeof glyphs;

@@ -550,6 +550,9 @@ function recordHaptics(): string[] {
   return played;
 }
 
+/** Time between two taps that aren't a double tap. */
+const apart = () => act(() => jest.advanceTimersByTimeAsync(500));
+
 // expo-router copies expo-linking on its first render, so this replaces its test kit's empty one before any test.
 const linkListeners = new Set<(event: { url: string }) => void>();
 Object.assign(require("expo-linking"), {
@@ -1055,6 +1058,7 @@ describe("active workout", () => {
       ).toHaveLength(1),
     );
     expect(resting()).toBeNull();
+    await apart();
     await press("checkbox", "Set 2, drop 1 done");
     await waitFor(() => expect(resting()).not.toBeNull());
 
@@ -1099,6 +1103,7 @@ describe("active workout", () => {
     expect(
       await screen.findByRole("button", { name: "Set 2, drop 1 options" }),
     ).toBeTruthy();
+    await apart();
     // With all of it logged, the deck goes to the first open set.
     await press("checkbox", "This set done");
     expect(await screen.findByLabelText("Set 1 of 3")).toBeTruthy();
@@ -1148,6 +1153,7 @@ describe("active workout", () => {
     const row = () => screen.getByRole("checkbox", { name: /^Set W.* done$/ });
     await fireEvent.press(row());
     await screen.findByRole("button", { name: /^Set W, .*, logged/ });
+    await apart();
     await fireEvent.press(row());
     await screen.findByRole("button", { name: /^Set W, drop 1, .*, logged/ });
     expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
@@ -1174,6 +1180,7 @@ describe("active workout", () => {
       ).toBeNull(),
     );
     expect(screen.getByRole("button", { name: "Skip rest" })).toBeTruthy();
+    await apart();
     await press("checkbox", "Set 2 done");
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull(),
@@ -2366,8 +2373,11 @@ describe("active workout", () => {
       await press(`${PRESS_NAME}, 0 of 2 sets logged`);
       await screen.findByRole("button", { name: PRESS_NAME });
     };
-    const tick = (name: string) =>
-      fireEvent.press(screen.getByRole("checkbox", { name }));
+    const tick = async (name: string) => {
+      // Not a double tap. Only the clock moves, so the deck doesn't close itself in between.
+      jest.setSystemTime(Date.now() + 500);
+      await fireEvent.press(screen.getByRole("checkbox", { name }));
+    };
     /** The open exercise's name is a button of its own. */
     const isOpen = async (name: string, deck: string) => {
       expect(await screen.findByRole("button", { name })).toBeTruthy();
@@ -3008,6 +3018,7 @@ describe("active workout", () => {
     await press("Show more controls");
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByLabelText("Set 2 of 3");
+    await apart();
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
     await screen.findByLabelText("Set 3 of 3");
     await later(6000);
@@ -3329,6 +3340,7 @@ describe("active workout", () => {
       await fireEvent.press(benchName());
       await fireEvent.press(check());
       await screen.findByLabelText("Set 3 of 3");
+      await apart();
       await fireEvent.press(check());
       expect(
         await screen.findByRole("button", { name: ROW_NAME }),
@@ -5988,6 +6000,25 @@ describe("active workout", () => {
       await waitFor(() => expect(rowOf("Skip rest")).toBeTruthy());
     });
 
+    it("undoes only the side you logged last, and its rest", async () => {
+      await start();
+      await logDeck();
+      await waitFor(() => expect(lit()).toEqual(["Right side"]));
+      await wait(10_000);
+      const before = JSON.parse(mockKvStore.get("rest") ?? "null").rests;
+      await logDeck();
+      await screen.findByLabelText("Set 2 of 3, left");
+      await wait(600);
+      await press("Undo set 1, right");
+      await wait(600);
+      expect(stored(CURL_1)).toMatchObject({ done: 1, otherDone: 0 });
+      expect(lit()).toEqual(["Right side"]);
+      expect(JSON.parse(mockKvStore.get("rest") ?? "null").rests).toEqual(
+        before,
+      );
+      expect(rowOf(/^Undo/)).toBeNull();
+    });
+
     it("closes the rest's dial when the other side is next", async () => {
       await start();
       await logDeck();
@@ -7931,8 +7962,12 @@ describe("active workout", () => {
 
   it("lets a banner that's still on its way out dismiss only its own PR", async () => {
     await open();
-    const tick = () =>
-      fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
+    const tick = async () => {
+      await apart();
+      await fireEvent.press(
+        screen.getByRole("checkbox", { name: "Set 2 done" }),
+      );
+    };
     await tick();
     await screen.findByText("3 new PRs");
     const { onAccessibilityTap: dismissFirst } =
@@ -8427,6 +8462,342 @@ describe("active workout", () => {
     await waitFor(() => expect(router.getPathname()).toBe("/"));
   });
 
+  describe("undo", () => {
+    const later = (ms: number) => act(() => jest.advanceTimersByTimeAsync(ms));
+    const check = (name = "This set done") =>
+      screen.getByRole("checkbox", { name });
+    const tap = async (name?: string) => {
+      await fireEvent.press(check(name));
+      await later(600);
+    };
+    const undo = (name: string) => screen.queryByRole("button", { name });
+    const pressUndo = async (name: string) => {
+      await press(name);
+      await later(600);
+    };
+    const stored = (id: Uuid) =>
+      row(
+        "SELECT weight_g / 1000 AS kg, reps, completed_at IS NOT NULL AS done, pr_kinds_json AS prs FROM sets WHERE id = ?",
+        id,
+      );
+    const rests = () =>
+      JSON.parse(mockKvStore.get("rest") ?? '{"rests":[]}').rests as {
+        setId: string | null;
+        timer: { startedAt: number; endsAt: number };
+      }[];
+
+    // The deck closes 1.4 s after a log, and not after half a second as without motion.
+    beforeEach(() => {
+      jest
+        .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
+        .mockResolvedValue(false);
+    });
+
+    it("isn't there before you log a set", async () => {
+      await open();
+      await later(600);
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    });
+
+    it.each(["This set done", "Set 2 done"])(
+      "takes back the set you logged with %s, and its rest and PR",
+      async (from) => {
+        await open();
+        await later(600);
+        const played = recordHaptics();
+        await tap(from);
+        expect(stored(SET_HEAVY)).toMatchObject({ done: 1 });
+        expect(stored(SET_HEAVY)?.prs).not.toBe("[]");
+        expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+        expect(screen.getByText(/PRs?$/)).toBeTruthy();
+        played.length = 0;
+        mockRestNotification.hide.mockClear();
+        await pressUndo("Undo set 2");
+        expect(stored(SET_HEAVY)).toMatchObject({
+          kg: 90,
+          reps: 5,
+          done: 0,
+          prs: "[]",
+        });
+        expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+        expect(screen.queryByText(/PRs?$/)).toBeNull();
+        expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+        expect(mockRestNotification.hide).toHaveBeenCalled();
+        expect(rests()).toEqual([]);
+        expect(played).toEqual(["tick"]);
+        // Once, so a second tap can't take back the set before.
+        expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+      },
+    );
+
+    it("takes back a set from the closed deck", async () => {
+      await open();
+      await later(600);
+      await tap("Set 2 done");
+      await later(6000);
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+      await tap();
+      await later(6000);
+      expect(undo("Undo set 3")).toHaveStyle({ minHeight: 48, minWidth: 48 });
+      await pressUndo("Undo set 3");
+      expect(stored(SET_EMPTY)).toMatchObject({ done: 0 });
+      expect(screen.getByRole("button", { name: BENCH_NAME })).toBeExpanded();
+      expect(check("Set 3 done")).not.toBeChecked();
+    });
+
+    it("closes the deck again if you had closed it, but not if you opened it on a set since", async () => {
+      await open();
+      await later(600);
+      const closed = () => screen.queryByTestId("lift-stage") === null;
+      await press("Show fewer controls");
+      await later(2000);
+      await tap();
+      await later(6000);
+      await pressUndo("Undo set 2");
+      await later(6000);
+      expect(closed()).toBe(true);
+      await tap();
+      await later(6000);
+      await press(/^Set 2, \d/);
+      await later(2000);
+      expect(closed()).toBe(false);
+      await pressUndo("Undo set 2");
+      await later(6000);
+      expect(closed()).toBe(false);
+      expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
+    });
+
+    it("opens the exercise again after its last set", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await tap();
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeExpanded();
+      await pressUndo("Undo set 3");
+      expect(screen.getByRole("button", { name: BENCH_NAME })).toBeExpanded();
+      expect(screen.getByLabelText("Set 3 of 3")).toBeTruthy();
+    });
+
+    it("brings back the rest that ran before, if it still runs", async () => {
+      await open();
+      await later(600);
+      await tap();
+      const [first] = rests();
+      await later(20_000);
+      await tap();
+      expect(rests()[0]?.setId).toBe(SET_EMPTY);
+      await pressUndo("Undo set 3");
+      expect(rests()).toEqual([first]);
+      await tap();
+      await later(100_000);
+      // The first one is over by now.
+      await pressUndo("Undo set 3");
+      expect(rests()).toEqual([]);
+    });
+
+    it("is there without a rest, on both decks", async () => {
+      mockKvStore.set("restSettings", JSON.stringify({ on: false }));
+      await open();
+      await later(600);
+      await tap();
+      expect(screen.queryByRole("button", { name: "Skip rest" })).toBeNull();
+      await press("Show fewer controls");
+      await later(2000);
+      await pressUndo("Undo set 2");
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
+      // You closed it, so it stays closed.
+      expect(screen.queryByTestId("lift-stage")).toBeNull();
+    });
+
+    it("is there after the last set of the workout", async () => {
+      await open();
+      await later(600);
+      db().exec(
+        `UPDATE sets SET weight_g = 60000, reps = 8 WHERE id = '${SET_ROW}'`,
+      );
+      await tap();
+      await tap();
+      await tap();
+      expect(screen.getByLabelText(/ 4 of 4 sets done/)).toBeTruthy();
+      await pressUndo("Undo set 1");
+      expect(stored(SET_ROW)).toMatchObject({ done: 0 });
+      expect(screen.getByLabelText("Set 1 of 1")).toBeTruthy();
+    });
+
+    it("takes back an older set you opened", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await press(/^Set 1, 80 × 5/);
+      await later(600);
+      expect(check()).toBeChecked();
+      await pressUndo("Undo set 1");
+      expect(stored(SET_DONE)).toMatchObject({ done: 0 });
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 1 });
+      // The rest is from set 2, and so is Undo once set 1 is open again.
+      expect(rests()[0]?.setId).toBe(SET_HEAVY);
+      expect(undo("Undo set 2")).toBeTruthy();
+    });
+
+    it("takes back one set for a double tap on Undo of an older set", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await press(/^Set 1, 80 × 5/);
+      await later(600);
+      await press("Undo set 1");
+      await later(250);
+      await press("Undo set 2");
+      await later(600);
+      expect(stored(SET_DONE)).toMatchObject({ done: 0 });
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 1 });
+    });
+
+    it("keeps the last set logged when Undo shows up under a double tap", async () => {
+      await open();
+      await later(600);
+      db().exec(
+        `UPDATE sets SET weight_g = 60000, reps = 8 WHERE id = '${SET_ROW}'`,
+      );
+      await tap();
+      await tap();
+      await fireEvent.press(check());
+      await later(250);
+      await press(/^Undo set 1/);
+      await later(600);
+      expect(screen.getByText("All sets done")).toBeTruthy();
+    });
+
+    it("doesn't log a set of the next exercise that slid under a double tap", async () => {
+      await open();
+      await later(600);
+      await tap("Set 2 done");
+      await fireEvent.press(check("Set 3 done"));
+      await later(250);
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeExpanded();
+      await fireEvent.press(check("Set 1 done"));
+      await later(600);
+      expect(check("Set 1 done")).not.toBeChecked();
+    });
+
+    it("still takes back the last set after a restart, and brings back the rest before it", async () => {
+      await open();
+      await later(600);
+      await tap();
+      const [first] = rests();
+      await later(20_000);
+      await tap();
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Skip rest" });
+      await pressUndo("Undo set 3");
+      expect(stored(SET_EMPTY)).toMatchObject({ done: 0 });
+      expect(rests()).toEqual([first]);
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    });
+
+    it("still takes back the last set after a restart in its rest", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Skip rest" });
+      await pressUndo("Undo set 2");
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
+      expect(rests()).toEqual([]);
+    });
+
+    it.each(["This set done", "Set 2 done"])(
+      "logs one set for a double tap on %s",
+      async (name) => {
+        await open();
+        await later(600);
+        await fireEvent.press(check(name));
+        await later(250);
+        await fireEvent.press(check(name));
+        await later(600);
+        expect(stored(SET_HEAVY)).toMatchObject({ done: 1 });
+        expect(stored(SET_EMPTY)).toMatchObject({ done: 0 });
+      },
+    );
+
+    // Something else comes where Undo was: the reps slider, the rest's time, a set in the list.
+    it("covers the screen for half a second after Undo, and not after a log", async () => {
+      const covered = () => screen.queryByTestId("tap-cover") !== null;
+      await open();
+      await later(600);
+      for (const closes of [false, true]) {
+        if (closes) {
+          await press("Show fewer controls");
+          await later(2000);
+        }
+        await fireEvent.press(check());
+        await later(100);
+        expect(covered()).toBe(false);
+        await later(500);
+        await press("Undo set 2");
+        await later(400);
+        expect(covered()).toBe(true);
+        await later(200);
+        expect(covered()).toBe(false);
+      }
+    });
+
+    it("brings back a rest that wasn't read yet when you logged", async () => {
+      await open();
+      await later(600);
+      await tap();
+      const [first] = rests();
+      await cleanup();
+      const storage = require("expo-sqlite/kv-store").default as {
+        getItem: jest.Mock<(key: string) => Promise<string | null>>;
+      };
+      const read = storage.getItem.getMockImplementation();
+      let land = () => {};
+      const held = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      storage.getItem.mockImplementation(async (key) => {
+        if (key === "rest") await held;
+        return mockKvStore.get(key) ?? null;
+      });
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("checkbox", { name: "Set 3 done" });
+      await later(600);
+      await tap("Set 3 done");
+      await act(async () => land());
+      if (read) storage.getItem.mockImplementation(read);
+      await later(600);
+      expect(rests()[0]?.setId).toBe(SET_EMPTY);
+      await pressUndo("Undo set 3");
+      expect(rests()).toEqual([first]);
+    });
+
+    it("takes back one set for a double tap on Undo", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await press("Undo set 2");
+      await later(100);
+      // The check is open again, and the second tap may land on it.
+      await fireEvent.press(check());
+      await later(600);
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
+      expect(stored(SET_DONE)).toMatchObject({ done: 1 });
+    });
+
+    it("tells a screen reader which set is open again", async () => {
+      const said = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
+      await open();
+      await later(600);
+      await tap();
+      await pressUndo("Undo set 2");
+      expect(said).toHaveBeenCalledWith("Set 2 is open again");
+    });
+  });
+
   describe("Zen", () => {
     const press = (name: string | RegExp) =>
       fireEvent.press(screen.getByRole("button", { name }));
@@ -8786,6 +9157,7 @@ describe("active workout", () => {
       await press("Done");
       await button("Show the rest buttons");
       await press("Show the rest buttons");
+      await tick(500);
       await press("Undo last set");
       expect(await button("Weight 90 kg")).toBeTruthy();
       expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
@@ -9071,6 +9443,7 @@ describe("active workout", () => {
       expect(screen.getByText("Left side")).toBeTruthy();
       expect(screen.getByLabelText("Set 2 of 2")).toBeTruthy();
       await press("Show the rest buttons");
+      await tick(500);
       await press("Undo last set");
       expect(await screen.findByText("Right side")).toBeTruthy();
       expect(sides(SET_DONE)).toMatchObject({ done: 1, otherDone: 0 });

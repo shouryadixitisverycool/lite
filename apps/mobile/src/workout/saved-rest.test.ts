@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyRestChange,
   changeMain,
+  endedRests,
   endRests,
   loadRests,
   NO_RESTS,
   passRests,
   restsAfterLog,
+  restsAfterUndo,
   type SavedRest,
   type SavedRests,
   saveRests,
@@ -338,5 +340,61 @@ describe("a press on the notification", () => {
     ).toBe(saved);
     expect(applyRestChange(saved, { ...stop, knownEnds: [1] })).toBe(saved);
     expect(applyRestChange(NO_RESTS, stop)).toBe(NO_RESTS);
+  });
+});
+
+describe("undoing a log", () => {
+  const log = (
+    before: SavedRests,
+    one: SavedRest,
+    upNext: SavedRests["upNext"] = null,
+  ) => {
+    const after = restsAfterLog(before, one, upNext);
+    return {
+      after,
+      log: {
+        workoutId: one.workoutId,
+        entryId: "e1",
+        setId: "s2",
+        side: one.side,
+        ended: endedRests(before, after),
+        upNext: before.upNext,
+        single: before.single,
+      },
+    };
+  };
+  const second: SavedRest = {
+    ...rest,
+    setId: "s2",
+    timer: startRest(T0 + 20_000, 90),
+  };
+
+  it("brings back the rest it ended, unless that's over", () => {
+    const l = log(only(rest), second);
+    expect(l.after.rests).toEqual([second]);
+    expect(restsAfterUndo(l.after, l.log, T0 + 30_000).rests).toEqual([rest]);
+    expect(restsAfterUndo(l.after, l.log, T0 + 91_000).rests).toEqual([]);
+  });
+
+  it("keeps a rest you started since, and leaves the old one away", () => {
+    const l = log(only(rest), second);
+    const own = { ...rest, entryId: null, setId: null };
+    expect(restsAfterUndo(only(own), l.log, T0 + 30_000).rests).toEqual([own]);
+  });
+
+  it("brings back two sides' rests as the one they showed as", () => {
+    const hidden = { ...both, single: true };
+    const l = log(hidden, { ...second, entryId: "e2" });
+    expect(restsAfterUndo(l.after, l.log, T0 + 30_000)).toEqual(hidden);
+  });
+
+  it("brings back a side's rest beside the other side's", () => {
+    const again: SavedRest = { ...second, side: "left" };
+    const l = log(both, again, "right");
+    expect(l.after.rests).toEqual([right, again]);
+    expect(restsAfterUndo(l.after, l.log, T0 + 30_000)).toMatchObject({
+      rests: [left, right],
+      upNext: "left",
+    });
   });
 });

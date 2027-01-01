@@ -276,6 +276,17 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - Old sets may say added weight where it was help, and so may the sets your routines plan. The exercise's page offers to check them, only when you have some. The planned sets come first, under "Planned in Pull" for each routine, then the logged ones by day. Screen readers hear "Planned" on each planned set. You tick the sets, see each one before and after, and can undo it until you leave. If the exercise's sets in a routine changed in the meantime, for example on another phone, that routine stays as it is. Undo follows the same rule. Nothing starts ticked, because the weight may really have been added. Closing the offer is final on that phone, and a button at the end of the page stays.
 - A custom exercise has one Bodyweight chip, with three pictures under it: just you, added, help.
 
+### Undoing a set
+
+- "Undo" takes back the set you logged last on this phone, from the list or either deck, in one tap and without asking. In the open deck it's above the check, where "Muscles" goes during a rest. In the closed deck it's an arrow at the left of the rest strip, away from the rest's own buttons. With no strip, as with rests off, the closed deck shows only the arrow. After the workout's last set the open deck shows it beside "All sets done".
+- The set is open again with the same weight and reps, and back in the deck, also when its exercise had closed. Its rest and PR go. The rest it ended comes back with its old end, if that's still ahead and you haven't started another.
+- Of a split set it takes back the side you logged last.
+- It works once. Then it's gone until you log again, so a second tap can't take back the set before. It stays after the rest is over, and after a restart. Zen's "Undo last set" works the same way.
+- With a logged set open in the deck, it takes back that one. So does its check, in the deck or in its row.
+- For half a second after a set is saved, another tap on its row's check or on the deck's check does nothing. The second tap of a double tap would undo the set, or log the next one. Undo waits as long, because after the last set it shows up where the check was. Ticking an exercise's rows one after another still works. After Undo, nothing on the screen takes a tap for as long, because something else moves to where Undo was.
+- A PR push to friends waits five minutes and checks the set again, so undoing within that time sends none.
+- Screen readers hear "Undo set 2", and after it "Set 2 is open again".
+
 ## Notes on an exercise
 
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
@@ -398,7 +409,7 @@ The timer starts by itself when a set is done, and shows both in the workout lis
   - Each side has its own notification, and each alerts once, when its own rest is over.
   - Logging a side replaces only that side's rest. An even set or another exercise ends both.
 - No rest timer before a drop set or after a warm-up (Hevy, Flexify).
-- Unticking the set that started the rest ends it. Unticking an earlier set leaves it running.
+- Unticking the set that started the rest ends it. Unticking an earlier set leaves it running. If it's the set you logged last, the rest before it [comes back](#undoing-a-set).
 - A set rests for the exercise's rest in the routine, or else the one remembered for the exercise, or else the default. The default is 1:30. Settings changes it with the same number and ruler as the exercise's menu, from 0:15, or typed, up to an hour.
 - The exercise's menu has its rest as one big number. Minus and plus change it by 15 seconds, and the ruler under it goes from Off to 5 minutes. Tap the number to type any time up to an hour. A drag on the ruler saves once, when you let go. The phone remembers it for the next workouts. Where the routine sets a rest, the pick changes this workout only. "Back to default" drops both.
 - The Rest page in Settings lists the remembered rests under "Rest by exercise", once there is one. A tap on one opens its rest on the same dial. "Back to default" removes it from the list and closes the sheet. Signing out, or in to another account, forgets them all.
