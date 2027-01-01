@@ -9,7 +9,7 @@ import {
   deleteComment,
   displayReactionEmoji,
   MemorySyncStore,
-  markActivitySeen,
+  markInboxSeen,
   migrateSqliteSchema,
   type OutboxEntry,
   type PullComment,
@@ -21,9 +21,11 @@ import {
   REACTION_EMOJI,
   reactionId,
   readFriendCompare,
+  readFriendNames,
   readGroupActivityLeaderboard,
   readGroupExerciseLeaderboard,
   readIncomingActivity,
+  readPeopleNames,
   readRecentFriendActivity,
   readSelfHome,
   readSelfWorkouts,
@@ -784,6 +786,12 @@ describe("social reads", () => {
     });
     const board = await readGroupActivityLeaderboard(db, { nowMs: NOW_MS });
     expect(board.entries.map((e) => e.owner.userId).sort()).toEqual([BEN, CAL]);
+    // An alert may come from someone who isn't a friend, so their name counts there.
+    expect(await readFriendNames(db)).not.toHaveProperty(ANA);
+    expect(await readPeopleNames(db)).toMatchObject({
+      [ANA]: "Ana",
+      [BEN]: "Ben",
+    });
   });
 
   it("counts private workouts in your own history and not on shared boards", async () => {
@@ -879,7 +887,7 @@ describe("social reads", () => {
     expect((await read(1)).unreadCount).toBe(2);
 
     await store.transaction((tx) =>
-      markActivitySeen(tx, calWriter, list.newestMs ?? 0),
+      markInboxSeen(tx, calWriter, list.newestMs ?? 0),
     );
     expect((await read()).unreadCount).toBe(0);
   });

@@ -60,7 +60,14 @@ export function More({
 }
 
 const useStyles = themedStyles((c) => ({
-  head: { flexDirection: "row", alignItems: "center", gap: 8, minHeight: 48 },
+  head: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 48,
+  },
   headLarge: { flexWrap: "wrap" },
   title: { flexGrow: 1, flexShrink: 1 },
   more: {

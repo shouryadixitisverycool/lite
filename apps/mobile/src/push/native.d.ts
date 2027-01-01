@@ -22,6 +22,10 @@ export const PushNative: {
   forgetSaved(): Promise<void>;
   /** Friends' names by user ID, for alerts that arrive while the app is closed. */
   setFriends(names: Record<string, string>): void;
+  /** Takes away the alerts about you, once you've seen the notification list. */
+  clearListed(): void;
+  /** While the notification list is in front, new alerts about you stay quiet. */
+  setListVisible(visible: boolean): void;
   /** The workout on screen, or null. It gets no alerts while it's there. */
   setVisibleWorkout(id: string | null): void;
 };

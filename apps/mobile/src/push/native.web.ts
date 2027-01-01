@@ -7,5 +7,7 @@ export const PushNative = {
   unregister: async () => {},
   forgetSaved: async () => {},
   setFriends() {},
+  clearListed() {},
+  setListVisible() {},
   setVisibleWorkout() {},
 };

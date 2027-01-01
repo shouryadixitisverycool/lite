@@ -418,7 +418,7 @@ describe("the notification list", () => {
     // The answers on Ben's workout come a page later and are older.
     await apply({ workouts: [bens], hasMore: true });
     expect(await nowMark()).toBeNull();
-    // The old list on Friends has a time of its own, so the write refuses too.
+    // A list read before the pull began still has a time, so the write refuses too.
     const markAll = () =>
       store.transaction((tx) => markInboxSeen(tx, writer, NOW_MS));
     const before = await count();

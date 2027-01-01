@@ -57,16 +57,14 @@ export async function setWorkoutPrivate(
 }
 
 /**
- * Marks reactions and comments on your workouts up to `upToMs` as read, on all
- * your phones. Pass `newestMs` from `readIncomingActivity`, so one that arrives
- * while the list is open stays unread. It moves the mark for every notification,
- * so answers and new friends from before that count as read too. Only for the
- * list from before the notification center.
+ * Marks the whole notification list as read, on all your phones. Pass
+ * `newestMs` from `readInbox`, so one that arrives while the list is open
+ * stays unread.
  *
  * Halfway through a pull it does nothing. The pages still to come can have
  * older things that nobody has seen.
  */
-export async function markActivitySeen(
+export async function markInboxSeen(
   tx: SyncStoreTx,
   writer: LocalWriter,
   upToMs: number,
@@ -74,9 +72,6 @@ export async function markActivitySeen(
   if ((await tx.getMetadata()).pullUnfinished) return;
   await writer.setInboxMark(tx, INBOX_ALL, { seenMs: upToMs });
 }
-
-/** Marks the whole notification list as read. Pass `newestMs` from `readInbox`. */
-export const markInboxSeen = markActivitySeen;
 
 /**
  * Swipes one notification away on all your phones. Something newer under the

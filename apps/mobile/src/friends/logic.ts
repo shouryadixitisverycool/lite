@@ -2,7 +2,6 @@ import {
   displayReactionEmoji,
   EVEN_SET,
   formatWeight,
-  type IncomingActivityItem,
   loggedSides,
   readSide,
   type SideName,
@@ -245,25 +244,6 @@ function evenLabel(set: LoggedSet, unit: WeightUnit): string {
     set.durationS ? clockLabel(set.durationS) : null,
     set.distanceM ? distanceLabel(set.distanceM) : null,
   ]
-    .filter(Boolean)
-    .join(", ");
-}
-
-/** What a reaction or comment is on: "Upper, Yesterday", or "Barbell Squat 99 kg × 5, Lower" for a set. */
-export function activityDetail(
-  item: IncomingActivityItem,
-  unit: WeightUnit,
-  nowMs: number,
-): string {
-  const workout = item.workoutTitle.trim() || "Workout";
-  if (item.kind === "reaction" && item.set) {
-    const set = [
-      item.set.exerciseName ?? "Unknown exercise",
-      setValueLabel(item.set, unit),
-    ];
-    return `${set.filter(Boolean).join(" ")}, ${workout}`;
-  }
-  return [workout, whenLabel(Date.parse(item.workoutStartedAt), nowMs)]
     .filter(Boolean)
     .join(", ");
 }

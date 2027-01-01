@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   getPushSettings,
   listDevices,
+  PUSH_CATEGORIES,
   revokeDevice,
   setPushCategory,
   setPushToken,
@@ -639,7 +640,7 @@ describe("push notifications", () => {
         headers["Content-Type"],
       ]),
     ).toEqual([
-      ["PUT", { token: "abc" }, "application/json"],
+      ["PUT", { token: "abc", kinds: PUSH_CATEGORIES }, "application/json"],
       ["PATCH", { friendPr: false }, "application/json"],
     ]);
   });

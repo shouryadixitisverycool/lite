@@ -58,6 +58,7 @@ import {
 import { useFocusedRead } from "@/friends/use-focused-read";
 import { useIsLive } from "@/friends/use-is-live";
 import { compactVolume } from "@/history/logic";
+import { useAwaitingSync } from "@/push/hooks";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
 import { Icon } from "@/ui/icon";
@@ -123,6 +124,7 @@ export default function FriendProfileScreen() {
       clockMs: CLOCK_MS,
       failsOnPage: true,
     });
+  const awaiting = useAwaitingSync(data === null, refresh);
   const isLive = useIsLive(era);
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();
@@ -226,6 +228,14 @@ export default function FriendProfileScreen() {
   const menuHeader = (
     <ScreenTitle title={name} beside={48} headerRight={headerRight} />
   );
+  // They may have just accepted your invite, and an alert brought you here.
+  if (awaiting && !hidden)
+    return (
+      <>
+        {header}
+        <Text style={styles.waiting}>Loading friend…</Text>
+      </>
+    );
   if (hidden || data === null || data === undefined)
     return (
       <>
@@ -818,6 +828,7 @@ function WorkoutRow({
 }
 
 const useStyles = themedStyles((c) => ({
+  waiting: { textAlign: "center", padding: 24 },
   screen: { paddingHorizontal: 16, paddingTop: 16, gap: 12 },
   menu: {
     minWidth: 48,

@@ -15,6 +15,8 @@ const native = requireOptionalNativeModule<{
   unregister(deviceId: string): Promise<void>;
   unregisterSaved(): Promise<void>;
   setFriends(json: string): void;
+  clearListed(): void;
+  setListVisible(visible: boolean): void;
   setVisibleWorkout(id: string): void;
   openSettings(): void;
 }>("PushNotifications");
@@ -48,5 +50,7 @@ export const PushNative = {
   },
   setFriends: (names: Record<string, string>) =>
     native?.setFriends(JSON.stringify(names)),
+  clearListed: () => native?.clearListed(),
+  setListVisible: (visible: boolean) => native?.setListVisible(visible),
   setVisibleWorkout: (id: string | null) => native?.setVisibleWorkout(id ?? ""),
 };
