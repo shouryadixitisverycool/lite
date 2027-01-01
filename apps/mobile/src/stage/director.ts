@@ -55,7 +55,7 @@ export class Director {
   private urgent = false;
   /** Who waits for what's on stage to be on the screen, and the frame it's in. */
   private readonly watchers = new Set<{
-    then: () => void;
+    run: () => void;
     frame: number;
     onStop?: boolean;
   }>();
@@ -124,7 +124,7 @@ export class Director {
 
   /** Calls once what's on stage now is on the screen. Returns a way to stop waiting. */
   whenShown(then: () => void): () => void {
-    const watcher = { then, frame: 0 };
+    const watcher = { run: then, frame: 0 };
     this.watchers.add(watcher);
     this.redraw();
     return () => this.watchers.delete(watcher);
@@ -149,18 +149,18 @@ export class Director {
       then();
       return () => {};
     }
+    let timer: ReturnType<typeof setTimeout>;
     const watcher = {
-      then,
+      run: () => {
+        clearTimeout(timer);
+        then();
+      },
       frame: this.urgent || this.dirty ? 0 : this.frames,
       onStop: true,
     };
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       if (this.watchers.delete(watcher)) then();
     }, 350);
-    watcher.then = () => {
-      clearTimeout(timer);
-      then();
-    };
     this.watchers.add(watcher);
     return () => {
       clearTimeout(timer);
@@ -170,13 +170,13 @@ export class Director {
 
   private releaseReady() {
     for (const w of [...this.watchers])
-      if (w.onStop && this.watchers.delete(w)) w.then();
+      if (w.onStop && this.watchers.delete(w)) w.run();
   }
 
   /** The screen shows this frame. */
   private shown(frame: number) {
     for (const w of [...this.watchers])
-      if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.then();
+      if (w.frame > 0 && w.frame <= frame && this.watchers.delete(w)) w.run();
   }
 
   private stop() {
