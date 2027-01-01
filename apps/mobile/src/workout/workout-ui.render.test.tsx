@@ -3995,6 +3995,8 @@ describe("active workout", () => {
     );
     await screen.findByRole("button", { name: "Skip rest" });
     await fireEvent.press(await drop());
+    // A tap just after a tick keeps the deck open.
+    await press("Show fewer controls");
     await later(2000);
     expect(inView()).toBe("one row");
     await fireEvent(list(), "layout", layout(0, 600));
