@@ -9,6 +9,7 @@ export const NS_HEVY: Uuid = "7d3e9a14-5c2b-4f86-a1d4-9b6c3e8f2a02";
 export const NS_LIBRARY: Uuid = "9f1b6e42-3a7d-4c98-b5e2-4d8a1c7f9e03";
 export const NS_EXERCISE_NOTE: Uuid = "4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c04";
 export const NS_EXERCISE_SETTING: Uuid = "4a7c2f91-8b3e-4d15-9c6a-1e5f8a2b7c05";
+export const NS_INBOX_MARK: Uuid = "d5b0c6e2-3f47-4a1e-8c29-7b6e0f94a318";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -193,6 +194,18 @@ export function exerciseSettingId(userId: Uuid, exerciseId: Uuid): Uuid {
     NS_EXERCISE_SETTING,
     `${userId.toLowerCase()}:${exerciseId.toLowerCase()}`,
   );
+}
+
+/** The key that stands for every notification. */
+export const INBOX_ALL = "all";
+
+/**
+ * Row ID of how far a user has read their notifications:
+ * uuidv5(NS_INBOX_MARK, "<userId>:<key>"). The key is `INBOX_ALL` or
+ * one notification's `<kind>:<id>`.
+ */
+export function inboxMarkId(userId: Uuid, key: string): Uuid {
+  return uuidv5(NS_INBOX_MARK, `${userId.toLowerCase()}:${key}`);
 }
 
 /**

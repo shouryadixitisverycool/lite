@@ -1,4 +1,5 @@
 import { getLibraryExerciseName } from "../library/catalog.ts";
+import { INBOX_ALL } from "../protocol/ids.ts";
 import { displayReactionEmoji } from "../protocol/reactions.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
 import { betterLift } from "../workout/split-sets.ts";
@@ -146,6 +147,8 @@ export interface ReadIncomingActivityOptions {
   ownerId: Uuid;
   /** Defaults to 30. */
   limit?: number | undefined;
+  /** Leaves out anything up to this server time in ms. Defaults to nothing. */
+  sinceMs?: number | undefined;
 }
 
 interface IncomingActivityBase {
@@ -234,7 +237,8 @@ WHERE c.target_owner_id = ?
   AND c.owner_id != ?
   AND +w.owner_id = ?`;
 
-const nameOf = (userId: string) =>
+/** SQL for a person's name, from friends or from the authors of reactions and comments. */
+export const nameOf = (userId: string) =>
   `COALESCE((SELECT display_name FROM owners WHERE user_id = ${userId}), (SELECT display_name FROM people WHERE user_id = ${userId}))`;
 
 const REACTIONS_SQL = `
@@ -269,22 +273,25 @@ export async function readIncomingActivity(
   const rawLimit = Math.floor(options.limit ?? DEFAULT_ACTIVITY_LIMIT);
   const limit = Number.isFinite(rawLimit) ? Math.max(0, rawLimit) : 0;
 
-  const meta = await db.get<{ activity_seen_ms: number | null }>(
-    "SELECT activity_seen_ms FROM sync_meta WHERE id = 1",
+  const seen = await db.get<{ from_ms: number | null; mark_ms: number | null }>(
+    `SELECT activity_seen_ms AS from_ms,
+       (SELECT seen_ms FROM inbox_marks WHERE owner_id = ? AND key = '${INBOX_ALL}') AS mark_ms
+     FROM sync_meta WHERE id = 1`,
+    [ownerId],
   );
   // Until the first full sync ends, everything is old news.
   const seenMs =
-    meta?.activity_seen_ms === null || meta?.activity_seen_ms === undefined
+    seen?.from_ms === null || seen?.from_ms === undefined
       ? Number.MAX_SAFE_INTEGER
-      : Number(meta.activity_seen_ms);
+      : Math.max(Number(seen.from_ms), Number(seen.mark_ms ?? 0));
 
   const after = (ms: number): SqlValue[] => [ownerId, ms, ownerId, ownerId];
   const reactions = await db.all<ReactionActivityRow>(REACTIONS_SQL, [
-    ...after(0),
+    ...after(options.sinceMs ?? 0),
     limit,
   ]);
   const comments = await db.all<ActivityRow & { text: string }>(COMMENTS_SQL, [
-    ...after(0),
+    ...after(options.sinceMs ?? 0),
     limit,
   ]);
   const unread = await db.get<{ n: number }>(

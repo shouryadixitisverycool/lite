@@ -27,6 +27,8 @@ import {
   readGroupActivityLeaderboard,
   readGroupExerciseLeaderboard,
   readGroupRecap,
+  readInbox,
+  readInboxUnreadCount,
   readIncomingActivity,
   readPriorExercisePrBests,
   readRecap,
@@ -59,6 +61,8 @@ const BUDGET_SELF_HISTORY_PAGE_MS = 25;
 const BUDGET_EXERCISE_PROGRESS_MS = 25;
 const BUDGET_RECENT_FRIEND_ACTIVITY_MS = 50;
 const BUDGET_INCOMING_ACTIVITY_MS = 20;
+const BUDGET_INBOX_MS = 50;
+const BUDGET_INBOX_COUNT_MS = 20;
 const BUDGET_WORKOUT_SOCIAL_MS = 10;
 const BUDGET_COMPARE_30D_MS = 20;
 const BUDGET_COMPARE_ALL_MS = 200;
@@ -1066,6 +1070,17 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
             comment.run(id(), author, SELF, workout.id, iso(at + i), at + i);
         }
       }
+      // You answer on every workout of a friend, and they answer you.
+      const theirs = db
+        .prepare(
+          "SELECT id, started_at_ms AS at FROM workouts WHERE owner_id = ?",
+        )
+        .all(FRIENDS[0] as string) as { id: string; at: number }[];
+      for (const { id: workoutId, at: startedAt } of theirs)
+        for (const [i, by] of [SELF, FRIENDS[0] as string].entries()) {
+          const at = Number(startedAt) + 3_600_000 + i;
+          comment.run(id(), by, FRIENDS[0] as string, workoutId, iso(at), at);
+        }
       db.prepare(
         "INSERT INTO people (user_id, display_name) VALUES (?, 'Robin')",
       ).run(stranger);
@@ -1089,6 +1104,9 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
       };
       const socialSamples: number[] = [];
       const activitySamples: number[] = [];
+      const inboxSamples: number[] = [];
+      const countSamples: number[] = [];
+      const inboxOptions = { ownerId: SELF, nowMs: NOW_MS };
       for (let i = 0; i < SAMPLES; i++) {
         const workout = mine[(i * 7) % mine.length];
         if (!workout) throw new Error("no workouts");
@@ -1109,9 +1127,22 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         activitySamples.push(performance.now() - t1);
         expect(activity.items).toHaveLength(30);
         expect(activity.unreadCount).toBeGreaterThan(0);
+
+        const t2 = performance.now();
+        const inbox = await readInbox(driver, inboxOptions);
+        inboxSamples.push(performance.now() - t2);
+        const t3 = performance.now();
+        const count = await readInboxUnreadCount(driver, inboxOptions);
+        countSamples.push(performance.now() - t3);
+        expect(count).toBe(inbox.unreadCount);
+        expect(inbox.items.some((x) => x.kind === "answer")).toBe(true);
       }
       timings.workoutSocialMs = Number(p95(socialSamples).toFixed(3));
       timings.incomingActivityMs = Number(p95(activitySamples).toFixed(3));
+      timings.inboxMs = Number(p95(inboxSamples).toFixed(3));
+      timings.inboxCountMs = Number(p95(countSamples).toFixed(3));
+      expect(p95(inboxSamples)).toBeLessThan(BUDGET_INBOX_MS);
+      expect(p95(countSamples)).toBeLessThan(BUDGET_INBOX_COUNT_MS);
       expect(p95(socialSamples)).toBeLessThan(BUDGET_WORKOUT_SOCIAL_MS);
       expect(p95(activitySamples)).toBeLessThan(BUDGET_INCOMING_ACTIVITY_MS);
 
