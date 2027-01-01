@@ -8723,6 +8723,49 @@ describe("active workout", () => {
       },
     );
 
+    it("starts no rest for a double tap on the closed deck's Undo", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await later(6000);
+      await press("Undo set 2");
+      await later(250);
+      await press("Rest 1 minute");
+      await later(600);
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 0 });
+      expect(rests()).toEqual([]);
+    });
+
+    it("brings back a rest that wasn't read yet when you logged", async () => {
+      await open();
+      await later(600);
+      await tap();
+      const [first] = rests();
+      await cleanup();
+      const storage = require("expo-sqlite/kv-store").default as {
+        getItem: jest.Mock<(key: string) => Promise<string | null>>;
+      };
+      const read = storage.getItem.getMockImplementation();
+      let land = () => {};
+      const held = new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      storage.getItem.mockImplementation(async (key) => {
+        if (key === "rest") await held;
+        return mockKvStore.get(key) ?? null;
+      });
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("checkbox", { name: "Set 3 done" });
+      await later(600);
+      await tap("Set 3 done");
+      await act(async () => land());
+      if (read) storage.getItem.mockImplementation(read);
+      await later(600);
+      expect(rests()[0]?.setId).toBe(SET_EMPTY);
+      await pressUndo("Undo set 3");
+      expect(rests()).toEqual([first]);
+    });
+
     it("takes back one set for a double tap on Undo", async () => {
       await open();
       await later(600);

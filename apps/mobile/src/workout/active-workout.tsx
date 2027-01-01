@@ -264,6 +264,15 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
           latestRests.current = early.reduce((now, change) => change(now), r);
           setSavedRests(latestRests.current);
           if (early.length > 0) saveRests(latestRests.current).catch(() => {});
+          // A set logged before the read couldn't know which rest it ended.
+          const log = latestLog.current;
+          if (log && log.ended.length === 0)
+            changeLog({
+              ...log,
+              ended: endedRests(r, latestRests.current),
+              upNext: r.upNext,
+              single: r.single,
+            });
         },
         () => {
           // Unreadable: only the rests from since then.
@@ -288,7 +297,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         setSavedStopwatch((current) => (current === undefined ? s : current)),
       () => {}, // Unreadable: no stopwatch.
     );
-  }, []);
+  }, [changeLog]);
   const changeRests = useCallback((change: RestsChange) => {
     const now = latestRests.current;
     earlyRests.current?.push(change);

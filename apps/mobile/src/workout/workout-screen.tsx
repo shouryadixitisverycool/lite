@@ -1601,7 +1601,10 @@ export function WorkoutScreen({
       side={restSide}
       other={otherRest}
       direction={restDirection}
-      onChange={(timer) => changeRest(workoutId, timer)}
+      onChange={(timer) => {
+        // The times come where Undo was, so a double tap on it would start a rest.
+        if (rest || !justToggled()) changeRest(workoutId, timer);
+      }}
       onSwap={swapRests}
       onTime={() => setRestOpen(true)}
     />
@@ -1666,7 +1669,12 @@ export function WorkoutScreen({
         }
         hint={deckHint}
         in3D={in3D}
-        view={{ ...stageView, canSwap }}
+        view={{
+          ...stageView,
+          canSwap,
+          // "Muscles" comes where Undo was.
+          swap: () => justToggled() || stageView.swap(),
+        }}
         equipment={exerciseOf(deckEntry.exerciseId)?.equipment ?? null}
         write={writeNumber}
         justTicked={deckKey === justTicked}
