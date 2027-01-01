@@ -1,6 +1,7 @@
 import {
   EXERCISE_NOTES_PROTOCOL_VERSION,
   EXERCISE_SETTINGS_PROTOCOL_VERSION,
+  INBOX_PROTOCOL_VERSION,
   MAX_COMMENT_LENGTH,
   MAX_DISPLAY_NAME_LENGTH,
   MAX_NOTES_LENGTH,
@@ -17,6 +18,7 @@ import {
   createUuidv7Generator,
   exerciseNoteId,
   exerciseSettingId,
+  inboxMarkId,
   reactionId,
   workoutReactionId,
 } from "../protocol/ids.ts";
@@ -38,6 +40,7 @@ import type {
   EntityPatchMap,
   ExerciseEntryCreateFields,
   ExerciseKind,
+  InboxMarkFields,
   OpenString,
   OpKind,
   PrKind,
@@ -210,6 +213,21 @@ export interface StoredExerciseSetting {
   syncError: boolean;
 }
 
+/** How far you've read or cleared notifications. One per key, with `inboxMarkId` as its ID. */
+export interface StoredInboxMark {
+  id: Uuid;
+  ownerId: Uuid;
+  /** Null until the server has all of it. */
+  updatedAt: Timestamp | null;
+  /** `INBOX_ALL`, or one notification's key. */
+  key: string;
+  /** Server time in ms. Everything up to then has been read. */
+  seenMs: number | null;
+  /** Server time in ms. Everything up to then has been swiped away. */
+  clearedMs: number | null;
+  syncError: boolean;
+}
+
 export interface StoredReaction {
   id: Uuid;
   ownerId: Uuid;
@@ -264,10 +282,12 @@ export interface SyncMetadata {
   owners: PullOwner[];
   hevyDeletedSkippedIds: Uuid[];
   /**
-   * Reactions and comments on your workouts newer than this are unread. Server
+   * Nothing up to this moment is unread, whatever the inbox marks say. Server
    * time in ms. Null until the first full sync ends. Never synced.
    */
   activitySeenMs: number | null;
+  /** The last page of a pull is still to come, so some friends' rows are older than others. */
+  pullUnfinished: boolean;
 }
 
 export interface SyncErrorEntry {
@@ -307,6 +327,7 @@ export function createInitialSyncMetadata(): SyncMetadata {
     owners: [],
     hevyDeletedSkippedIds: [],
     activitySeenMs: null,
+    pullUnfinished: false,
   };
 }
 
@@ -430,6 +451,12 @@ export interface SyncStoreTx {
   getExerciseSetting(id: Uuid): Promise<StoredExerciseSetting | null>;
   listExerciseSettings(): Promise<StoredExerciseSetting[]>;
   upsertExerciseSetting(row: StoredExerciseSetting): Promise<void>;
+
+  // How far notifications have been read
+  getInboxMark(id: Uuid): Promise<StoredInboxMark | null>;
+  /** With `unsent`, only those without an `updatedAt`. They pile up, so a pull reads no more than that. */
+  listInboxMarks(options?: { unsent?: boolean }): Promise<StoredInboxMark[]>;
+  upsertInboxMark(row: StoredInboxMark): Promise<void>;
 
   // Reactions
   getReaction(id: Uuid): Promise<StoredReaction | null>;
@@ -601,11 +628,34 @@ export interface LocalWriter {
     exerciseId: Uuid,
     doneAs: DoneAs,
   ): Promise<OutboxEntry>;
+  /**
+   * Moves a mark forward and never back. Null if it's already there, or if the
+   * server doesn't know marks yet. The next pull from one that does sends it.
+   */
+  setInboxMark(
+    tx: SyncStoreTx,
+    key: string,
+    upTo: { seenMs?: number; clearedMs?: number },
+  ): Promise<OutboxEntry | null>;
   deleteRow(
     tx: SyncStoreTx,
     entity: DeletableEntity,
     id: Uuid,
   ): Promise<OutboxEntry>;
+}
+
+/** An inbox mark on the wire. Times that are missing are left out, since null can't be sent. */
+export function inboxMarkFields(
+  key: string,
+  seenMs: number | null | undefined,
+  clearedMs: number | null | undefined,
+): InboxMarkFields & Record<string, unknown> {
+  const at = (ms: number) => new Date(ms).toISOString();
+  return {
+    key,
+    ...(typeof seenMs === "number" ? { seenAt: at(seenMs) } : {}),
+    ...(typeof clearedMs === "number" ? { clearedAt: at(clearedMs) } : {}),
+  };
 }
 
 /** Deletes the reactions and comments on a workout that's going away locally. */
@@ -864,6 +914,7 @@ const FIELD_PROTOCOLS: Partial<
 const ENTITY_PROTOCOLS: Partial<Record<SyncEntity, number>> = {
   exerciseNote: EXERCISE_NOTES_PROTOCOL_VERSION,
   exerciseSetting: EXERCISE_SETTINGS_PROTOCOL_VERSION,
+  inboxMark: INBOX_PROTOCOL_VERSION,
 };
 
 /** The oldest server version that takes an upsert with these fields, or undefined for any. */
@@ -1647,6 +1698,45 @@ export function createLocalWriter(options: LocalWriterOptions): LocalWriter {
         syncError: existing?.syncError ?? false,
       });
       return enqueueUpsert(tx, "exerciseSetting", id, { exerciseId, doneAs });
+    },
+
+    async setInboxMark(tx, key, upTo) {
+      if (!/^[A-Za-z0-9:-]{1,100}$/.test(key)) {
+        throw new RangeError(`Invalid inbox key: ${key}`);
+      }
+      const id = inboxMarkId(ownerId, key);
+      const existing = await tx.getInboxMark(id);
+      // Whole milliseconds, because that's all the wire carries.
+      const later = (to: number | undefined, from: number | null = null) => {
+        if (to === undefined) return undefined;
+        if (!Number.isFinite(to)) throw new RangeError(`Invalid time: ${to}`);
+        return from === null || Math.floor(to) > from
+          ? Math.floor(to)
+          : undefined;
+      };
+      const seenMs = later(upTo.seenMs, existing?.seenMs);
+      const clearedMs = later(upTo.clearedMs, existing?.clearedMs);
+      if (seenMs === undefined && clearedMs === undefined) return null;
+      // Reading happens all the time. An op for each visit would pile up while
+      // the server is too old, so the row waits instead of an op.
+      const { lastProtocolVersion } = await tx.getMetadata();
+      const sends = (lastProtocolVersion ?? 0) >= INBOX_PROTOCOL_VERSION;
+      await tx.upsertInboxMark({
+        id,
+        ownerId,
+        updatedAt: sends ? (existing?.updatedAt ?? null) : null,
+        key,
+        seenMs: seenMs ?? existing?.seenMs ?? null,
+        clearedMs: clearedMs ?? existing?.clearedMs ?? null,
+        syncError: existing?.syncError ?? false,
+      });
+      if (!sends) return null;
+      return enqueueUpsert(
+        tx,
+        "inboxMark",
+        id,
+        inboxMarkFields(key, seenMs, clearedMs),
+      );
     },
 
     async createReaction(tx, id, fields, targetOwnerId = null) {

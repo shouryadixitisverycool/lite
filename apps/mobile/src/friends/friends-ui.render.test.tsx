@@ -2138,14 +2138,15 @@ describe("friends and live follow-along", () => {
       expect(await screen.findByText("Training now")).toBeTruthy();
       expect(screen.queryByText("On your workouts")).toBeNull();
 
-      // Four arrive while the screen is open. Dee isn't your friend.
+      // Four arrive while the screen is open, all after the first sync. Dee isn't your friend.
+      jest.setSystemTime(NOW + 10 * 60_000);
       const DEE = "0193c8a1-0000-7000-8000-0000000000d9";
       net.server.people = [{ userId: DEE, displayName: "Dee" }];
       mine.reactions = [
         {
           id: nextUuid(),
           ownerId: MIRA,
-          updatedAt: ago(4),
+          updatedAt: ago(4 - 10),
           setId: null,
           emoji: "💪",
         },
@@ -2154,7 +2155,7 @@ describe("friends and live follow-along", () => {
         { ownerId: JUN, text: "Dinner is on you." },
         { ownerId: DEE, text: "Nice." },
         { ownerId: JUN, text: "When?" },
-      ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i), ...c }));
+      ].map((c, i) => ({ id: nextUuid(), createdAt: ago(3 - i - 10), ...c }));
       await net.changed(USER_ID);
       const oldest = /^New\. Mira reacted 💪\. 4 min\. Upper, 2 days ago$/;
       expect(
@@ -2197,11 +2198,12 @@ describe("friends and live follow-along", () => {
       net.server.workouts.push(mine);
       await open("/friends");
       expect(await screen.findByText("Training now")).toBeTruthy();
+      jest.setSystemTime(NOW + 50 * 60_000);
       mine.comments = Array.from({ length: 35 }, (_, i) => ({
         id: nextUuid(),
         ownerId: JUN,
         text: `Comment ${i}`,
-        createdAt: ago(40 - i),
+        createdAt: ago(40 - i - 50),
       }));
       await net.changed(USER_ID);
       await fireEvent.press(

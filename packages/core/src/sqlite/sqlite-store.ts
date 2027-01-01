@@ -46,6 +46,7 @@ import {
   entryCodec,
   exerciseNoteCodec,
   exerciseSettingCodec,
+  inboxMarkCodec,
   OUTBOX_COLUMNS,
   OWNED_TABLES,
   profileCodec,
@@ -81,6 +82,7 @@ interface MetaRow extends SqlRow {
   cursor: string | null;
   last_protocol_version: number | null;
   first_sync_done: number;
+  pull_unfinished: number;
   pending_pr_recompute: number;
   server_clock_offset_ms: number;
   hevy_deleted_skipped_ids_json: string;
@@ -92,14 +94,15 @@ interface OwnerRow extends SqlRow {
   self: number;
   display_name: string;
   friends_since: string | null;
+  invited: number | null;
 }
 
 export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
   const meta = await db.get<MetaRow>(
-    "SELECT cursor, last_protocol_version, first_sync_done, pending_pr_recompute, server_clock_offset_ms, hevy_deleted_skipped_ids_json, activity_seen_ms FROM sync_meta WHERE id = 1",
+    "SELECT cursor, last_protocol_version, first_sync_done, pending_pr_recompute, server_clock_offset_ms, hevy_deleted_skipped_ids_json, activity_seen_ms, pull_unfinished FROM sync_meta WHERE id = 1",
   );
   const owners = await db.all<OwnerRow>(
-    "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
+    "SELECT user_id, self, display_name, friends_since, invited FROM owners ORDER BY position",
   );
   if (!meta) return createInitialSyncMetadata();
   return {
@@ -117,6 +120,7 @@ export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
         self: Number(o.self) === 1,
         displayName: String(o.display_name),
         friendsSince: o.friends_since === null ? null : String(o.friends_since),
+        ...(o.invited === null ? {} : { invited: Number(o.invited) === 1 }),
       }),
     ),
     hevyDeletedSkippedIds: JSON.parse(
@@ -124,6 +128,7 @@ export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
     ) as Uuid[],
     activitySeenMs:
       meta.activity_seen_ms === null ? null : Number(meta.activity_seen_ms),
+    pullUnfinished: Number(meta.pull_unfinished) === 1,
   };
 }
 
@@ -136,6 +141,7 @@ const META_COLUMNS: Partial<
   pendingPrRecompute: (v: boolean) => ["pending_pr_recompute", v ? 1 : 0],
   serverClockOffsetMs: (v: number) => ["server_clock_offset_ms", Math.round(v)],
   activitySeenMs: (v: number | null) => ["activity_seen_ms", v],
+  pullUnfinished: (v: boolean) => ["pull_unfinished", v ? 1 : 0],
   hevyDeletedSkippedIds: (v: Uuid[]) => [
     "hevy_deleted_skipped_ids_json",
     JSON.stringify(v),
@@ -477,13 +483,14 @@ function createSqliteTx(
         for (const owner of patch.owners) {
           count(
             await db.run(
-              "INSERT OR REPLACE INTO owners (user_id, position, self, display_name, friends_since) VALUES (?, ?, ?, ?, ?)",
+              "INSERT OR REPLACE INTO owners (user_id, position, self, display_name, friends_since, invited) VALUES (?, ?, ?, ?, ?, ?)",
               [
                 owner.userId,
                 position++,
                 owner.self ? 1 : 0,
                 owner.displayName,
                 owner.friendsSince,
+                owner.invited === undefined ? null : owner.invited ? 1 : 0,
               ],
             ),
           );
@@ -674,6 +681,11 @@ function createSqliteTx(
     listExerciseSettings: () => listRows(exerciseSettingCodec, "", []),
     upsertExerciseSetting: (row) => upsertRow(exerciseSettingCodec, row),
 
+    getInboxMark: (id) => getRow(inboxMarkCodec, id),
+    listInboxMarks: ({ unsent = false } = {}) =>
+      listRows(inboxMarkCodec, unsent ? "WHERE updated_at IS NULL" : "", []),
+    upsertInboxMark: (row) => upsertRow(inboxMarkCodec, row),
+
     getReaction: (id) => getRow(reactionCodec, id),
     upsertReaction: (row) => upsertRow(reactionCodec, row),
     listReactionsByWorkout: (workoutId) =>
@@ -782,6 +794,7 @@ function createSqliteTx(
         bodyWeightCodec.table,
         exerciseNoteCodec.table,
         exerciseSettingCodec.table,
+        inboxMarkCodec.table,
         ...SOCIAL_TABLES,
       ]) {
         count(

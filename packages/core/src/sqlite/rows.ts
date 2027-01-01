@@ -13,6 +13,7 @@ import type {
   StoredExerciseEntry,
   StoredExerciseNote,
   StoredExerciseSetting,
+  StoredInboxMark,
   StoredProfile,
   StoredReaction,
   StoredRoutine,
@@ -468,6 +469,38 @@ export const exerciseSettingCodec: TableCodec<StoredExerciseSetting> = {
   ownerOf: (r) => r.ownerId,
 };
 
+export const inboxMarkCodec: TableCodec<StoredInboxMark> = {
+  table: "inbox_marks",
+  columns: [
+    "id",
+    "owner_id",
+    "updated_at",
+    "key",
+    "seen_ms",
+    "cleared_ms",
+    "sync_error",
+  ],
+  encode: (r) => [
+    r.id,
+    r.ownerId,
+    r.updatedAt,
+    r.key,
+    r.seenMs,
+    r.clearedMs,
+    flag(r.syncError),
+  ],
+  decode: (r) => ({
+    id: text(r, "id"),
+    ownerId: text(r, "owner_id"),
+    updatedAt: textOrNull(r, "updated_at"),
+    key: text(r, "key"),
+    seenMs: numOrNull(r, "seen_ms"),
+    clearedMs: numOrNull(r, "cleared_ms"),
+    syncError: bool(r, "sync_error"),
+  }),
+  ownerOf: (r) => r.ownerId,
+};
+
 export const reactionCodec: TableCodec<StoredReaction> = {
   table: "reactions",
   columns: [
@@ -556,6 +589,7 @@ export const OWNED_TABLES = [
   bodyWeightCodec.table,
   exerciseNoteCodec.table,
   exerciseSettingCodec.table,
+  inboxMarkCodec.table,
 ] as const;
 
 export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
@@ -571,6 +605,7 @@ export const ENTITY_TABLES: Readonly<Record<SyncEntity, string>> = {
   comment: commentCodec.table,
   exerciseNote: exerciseNoteCodec.table,
   exerciseSetting: exerciseSettingCodec.table,
+  inboxMark: inboxMarkCodec.table,
 };
 
 interface OutboxAncestry {

@@ -54,18 +54,20 @@ export function inspectSqliteStore(
         pendingPrRecompute: Number(meta.pending_pr_recompute) === 1,
         serverClockOffsetMs: Number(meta.server_clock_offset_ms),
         owners: rows(
-          "SELECT user_id, self, display_name, friends_since FROM owners ORDER BY position",
+          "SELECT user_id, self, display_name, friends_since, invited FROM owners ORDER BY position",
         ).map((o) => ({
           userId: String(o.user_id),
           self: Number(o.self) === 1,
           displayName: String(o.display_name),
           friendsSince: (o.friends_since as string | null) ?? null,
+          ...(o.invited === null ? {} : { invited: Number(o.invited) === 1 }),
         })),
         hevyDeletedSkippedIds: JSON.parse(
           String(meta.hevy_deleted_skipped_ids_json),
         ) as Uuid[],
         activitySeenMs:
           meta.activity_seen_ms === null ? null : Number(meta.activity_seen_ms),
+        pullUnfinished: Number(meta.pull_unfinished) === 1,
       };
     },
     getOutbox: () =>

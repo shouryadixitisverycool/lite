@@ -186,6 +186,8 @@ export interface ReadRecentFriendActivityOptions {
   days?: number | undefined;
   /** Maximum number of recent finished workouts to return. Defaults to 20. */
   limit?: number | undefined;
+  /** Only workouts with a PR. */
+  onlyPrs?: boolean | undefined;
 }
 
 export interface RecentFriendActivityItem {
@@ -713,6 +715,10 @@ export async function readFriendProfile(
   };
 }
 
+const HAS_PR_SQL = `AND EXISTS (
+  SELECT 1 FROM exercise_entries e JOIN sets s ON s.entry_id = e.id
+  WHERE e.workout_id = workouts.id AND s.completed_at IS NOT NULL AND s.pr_kinds_json != '[]')`;
+
 /**
  * Bounded chronological list of recent finished workouts across all friends,
  * ordered newest first by `(started_at_ms DESC, id DESC)`. Every per-friend
@@ -760,6 +766,7 @@ export async function readRecentFriendActivity(
          AND finished_at IS NOT NULL
          AND started_at_ms >= ?
          AND started_at_ms <= ?
+         ${options.onlyPrs ? HAS_PR_SQL : ""}
        ORDER BY started_at_ms DESC, id DESC
        LIMIT ?`,
       [owner.userId, cutoffMs, adjustedNowMs, safeLimit],
