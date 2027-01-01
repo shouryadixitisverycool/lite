@@ -166,9 +166,10 @@ function planLine(
     return split === own.length
       ? "Each set here has a left and a right side."
       : "Some sets here have a left and a right side.";
+  if (own.length === 0) return "Drop sets aren't split.";
   if (value === "leftRight")
     return "The sets here aren't split. Tap a set's number to split them.";
-  if (keptLeft(sets))
+  if (keptLeft(own))
     return `Kept the left's ${countsSides(kind) ? "weight and reps" : "reps"}. Pick "Left, then right" to undo.`;
   return value === "left" || value === "right"
     ? `Each set here is for your ${value} side.`
