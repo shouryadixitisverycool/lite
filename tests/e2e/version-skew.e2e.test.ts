@@ -1,13 +1,16 @@
 // Routine weekdays (protocol 4), and the default for who can see new workouts,
-// lasting exercise notes (both protocol 5), split sets (protocol 6) and how you
-// do an exercise (protocol 7), when the app and the server are different ages. Two parts start on a real older server,
-// at protocol 3 and 5, and then deploy this checkout over it on the same database.
+// lasting exercise notes (both protocol 5), split sets (protocol 6), how you do
+// an exercise (protocol 7) and how far you've read (protocol 8), when the app and
+// the server are different ages. Two parts start on a real older server, at
+// protocol 3 and 5, and then deploy this checkout over it on the same database.
 
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import {
   exerciseNoteId,
   exerciseSettingId,
+  INBOX_ALL,
+  inboxMarkId,
   libraryExerciseId,
   newWorkoutPrivacy,
   PROTOCOL_VERSION,
@@ -104,6 +107,12 @@ const doneAsOn = (d: Device) =>
   d.store.transaction(
     async (tx) =>
       (await tx.getExerciseSetting(exerciseSettingId(d.userId, SQUAT)))?.doneAs,
+  );
+
+const seenOn = (d: Device) =>
+  d.store.transaction(
+    async (tx) =>
+      (await tx.getInboxMark(inboxMarkId(d.userId, INBOX_ALL)))?.seenMs,
   );
 
 const FIRST = "2026-12-15T09:05:00.000Z";
@@ -327,6 +336,13 @@ describe("this app on an older server", {
       await w.setExerciseNote(tx, SQUAT, "Rack at nine");
       await w.setExerciseSetting(tx, SQUAT, "leftRight");
     });
+    // Reading your notifications queues nothing here, however often you do it.
+    const seenMs = Date.parse(FIRST);
+    for (const ms of [seenMs - 60_000, seenMs]) {
+      await phone.write((tx, w) =>
+        w.setInboxMark(tx, INBOX_ALL, { seenMs: ms }),
+      );
+    }
     const split = await addSplitSet(phone);
     const bothSides = await splitSetOn(phone, split.id);
     await phone.sync();
@@ -410,6 +426,11 @@ describe("this app on an older server", {
     await waitFor(
       "how you do it on the tablet",
       async () => (await doneAsOn(tablet)) === "leftRight",
+      15_000,
+    );
+    await waitFor(
+      "how far you've read on the tablet",
+      async () => (await seenOn(tablet)) === seenMs,
       15_000,
     );
     await waitFor(

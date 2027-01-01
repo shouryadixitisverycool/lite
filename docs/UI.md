@@ -280,8 +280,8 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
 - Neither takes any space until it has text. You write both under Note in the exercise's menu, where "Every time" or "Today only" picks which one. Closing the menu saves. Once there is one, you can also edit it on the page. Clearing the text removes it.
-- The exercise's page always has the field for the lasting note, under the name. You don't need Edit for it.
-- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in.
+- The exercise's page has the lasting note under the name, so you don't need Edit for it. Until you write one it's only a small grey "+ Note". A tap opens the field, and leaving it blank puts the button back.
+- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in. Only the exercise's page hides an empty one behind its button.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
 ## Timed sets
@@ -457,7 +457,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys), and under it which number to draw, such as Estimated max, Weight or Volume. Both are the kit's `Segmented`. Nothing more.
-- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top. A library exercise ends with you and the muscles, and your own exercise with Archive. Edit is at the top.
+- The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top, or a small "+ Note" without one. A library exercise ends with you and the muscles, and your own exercise with Archive. Edit is at the top.
 - The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements

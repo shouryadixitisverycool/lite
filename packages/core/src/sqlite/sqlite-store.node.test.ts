@@ -25,6 +25,7 @@ import {
 } from "../sync/engine.suite.ts";
 import { defineExerciseNotesSuite } from "../sync/exercise-notes.suite.ts";
 import { defineExerciseSettingsSuite } from "../sync/exercise-settings.suite.ts";
+import { defineInboxMarksSuite } from "../sync/inbox-marks.suite.ts";
 import { definePrivateDefaultSuite } from "../sync/private-default.suite.ts";
 import { defineSplitSetsSuite } from "../sync/split-sets.suite.ts";
 import { defineWeekdaysSuite } from "../sync/weekdays.suite.ts";
@@ -76,6 +77,7 @@ describe("SqliteSyncStore runs every SyncEngine scenario", () => {
   definePrivateDefaultSuite(harness);
   defineExerciseNotesSuite(harness);
   defineExerciseSettingsSuite(harness);
+  defineInboxMarksSuite(harness);
   defineSplitSetsSuite(harness);
 });
 
@@ -342,6 +344,37 @@ describe("SqliteSyncStore on disk", () => {
     ]);
     expect(set).toMatchObject({ weightG: 20_000, reps: 8, ...EVEN_SET });
     expect(routine).toMatchObject({ name: "Pull", rightSides: [] });
+    db.close();
+  });
+
+  it("keeps how far schema 12 had read, and its friends", async () => {
+    const path = nextPath();
+    const old = new DatabaseSync(path);
+    await migrateSqliteSchema(
+      createNodeSqliteDriver(old),
+      SQLITE_MIGRATIONS.slice(0, 12),
+    );
+    old.exec("INSERT OR IGNORE INTO sync_meta (id) VALUES (1)");
+    old.exec("UPDATE sync_meta SET cursor = 'c', activity_seen_ms = 5");
+    old
+      .prepare(
+        "INSERT INTO owners (user_id, self, display_name, position) VALUES (?, 0, 'Sam', 0)",
+      )
+      .run(SAM);
+    old.close();
+
+    const { db, store, inspected } = await openAt(path);
+    const meta = inspected.getMetadata();
+    expect(meta).toMatchObject({
+      cursor: "c",
+      activitySeenMs: 5,
+      // It may have stopped halfway, so nothing counts as read until a pull ends.
+      pullUnfinished: true,
+      owners: [{ userId: SAM, displayName: "Sam" }],
+    });
+    // Nobody has said who invited whom yet.
+    expect(meta.owners[0]).not.toHaveProperty("invited");
+    expect(await store.transaction((tx) => tx.listInboxMarks())).toEqual([]);
     db.close();
   });
 

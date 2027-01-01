@@ -184,6 +184,7 @@ const ENTITY_LABELS: Record<string, string> = {
   bodyWeight: "Body weight",
   exerciseNote: "Exercise note",
   exerciseSetting: "Exercise setting",
+  inboxMark: "Read notifications",
   profile: "Profile",
   reaction: "Reaction",
   comment: "Comment",

@@ -364,6 +364,7 @@ function isValidPullResponse(
     (page.exerciseNotes !== undefined && !Array.isArray(page.exerciseNotes)) ||
     (page.exerciseSettings !== undefined &&
       !Array.isArray(page.exerciseSettings)) ||
+    (page.inboxMarks !== undefined && !Array.isArray(page.inboxMarks)) ||
     !Array.isArray(page.people) ||
     !Array.isArray(page.deleted)
   ) {

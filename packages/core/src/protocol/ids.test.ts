@@ -8,6 +8,7 @@ import {
   hevyExerciseEntryId,
   hevySetId,
   hevyWorkoutId,
+  inboxMarkId,
   isValidUuid,
   libraryExerciseId,
   NS_EXERCISE_NOTE,
@@ -141,6 +142,16 @@ describe("uuidv5 and deterministic IDs", () => {
         "0193C8A1-0000-7000-8000-0000000000AA",
       ),
     ).toBe("91b1893e-7d49-599f-9e14-893a4e56359b");
+  });
+
+  it("produces the inbox mark ID the server checks for", () => {
+    // The Go tests check the same pair: see TestInboxMarkID.
+    expect(
+      inboxMarkId(
+        "0193C8A1-0000-7000-8000-000000000001",
+        "cheer:0193c8a1-0000-7000-8000-0000000000aa",
+      ),
+    ).toBe("92dc679f-1963-5524-bf3e-9ae3b43df2a7");
   });
 
   it("produces deterministic seeded library exercise IDs", () => {

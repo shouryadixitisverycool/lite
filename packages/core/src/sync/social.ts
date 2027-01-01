@@ -1,4 +1,4 @@
-import { uuidv7 } from "../protocol/ids.ts";
+import { INBOX_ALL, uuidv7 } from "../protocol/ids.ts";
 import type { Uuid } from "../protocol/types.ts";
 import type { LocalWriter, SyncStoreTx } from "./store.ts";
 
@@ -57,16 +57,35 @@ export async function setWorkoutPrivate(
 }
 
 /**
- * Marks reactions and comments on your workouts up to `upToMs` as read. Pass
- * `newestMs` from `readIncomingActivity`, so one that arrives while the list is
- * open stays unread.
+ * Marks reactions and comments on your workouts up to `upToMs` as read, on all
+ * your phones. Pass `newestMs` from `readIncomingActivity`, so one that arrives
+ * while the list is open stays unread. It moves the mark for every notification,
+ * so answers and new friends from before that count as read too. Only for the
+ * list from before the notification center.
+ *
+ * Halfway through a pull it does nothing. The pages still to come can have
+ * older things that nobody has seen.
  */
 export async function markActivitySeen(
   tx: SyncStoreTx,
+  writer: LocalWriter,
   upToMs: number,
 ): Promise<void> {
-  const { activitySeenMs } = await tx.getMetadata();
-  if (activitySeenMs === null || upToMs > activitySeenMs) {
-    await tx.setMetadata({ activitySeenMs: upToMs });
-  }
+  if ((await tx.getMetadata()).pullUnfinished) return;
+  await writer.setInboxMark(tx, INBOX_ALL, { seenMs: upToMs });
+}
+
+/** Marks the whole notification list as read. Pass `newestMs` from `readInbox`. */
+export const markInboxSeen = markActivitySeen;
+
+/**
+ * Swipes one notification away on all your phones. Something newer under the
+ * same key brings it back. There's no undo, so offer that before calling this.
+ */
+export async function clearInboxItem(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  item: { key: string; atMs: number },
+): Promise<void> {
+  await writer.setInboxMark(tx, item.key, { clearedMs: item.atMs });
 }

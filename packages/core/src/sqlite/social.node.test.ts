@@ -682,11 +682,10 @@ describe.each(["memory", "sqlite"] as const)("social rows on %s", (kind) => {
     await applyPage(store, page({ workouts: [old], hasMore: true }), true);
     expect(inspect.getMetadata().activitySeenMs).toBeNull();
     await applyPage(store, page({}));
-    expect(inspect.getMetadata().activitySeenMs).toBe(Date.parse(at(-20)));
+    expect(inspect.getMetadata().activitySeenMs).toBe(NOW_MS);
     // A later full resync doesn't touch it, and it never moves back.
     await applyPage(store, page({ workouts: [old], reset: true }), true);
-    await store.transaction((tx) => markActivitySeen(tx, 5));
-    expect(inspect.getMetadata().activitySeenMs).toBe(Date.parse(at(-20)));
+    expect(inspect.getMetadata().activitySeenMs).toBe(NOW_MS);
   });
 });
 
@@ -836,7 +835,11 @@ describe("social reads", () => {
     const carry = mine.entries[0]?.sets[0];
     if (!carry) throw new Error("fixture");
     Object.assign(carry, { durationS: 95, distanceM: 40 });
-    await applyPage(store, page({ workouts: [mine] }), true);
+    await applyPage(
+      store,
+      page({ workouts: [mine], serverTime: at(-10) }),
+      true,
+    );
     const read = (limit?: number) =>
       store.getIncomingActivity({ ownerId: CAL, limit });
     expect(await read()).toMatchObject({ unreadCount: 0 });
@@ -875,7 +878,9 @@ describe("social reads", () => {
     });
     expect((await read(1)).unreadCount).toBe(2);
 
-    await store.transaction((tx) => markActivitySeen(tx, list.newestMs ?? 0));
+    await store.transaction((tx) =>
+      markActivitySeen(tx, calWriter, list.newestMs ?? 0),
+    );
     expect((await read()).unreadCount).toBe(0);
   });
 
@@ -890,7 +895,11 @@ describe("social reads", () => {
     const rTieHigh = u(0x222);
     const rTieLow = u(0x221);
 
-    await applyPage(store, page({ workouts: [mine, friendWorkout] }), true);
+    await applyPage(
+      store,
+      page({ workouts: [mine, friendWorkout], serverTime: at(-10) }),
+      true,
+    );
     await store.transaction(async (tx) => {
       await tx.upsertSet({
         id: setOpen,

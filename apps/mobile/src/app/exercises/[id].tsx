@@ -18,6 +18,7 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
 import { setCustomExerciseArchived } from "@/exercises/data";
+import { ExerciseNote } from "@/exercises/exercise-note";
 import { closeOldHelp, isOldHelpClosed } from "@/exercises/old-help-offer";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
@@ -35,7 +36,6 @@ import { useLargeText, useTextScale } from "@/ui/large-text";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
-import { NotesInput } from "@/workout/components";
 import { cleanNotes } from "@/workout/edits";
 import { isAssisted } from "@/workout/help";
 import { hasDoneAs } from "@/workout/sides-logic";
@@ -240,10 +240,9 @@ export default function ExerciseDetailsScreen() {
         </View>
 
         {note.data !== undefined && (
-          <NotesInput
+          <ExerciseNote
+            name={exercise.name}
             value={note.data ?? ""}
-            placeholder="Add a note, like seat height"
-            label={`${exercise.name} note`}
             onCommit={saveNote}
           />
         )}

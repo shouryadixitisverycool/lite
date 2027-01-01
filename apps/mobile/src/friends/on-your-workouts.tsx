@@ -57,10 +57,10 @@ export function OnYourWorkouts({
         if (upTo === null) return;
         // The dots stay if it fails, and the next visit tries again.
         void app.store
-          .transaction((tx) => markActivitySeen(tx, upTo))
+          .transaction((tx) => markActivitySeen(tx, app.writer, upTo))
           .catch(() => {});
       },
-      [app.store],
+      [app.store, app.writer],
     ),
   );
 
