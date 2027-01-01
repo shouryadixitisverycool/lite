@@ -639,6 +639,40 @@ describe("active workout", () => {
     return router;
   }
 
+  it("opens how you do an exercise from its menu, and splits the sets still to do", async () => {
+    const router = await open();
+    const options = () =>
+      fireEvent.press(
+        screen.getByRole("button", { name: `${ROW_NAME} options` }),
+      );
+    await fireEvent.press(
+      screen.getByRole("button", { name: `${ROW_NAME}, 0 of 1 set logged` }),
+    );
+    await options();
+    await fireEvent.press(
+      await screen.findByRole("button", {
+        name: "How you do it, Both sides together",
+      }),
+    );
+    await waitFor(() => expect(router.getPathname()).toBe("/exercises/edit"));
+    // Only the setting's page. The menu closed behind it.
+    expect(screen.queryByTestId("exercise-menu")).toBeNull();
+    await fireEvent.press(
+      await screen.findByRole("radio", { name: /^Left, then right/ }),
+    );
+    await press("Save changes");
+    await waitFor(() => expect(router.getPathname()).toBe("/workout"));
+    await options();
+    await screen.findByRole("button", {
+      name: "How you do it, Left, then right",
+    });
+    expect(
+      db()
+        .prepare("SELECT side FROM sets WHERE entry_id = ? ORDER BY side")
+        .all(ROW_ENTRY),
+    ).toEqual([{ side: "left" }, { side: "right" }]);
+  });
+
   it("edits the title and notes, reorders exercises, overrides rest and adds a note for this workout", async () => {
     await open();
 

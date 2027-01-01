@@ -64,6 +64,7 @@ import {
 } from "@/history/logic";
 import { useKit } from "@/iron/gym";
 import { type Kit, nextLighter, rigFor } from "@/iron/load";
+import { DoneAsRow, useDoneAs } from "@/routines/done-as-sheet";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
@@ -167,6 +168,7 @@ import { WorkoutFinishedError } from "./set-actions";
 import { SetMenu, type SetMenuContent } from "./set-menu";
 import { SetMark, typeActions } from "./set-type";
 import { SideSwitch } from "./side-switch";
+import { hasDoneAs } from "./sides-logic";
 import { type StageView, useStageView } from "./stage-view";
 import { StillGoing } from "./still-going-sheet";
 import {
@@ -684,6 +686,13 @@ export function WorkoutScreen({
     router.push({ pathname: "/exercises/[id]", params: { id } });
   };
 
+  const editDoneAs = async (id: Uuid) => {
+    // The same as for its page: this can change the set in the deck.
+    if (!(await savePad()) || !navigation.isFocused()) return;
+    lastingDrafts.flush();
+    router.push({ pathname: "/exercises/edit", params: { id } });
+  };
+
   const openZen = async () => {
     // What you typed or loaded on this screen saves first. A running stopwatch runs on.
     if (!(await savePad())) return;
@@ -923,6 +932,10 @@ export function WorkoutScreen({
     sheet !== null
       ? view.entries.find((e) => e.id === sheet.entryId)
       : undefined;
+  const sheetKind = sheetEntry && exerciseOf(sheetEntry.exerciseId)?.kind;
+  const sheetDoneAs = useDoneAs(
+    sheet?.kind === "entry" ? sheetEntry?.exerciseId : undefined,
+  );
   const sheetIndex = sheetEntry ? view.entries.indexOf(sheetEntry) : -1;
 
   const deckEntry = view.entries.find((e) => e.id === target.entryId);
@@ -1849,6 +1862,19 @@ export function WorkoutScreen({
             },
           }}
           onDetails={() => void openExercise(sheetEntry.exerciseId)}
+          doneAs={
+            sheetKind &&
+            hasDoneAs(sheetKind) && (
+              <DoneAsRow
+                doneAs={sheetDoneAs}
+                kind={sheetKind}
+                onPress={() => {
+                  setSheet(null);
+                  void editDoneAs(sheetEntry.exerciseId);
+                }}
+              />
+            )
+          }
           onOrder={() => setSheet({ kind: "order", entryId: sheetEntry.id })}
           onRemove={() => removeEntry(sheetEntry)}
           onClose={() => setSheet(null)}

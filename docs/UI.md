@@ -117,7 +117,7 @@ Android's own bar with Back, Home and Recents follows the app's theme, not the p
 
 ## How you do it
 
-How you do an exercise is a setting of the exercise, built-in or custom. You change it with Edit at the top of the exercise's page (`src/app/exercises/edit.tsx`), or [while you edit a routine that has it](#editing-a-routine). A running workout follows it and has no controls for it, because there you only log. It follows you to your other devices, and friends never get it.
+How you do an exercise is a setting of the exercise, built-in or custom. You change it with Edit at the top of the exercise's page (`src/app/exercises/edit.tsx`), or [while you edit a routine that has it](#editing-a-routine). A running workout follows it. An exercise's menu there shows your answer and opens that same Edit page, but nothing beside the sets changes it, because there you only log. It follows you to your other devices, and friends never get it.
 
 - The question is "How you do it", with a card and a picture for each answer (`src/workout/done-as.tsx`):
 

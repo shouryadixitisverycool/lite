@@ -1,6 +1,7 @@
 import {
   type ComponentProps,
   type ComponentRef,
+  type ReactNode,
   useRef,
   useState,
 } from "react";
@@ -31,6 +32,7 @@ export function ExerciseMenu({
   defaultRest,
   onRest,
   notes,
+  doneAs,
   onDetails,
   onOrder,
   onRemove,
@@ -45,6 +47,8 @@ export function ExerciseMenu({
   /** Resolves once `rest` has it, or it couldn't save. */
   onRest: (seconds: number | null) => Promise<unknown>;
   notes: Notes;
+  /** The row that opens how you do it, for an exercise that has the setting. */
+  doneAs?: ReactNode;
   onDetails: () => void;
   /** Opens the list you put them in order in. */
   onOrder: () => void;
@@ -158,6 +162,7 @@ export function ExerciseMenu({
           </Text>
         </Pressable>
       )}
+      {doneAs}
       <ExerciseFoot
         name={name}
         index={index}
