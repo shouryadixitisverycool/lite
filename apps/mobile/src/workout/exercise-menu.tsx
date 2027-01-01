@@ -137,6 +137,7 @@ export function ExerciseMenu({
           />
         }
       />
+      {doneAs}
       {writing ? (
         <View
           onLayout={(e) => {
@@ -162,7 +163,6 @@ export function ExerciseMenu({
           </Text>
         </Pressable>
       )}
-      {doneAs}
       <ExerciseFoot
         name={name}
         index={index}
