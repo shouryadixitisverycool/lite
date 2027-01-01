@@ -54,7 +54,11 @@ export class Director {
   /** A scene change asked to draw right away without waiting for rest or the next rAF. */
   private urgent = false;
   /** Who waits for what's on stage to be on the screen, and the frame it's in. */
-  private readonly watchers = new Set<{ then: () => void; frame: number }>();
+  private readonly watchers = new Set<{
+    then: () => void;
+    frame: number;
+    onStop?: boolean;
+  }>();
   private frames = 0;
   private readonly layers: readonly Layer[];
   private readonly onError: (error: unknown) => void;
@@ -88,6 +92,7 @@ export class Director {
       if (this.gl !== gl) return;
       this.gl = null;
       this.stop();
+      this.releaseReady();
       for (const l of this.layers) l.detach();
     };
   }
@@ -125,6 +130,49 @@ export class Director {
     return () => this.watchers.delete(watcher);
   }
 
+  /**
+   * Calls once the latest drawn or queued frame is in the view, without asking
+   * for an extra frame. Runs right away when there is no GL view, no async draw
+   * signal, or nothing in flight.
+   */
+  whenReady(then: () => void): () => void {
+    if (
+      !this.gl ||
+      this.paused ||
+      !this.drawn ||
+      !this.layers.every((l) => l.whole?.() ?? true)
+    ) {
+      then();
+      return () => {};
+    }
+    if (!this.urgent && !this.dirty && this.ahead === 0) {
+      then();
+      return () => {};
+    }
+    const watcher = {
+      then,
+      frame: this.urgent || this.dirty ? 0 : this.frames,
+      onStop: true,
+    };
+    const timer = setTimeout(() => {
+      if (this.watchers.delete(watcher)) then();
+    }, 350);
+    watcher.then = () => {
+      clearTimeout(timer);
+      then();
+    };
+    this.watchers.add(watcher);
+    return () => {
+      clearTimeout(timer);
+      this.watchers.delete(watcher);
+    };
+  }
+
+  private releaseReady() {
+    for (const w of [...this.watchers])
+      if (w.onStop && this.watchers.delete(w)) w.then();
+  }
+
   /** The screen shows this frame. */
   private shown(frame: number) {
     for (const w of [...this.watchers])
@@ -146,6 +194,7 @@ export class Director {
   private fail(error: unknown) {
     this.gl = null;
     this.stop();
+    this.releaseReady();
     for (const l of this.layers) l.detach();
     this.onError(error);
   }

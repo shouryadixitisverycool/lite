@@ -35,7 +35,7 @@ import {
   standing,
 } from "@/stage/person-figure";
 import { wordsPart } from "@/stage/person-panel";
-import { StageBox } from "@/stage/stage-box";
+import { StageBox, whenStageReady } from "@/stage/stage-box";
 import { useRoom } from "@/stage/use-room";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
@@ -63,7 +63,7 @@ const STIFF = 0.25;
 const NAME = 0.4;
 
 /** What the routine works, each muscle as warm as in the lift that works it most. */
-const heatOf = (lifts: readonly LiftView[]): Heat => {
+export const heatOf = (lifts: readonly LiftView[]): Heat => {
   const out = new Array<number>(MUSCLES.length).fill(0);
   for (const l of lifts) {
     if (!l.item) continue;
@@ -208,6 +208,7 @@ export function RoutineStage({
       : undefined;
   const part = works ? wordsPart(fontScale, large, screen) : 1;
   const scene = useYou(lift, lifts, unit, screen * part);
+  const routineHeat = useMemo(() => heatOf(lifts), [lifts]);
   const previousHeat = useMemo(
     () => (previousLifts ? heatOf(previousLifts) : null),
     [previousLifts],
@@ -217,6 +218,20 @@ export function RoutineStage({
     [nextLifts],
   );
   const list = useRef<ScrollViewInstance>(null);
+  const pending = useRef<{ cancel: () => void; run: () => void } | null>(null);
+  const schedule = (run: () => void) => {
+    pending.current?.cancel();
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      pending.current = null;
+      run();
+    };
+    const cancel = whenStageReady(go);
+    if (!done) pending.current = { cancel, run: go };
+  };
+  useEffect(() => () => pending.current?.cancel(), []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top
   useEffect(() => {
     list.current?.scrollTo({ y: 0, animated: false });
@@ -231,6 +246,7 @@ export function RoutineStage({
     origin: useRef({ x: 0, y: 0 }),
     axis: "x",
     onStart: ({ dx }) => {
+      pending.current?.run();
       hold.stop();
       last.current = dx;
     },
@@ -249,19 +265,26 @@ export function RoutineStage({
         !cancelled &&
         (flicked ? vx * dx > 0 : Math.abs(dx) >= FAR) &&
         (way === 1 ? hasNext : hasPrevious);
-      preview(goes ? way : 0);
       hold.home();
-      if (goes) onStep(way);
-      if (still) return slide.setValue(0);
-      // The next one comes in from the side it was on.
-      if (goes) slide.setValue(way * screen * 0.6);
-      Animated.spring(slide, {
-        toValue: 0,
-        stiffness: 260,
-        damping: 28,
-        mass: 1,
-        useNativeDriver: true,
-      }).start();
+      preview(goes ? way : 0);
+      const springBack = () => {
+        if (still) return slide.setValue(0);
+        Animated.spring(slide, {
+          toValue: 0,
+          stiffness: 260,
+          damping: 28,
+          mass: 1,
+          useNativeDriver: true,
+        }).start();
+      };
+      if (!goes) return springBack();
+      schedule(() => {
+        onStep(way);
+        if (still) return slide.setValue(0);
+        // The next one comes in from the side it was on.
+        slide.setValue(way * screen * 0.6);
+        springBack();
+      });
     },
   });
 
@@ -389,9 +412,15 @@ export function RoutineStage({
                         onPress={() => {
                           onLook();
                           if (!shows) return onOpenLift(l);
-                          setShown(
-                            on ? null : { routineId: routine.id, id: idOf(l) },
+                          const next = on
+                            ? null
+                            : { routineId: routine.id, id: idOf(l) };
+                          people.previewHeat(
+                            next && l.item
+                              ? heatForExercise(l.item)
+                              : routineHeat,
                           );
+                          schedule(() => setShown(next));
                         }}
                         accessibilityRole="button"
                         accessibilityLabel={[l.name, weight, l.sets]

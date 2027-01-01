@@ -23,6 +23,10 @@ import type { Person } from "./people";
 
 const director = new Director([iron, people], glFailed);
 
+/** Runs once the latest frame sent to the stage is in its view (immediately on web/tests/idle). */
+export const whenStageReady = (then: () => void): (() => void) =>
+  director.whenReady(then);
+
 /**
  * Gets the 3D ready for its first person, so they show at once when they come.
  * What's on stage now goes first, also when the GL view isn't there yet, and

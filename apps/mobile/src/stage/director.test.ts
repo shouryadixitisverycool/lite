@@ -257,6 +257,58 @@ describe("Director", () => {
       await land(90);
       expect(painted()).toBe(3);
     });
+
+    it("whenReady runs immediately when idle and waits for an urgent frame without extra draws", async () => {
+      const people = layer("people", () => false);
+      const d = new Director([people], fail);
+      // No GL attached yet: synchronous.
+      const beforeAttach = vi.fn();
+      d.whenReady(beforeAttach);
+      expect(beforeAttach).toHaveBeenCalledTimes(1);
+
+      d.attach(gl(), drawn);
+      tick();
+      await land(4);
+      expect(painted()).toBe(1);
+
+      // Idle (ahead === 0): synchronous, no extra frame drawn.
+      const whenIdle = vi.fn();
+      d.whenReady(whenIdle);
+      expect(whenIdle).toHaveBeenCalledTimes(1);
+      expect(painted()).toBe(1);
+
+      // Urgent frame submitted (ahead === 1): waits for that frame, no extra frame.
+      people.request(true);
+      expect(painted()).toBe(2);
+      const onUrgent = vi.fn();
+      d.whenReady(onUrgent);
+      expect(onUrgent).not.toHaveBeenCalled();
+      expect(painted()).toBe(2);
+      await land(4);
+      expect(onUrgent).toHaveBeenCalledTimes(1);
+    });
+
+    it("whenReady waits for a queued urgent frame rather than an earlier stale frame", async () => {
+      const people = layer("people", () => true);
+      const d = new Director([people], fail);
+      d.attach(gl(), drawn);
+      tick();
+      tick();
+      expect(painted()).toBe(2);
+      people.request(true);
+      const ready = vi.fn();
+      d.whenReady(ready);
+      // First stale frame lands -> urgent frame #3 is now sent; callback must wait for #3.
+      await land(4);
+      expect(painted()).toBe(3);
+      expect(ready).not.toHaveBeenCalled();
+      // Second stale frame lands -> still waiting for #3.
+      await land(4);
+      expect(ready).not.toHaveBeenCalled();
+      // Urgent frame #3 lands -> ready fires!
+      await land(4);
+      expect(ready).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("counts a frame as shown two frames later where the phone can't tell", () => {

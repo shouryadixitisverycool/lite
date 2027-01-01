@@ -21,8 +21,10 @@ import {
   whenText,
 } from "@/routines/page";
 import { useRoutineMenus } from "@/routines/routine-menus";
-import { EmptyStage, RoutineStage } from "@/routines/routine-stage";
+import { EmptyStage, heatOf, RoutineStage } from "@/routines/routine-stage";
 import { useNowToday } from "@/routines/use-today";
+import { people } from "@/stage/engine";
+import { whenStageReady } from "@/stage/stage-box";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
@@ -101,6 +103,15 @@ export default function RoutinesScreen() {
   const list = place?.tab.routines ?? [];
   const turnTo = (index: number) =>
     place && pick({ tab: place.tab.key, index, id: list[index]?.id ?? null });
+  const stopReady = useRef<() => void>(() => {});
+  useEffect(() => () => stopReady.current(), []);
+  const switchWithHeat = (next: Picked, routineId: Uuid | undefined) => {
+    people.previewHeat(
+      heatOf((routineId ? data?.lifts.get(routineId) : undefined) ?? NO_LIFTS),
+    );
+    stopReady.current();
+    stopReady.current = whenStageReady(() => pick(next));
+  };
   // Keeps to the routine that shows, wherever it goes next.
   const stay = () => place && turnTo(place.index);
   // Note which one shows, for when it moves or goes: you may have picked it by
@@ -209,9 +220,11 @@ export default function RoutinesScreen() {
             spoken: `${t.name}, ${plural(t.routines.length, "routine")}`,
           }))}
           value={place.tab.key}
-          onChange={(tab) =>
-            tab !== place.tab.key && pick({ tab, index: 0, id: null })
-          }
+          onChange={(tab) => {
+            if (tab === place.tab.key) return;
+            const first = tabs.find((t) => t.key === tab)?.routines[0]?.id;
+            switchWithHeat({ tab, index: 0, id: null }, first);
+          }}
         />
       )}
       {routine && place ? (
@@ -258,7 +271,9 @@ export default function RoutinesScreen() {
         index={place?.index ?? 0}
         onPick={(i) => {
           Haptic.tick();
-          turnTo(i);
+          if (!place) return;
+          const id = list[i]?.id;
+          switchWithHeat({ tab: place.tab.key, index: i, id: id ?? null }, id);
         }}
       />
       <View
