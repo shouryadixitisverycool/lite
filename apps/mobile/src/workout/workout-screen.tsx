@@ -1879,7 +1879,8 @@ export function WorkoutScreen({
             sheetKind &&
             hasDoneAs(sheetKind) && (
               <DoneAsRow
-                doneAs={sheetDoneAs}
+                doneAs={sheetDoneAs.doneAs}
+                failed={sheetDoneAs.failed}
                 kind={sheetKind}
                 onPress={() => {
                   setSheet(null);
