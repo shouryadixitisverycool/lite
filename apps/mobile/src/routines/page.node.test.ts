@@ -280,4 +280,11 @@ describe("cutLine", () => {
   ])("ends the page %s", (_, end, cut) =>
     expect(cutLine(end, blocks)).toBeCloseTo(cut),
   );
+
+  it("goes by the phone's own count of the lines", () => {
+    // Android 14 draws 32 as about 28, so four lines are as tall as three and a half.
+    const name = { top: 0, height: 122, fontSize: 32 };
+    expect(cutLine(61, [{ ...name, lines: 4 }])).toBe(0);
+    expect(cutLine(61, [name])).toBeGreaterThan(0);
+  });
 });

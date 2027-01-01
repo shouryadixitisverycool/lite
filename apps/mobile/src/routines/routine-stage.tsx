@@ -16,6 +16,7 @@ import {
   type RefreshControlProps,
   ScrollView,
   type ScrollViewInstance,
+  type TextLayoutEvent,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -247,6 +248,17 @@ export function RoutineStage({
           : { ...was, [key]: { y, height } },
       );
     };
+  // Android can make large text smaller than `fontScale` says, and some names
+  // need a font with taller lines. So count them where the phone can. The web can't.
+  const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
+  const count =
+    (key: string) =>
+    ({ nativeEvent }: TextLayoutEvent) => {
+      const { length } = nativeEvent.lines;
+      setCounts((was) =>
+        was[key] === length ? was : { ...was, [key]: length },
+      );
+    };
   const blocks = lifts.flatMap((l) =>
     (["name", "sets"] as const).flatMap((words) => {
       const [all, row, text] = [
@@ -260,6 +272,7 @@ export function RoutineStage({
         top: all.y + row.y + text.y,
         height: text.height,
         fontSize: fontSize * fontScale,
+        lines: counts[`${l.key} ${words}`],
       };
     }),
   );
@@ -363,12 +376,17 @@ export function RoutineStage({
                       >
                         <Text
                           onLayout={at(`${l.key} name`)}
+                          onTextLayout={count(`${l.key} name`)}
                           style={[styles.name, lift && !on && styles.quiet]}
                           numberOfLines={large ? undefined : 2}
                         >
                           {l.name}
                         </Text>
-                        <Text role="small" onLayout={at(`${l.key} sets`)}>
+                        <Text
+                          role="small"
+                          onLayout={at(`${l.key} sets`)}
+                          onTextLayout={count(`${l.key} sets`)}
+                        >
                           {weight ? `${weight}, ${l.sets}` : l.sets}
                         </Text>
                       </Pressable>

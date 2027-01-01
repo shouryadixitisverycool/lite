@@ -798,6 +798,12 @@ describe("routines, folders and the tab bar", () => {
     expect(list).toHaveStyle({ marginBottom: 10 });
     await box(name, 75, 35);
     expect(list).toHaveStyle({ marginBottom: 0 });
+    // Four lines of 30.5, and the page ends 20 into the third.
+    await box(name, 29, 122);
+    await fireEvent(name, "textLayout", {
+      nativeEvent: { lines: [{}, {}, {}, {}] },
+    });
+    expect(list).toHaveStyle({ marginBottom: 20 });
   });
 
   it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {

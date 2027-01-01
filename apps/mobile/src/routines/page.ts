@@ -280,14 +280,22 @@ export function nameSize(
   return Math.min(least, top);
 }
 
-/** How much of a line of text shows at the page's end when that cuts through one, or 0. */
+/**
+ * How much of a line of text shows at the page's end when that cuts through
+ * one, or 0. Without `lines`, a block's height says how many it has.
+ */
 export function cutLine(
   end: number,
-  blocks: readonly { top: number; height: number; fontSize: number }[],
+  blocks: readonly {
+    top: number;
+    height: number;
+    fontSize: number;
+    lines?: number | undefined;
+  }[],
 ): number {
-  for (const { top, height, fontSize } of blocks) {
-    const lines = Math.max(1, Math.round(height / (fontSize * LINE)));
-    const line = height / lines;
+  for (const { top, height, fontSize, lines } of blocks) {
+    const count = lines || Math.round(height / (fontSize * LINE));
+    const line = height / Math.max(1, count);
     const into = end - top;
     if (into <= 0 || into >= height) continue;
     const shows = into % line;
