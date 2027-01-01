@@ -370,14 +370,16 @@ export function RoutineStage({
       hold.by((dx - last.current) * TURN, 0);
       last.current = dx;
     },
-    onEnd: ({ dx, vx }, cancelled) => {
+    onEnd: ({ dx, vx, lead }, cancelled) => {
       dragging.current = false;
+      // A fast swipe can arrive as one move while the app is busy, and then all of it is in `lead`.
+      const gone = dx + lead;
       // A flick the other way at the end takes it back.
       const flicked = Math.abs(vx) >= FAST;
-      const way = (flicked ? vx : dx) < 0 ? 1 : -1;
+      const way = (flicked ? vx : gone) < 0 ? 1 : -1;
       const goes =
         !cancelled &&
-        (flicked ? vx * dx > 0 : Math.abs(dx) >= FAR) &&
+        (flicked ? vx * gone > 0 : Math.abs(gone) >= FAR) &&
         canGo(way);
       hold.home();
       preview(goes ? way : 0);
