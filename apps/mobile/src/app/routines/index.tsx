@@ -218,6 +218,16 @@ export default function RoutinesScreen() {
         <RoutineStage
           routine={routine}
           lifts={data.lifts.get(routine.id) ?? NO_LIFTS}
+          previousLifts={
+            place.index > 0
+              ? (data.lifts.get(list[place.index - 1]?.id ?? "") ?? NO_LIFTS)
+              : undefined
+          }
+          nextLifts={
+            place.index < list.length - 1
+              ? (data.lifts.get(list[place.index + 1]?.id ?? "") ?? NO_LIFTS)
+              : undefined
+          }
           when={whenText(routine, data.lastMs.get(routine.id), nowMs)}
           spokenWhen={spokenWhen(routine, data.lastMs.get(routine.id), nowMs)}
           unit={app.weightUnit}

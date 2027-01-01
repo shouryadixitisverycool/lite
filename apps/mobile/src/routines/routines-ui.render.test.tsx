@@ -11,6 +11,7 @@ import {
 import {
   LIBRARY_EXERCISES,
   type LiveSocket,
+  MUSCLES,
   PROTOCOL_VERSION,
   type PullResponse,
   type PullRoutine,
@@ -41,6 +42,7 @@ import {
   StyleSheet,
   TextInput,
 } from "react-native";
+import { people } from "@/stage/engine";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { changeAppearance } from "@/ui/appearance";
 
@@ -774,6 +776,38 @@ describe("routines, folders and the tab bar", () => {
     await turnTo("Pull");
     await turnTo("Push");
     expect(bench()).not.toBeSelected();
+  });
+
+  it("updates the figure's lit muscles on the first frame after a swipe with no leftovers", async () => {
+    await openRoutines();
+    people.calm = false;
+    const heatOfActor = () => {
+      const actors = (
+        people as unknown as {
+          actors: Map<string, { heat: Float32Array; pump: Float32Array }>;
+        }
+      ).actors;
+      return [...actors.values()][0];
+    };
+    const chest = MUSCLES.indexOf("chest");
+    const middleBack = MUSCLES.indexOf("middle_back");
+    expect(heatOfActor()?.heat[chest]).toBeCloseTo(0.85);
+    expect(heatOfActor()?.heat[middleBack]).toBe(0);
+
+    // Cancelled drag restores Push's muscles.
+    await swipe(-200, "is taken");
+    people.step(Date.now() + 16);
+    expect(heatOfActor()?.heat[chest]).toBeCloseTo(0.85);
+    expect(heatOfActor()?.heat[middleBack]).toBe(0);
+
+    // Even with a lift selected, swiping to Pull clears chest immediately on the first step.
+    await fireEvent.press(button(`${BENCH}, 60 kg, 3 sets of 8`));
+    await swipe(-200);
+    people.step(Date.now() + 16);
+    expect(heatOfActor()?.heat[chest]).toBe(0);
+    expect(heatOfActor()?.pump[chest]).toBe(0);
+    expect(heatOfActor()?.heat[middleBack]).toBeCloseTo(0.85);
+    expect(heatOfActor()?.pump[middleBack]).toBeCloseTo(0.85 * 0.4);
   });
 
   it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {

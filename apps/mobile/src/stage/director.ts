@@ -6,7 +6,7 @@ export type Gl = WebGL2RenderingContext & { endFrameEXP?: () => void };
 
 export interface Layer {
   /** Set by the director. A layer calls it when it has something new to draw. */
-  request: () => void;
+  request: (urgent?: boolean) => void;
   attach(gl: Gl): void;
   detach(): void;
   resize(width: number, height: number): void;
@@ -51,6 +51,8 @@ export class Director {
   private resting: ReturnType<typeof setTimeout> | null = null;
   /** Something asked for a frame while there was no room for one. */
   private due = false;
+  /** A scene change asked to draw right away without waiting for rest or the next rAF. */
+  private urgent = false;
   /** Who waits for what's on stage to be on the screen, and the frame it's in. */
   private readonly watchers = new Set<{ then: () => void; frame: number }>();
   private frames = 0;
@@ -61,7 +63,7 @@ export class Director {
   constructor(layers: readonly Layer[], onError: (error: unknown) => void) {
     this.layers = layers;
     this.onError = onError;
-    for (const l of layers) l.request = () => this.wake();
+    for (const l of layers) l.request = (urgent) => this.wake(urgent);
   }
 
   /** Returns a detach that does nothing once a newer view has taken over. */
@@ -71,6 +73,7 @@ export class Director {
     this.ahead = 0;
     this.slow = false;
     this.due = false;
+    this.urgent = false;
     this.stop();
     // The old view may never have shown them.
     for (const w of this.watchers) w.frame = 0;
@@ -109,6 +112,7 @@ export class Director {
   pause(paused: boolean) {
     this.paused = paused;
     if (paused) return;
+    this.urgent = false;
     for (const l of this.layers) l.resume?.();
     this.redraw();
   }
@@ -151,10 +155,46 @@ export class Director {
     this.wake();
   }
 
-  private wake() {
-    if (this.frame !== null || this.paused || !this.gl) return;
+  private wake(urgent = false) {
+    if (urgent) {
+      this.urgent = true;
+      this.dirty = true;
+      if (this.resting !== null) {
+        clearTimeout(this.resting);
+        this.resting = null;
+      }
+    }
+    if (this.paused || !this.gl) return;
+    if (this.urgent) {
+      if (this.ahead >= AHEAD) {
+        this.due = true;
+        return;
+      }
+      this.flushNow();
+      return;
+    }
+    if (this.frame !== null) return;
     if (this.full()) return;
     this.frame = requestAnimationFrame(this.tick);
+  }
+
+  private flushNow() {
+    const { gl } = this;
+    if (this.paused || !gl) return;
+    if (this.frame !== null) {
+      if (typeof cancelAnimationFrame === "function")
+        cancelAnimationFrame(this.frame);
+      this.frame = null;
+    }
+    this.urgent = false;
+    this.due = false;
+    let again: boolean;
+    try {
+      again = this.draw(gl, performance.now());
+    } catch (e) {
+      return this.fail(e);
+    }
+    if (again) this.wake();
   }
 
   private readonly tick = (now: number) => {
@@ -215,6 +255,14 @@ export class Director {
       this.shown(frame);
       this.ahead--;
       this.slow = ms > SLOW_MS;
+      if (this.urgent) {
+        if (this.resting !== null) {
+          clearTimeout(this.resting);
+          this.resting = null;
+        }
+        this.flushNow();
+        return;
+      }
       if (this.slow && this.resting === null)
         this.resting = setTimeout(
           () => {

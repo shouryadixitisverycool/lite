@@ -56,8 +56,16 @@ const NAME = 0.4;
 
 /** What the routine works, each muscle as warm as in the lift that works it most. */
 const heatOf = (lifts: readonly LiftView[]): Heat => {
-  const each = lifts.flatMap((l) => (l.item ? [heatForExercise(l.item)] : []));
-  return MUSCLES.map((_, i) => Math.max(0, ...each.map((h) => h[i] ?? 0)));
+  const out = new Array<number>(MUSCLES.length).fill(0);
+  for (const l of lifts) {
+    if (!l.item) continue;
+    const h = heatForExercise(l.item);
+    for (let i = 0; i < out.length; i++) {
+      const v = h[i] ?? 0;
+      if (v > (out[i] as number)) out[i] = v;
+    }
+  }
+  return out;
 };
 
 const figureFor = (
@@ -143,6 +151,8 @@ const NO_LIFTS: readonly LiftView[] = [];
 export function RoutineStage({
   routine,
   lifts,
+  previousLifts,
+  nextLifts,
   when,
   spokenWhen,
   unit,
@@ -156,6 +166,8 @@ export function RoutineStage({
 }: {
   routine: RoutineSummary;
   lifts: readonly LiftView[];
+  previousLifts?: readonly LiftView[] | undefined;
+  nextLifts?: readonly LiftView[] | undefined;
   /** "Today", or when it comes next. */
   when: string;
   /** The same for a screen reader. */
@@ -178,20 +190,35 @@ export function RoutineStage({
   const works = useGlWorks();
   // The 3D says nothing to a screen reader, so there a lift opens its own page.
   const shows = !useScreenReader() && works;
-  const [shown, setShown] = useState<string | null>(null);
-  const lift = lifts.find((l) => idOf(l) === shown);
+  const [shown, setShown] = useState<{ routineId: string; id: string } | null>(
+    null,
+  );
+  if (shown && shown.routineId !== routine.id) setShown(null);
+  const lift =
+    shown?.routineId === routine.id
+      ? lifts.find((l) => idOf(l) === shown.id)
+      : undefined;
   const part = works ? wordsPart(fontScale, large, screen) : 1;
   const scene = useYou(lift, lifts, unit, screen * part);
+  const previousHeat = useMemo(
+    () => (previousLifts ? heatOf(previousLifts) : null),
+    [previousLifts],
+  );
+  const nextHeat = useMemo(
+    () => (nextLifts ? heatOf(nextLifts) : null),
+    [nextLifts],
+  );
   const list = useRef<ScrollViewInstance>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top, with you standing
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every routine starts at its top
   useEffect(() => {
-    setShown(null);
     list.current?.scrollTo({ y: 0, animated: false });
   }, [routine.id]);
 
   const slide = useRef(new Animated.Value(0)).current;
   const hold = useMemo(() => people.hold(), []);
   const last = useRef(0);
+  const preview = (way: 1 | -1 | 0) =>
+    people.previewHeat(way === 1 ? nextHeat : way === -1 ? previousHeat : null);
   const pan = usePan({
     origin: useRef({ x: 0, y: 0 }),
     axis: "x",
@@ -204,9 +231,9 @@ export function RoutineStage({
       slide.setValue(end ? dx * STIFF : dx);
       hold.by((dx - last.current) * TURN, 0);
       last.current = dx;
+      preview(!end && Math.abs(dx) >= FAR ? (dx < 0 ? 1 : -1) : 0);
     },
     onEnd: ({ dx, vx }, cancelled) => {
-      hold.home();
       // A flick the other way at the end takes it back.
       const flicked = Math.abs(vx) >= FAST;
       const way = (flicked ? vx : dx) < 0 ? 1 : -1;
@@ -214,6 +241,8 @@ export function RoutineStage({
         !cancelled &&
         (flicked ? vx * dx > 0 : Math.abs(dx) >= FAR) &&
         (way === 1 ? hasNext : hasPrevious);
+      preview(goes ? way : 0);
+      hold.home();
       if (goes) onStep(way);
       if (still) return slide.setValue(0);
       // The next one comes in from the side it was on.
@@ -301,7 +330,9 @@ export function RoutineStage({
                       onPress={() => {
                         onLook();
                         if (!shows) return onOpenLift(l);
-                        setShown(on ? null : idOf(l));
+                        setShown(
+                          on ? null : { routineId: routine.id, id: idOf(l) },
+                        );
                       }}
                       accessibilityRole="button"
                       accessibilityLabel={[l.name, weight, l.sets]

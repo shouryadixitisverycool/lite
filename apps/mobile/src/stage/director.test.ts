@@ -230,6 +230,33 @@ describe("Director", () => {
       await land(4);
       expect(seen).toEqual(["a"]);
     });
+
+    it("flushes an urgent request immediately, skipping slow-frame rest and rAF", async () => {
+      const people = layer("people", () => false);
+      const d = new Director([people], fail);
+      d.attach(gl(), drawn);
+      tick();
+      expect(painted()).toBe(1);
+      // A slow frame starts a 90 ms rest.
+      await land(90);
+      people.request(true);
+      // Drawn synchronously without waiting for rest or the next animation frame.
+      expect(painted()).toBe(2);
+    });
+
+    it("flushes a queued urgent request as soon as a full GPU queue frees a slot", async () => {
+      const people = layer("people", () => true);
+      const d = new Director([people], fail);
+      d.attach(gl(), drawn);
+      tick();
+      tick();
+      expect(painted()).toBe(2);
+      people.request(true);
+      expect(painted()).toBe(2);
+      // Even after a slow frame, the urgent frame draws immediately without resting.
+      await land(90);
+      expect(painted()).toBe(3);
+    });
   });
 
   it("counts a frame as shown two frames later where the phone can't tell", () => {
