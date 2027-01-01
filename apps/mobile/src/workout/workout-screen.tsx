@@ -379,7 +379,11 @@ export function WorkoutScreen({
   // Set synchronously, so a second Finish before the re-read can't push the summary twice.
   const finishing = useRef(false);
   /** When the last set was logged or unlogged, and which. Null after you did something else, as then a tap isn't a double tap's second. */
-  const lastToggle = useRef<{ atMs: number; group: string } | null>(null);
+  const lastToggle = useRef<{
+    atMs: number;
+    entryId: Uuid;
+    group: string;
+  } | null>(null);
   /** The set you logged last, if you had closed the deck by hand before. */
   const closedBefore = useRef<string | null>(null);
   // Sets whose check is being written.
@@ -811,6 +815,14 @@ export function WorkoutScreen({
     }).then((ok) => ok && go());
   };
 
+  /** The last log or undo, while another tap can still be the second of a double tap. */
+  const justToggled = () => {
+    const last = lastToggle.current;
+    return last && Math.abs(Date.now() - last.atMs) < DOUBLE_TAP_MS
+      ? last
+      : null;
+  };
+
   // Logs or unlogs a set, or one side of it. Logging starts its rest, may land a PR and moves the deck on.
   // False if it did neither.
   async function toggle(
@@ -821,14 +833,13 @@ export function WorkoutScreen({
   ): Promise<boolean> {
     const group = groupOf(entry, set.id).group[0]?.id ?? set.id;
     // The second tap of a double tap would undo the set, or log the one the deck moved on to.
-    // Rows are apart, so ticking them one after the other is never one. Undo and a screen reader's
-    // "Untick" say what they do, so those always count.
-    const last = lastToggle.current;
+    // Rows are apart, so ticking them one after the other is never one. But after an exercise's last
+    // set the next one's rows slide up under the finger. A screen reader's "Untick" always counts.
+    const last = justToggled();
     if (
       last &&
       from !== "named" &&
-      Math.abs(Date.now() - last.atMs) < DOUBLE_TAP_MS &&
-      (from === "deck" || last.group === group)
+      (from === "deck" || last.group === group || last.entryId !== entry.id)
     )
       return false;
     // One write per set at a time, so a quick second tap neither undoes the
@@ -849,7 +860,7 @@ export function WorkoutScreen({
       if (onSide(set, side).completedAt === null && !(await stopTiming()))
         return false;
       if (!(await toggleNow(entry, set, side))) return false;
-      lastToggle.current = { atMs: Date.now(), group };
+      lastToggle.current = { atMs: Date.now(), entryId: entry.id, group };
       return true;
     } finally {
       toggling.current.delete(set.id);
@@ -858,6 +869,8 @@ export function WorkoutScreen({
 
   /** Takes back a set, or the side of it, and puts it in the deck again. */
   async function undo(entry: EntryView, set: SetRow, side: SideName | null) {
+    // After the last set it shows up where the check was. And once it's done it can be about another set.
+    if (justToggled()) return;
     // It may be the set being timed that holds the deck.
     if (toggling.current.size > 0 || !(await stopTiming())) return;
     if (!(await toggle(entry, set, side, "named"))) return;
@@ -1359,6 +1372,29 @@ export function WorkoutScreen({
     />
   );
 
+  const doneIn = (entryId: Uuid, setId: Uuid, side: SideName | null) => {
+    const entry = view.entries.find((e) => e.id === entryId);
+    const set = entry?.sets.find((s) => s.id === setId);
+    if (!entry || !set) return null;
+    // Split or joined since.
+    const part = partsOf(set).includes(side)
+      ? side
+      : lastLoggedSide(asSplit(set));
+    return onSide(set, part).completedAt === null
+      ? null
+      : { entry, set, side: part };
+  };
+  const justLogged =
+    lastLog?.workoutId === workoutId
+      ? doneIn(lastLog.entryId, lastLog.setId, lastLog.side)
+      : null;
+  // A logged set you opened, or else the last one you logged here.
+  const undoable =
+    (deckEntry &&
+      deckSet &&
+      doneIn(deckEntry.id, deckSet.id, deckTimed ? null : target.side)) ||
+    justLogged;
+
   if (zen) {
     return (
       <>
@@ -1393,15 +1429,10 @@ export function WorkoutScreen({
             if (deckEntry && deckSet)
               void toggle(deckEntry, deckSet, target.side, "deck");
           }}
-          onUndo={() => {
-            const last = lastLogged(view.entries);
-            if (last)
-              void undo(
-                last.entry,
-                last.set,
-                lastLoggedSide(asSplit(last.set)),
-              );
-          }}
+          onUndo={
+            justLogged &&
+            (() => void undo(justLogged.entry, justLogged.set, justLogged.side))
+          }
           onRest={(timer) => changeRest(workoutId, timer)}
           onStart={() => deckSet && startTiming(deckSet)}
           onCancel={() => void stopTiming()}
@@ -1554,29 +1585,6 @@ export function WorkoutScreen({
     </View>
   );
 
-  // A logged set you opened, or else the last one you logged here.
-  const undoable = (() => {
-    const find = (entryId: Uuid, setId: Uuid, side: SideName | null) => {
-      const entry = view.entries.find((e) => e.id === entryId);
-      const set = entry?.sets.find((s) => s.id === setId);
-      if (!entry || !set) return null;
-      // Split or joined since.
-      const part = partsOf(set).includes(side)
-        ? side
-        : lastLoggedSide(asSplit(set));
-      return onSide(set, part).completedAt === null
-        ? null
-        : { entry, set, side: part };
-    };
-    return (
-      (deckEntry &&
-        deckSet &&
-        find(deckEntry.id, deckSet.id, deckTimed ? null : target.side)) ||
-      (lastLog?.workoutId === workoutId
-        ? find(lastLog.entryId, lastLog.setId, lastLog.side)
-        : null)
-    );
-  })();
   const undoButton = undoable && {
     spoken: `Undo ${lowerFirst(spokenSet(undoable.entry, undoable.set, undoable.side))}`,
     onPress: () => void undo(undoable.entry, undoable.set, undoable.side),

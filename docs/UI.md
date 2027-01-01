@@ -281,9 +281,9 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - "Undo" takes back the set you logged last on this phone, from the list or either deck, in one tap and without asking. In the open deck it's above the check, where "Muscles" goes during a rest. In the closed deck it's an arrow at the left of the rest strip, away from the rest's own buttons. With no strip, as with rests off, the closed deck shows only the arrow. After the workout's last set the open deck shows it beside "All sets done".
 - The set is open again with the same weight and reps, and back in the deck, also when its exercise had closed. Its rest and PR go. The rest it ended comes back with its old end, if that's still ahead and you haven't started another.
 - Of a split set it takes back the side you logged last.
-- It works once. Then it's gone until you log again, so a second tap can't take back the set before. It stays after the rest is over. After a restart it's there while that set's rest is.
+- It works once. Then it's gone until you log again, so a second tap can't take back the set before. It stays after the rest is over, and after a restart. Zen's "Undo last set" works the same way.
 - With a logged set open in the deck, it takes back that one. So does its check, in the deck or in its row.
-- For half a second after a set is saved, another tap on its row's check or on the deck's check does nothing. The second tap of a double tap would undo the set, or log the next one. Ticking one row after another still works.
+- For half a second after a set is saved, another tap on its row's check or on the deck's check does nothing. The second tap of a double tap would undo the set, or log the next one. Undo waits as long, because after the last set it shows up where the check was. Ticking an exercise's rows one after another still works.
 - A PR push to friends waits five minutes and checks the set again, so undoing within that time sends none.
 - Screen readers hear "Undo set 2", and after it "Set 2 is open again".
 

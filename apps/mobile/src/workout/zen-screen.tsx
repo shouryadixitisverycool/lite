@@ -106,7 +106,8 @@ export interface ZenProps {
   help: Help | null;
   kit: Kit;
   onLog(): void;
-  onUndo(): void;
+  /** Null once it's done, until you log again. */
+  onUndo: (() => void) | null;
   onRest(timer: RestTimer | null): void;
   onStart(): void;
   onCancel(): void;
@@ -743,22 +744,24 @@ function Resting(
               {tool("Skip", "Skip rest", "tap", () => onRest(null))}
             </View>
             {/* Unticking plays its own haptic. */}
-            <Pressable
-              onPress={props.onUndo}
-              accessibilityRole="button"
-              style={[styles.button, { height: 14 * u, marginTop: u }]}
-            >
-              <Text
-                maxFontSizeMultiplier={GROWS}
-                style={[
-                  styles.strong,
-                  { fontSize: 5 * u },
-                  filled && styles.onAccent,
-                ]}
+            {props.onUndo && (
+              <Pressable
+                onPress={props.onUndo}
+                accessibilityRole="button"
+                style={[styles.button, { height: 14 * u, marginTop: u }]}
               >
-                Undo last set
-              </Text>
-            </Pressable>
+                <Text
+                  maxFontSizeMultiplier={GROWS}
+                  style={[
+                    styles.strong,
+                    { fontSize: 5 * u },
+                    filled && styles.onAccent,
+                  ]}
+                >
+                  Undo last set
+                </Text>
+              </Pressable>
+            )}
           </>
         )}
       </View>

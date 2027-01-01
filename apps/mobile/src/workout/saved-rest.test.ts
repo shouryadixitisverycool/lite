@@ -353,10 +353,13 @@ describe("undoing a log", () => {
     return {
       after,
       log: {
+        workoutId: one.workoutId,
+        entryId: "e1",
         setId: "s2",
         side: one.side,
         ended: endedRests(before, after),
         upNext: before.upNext,
+        single: before.single,
       },
     };
   };
@@ -377,6 +380,12 @@ describe("undoing a log", () => {
     const l = log(only(rest), second);
     const own = { ...rest, entryId: null, setId: null };
     expect(restsAfterUndo(only(own), l.log, T0 + 30_000).rests).toEqual([own]);
+  });
+
+  it("brings back two sides' rests as the one they showed as", () => {
+    const hidden = { ...both, single: true };
+    const l = log(hidden, { ...second, entryId: "e2" });
+    expect(restsAfterUndo(l.after, l.log, T0 + 30_000)).toEqual(hidden);
   });
 
   it("brings back a side's rest beside the other side's", () => {

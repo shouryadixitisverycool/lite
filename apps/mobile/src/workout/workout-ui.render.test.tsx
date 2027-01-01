@@ -8640,6 +8640,63 @@ describe("active workout", () => {
       expect(undo("Undo set 2")).toBeTruthy();
     });
 
+    it("takes back one set for a double tap on Undo of an older set", async () => {
+      await open();
+      await later(600);
+      await tap();
+      await press(/^Set 1, 80 × 5/);
+      await later(600);
+      await press("Undo set 1");
+      await later(250);
+      await press("Undo set 2");
+      await later(600);
+      expect(stored(SET_DONE)).toMatchObject({ done: 0 });
+      expect(stored(SET_HEAVY)).toMatchObject({ done: 1 });
+    });
+
+    it("keeps the last set logged when Undo shows up under a double tap", async () => {
+      await open();
+      await later(600);
+      db().exec(
+        `UPDATE sets SET weight_g = 60000, reps = 8 WHERE id = '${SET_ROW}'`,
+      );
+      await tap();
+      await tap();
+      await fireEvent.press(check());
+      await later(250);
+      await press(/^Undo set 1/);
+      await later(600);
+      expect(screen.getByText("All sets done")).toBeTruthy();
+    });
+
+    it("doesn't log a set of the next exercise that slid under a double tap", async () => {
+      await open();
+      await later(600);
+      await tap("Set 2 done");
+      await fireEvent.press(check("Set 3 done"));
+      await later(250);
+      expect(screen.getByRole("button", { name: ROW_NAME })).toBeExpanded();
+      await fireEvent.press(check("Set 1 done"));
+      await later(600);
+      expect(check("Set 1 done")).not.toBeChecked();
+    });
+
+    it("still takes back the last set after a restart, and brings back the rest before it", async () => {
+      await open();
+      await later(600);
+      await tap();
+      const [first] = rests();
+      await later(20_000);
+      await tap();
+      await cleanup();
+      await renderRouter("./src/app", { initialUrl: "/workout" });
+      await screen.findByRole("button", { name: "Skip rest" });
+      await pressUndo("Undo set 3");
+      expect(stored(SET_EMPTY)).toMatchObject({ done: 0 });
+      expect(rests()).toEqual([first]);
+      expect(screen.queryByRole("button", { name: /^Undo/ })).toBeNull();
+    });
+
     it("still takes back the last set after a restart in its rest", async () => {
       await open();
       await later(600);
@@ -9048,6 +9105,7 @@ describe("active workout", () => {
       await press("Done");
       await button("Show the rest buttons");
       await press("Show the rest buttons");
+      await tick(500);
       await press("Undo last set");
       expect(await button("Weight 90 kg")).toBeTruthy();
       expect(screen.getByLabelText("Set 2 of 3")).toBeTruthy();
@@ -9333,6 +9391,7 @@ describe("active workout", () => {
       expect(screen.getByText("Left side")).toBeTruthy();
       expect(screen.getByLabelText("Set 2 of 2")).toBeTruthy();
       await press("Show the rest buttons");
+      await tick(500);
       await press("Undo last set");
       expect(await screen.findByText("Right side")).toBeTruthy();
       expect(sides(SET_DONE)).toMatchObject({ done: 1, otherDone: 0 });

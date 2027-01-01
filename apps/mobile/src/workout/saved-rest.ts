@@ -138,6 +138,17 @@ export function endRests(
   };
 }
 
+/** What the last tap on a check logged, with the rests it ended and how those stood, for Undo. */
+export interface LastLog {
+  workoutId: Uuid;
+  entryId: Uuid;
+  setId: Uuid;
+  side: SideName | null;
+  ended: readonly SavedRest[];
+  upNext: SideName | null;
+  single?: boolean | undefined;
+}
+
 /** The rests a log ended, for when you undo it. */
 export const endedRests = (before: SavedRests, after: SavedRests) =>
   before.rests.filter((r) => !after.rests.includes(r));
@@ -148,12 +159,7 @@ export const endedRests = (before: SavedRests, after: SavedRests) =>
  */
 export function restsAfterUndo(
   saved: SavedRests,
-  log: {
-    setId: Uuid;
-    side: SideName | null;
-    ended: readonly SavedRest[];
-    upNext: SideName | null;
-  },
+  log: LastLog,
   nowMs: number,
 ): SavedRests {
   const left = endRests(saved, log.setId, nowMs, log.side);
@@ -173,6 +179,7 @@ export function restsAfterUndo(
     ...left,
     rests: [...back, ...left.rests],
     upNext: log.upNext,
+    single: left.rests.length > 0 ? left.single : log.single,
   };
 }
 
@@ -235,6 +242,7 @@ export const staleAt = ({ timer }: SavedRest) => timer.endsAt + REST_STALE_MS;
 
 // On this phone only, like the direction. It holds end times, so it's right however long the app was closed.
 const KEY = "rest";
+const LAST_LOG_KEY = "lastLog";
 
 /** Runs reads and writes one at a time, so a slow write can't land after a newer one and a read sees the last write. */
 export const makeQueue = () => {
@@ -271,6 +279,33 @@ export const loadRests = (
     );
     return freshRests(saved, nowMs);
   });
+
+export const saveLastLog = (log: LastLog | null): Promise<unknown> =>
+  inOrder(() =>
+    log
+      ? Storage.setItem(LAST_LOG_KEY, JSON.stringify(log))
+      : Storage.removeItem(LAST_LOG_KEY),
+  );
+
+/** Null when there's none, or it can't be read. */
+export const loadLastLog = (): Promise<LastLog | null> =>
+  inOrder(async () => {
+    const log: Partial<LastLog> | null = JSON.parse(
+      (await Storage.getItem(LAST_LOG_KEY)) ?? "null",
+    );
+    const { workoutId, entryId, setId } = log ?? {};
+    if (!log || !workoutId || !entryId || !setId) return null;
+    const ended = Array.isArray(log.ended) ? log.ended : [];
+    return {
+      workoutId,
+      entryId,
+      setId,
+      side: parseSide(log.side),
+      ended: ended.map(parseRest).filter((r) => r !== null),
+      upNext: parseSide(log.upNext),
+      single: log.single === true || undefined,
+    };
+  }).catch(() => null);
 
 const parseSide = (side: unknown): SideName | null =>
   side === "left" || side === "right" ? side : null;

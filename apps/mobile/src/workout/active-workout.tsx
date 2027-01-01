@@ -50,13 +50,15 @@ import {
   endedRests,
   endRests,
   freshRests,
+  type LastLog,
+  loadLastLog,
   loadRests,
   NO_RESTS,
   passRests,
   restsAfterLog,
   restsAfterUndo,
-  type SavedRest,
   type SavedRests,
+  saveLastLog,
   saveRests,
   showSides,
   splitRests,
@@ -93,35 +95,6 @@ interface RestingSet {
   upNext: SideName | null;
   /** "Bench press, set 2", for the lock screen. */
   label: string;
-}
-
-/** What the last tap on a check logged, for Undo. */
-export interface LastLog {
-  workoutId: Uuid;
-  entryId: Uuid;
-  setId: Uuid;
-  side: SideName | null;
-}
-
-/** With the rests it ended, and the side that was next then. */
-interface Undoable extends LastLog {
-  ended: readonly SavedRest[];
-  upNext: SideName | null;
-}
-
-/** After a restart, the rest that still runs says what you logged last. */
-function logOfRest({ rests }: SavedRests): Undoable | null {
-  const r = rests.at(-1);
-  return r?.setId && r.entryId
-    ? {
-        workoutId: r.workoutId,
-        entryId: r.entryId,
-        setId: r.setId,
-        side: r.side,
-        ended: [],
-        upNext: null,
-      }
-    : null;
 }
 
 export interface OtherRest {
@@ -237,14 +210,14 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
   const [savedRests, setSavedRests] = useState(NO_RESTS);
   // The same, before the next render: a set's save can end after the next set started its rest.
   const latestRests = useRef(NO_RESTS);
-  // Undefined until this run of the app logs something or reads a rest. The ref has a change before the next render.
-  const [lastLog, setLastLog] = useState<Undoable | null | undefined>(
-    undefined,
-  );
-  const latestLog = useRef<Undoable | null | undefined>(undefined);
-  const changeLog = useCallback((next: Undoable | null | undefined) => {
+  // Undefined until read. A set logged before that wins over it. The ref has a change before the next render.
+  const [lastLog, setLastLog] = useState<LastLog | null | undefined>(undefined);
+  const latestLog = useRef<LastLog | null | undefined>(undefined);
+  const changeLog = useCallback((next: LastLog | null) => {
     latestLog.current = next;
     setLastLog(next);
+    // Failing only means a restart forgets what Undo would take back.
+    saveLastLog(next).catch(() => {});
   }, []);
   /** Changes the rests Undo would bring back, as the ones that run change. */
   const changeEnded = useCallback(
@@ -252,7 +225,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       const log = latestLog.current;
       if (!log || log.ended.length === 0) return;
       const { rests } = change({ rests: log.ended, upNext: null });
-      changeLog({ ...log, ended: rests });
+      if (rests !== log.ended) changeLog({ ...log, ended: rests });
     },
     [changeLog],
   );
@@ -290,8 +263,6 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
           earlyRests.current = null;
           latestRests.current = early.reduce((now, change) => change(now), r);
           setSavedRests(latestRests.current);
-          if (latestLog.current === undefined)
-            changeLog(logOfRest(latestRests.current));
           if (early.length > 0) saveRests(latestRests.current).catch(() => {});
         },
         () => {
@@ -307,12 +278,17 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
       setSavedSettings(settings);
       setRestLoaded(true);
     });
+    loadLastLog().then((log) => {
+      if (latestLog.current !== undefined) return;
+      latestLog.current = log;
+      setLastLog(log);
+    });
     loadStopwatch().then(
       (s) =>
         setSavedStopwatch((current) => (current === undefined ? s : current)),
       () => {}, // Unreadable: no stopwatch.
     );
-  }, [changeLog]);
+  }, []);
   const changeRests = useCallback((change: RestsChange) => {
     const now = latestRests.current;
     earlyRests.current?.push(change);
@@ -346,6 +322,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         side: logged,
         ended: endedRests(before, after(before)),
         upNext: before.upNext,
+        single: before.single,
       });
       updateRests(after);
     },
