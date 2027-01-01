@@ -29,6 +29,7 @@ import {
   renderRouter,
   screen,
   waitFor,
+  within,
 } from "expo-router/testing-library";
 import {
   AccessibilityInfo,
@@ -774,6 +775,29 @@ describe("routines, folders and the tab bar", () => {
     await turnTo("Pull");
     await turnTo("Push");
     expect(bench()).not.toBeSelected();
+  });
+
+  it("ends the page between two lines of text, not halfway one", async () => {
+    await openRoutines();
+    const list = screen.getByTestId("routine-page");
+    const box = (from: typeof list, y: number, height: number) => {
+      let node = from;
+      while (!node.props.onLayout && node.parent) node = node.parent;
+      return fireEvent(node, "layout", {
+        nativeEvent: { layout: { x: 0, y, width: 200, height } },
+      });
+    };
+    const bench = button(`${BENCH}, 60 kg, 3 sets of 8`);
+    if (!bench.parent) throw new Error("fixture");
+    await box(bench.parent, 300, 200);
+    await box(bench, 20, 80);
+    expect(list).toHaveStyle({ marginBottom: 0 });
+    // The page is 430 tall until it's laid out.
+    const name = within(bench).getByText(BENCH);
+    await box(name, 100, 35);
+    expect(list).toHaveStyle({ marginBottom: 10 });
+    await box(name, 75, 35);
+    expect(list).toHaveStyle({ marginBottom: 0 });
   });
 
   it("shows you doing a lift, and its page when nothing draws 3D or a screen reader is on", async () => {

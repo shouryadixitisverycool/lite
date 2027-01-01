@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   Animated,
+  type LayoutChangeEvent,
   type RefreshControlProps,
   ScrollView,
   type ScrollViewInstance,
@@ -40,10 +41,16 @@ import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { useScreenReader } from "@/ui/screen-reader";
 import { Text, themedStyles } from "@/ui/theme";
+import { roles } from "@/ui/type";
 import { notePreview, routineCounts } from "./logic";
-import { nameSize } from "./page";
+import { cutLine, nameSize } from "./page";
 
 const NO_EQUIPMENT: readonly never[] = [];
+
+interface Box {
+  y: number;
+  height: number;
+}
 /** Radians a point of drag turns the body. The width of the page is most of a turn. */
 const TURN = 0.014;
 /** How far a swipe has to go, or how fast, in points a millisecond. */
@@ -228,6 +235,31 @@ export function RoutineStage({
     },
   });
 
+  // Where the lifts' words are, so the page never ends halfway a line of them.
+  const [boxes, setBoxes] = useState<Readonly<Record<string, Box>>>({});
+  const at =
+    (key: string) =>
+    ({ nativeEvent }: LayoutChangeEvent) => {
+      const { y, height } = nativeEvent.layout;
+      setBoxes((was) => ({ ...was, [key]: { y, height } }));
+    };
+  const blocks = lifts.flatMap((l) =>
+    (["name", "sets"] as const).flatMap((words) => {
+      const [all, row, text] = [
+        boxes.lifts,
+        boxes[l.key],
+        boxes[`${l.key} ${words}`],
+      ];
+      if (!all || !row || !text) return [];
+      const { fontSize } = roles[words === "name" ? "body" : "small"];
+      return {
+        top: all.y + row.y + text.y,
+        height: text.height,
+        fontSize: fontSize * fontScale,
+      };
+    }),
+  );
+
   const note = notePreview(routine.notes);
   return (
     <Stage scene={scene}>
@@ -239,97 +271,107 @@ export function RoutineStage({
           [28 * Math.min(fontScale, 1.6), 112],
         );
         return (
-          <ScrollView
-            ref={list}
-            testID="routine"
-            contentContainerStyle={styles.scroll}
-            refreshControl={refreshControl}
+          <View
+            testID="routine-page"
+            style={[styles.stage, { marginBottom: cutLine(height, blocks) }]}
           >
-            <Animated.View
-              {...pan}
-              style={[styles.words, { transform: [{ translateX: slide }] }]}
+            <ScrollView
+              ref={list}
+              testID="routine"
+              contentContainerStyle={styles.scroll}
+              refreshControl={refreshControl}
             >
-              <Pressable
-                feedback="dim"
-                onPress={onEdit}
-                accessibilityRole="button"
-                accessibilityLiveRegion="polite"
-                accessibilityLabel={[
-                  routine.name,
-                  spokenWhen,
-                  routineCounts(routine),
-                  routine.syncError && "not synced",
-                  note,
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-                accessibilityHint="Edits the routine"
-                style={{ width: `${part * 100}%` }}
+              <Animated.View
+                {...pan}
+                style={[styles.words, { transform: [{ translateX: slide }] }]}
               >
-                <Text
-                  role="readout"
-                  // Fitted to the width, so the phone's text size can't make it bigger.
-                  allowFontScaling={false}
-                  style={{
-                    fontSize: size,
-                    lineHeight: size * 1.1,
-                  }}
+                <Pressable
+                  feedback="dim"
+                  onPress={onEdit}
+                  accessibilityRole="button"
+                  accessibilityLiveRegion="polite"
+                  accessibilityLabel={[
+                    routine.name,
+                    spokenWhen,
+                    routineCounts(routine),
+                    routine.syncError && "not synced",
+                    note,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                  accessibilityHint="Edits the routine"
+                  style={{ width: `${part * 100}%` }}
                 >
-                  {routine.name}
-                </Text>
-                <Text style={styles.quiet}>{when}</Text>
-                {routine.syncError && (
-                  <Text style={styles.failed}>Not synced</Text>
-                )}
-                {note !== null && (
-                  <Text role="small" numberOfLines={large ? 3 : 2}>
-                    {note}
+                  <Text
+                    role="readout"
+                    // Fitted to the width, so the phone's text size can't make it bigger.
+                    allowFontScaling={false}
+                    style={{
+                      fontSize: size,
+                      lineHeight: size * 1.1,
+                    }}
+                  >
+                    {routine.name}
                   </Text>
-                )}
-              </Pressable>
-              <View style={{ width: `${part * 100}%` }}>
-                {lifts.length === 0 && <Text>No exercises yet</Text>}
-                {lifts.map((l) => {
-                  const on = l === lift;
-                  const weight = weightText(l, unit);
-                  return (
-                    <Pressable
-                      key={l.key}
-                      haptic={shows ? "tick" : "none"}
-                      feedback="dim"
-                      disabled={shows && !l.item}
-                      onPress={() => {
-                        onLook();
-                        if (!shows) return onOpenLift(l);
-                        setShown(on ? null : idOf(l));
-                      }}
-                      accessibilityRole="button"
-                      accessibilityLabel={[l.name, weight, l.sets]
-                        .filter(Boolean)
-                        .join(", ")}
-                      accessibilityHint={
-                        shows
-                          ? "Shows you doing it"
-                          : "Shows your progress on it"
-                      }
-                      accessibilityState={shows ? { selected: on } : {}}
-                      style={styles.lift}
-                    >
-                      <Text
-                        style={[styles.name, lift && !on && styles.quiet]}
-                        numberOfLines={large ? undefined : 2}
+                  <Text style={styles.quiet}>{when}</Text>
+                  {routine.syncError && (
+                    <Text style={styles.failed}>Not synced</Text>
+                  )}
+                  {note !== null && (
+                    <Text role="small" numberOfLines={large ? 3 : 2}>
+                      {note}
+                    </Text>
+                  )}
+                </Pressable>
+                <View
+                  style={{ width: `${part * 100}%` }}
+                  onLayout={at("lifts")}
+                >
+                  {lifts.length === 0 && <Text>No exercises yet</Text>}
+                  {lifts.map((l) => {
+                    const on = l === lift;
+                    const weight = weightText(l, unit);
+                    return (
+                      <Pressable
+                        key={l.key}
+                        onLayout={at(l.key)}
+                        haptic={shows ? "tick" : "none"}
+                        feedback="dim"
+                        disabled={shows && !l.item}
+                        onPress={() => {
+                          onLook();
+                          if (!shows) return onOpenLift(l);
+                          setShown(on ? null : idOf(l));
+                        }}
+                        accessibilityRole="button"
+                        accessibilityLabel={[l.name, weight, l.sets]
+                          .filter(Boolean)
+                          .join(", ")}
+                        accessibilityHint={
+                          shows
+                            ? "Shows you doing it"
+                            : "Shows your progress on it"
+                        }
+                        accessibilityState={shows ? { selected: on } : {}}
+                        style={styles.lift}
                       >
-                        {l.name}
-                      </Text>
-                      <Text role="small">
-                        {weight ? `${weight}, ${l.sets}` : l.sets}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </Animated.View>
-          </ScrollView>
+                        <Text
+                          onLayout={at(`${l.key} name`)}
+                          style={[styles.name, lift && !on && styles.quiet]}
+                          numberOfLines={large ? undefined : 2}
+                        >
+                          {l.name}
+                        </Text>
+                        <Text role="small" onLayout={at(`${l.key} sets`)}>
+                          {weight ? `${weight}, ${l.sets}` : l.sets}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </Animated.View>
+            </ScrollView>
+          </View>
         );
       }}
     </Stage>
