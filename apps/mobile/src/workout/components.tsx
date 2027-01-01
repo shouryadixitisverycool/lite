@@ -10,7 +10,7 @@ import {
 } from "react";
 import { Platform, TextInput, View } from "react-native";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -21,25 +21,11 @@ export interface SheetAction {
   hint?: string;
   /** Before the label, in a column of its own. */
   mark?: ReactNode;
-  /** At the end of the row. */
-  icon?: IconName;
   danger?: boolean;
   selected?: boolean;
   disabled?: boolean;
   /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
   haptic?: PressHaptic;
-}
-
-/** The menu's switch between "Make private" and "Share with friends", for a finished workout. */
-export function privacyAction(
-  isPrivate: boolean,
-  onChange: (isPrivate: boolean) => void,
-): SheetAction {
-  return {
-    label: isPrivate ? "Share with friends" : "Make private",
-    icon: isPrivate ? "group" : "lock",
-    onPress: () => onChange(!isPrivate),
-  };
 }
 
 /**
@@ -111,7 +97,6 @@ export function ActionSheet({
                 </Text>
               ) : null}
             </View>
-            {a.icon && <Icon name={a.icon} size="small" />}
             {a.selected && <Icon name="check" />}
           </Pressable>
         ))}
@@ -357,6 +342,7 @@ export function NotesInput({
   label,
   autoFocus = false,
   onCommit,
+  onWriting,
   drafts,
 }: {
   value: string;
@@ -364,13 +350,21 @@ export function NotesInput({
   label: string;
   /** For one that only appears when you ask to write. */
   autoFocus?: boolean;
+  /** False once it's blank and you're not in it, also after a failed save. For one that goes away then. */
+  onWriting?: (writing: boolean) => void;
   onCommit: (text: string) => Promise<CommitResult> | CommitResult;
   drafts?: Drafts;
 }) {
   const styles = useStyles();
   const c = useColors();
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(autoFocus);
+  const writing = focused || field.draft.trim() !== "";
+  const report = useRef(onWriting);
+  report.current = onWriting;
+  useEffect(() => {
+    report.current?.(writing);
+  }, [writing]);
   return (
     <TextInput
       value={field.draft}

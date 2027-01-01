@@ -11,6 +11,7 @@ import type {
 import {
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
+  recomputeExercisePrsFromWorkout,
   recomputeWorkoutExercisePrs,
 } from "./pr-detection.ts";
 
@@ -52,6 +53,25 @@ export async function recountAfterUnsplit(
     workoutId: entry.workoutId,
     exerciseId: entry.exerciseId,
     noNewVolumeAtBothSides: true,
+    ...createPrLoaders(db),
+  });
+}
+
+/**
+ * Recounts an exercise's records from one workout on after an open set of it
+ * was split, since volume then compares both sides. Returns how many sets
+ * changed.
+ */
+export async function recountAfterSplit(
+  tx: SyncStoreTx,
+  writer: LocalWriter,
+  db: SqlDatabase | null | undefined,
+  entry: Pick<StoredExerciseEntry, "ownerId" | "workoutId" | "exerciseId">,
+): Promise<number> {
+  return recomputeExercisePrsFromWorkout(tx, writer, {
+    ownerId: entry.ownerId,
+    workoutId: entry.workoutId,
+    exerciseId: entry.exerciseId,
     ...createPrLoaders(db),
   });
 }

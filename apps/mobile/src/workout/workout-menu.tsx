@@ -91,26 +91,83 @@ function Rows({
         haptic="none"
         onPress={go(() => router.push("/friends"))}
       />
-      <View style={styles.row}>
-        <View style={styles.who}>
-          <Segmented
-            label="Who can see this workout"
-            value={isPrivate ? "me" : "friends"}
-            // Every tap saves: the one it shows can be behind the last tap, or another phone.
-            onChange={(who) => onPrivate(who === "me")}
-            options={[
-              { value: "friends", label: "Friends see it" },
-              { value: "me", label: "Only me", icon: "lock" },
-            ]}
-          />
-        </View>
-        <RoundButton
-          icon="delete"
-          label="Discard workout"
-          onPress={go(onDiscard)}
+      <LastRow
+        isPrivate={isPrivate}
+        onPrivate={onPrivate}
+        bin="Discard workout"
+        onBin={go(onDiscard)}
+      />
+    </>
+  );
+}
+
+/** A finished workout's menu. */
+export function FinishedMenu({
+  spot,
+  isPrivate,
+  onPrivate,
+  onSave,
+  onDelete,
+  onClose,
+}: Pick<MenuProps, "isPrivate" | "onPrivate" | "onClose"> & {
+  spot: Spot | null;
+  /** Null without a logged set: there's nothing to save. */
+  onSave: (() => void) | null;
+  onDelete: () => void;
+}) {
+  return (
+    <Popover spot={spot} onClose={onClose}>
+      {onSave && (
+        <PillButton
+          label="Save as routine"
+          icon="add"
+          haptic="none"
+          onPress={() => {
+            onClose();
+            onSave();
+          }}
+        />
+      )}
+      <LastRow
+        isPrivate={isPrivate}
+        onPrivate={onPrivate}
+        bin="Delete workout"
+        onBin={() => {
+          onClose();
+          onDelete();
+        }}
+      />
+    </Popover>
+  );
+}
+
+/** Who can see the workout, and the bin. */
+function LastRow({
+  isPrivate,
+  onPrivate,
+  bin,
+  onBin,
+}: Pick<MenuProps, "isPrivate" | "onPrivate"> & {
+  bin: string;
+  onBin: () => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.row}>
+      <View style={styles.who}>
+        <Segmented
+          label="Who can see this workout"
+          value={isPrivate ? "me" : "friends"}
+          // Every tap saves: the one it shows can be behind the last tap, or another phone.
+          onChange={(who) => onPrivate(who === "me")}
+          options={[
+            { value: "friends", label: "Friends see it" },
+            { value: "me", label: "Only me", icon: "lock" },
+          ]}
         />
       </View>
-    </>
+      <RoundButton icon="delete" label={bin} onPress={onBin} />
+    </View>
   );
 }
 

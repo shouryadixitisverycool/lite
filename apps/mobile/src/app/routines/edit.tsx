@@ -1,5 +1,6 @@
 import {
   createRoutine,
+  type DoneAs,
   MAX_ROUTINE_EXERCISES,
   MAX_TITLE_LENGTH,
   RoutineFolderNotFoundError,
@@ -8,6 +9,7 @@ import {
   readDoneAs,
   readRoutine,
   resolveExerciseName,
+  restForEntry,
   type Uuid,
   updateRoutine,
 } from "@lite/core";
@@ -29,6 +31,7 @@ import {
   ScrollView,
   type ScrollViewInstance,
   View,
+  type ViewInstance,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/data/app-store";
@@ -36,43 +39,30 @@ import { writeLocal } from "@/data/write";
 import { exerciseSubtitle } from "@/exercises/logic";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useRoutineActions } from "@/routines/actions";
-import {
-  FieldError,
-  NameForm,
-  NotesField,
-  Sheet,
-  SheetActions,
-} from "@/routines/components";
+import { FieldError, NotesField } from "@/routines/components";
 import { useRoutineList } from "@/routines/data";
+import { DoneAsRow, DoneAsSheet, useDoneAs } from "@/routines/done-as-sheet";
 import { ExerciseBlock, useNote } from "@/routines/editor";
-import {
-  AddSetActions,
-  FolderActions,
-  ReorderForm,
-  RestForm,
-  SetTypeActions,
-} from "@/routines/editor-sheets";
 import { RoutineExercisePicker } from "@/routines/exercise-picker";
 import {
-  addSetOfType,
   changedFields,
-  changeSetType,
   checkDraft,
   type DraftExercise,
   type DraftProblem,
   draftFromRoutine,
   EMPTY_DRAFT,
-  move,
   newExercise,
+  planFor,
+  plural,
   type RoutineDraft,
-  removeSet,
   type SetColumn,
   sameDraft,
   setFields,
   sideOf,
-  splitSets,
   validationMessage,
 } from "@/routines/logic";
+import { FolderPicker } from "@/routines/routine-menus";
+import { setMenuOf } from "@/routines/set-menu-of";
 import { useKeyboardRoom } from "@/routines/use-keyboard-room";
 import { WeekdayPicker } from "@/routines/weekday-picker";
 import { toggleWeekday } from "@/routines/weekdays";
@@ -83,9 +73,17 @@ import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { MessagePage } from "@/ui/message-page";
+import { Popover, useBeside } from "@/ui/popover";
 import { ScreenTitle } from "@/ui/screen-title";
 import { TextField } from "@/ui/text-field";
 import { Text, themedStyles, useColors } from "@/ui/theme";
+import { useActiveWorkout } from "@/workout/active-workout";
+import { workoutEdits } from "@/workout/edits";
+import { ExerciseFoot } from "@/workout/exercise-foot";
+import { sayKeptCount } from "@/workout/kept-count";
+import { OrderSheet } from "@/workout/order-sheet";
+import { DefaultLine, DialSheet } from "@/workout/rest-menu";
+import { SetMenu } from "@/workout/set-menu";
 import { hasDoneAs } from "@/workout/sides-logic";
 
 type Loaded =
@@ -101,15 +99,6 @@ const SHORT_SCREEN = 700;
 const NO_MESSAGES: readonly string[] = [];
 const NO_PROBLEMS: readonly DraftProblem[] = [];
 const NO_BAD_SETS: ReadonlyMap<string, ReadonlySet<SetColumn>> = new Map();
-
-type EditorSheet =
-  | { kind: "setType"; exerciseKey: string; setKey: string }
-  | { kind: "addSet"; exerciseKey: string }
-  | { kind: "rest"; exerciseKey: string }
-  | { kind: "exercise"; exerciseKey: string }
-  | { kind: "reorder"; exerciseKey: string }
-  | { kind: "folder" }
-  | { kind: "newFolder" };
 
 /**
  * Creates a routine (`/routines/edit`) or edits one (`?id=`). Holds a draft
@@ -149,23 +138,41 @@ export default function RoutineEditorScreen() {
   );
   const [problems, setProblems] = useState<readonly DraftProblem[]>([]);
   const [picking, setPicking] = useState(false);
-  // `seq` remounts the sheet's form each time it opens, so a cancelled name doesn't come back.
-  const [sheet, setSheet] = useState<(EditorSheet & { seq: number }) | null>(
-    null,
-  );
-  const lastSheet = useRef<(EditorSheet & { seq: number }) | null>(null);
-  const lastTarget = useRef<DraftExercise | undefined>(undefined);
-  const sheetSeq = useRef(0);
-  const openSheet = useCallback((s: EditorSheet) => {
-    // A keyboard that's already up would cover the sheet's lower buttons.
-    Keyboard.dismiss();
-    sheetSeq.current += 1;
-    setSheet({ ...s, seq: sheetSeq.current });
-  }, []);
-  if (sheet) lastSheet.current = sheet;
-  const [folderError, setFolderError] = useState<string | null>(null);
+  // The exercise whose sheet is open, by its key.
+  const [sheet, setSheet] = useState<string | null>(null);
+  // What takes that sheet's place: the list to put the exercises in order, or how you do this one.
+  const [page, setPage] = useState<"order" | "doneAs" | null>(null);
+  // New answers to "How you do it". They wait for Save, like the rest of the draft.
+  const [answers, setAnswers] = useState<Readonly<Record<Uuid, DoneAs>>>({});
+  const lastTarget = useRef<
+    { exercise: DraftExercise; place: number; count: number } | undefined
+  >(undefined);
+  // The set whose menu is open, or a null key to add one.
+  const [menuSet, setMenuSet] = useState<{
+    exerciseKey: string;
+    setKey: string | null;
+  } | null>(null);
+  const { spot: setSpot, open: openBeside, close: closeBeside } = useBeside();
+  const folderChip = useRef<ViewInstance>(null);
+  const {
+    spot: folderSpot,
+    open: openFolders,
+    close: closeFolders,
+  } = useBeside();
+  const { restSettings } = useActiveWorkout();
+  const [folderOpens, setFolderOpens] = useState(0);
   const scroll = useRef<ScrollViewInstance>(null);
-  const keyboard = useKeyboardRoom(scroll, sheet !== null);
+  const keyboard = useKeyboardRoom(
+    scroll,
+    sheet !== null || menuSet !== null || folderSpot !== null,
+  );
+  // Its exercise's sets when the menu came up, which can be a moment after the tap,
+  // or as you last split or joined them in it.
+  const menuSets = useRef<{
+    spot: object | null;
+    sets: DraftExercise["sets"];
+    justJoined: boolean;
+  } | null>(null);
   // Where each exercise's card starts in the list, by its key.
   const blockTops = useRef(new Map<string, number>());
   const note = useNote(draft.notes);
@@ -223,7 +230,16 @@ export default function RoutineEditorScreen() {
     [items],
   );
 
-  const dirty = loaded.status === "ready" && !sameDraft(loaded.initial, draft);
+  const savedDoneAs = useDoneAs(
+    draft.exercises.find((e) => e.key === sheet)?.exerciseId,
+  );
+  // Without those of exercises you took out again.
+  const newAnswers = Object.entries(answers).filter(([id]) =>
+    draft.exercises.some((e) => e.exerciseId === id),
+  );
+  const dirty =
+    loaded.status === "ready" &&
+    (newAnswers.length > 0 || !sameDraft(loaded.initial, draft));
   const disablePrevention = usePreventRemove(
     picking || (dirty && !leaving),
     ({ repeat }) => {
@@ -261,16 +277,12 @@ export default function RoutineEditorScreen() {
       })),
     [change],
   );
-  const moveExercise = useCallback(
-    (key: string, by: -1 | 1) =>
-      change((d) => ({
-        ...d,
-        exercises: move(
-          d.exercises,
-          d.exercises.findIndex((e) => e.key === key),
-          by,
-        ),
-      })),
+  const orderExercises = useCallback(
+    (keys: readonly string[]) =>
+      change((d) => {
+        const byKey = new Map(d.exercises.map((e) => [e.key, e]));
+        return { ...d, exercises: keys.flatMap((k) => byKey.get(k) ?? []) };
+      }),
     [change],
   );
   const removeExercise = useCallback(
@@ -281,23 +293,22 @@ export default function RoutineEditorScreen() {
       })),
     [change],
   );
-  const openSetType = useCallback(
-    (exerciseKey: string, setKey: string) =>
-      openSheet({ kind: "setType", exerciseKey, setKey }),
-    [openSheet],
+  const openSetMenu = useCallback(
+    (
+      exerciseKey: string,
+      setKey: string | null,
+      button: ViewInstance | null,
+    ) => {
+      setMenuSet({ exerciseKey, setKey });
+      openBeside(button);
+    },
+    [openBeside],
   );
-  const openAddSet = useCallback(
-    (exerciseKey: string) => openSheet({ kind: "addSet", exerciseKey }),
-    [openSheet],
-  );
-  const openRest = useCallback(
-    (exerciseKey: string) => openSheet({ kind: "rest", exerciseKey }),
-    [openSheet],
-  );
-  const openMenu = useCallback(
-    (exerciseKey: string) => openSheet({ kind: "exercise", exerciseKey }),
-    [openSheet],
-  );
+  const openMenu = useCallback((exerciseKey: string) => {
+    // A keyboard that's already up would cover the sheet's lower buttons.
+    Keyboard.dismiss();
+    setSheet(exerciseKey);
+  }, []);
 
   // Per exercise, so a block only re-renders when its own problems change.
   const problemsByExercise = useMemo(() => {
@@ -353,7 +364,8 @@ export default function RoutineEditorScreen() {
       return new Set(
         ids.filter(
           (id, i) =>
-            doneAs[i] === "leftRight" && hasDoneAs(items.get(id)?.kind),
+            (answers[id] ?? doneAs[i]) === "leftRight" &&
+            hasDoneAs(items.get(id)?.kind),
         ),
       );
     } catch {
@@ -406,7 +418,8 @@ export default function RoutineEditorScreen() {
     const check = checkDraft(draft, unit);
     if (!check.ok) return report(check.problems);
     const changed = changedFields(loaded.initial, draft);
-    if (routineId && !Object.values(changed).some(Boolean)) {
+    const routineChanged = Object.values(changed).some(Boolean);
+    if (routineId && !routineChanged && newAnswers.length === 0) {
       // Nothing to write; just leave.
       savingRef.current = true;
       leave();
@@ -420,8 +433,13 @@ export default function RoutineEditorScreen() {
     // that moment would create the routine again under the same id.
     let leavingNow = false;
     try {
-      await writeLocal(app, (tx) =>
-        routineId
+      const keptCounts = await writeLocal(app, async (tx) => {
+        const kept: Uuid[] = [];
+        for (const [id, answer] of newAnswers)
+          if ((await workoutEdits(app).doneAs(tx, id, answer)).keptCount)
+            kept.push(id);
+        if (routineId && !routineChanged) return kept;
+        await (routineId
           ? updateRoutine(tx, app.writer, app.db, {
               ownerId: app.ownerId,
               routineId,
@@ -445,12 +463,14 @@ export default function RoutineEditorScreen() {
               notes: check.notes,
               exercises: check.exercises,
               rightSides: check.rightSides,
-            }),
-      );
+            }));
+        return kept;
+      });
       leavingNow = true;
       if (!mounted.current) return;
       Haptic.confirm();
       leave();
+      if (keptCounts.length > 0) sayKeptCount(keptCounts.map(exerciseName));
     } catch (e) {
       if (!mounted.current) return;
       if (e instanceof RoutineValidationError) {
@@ -555,17 +575,57 @@ export default function RoutineEditorScreen() {
       ? null
       : (folders.find((f) => f.id === draft.folderId)?.name ?? "Folder");
   const empty = draft.exercises.length === 0;
-  const closeSheet = () => setSheet(null);
-  const shownSheet = sheet ?? lastSheet.current;
-  // What an exercise's sheet is about. A closing sheet keeps what it showed,
-  // because the exercise or set may have just been removed.
-  const target =
-    shownSheet && "exerciseKey" in shownSheet
-      ? sheet
-        ? draft.exercises.find((e) => e.key === shownSheet.exerciseKey)
-        : lastTarget.current
-      : undefined;
-  if (sheet) lastTarget.current = target;
+  const closeSheet = () => {
+    setSheet(null);
+    setPage(null);
+  };
+  const menuExercise = draft.exercises.find(
+    (e) => e.key === menuSet?.exerciseKey,
+  );
+  // A closing sheet keeps what it showed, because the exercise may have just been removed.
+  if (sheet) {
+    const place = draft.exercises.findIndex((e) => e.key === sheet);
+    const exercise = draft.exercises[place];
+    lastTarget.current = exercise && {
+      exercise,
+      place,
+      count: draft.exercises.length,
+    };
+  }
+  const target = lastTarget.current;
+  const own = target?.exercise.restSeconds ?? null;
+  const targetId = target?.exercise.exerciseId;
+  const targetKind = targetId && items.get(targetId)?.kind;
+  const doneAs = targetId
+    ? (answers[targetId] ?? savedDoneAs.doneAs)
+    : undefined;
+  const pickDoneAs = (next: DoneAs) => {
+    if (!targetId) return;
+    setAnswers(({ [targetId]: _, ...rest }) =>
+      next === savedDoneAs.doneAs ? rest : { ...rest, [targetId]: next },
+    );
+    // It's a setting of the exercise, so it goes for each time it's in here.
+    change((d) => ({
+      ...d,
+      exercises: d.exercises.map((e) =>
+        e.exerciseId === targetId ? { ...e, sets: planFor(e.sets, next) } : e,
+      ),
+    }));
+  };
+  // What a workout uses when the routine has no rest for it.
+  const usualRest =
+    target &&
+    restForEntry(
+      { exerciseId: target.exercise.exerciseId, restSeconds: null },
+      restSettings.exercises,
+    );
+  const defaultRest = usualRest ?? restSettings.defaultSeconds;
+  if (menuExercise && menuSets.current?.spot !== setSpot)
+    menuSets.current = {
+      spot: setSpot,
+      sets: menuExercise.sets,
+      justJoined: false,
+    };
 
   return (
     <KeyboardAvoidingView
@@ -607,14 +667,17 @@ export default function RoutineEditorScreen() {
 
           <View style={styles.chips}>
             {/* Cuts a long folder name short at the screen's edge. */}
-            <View style={styles.folder}>
+            <View ref={folderChip} collapsable={false} style={styles.folder}>
               <Chip
                 label={folderName ?? "No folder"}
                 accessibilityLabel={`Folder, ${folderName ?? "none"}`}
                 trailingIcon="keyboard_arrow_down"
                 invalid={problemsFor("folder").length > 0}
                 haptic="tap"
-                onPress={() => openSheet({ kind: "folder" })}
+                onPress={() => {
+                  setFolderOpens((n) => n + 1);
+                  openFolders(folderChip.current);
+                }}
               />
             </View>
             {!note.shown && (
@@ -673,11 +736,13 @@ export default function RoutineEditorScreen() {
                   badSets={mine?.badSets ?? NO_BAD_SETS}
                   badNotes={mine?.badNotes ?? false}
                   badRest={mine?.badRest ?? false}
+                  usualRest={restForEntry(
+                    { exerciseId: e.exerciseId, restSeconds: null },
+                    restSettings.exercises,
+                  )}
                   onChange={changeExercise}
                   onMenu={openMenu}
-                  onRest={openRest}
-                  onSetType={openSetType}
-                  onAddSet={openAddSet}
+                  onSetMenu={openSetMenu}
                 />
               </View>
             );
@@ -723,139 +788,128 @@ export default function RoutineEditorScreen() {
           </View>
         </View>
       )}
-      <Sheet
-        visible={sheet !== null}
-        scrolls={shownSheet?.kind !== "reorder"}
-        drags={shownSheet?.kind !== "newFolder"}
-        onClose={closeSheet}
-      >
-        {shownSheet?.kind === "folder" && (
-          <FolderActions
-            folders={folders}
-            folderId={draft.folderId}
-            onPick={(folderId) => {
-              closeSheet();
-              change((d) => ({ ...d, folderId }));
-            }}
-            onCreate={() => {
-              setFolderError(null);
-              openSheet({ kind: "newFolder" });
-            }}
-            onClose={closeSheet}
-          />
-        )}
-        {shownSheet?.kind === "exercise" && target && (
-          <SheetActions
-            title={exerciseName(target.exerciseId)}
-            onClose={closeSheet}
-            actions={[
-              ...(draft.exercises.length > 1
-                ? [
-                    {
-                      label: "Reorder",
-                      onPress: () =>
-                        openSheet({ kind: "reorder", exerciseKey: target.key }),
-                    },
-                  ]
-                : []),
-              {
-                label: "Remove exercise",
-                destructive: true,
-                onPress: () => {
-                  closeSheet();
-                  removeExercise(target.key);
-                },
-              },
-            ]}
-          />
-        )}
-        {shownSheet?.kind === "reorder" && (
-          <ReorderForm
-            key={shownSheet.seq}
-            exercises={draft.exercises}
-            initialKey={shownSheet.exerciseKey}
-            exerciseName={exerciseName}
-            onMove={moveExercise}
-            onClose={closeSheet}
-          />
-        )}
-        {shownSheet?.kind === "rest" && target && (
-          <RestForm
-            exercise={target}
-            onPick={(restSeconds) => {
-              closeSheet();
-              changeExercise({ ...target, restSeconds });
-            }}
-            onClose={closeSheet}
-          />
-        )}
-        {shownSheet?.kind === "setType" && target && (
-          <SetTypeActions
-            exercise={target}
-            setKey={shownSheet.setKey}
-            name={exerciseName(target.exerciseId)}
-            onPick={(type) => {
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: changeSetType(target.sets, shownSheet.setKey, type),
-              });
-            }}
-            canSplit={setFields(
-              items.get(target.exerciseId)?.kind ?? "weightReps",
-            ).includes("reps")}
-            onSplit={(split) => {
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: splitSets(target.sets, shownSheet.setKey, split),
-              });
-            }}
+      {target && (
+        <DialSheet
+          visible={sheet !== null && page === null}
+          title={exerciseName(target.exercise.exerciseId)}
+          subtitle={plural(target.exercise.sets.length, "set")}
+          about="Rest after each set"
+          seconds={own ?? defaultRest}
+          // From Off, the pad starts at the default.
+          padSeconds={own || defaultRest}
+          onChange={(restSeconds) =>
+            changeExercise({ ...target.exercise, restSeconds })
+          }
+          onClose={closeSheet}
+          under={
+            <DefaultLine
+              own={own !== null}
+              defaultSeconds={defaultRest}
+              usual={usualRest != null}
+              onDefault={() =>
+                changeExercise({ ...target.exercise, restSeconds: null })
+              }
+            />
+          }
+        >
+          {targetKind && hasDoneAs(targetKind) && (
+            <DoneAsRow
+              doneAs={doneAs}
+              failed={savedDoneAs.failed}
+              kind={targetKind}
+              onPress={() => (doneAs ? setPage("doneAs") : savedDoneAs.retry())}
+            />
+          )}
+          <ExerciseFoot
+            name={exerciseName(target.exercise.exerciseId)}
+            index={target.place}
+            count={target.count}
+            onOrder={() => setPage("order")}
             onRemove={() => {
               closeSheet();
-              changeExercise({
-                ...target,
-                sets: removeSet(target.sets, shownSheet.setKey),
-              });
+              removeExercise(target.exercise.key);
             }}
-            onClose={closeSheet}
           />
-        )}
-        {shownSheet?.kind === "addSet" && target && (
-          <AddSetActions
-            exercise={target}
-            onPick={(type) => {
-              Haptic.tap();
-              closeSheet();
-              changeExercise({
-                ...target,
-                sets: addSetOfType(target.sets, type),
-              });
-            }}
-            onClose={closeSheet}
-          />
-        )}
-        {shownSheet?.kind === "newFolder" && (
-          <NameForm
-            key={shownSheet.seq}
-            title="New folder"
-            initial=""
-            confirmLabel="Create"
-            busy={actions.busy !== null}
-            error={folderError}
-            onSubmit={async (name) => {
-              setFolderError(null);
-              const r = await actions.createFolder(name);
-              if (!mounted.current) return;
-              if (r.ok) {
-                setSheet(null);
-                change((d) => ({ ...d, folderId: r.folderId }));
-              } else if (r.message !== null) setFolderError(r.message);
-            }}
-            onClose={() => setSheet(null)}
-          />
-        )}
-      </Sheet>
+        </DialSheet>
+      )}
+      {target && targetKind && doneAs && (
+        <DoneAsSheet
+          visible={sheet !== null && page === "doneAs"}
+          name={exerciseName(target.exercise.exerciseId)}
+          kind={targetKind}
+          doneAs={doneAs}
+          sets={target.exercise.sets}
+          onChange={pickDoneAs}
+          onBack={() => setPage(null)}
+          onClose={closeSheet}
+        />
+      )}
+      {target && (
+        <OrderSheet
+          visible={sheet !== null && page === "order"}
+          items={draft.exercises.map((e) => ({
+            key: e.key,
+            name: exerciseName(e.exerciseId),
+            about: [plural(e.sets.length, "set"), e.notes.trim()]
+              .filter(Boolean)
+              .join(", "),
+            superset: e.supersetGroup,
+          }))}
+          marked={target.exercise.key}
+          onOrder={orderExercises}
+          onBack={() => setPage(null)}
+          onClose={closeSheet}
+        />
+      )}
+      <Popover spot={folderSpot} onClose={closeFolders}>
+        <FolderPicker
+          // Starts at the list each time.
+          key={folderOpens}
+          folders={folders}
+          folderId={draft.folderId}
+          busy={actions.busy !== null}
+          onPick={(folderId) => {
+            closeFolders();
+            change((d) => ({ ...d, folderId }));
+          }}
+          onCreate={async (name) => {
+            const r = await actions.createFolder(name);
+            if (!r.ok) return r.message;
+            closeFolders();
+            change((d) => ({ ...d, folderId: r.folderId }));
+            return null;
+          }}
+        />
+      </Popover>
+      <SetMenu
+        spot={setSpot}
+        content={
+          menuSet && menuExercise
+            ? setMenuOf({
+                exercise: menuExercise,
+                before: menuSets.current?.sets ?? menuExercise.sets,
+                setKey: menuSet.setKey,
+                name: exerciseName(menuExercise.exerciseId),
+                canSplit: setFields(
+                  items.get(menuExercise.exerciseId)?.kind ?? "weightReps",
+                ).includes("reps"),
+                justJoined: menuSets.current?.justJoined === true,
+                onSets: (sets) => {
+                  if (menuSets.current) menuSets.current.justJoined = false;
+                  changeExercise({ ...menuExercise, sets });
+                },
+                onSplit: (sets, justJoined) => {
+                  menuSets.current = { spot: setSpot, sets, justJoined };
+                  changeExercise({ ...menuExercise, sets });
+                },
+              })
+            : null
+        }
+        onClose={() => {
+          closeBeside();
+          setMenuSet(null);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

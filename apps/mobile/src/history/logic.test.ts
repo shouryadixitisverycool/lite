@@ -15,7 +15,6 @@ import {
   dayMonthLabel,
   groupByMonth,
   longDateLabel,
-  moveEntry,
   nextSetType,
   otherMonthLabel,
   prBannerTitle,
@@ -197,16 +196,6 @@ describe("set types and rest", () => {
     expect(restLabel(0)).toBe("Off");
     expect(restLabel(45)).toBe("45 s");
     expect(restLabel(150)).toBe("2:30");
-  });
-});
-
-describe("moveEntry", () => {
-  it("swaps with the neighbour, and refuses at the ends", () => {
-    expect(moveEntry(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
-    expect(moveEntry(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
-    expect(moveEntry(["a", "b", "c"], "a", -1)).toBeNull();
-    expect(moveEntry(["a", "b", "c"], "c", 1)).toBeNull();
-    expect(moveEntry(["a"], "z", 1)).toBeNull();
   });
 });
 
