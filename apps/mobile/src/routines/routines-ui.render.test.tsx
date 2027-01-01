@@ -854,7 +854,6 @@ describe("routines, folders and the tab bar", () => {
       return [...actors.values()][0]?.heat;
     };
 
-    // Seed Push with both Bench (chest) and Squat (quadriceps) so a selected lift differs from routine heat.
     await openRoutines();
     people.calm = false;
     const queue: (() => void)[] = [];

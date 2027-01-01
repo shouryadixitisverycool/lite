@@ -400,6 +400,12 @@ describe("Director", () => {
     expect(onIos).not.toHaveBeenCalled();
     tick();
     expect(onIos).toHaveBeenCalledTimes(1);
+    // Once settled and idle, a follow-up whenReady runs right away without extra draws.
+    const beforeIdle = calls.length;
+    const onIosIdle = vi.fn();
+    d.whenReady(onIosIdle);
+    expect(onIosIdle).toHaveBeenCalledTimes(1);
+    expect(calls.length).toBe(beforeIdle);
   });
 
   it("counts a frame as shown two frames later where the phone can't tell", () => {

@@ -62,6 +62,10 @@ export class Director {
   private frames = 0;
   /** Highest frame known to be on screen, for platforms without `Drawn` (iOS). */
   private settled = 0;
+  /** Latest frame that drew real content rather than a watcher-pump redraw. */
+  private contentFrame = 0;
+  /** True while redraw() is only pumping LATER frames for watchers without `Drawn`. */
+  private pumping = false;
   private readonly layers: readonly Layer[];
   private readonly onError: (error: unknown) => void;
 
@@ -81,6 +85,8 @@ export class Director {
     this.due = false;
     this.urgent = false;
     this.settled = this.frames;
+    this.contentFrame = this.frames;
+    this.pumping = false;
     this.stop();
     // The old view may never have shown them.
     for (const w of this.watchers) w.frame = 0;
@@ -163,7 +169,7 @@ export class Director {
         then();
         return () => {};
       }
-    } else if (!pending && this.settled >= this.frames) {
+    } else if (!pending && this.settled >= this.contentFrame) {
       then();
       return () => {};
     }
@@ -173,7 +179,7 @@ export class Director {
         clearTimeout(timer);
         then();
       },
-      frame: pending ? 0 : this.frames,
+      frame: pending ? 0 : this.contentFrame,
       onStop: true,
     };
     timer = setTimeout(() => {
@@ -181,7 +187,7 @@ export class Director {
     }, 500);
     this.watchers.add(watcher);
     // Without `Drawn` (iOS), push frames so `sent()` advances past `LATER`.
-    if (!this.drawn) this.redraw();
+    if (!this.drawn) this.pump();
     return () => {
       clearTimeout(timer);
       this.watchers.delete(watcher);
@@ -221,12 +227,21 @@ export class Director {
   }
 
   private redraw() {
+    this.pumping = false;
+    this.dirty = true;
+    this.wake();
+  }
+
+  /** Draws again only to flush `LATER` frames for watchers on platforms without `Drawn`. */
+  private pump() {
+    if (!this.dirty) this.pumping = true;
     this.dirty = true;
     this.wake();
   }
 
   private wake(urgent = false) {
     if (urgent) {
+      this.pumping = false;
       this.urgent = true;
       this.dirty = true;
       if (this.resting !== null) {
@@ -283,10 +298,14 @@ export class Director {
 
   /** One frame. True when something still moves. */
   private draw(gl: Gl, now: number): boolean {
+    const pumpOnly = this.pumping;
+    this.pumping = false;
     let draw = this.dirty;
+    let layerDrew = false;
     let again = false;
     for (const l of this.layers) {
       const s = l.step(now);
+      layerDrew ||= s.draw;
       draw ||= s.draw;
       again ||= s.again;
     }
@@ -302,7 +321,7 @@ export class Director {
       l.paint();
     }
     gl.endFrameEXP?.();
-    this.sent(gl);
+    this.sent(gl, !pumpOnly || layerDrew);
     return again;
   }
 
@@ -310,13 +329,14 @@ export class Director {
    * Frames that pile up are drawn late, and keep the rest of the app from
    * getting on the screen. So there are never more than the phone can draw.
    */
-  private sent(gl: Gl) {
+  private sent(gl: Gl, content: boolean) {
     const frame = ++this.frames;
+    if (content) this.contentFrame = frame;
     if (this.layers.every((l) => l.whole?.() ?? true))
       for (const w of this.watchers) if (w.frame === 0) w.frame = frame;
     if (!this.drawn) {
       this.shown(frame - LATER);
-      if (this.watchers.size > 0) this.redraw();
+      if (this.watchers.size > 0) this.pump();
       return;
     }
     this.ahead++;

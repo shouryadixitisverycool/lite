@@ -295,6 +295,8 @@ export function RoutineStage({
     springBack();
   }, [routine.id]);
 
+  const hasNeighbour = useRef({ next: hasNext, prev: hasPrevious });
+  hasNeighbour.current = { next: hasNext, prev: hasPrevious };
   const hold = useMemo(() => people.hold(), []);
   const last = useRef(0);
   const previewWay = useRef<1 | -1 | 0>(0);
@@ -335,6 +337,13 @@ export function RoutineStage({
       gate.schedule(
         () => {
           previewWay.current = 0;
+          const stillHas =
+            way === 1 ? hasNeighbour.current.next : hasNeighbour.current.prev;
+          if (!stillHas) {
+            people.previewHeat(null);
+            springBack();
+            return;
+          }
           slideInWay.current = way;
           onStep(way);
         },
@@ -414,7 +423,11 @@ export function RoutineStage({
               >
                 <Pressable
                   feedback="dim"
-                  onPress={onEdit}
+                  onPress={() => {
+                    gate.cancel();
+                    people.previewHeat(null);
+                    onEdit();
+                  }}
                   accessibilityRole="button"
                   accessibilityLiveRegion="polite"
                   accessibilityLabel={[
