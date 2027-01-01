@@ -42,6 +42,8 @@ export function forgetStageView(): void {
 export interface StageView {
   /** `closed` while you rest, when large text needs the room, or by hand: no 3D, and the deck is a small card. */
   show: Show;
+  /** Still open, but it's about to close by itself. */
+  closing: boolean;
   /** The weight can make way for you, and back. Not in a rest, or when large text needs the room. */
   canSwap: boolean;
   /** You're resting from a set of this exercise, and the time isn't up. */
@@ -252,6 +254,7 @@ export function useStageView({
 
   return {
     show,
+    closing: want === "closed" && show !== "closed",
     canSwap,
     resting: running && restingHere,
     quietMs,
