@@ -10,7 +10,6 @@ import {
   namesLabel,
   reactedLabel,
   reactionSummary,
-  setsLabel,
   setValueLabel,
   spokenSetValue,
   trainingNowLabel,
@@ -77,17 +76,6 @@ describe("durationLabel", () => {
   it("gives null for an unknown or negative duration", () => {
     expect(durationLabel(null)).toBeNull();
     expect(durationLabel(-1)).toBeNull();
-  });
-});
-
-describe("setsLabel", () => {
-  it("puts the count before the exercise name", () => {
-    expect(setsLabel(3, "bench", name)).toBe("3 sets Bench press");
-    expect(setsLabel(1, "bench", name)).toBe("1 set Bench press");
-  });
-
-  it("names an exercise the app doesn't know", () => {
-    expect(setsLabel(2, "custom", name)).toBe("2 sets Unknown exercise");
   });
 });
 

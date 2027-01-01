@@ -847,6 +847,16 @@ describe("readFriendsOverview enhancements", () => {
           setId: livePrSetId,
         }),
       );
+      await tx.upsertReaction(
+        makeReaction({
+          id: u(0x806),
+          ownerId: SAM,
+          targetOwnerId: RIA,
+          workoutId: liveWorkoutId,
+          setId: null,
+          emoji: "🔥",
+        }),
+      );
 
       // Finished workout testing volume edge cases & primaryMuscles ordering.
       await tx.upsertWorkout(
@@ -1002,6 +1012,9 @@ describe("readFriendsOverview enhancements", () => {
     const kai = overview.friends.find((f) => f.owner.userId === KAI);
 
     expect(ria?.activity.kind).toBe("training_now");
+    // The live workout's own reactions, apart from its set's.
+    expect(ria?.liveReactions.map((r) => r.emoji)).toEqual(["🔥"]);
+    expect(kai?.liveReactions).toEqual([]);
     expect(ria?.liveWorkoutTitle).toBe("Live Push Day");
     expect(ria?.livePrSets).toHaveLength(1);
     expect(ria?.livePrSets[0]?.set.id).toBe(livePrSetId);
@@ -1462,6 +1475,10 @@ describe("readFriendBodies", () => {
     const { bodies } = await readFriendBodies(driver, { nowMs: NOW_MS });
     const none = { work: [], lift: null };
     expect(bodies).toEqual({ [RIA]: none, [KAI]: none, [ZED]: none });
+    // Nor does the week show a private day.
+    const { friends } = await readFriendsOverview(driver, { nowMs: NOW_MS });
+    const ria = friends.find((f) => f.owner.userId === RIA);
+    expect(ria?.trainedDays).not.toContain(true);
   });
 
   it("goes by the server's clock, and says nothing before the first set", async () => {

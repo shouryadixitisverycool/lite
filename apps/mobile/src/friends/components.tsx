@@ -214,7 +214,84 @@ export function ReactionChip({
   );
 }
 
-/** The six emoji, with yours marked, and who picked what. Tapping yours takes it back. */
+/** The six emoji, with yours marked. Yours pops as it lands. */
+export function EmojiRow({
+  mine,
+  to,
+  onPick,
+}: {
+  mine: string | null;
+  /** What it's a reaction to, for a screen reader, when nothing before it says so. */
+  to?: string;
+  onPick: (emoji: ReactionEmoji) => void;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.pickerRow}>
+      {REACTION_EMOJI.map((emoji) => (
+        <Emoji
+          key={emoji}
+          emoji={emoji}
+          on={emoji === mine}
+          to={to}
+          onPress={() => onPick(emoji)}
+        />
+      ))}
+    </View>
+  );
+}
+
+function Emoji({
+  emoji,
+  on,
+  to,
+  onPress,
+}: {
+  emoji: ReactionEmoji;
+  on: boolean;
+  to: string | undefined;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const still = useReduceMotion() !== false;
+  const pop = useRef(new Animated.Value(1)).current;
+  return (
+    <Pressable
+      onPress={() => {
+        if (!on && !still) {
+          pop.setValue(1.6);
+          Animated.spring(pop, {
+            toValue: 1,
+            stiffness: 300,
+            damping: 12,
+            mass: 1,
+            useNativeDriver: true,
+          }).start();
+        }
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={[
+        on ? "Take back" : "React with",
+        emoji,
+        to && `to ${to}`,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={[styles.pickerEmoji, on && styles.pickerEmojiOn]}
+    >
+      <Animated.View style={{ transform: [{ scale: pop }] }}>
+        {/* Six of them share a narrow phone's width. */}
+        <Text style={styles.pickerText} maxFontSizeMultiplier={1.3}>
+          {emoji}
+        </Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
+
+/** The six emoji and who picked what. Tapping yours takes it back. */
 export function ReactionPicker({
   summary,
   onPick,
@@ -225,25 +302,7 @@ export function ReactionPicker({
   const styles = useStyles();
   return (
     <View style={styles.picker}>
-      <View style={styles.pickerRow}>
-        {REACTION_EMOJI.map((emoji) => {
-          const on = emoji === summary.mine;
-          return (
-            <Pressable
-              key={emoji}
-              onPress={() => onPick(emoji)}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-              accessibilityLabel={
-                on ? `Take back ${emoji}` : `React with ${emoji}`
-              }
-              style={[styles.pickerEmoji, on && styles.pickerEmojiOn]}
-            >
-              <Text style={styles.pickerText}>{emoji}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <EmojiRow mine={summary.mine} onPick={onPick} />
       {summary.count > 0 && (
         <Text role="small" style={styles.pickerNames}>
           {summary.groups

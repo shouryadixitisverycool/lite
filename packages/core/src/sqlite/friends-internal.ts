@@ -14,8 +14,13 @@ import type {
   StoredWorkoutSet,
 } from "../sync/store.ts";
 import { countLoggedByEntry, countLoggedSets } from "../workout/drops.ts";
+import { betterLift, compareLifts } from "../workout/split-sets.ts";
 import type { SqlDatabase } from "./driver.ts";
-import type { FriendPrSet, FriendWorkoutSummary } from "./friends.ts";
+import type {
+  FriendBestSet,
+  FriendPrSet,
+  FriendWorkoutSummary,
+} from "./friends.ts";
 import {
   entryCodec,
   reactionCodec,
@@ -247,7 +252,7 @@ export async function addAuthorNames(
 /** Every reaction that friend summaries and PR sets show. */
 export function shownReactions(
   summaries: readonly (FriendWorkoutSummary | null)[],
-  prSets: readonly FriendPrSet[] = [],
+  prSets: readonly Pick<FriendPrSet, "reactions">[] = [],
 ): StoredReaction[] {
   return [
     ...prSets.flatMap((p) => p.reactions),
@@ -465,6 +470,31 @@ export async function readPrSetsForDetails(
   }));
 }
 
+/**
+ * A record comes before any other set, and a warm-up never counts. Then the
+ * better lift wins, by estimated max, and the longer or farther set without one.
+ */
+function pickBestSet(
+  exerciseByEntry: ReadonlyMap<Uuid, Uuid>,
+  completed: readonly StoredWorkoutSet[],
+): FriendBestSet | null {
+  let best: FriendBestSet | null = null;
+  for (const set of completed) {
+    const exerciseId = exerciseByEntry.get(set.entryId);
+    if (exerciseId === undefined || set.type === "warmup") continue;
+    if (!best || compareSets(set, best.set) < 0) best = { set, exerciseId };
+  }
+  return best;
+}
+
+const rankOf = (s: StoredWorkoutSet) => (s.prKinds.length > 0 ? 0 : 1);
+
+const compareSets = (a: StoredWorkoutSet, b: StoredWorkoutSet): number =>
+  rankOf(a) - rankOf(b) ||
+  compareLifts(betterLift(a), betterLift(b)) ||
+  (b.durationS ?? 0) - (a.durationS ?? 0) ||
+  (b.distanceM ?? 0) - (a.distanceM ?? 0);
+
 export function buildSummaryFromParts(
   details: FriendWorkoutWithDetails,
   social: WorkoutSocial,
@@ -498,6 +528,7 @@ export function buildSummaryFromParts(
 
   return {
     workout,
+    bestSet: pickBestSet(exerciseByEntry, completed),
     reactionCount,
     workoutReactions: social.workoutReactions,
     commentCount: social.commentCount,
