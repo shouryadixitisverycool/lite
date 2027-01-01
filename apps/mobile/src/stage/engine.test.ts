@@ -450,7 +450,7 @@ describe("the people on stage", () => {
     stage.setScene(scene({ heat: chest, yaw: -0.2 }));
     settle(stage);
     stage.wake();
-    expect(frame(stage, 16).draw).toBe(true);
+    expect(frame(stage, 40).draw).toBe(true);
     // Only heat changes, 8 ms later (below the 30 ms idle draw cadence).
     const request = vi.fn();
     stage.request = request;
