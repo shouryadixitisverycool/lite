@@ -16,6 +16,8 @@ export interface PanMove {
   vy: number;
   x0: number;
   y0: number;
+  /** How far sideways the finger had gone before this counted as a drag. `dx` starts at 0 after it. */
+  lead: number;
 }
 
 // Android's back gesture starts at the side edges. A sideways drag that begins there is the system's.
@@ -47,12 +49,14 @@ export function usePan(options: {
     let started = false;
     /** Took the touch on the way down (for taps), so it isn't a drag yet. */
     let pressed = false;
+    let lead = 0;
+    const byEdge = (x: number) => x < EDGE || x > w.current - EDGE;
     const wants = (dx: number, dy: number, x0: number) => {
       const { axis } = latest.current;
       const ax = Math.abs(dx);
       const ay = Math.abs(dy);
       if (Math.max(ax, ay) < SLOP) return false;
-      if (ax > ay && (x0 < EDGE || x0 > w.current - EDGE)) return false;
+      if (ax > ay && byEdge(x0)) return false;
       if (axis === "x") return ax > ay * 1.3;
       if (axis === "y") return ay > ax * 1.3;
       return true;
@@ -68,19 +72,27 @@ export function usePan(options: {
     /** The same drag with every position measured from the box's corner. */
     const local = (g: PanResponderGestureState, x: number, y: number) => {
       const from = inBox(g.x0, g.y0);
-      return { ...g, ...inBox(x, y), x0: from.x, y0: from.y };
+      return { ...g, ...inBox(x, y), x0: from.x, y0: from.y, lead };
     };
     return PanResponder.create({
       onStartShouldSetPanResponder: (e) => {
+        lead = 0;
         // The testing library asks without an event, to see if taps work here.
         pressed =
           latest.current.onTap !== undefined &&
           (!e || claims(e.nativeEvent.pageX, e.nativeEvent.pageY));
         return pressed;
       },
-      onMoveShouldSetPanResponder: (_e, g) =>
-        wants(g.dx, g.dy, g.x0 || g.moveX) &&
-        claims(g.x0 || g.moveX, g.y0 || g.moveY, g.dx, g.dy),
+      onMoveShouldSetPanResponder: (_e, g) => {
+        lead = g.dx;
+        // `x0` isn't set yet, and one move can go a long way from where the finger came down.
+        const x = g.moveX - g.dx;
+        const y = g.moveY - g.dy;
+        // From the edge it counts once the finger is clear of it, if the system hasn't taken it.
+        return (
+          wants(g.dx, g.dy, byEdge(x) ? g.moveX : x) && claims(x, y, g.dx, g.dy)
+        );
+      },
       onPanResponderGrant: (_e, g) => {
         // Granted mid-drag, it's already past the slop.
         started = !pressed;

@@ -456,8 +456,17 @@ const newFolder = async () => {
   await fireEvent.press(button("New"));
   await fireEvent.press(button("New folder"));
 };
-/** Drags the words sideways by `dx`, slowly enough that only the distance counts. */
-const swipe = (dx: number, end: "lets go" | "is taken" = "lets go") =>
+/**
+ * Drags the words sideways by `dx`, slowly enough that only the distance counts.
+ * `path` is where the finger is at each move, in place of halfway and the end.
+ * `from` is where it comes down.
+ */
+const swipe = (
+  dx: number,
+  end: "lets go" | "is taken" = "lets go",
+  path = [dx / 2, dx],
+  from = 180,
+) =>
   act(async () => {
     type Node = ReturnType<typeof screen.getByTestId> | string;
     const find = (n: Node): Record<string, unknown> | null => {
@@ -481,18 +490,18 @@ const swipe = (dx: number, end: "lets go" | "is taken" = "lets go") =>
       const before = last;
       last = x;
       return {
-        nativeEvent: { pageX: 180 + x, pageY: 300, touches: [{}] },
+        nativeEvent: { pageX: from + x, pageY: 300, touches: [{}] },
         touchHistory: {
           touchBank: [
             {
               touchActive: true,
-              startPageX: 180,
+              startPageX: from,
               startPageY: 300,
               startTimeStamp: 0,
-              previousPageX: 180 + before,
+              previousPageX: from + before,
               previousPageY: 300,
               previousTimeStamp: now - 400,
-              currentPageX: 180 + x,
+              currentPageX: from + x,
               currentPageY: 300,
               currentTimeStamp: now,
             },
@@ -504,11 +513,12 @@ const swipe = (dx: number, end: "lets go" | "is taken" = "lets go") =>
       };
     };
     on.onStartShouldSetResponderCapture?.(at(0));
-    const first = at(dx / 2);
+    const [start = 0, ...rest] = path;
+    const first = at(start);
     on.onMoveShouldSetResponderCapture?.(first);
     expect(on.onMoveShouldSetResponder?.(first)).toBe(true);
     on.onResponderGrant?.(first);
-    on.onResponderMove?.(at(dx));
+    for (const x of rest) on.onResponderMove?.(at(x));
     if (end === "lets go") on.onResponderRelease?.(at(dx));
     else on.onResponderTerminate?.(at(dx));
   });
@@ -769,6 +779,20 @@ describe("routines, folders and the tab bar", () => {
     await fireEvent.press(button("Show Pull, 2 of 2"));
     expect(button("Start Pull")).toBeTruthy();
     expect(tick).toHaveBeenCalledTimes(3);
+  });
+
+  it("counts a swipe that arrives as one move, and stays when a drag comes back", async () => {
+    await openRoutines();
+    await swipe(-200, "lets go", [-200]);
+    expect(button("Start Pull")).toBeTruthy();
+    // Out to the left and quickly back to just short of where it began.
+    await swipe(-10, "lets go", [-60, -250, -10]);
+    expect(button("Start Pull")).toBeTruthy();
+    await swipe(200, "lets go", [200]);
+    expect(button("Start Push")).toBeTruthy();
+    // From the screen's edge, once the finger is clear of it. The screen is 750 wide here.
+    await swipe(-200, "lets go", [-30, -200], 740);
+    expect(button("Start Pull")).toBeTruthy();
   });
 
   it("goes back to you standing once you turn to another routine", async () => {
