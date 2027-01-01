@@ -10,7 +10,7 @@ import {
 } from "react";
 import { Platform, TextInput, View } from "react-native";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
-import { Icon, type IconName } from "@/ui/icon";
+import { Icon } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 
@@ -21,25 +21,11 @@ export interface SheetAction {
   hint?: string;
   /** Before the label, in a column of its own. */
   mark?: ReactNode;
-  /** At the end of the row. */
-  icon?: IconName;
   danger?: boolean;
   selected?: boolean;
   disabled?: boolean;
   /** Defaults to a tick for a choice (`selected` is set) and a tap for the rest. */
   haptic?: PressHaptic;
-}
-
-/** The menu's switch between "Make private" and "Share with friends", for a finished workout. */
-export function privacyAction(
-  isPrivate: boolean,
-  onChange: (isPrivate: boolean) => void,
-): SheetAction {
-  return {
-    label: isPrivate ? "Share with friends" : "Make private",
-    icon: isPrivate ? "group" : "lock",
-    onPress: () => onChange(!isPrivate),
-  };
 }
 
 /**
@@ -111,7 +97,6 @@ export function ActionSheet({
                 </Text>
               ) : null}
             </View>
-            {a.icon && <Icon name={a.icon} size="small" />}
             {a.selected && <Icon name="check" />}
           </Pressable>
         ))}

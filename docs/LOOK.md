@@ -40,7 +40,7 @@ Read this whole page before you change a screen. [UI.md](UI.md) says how each sc
 The kit is in `apps/mobile/src/ui`. Don't draw your own version of these:
 
 20. `Pressable` for everything you tap, with at least 48 to touch. `hitSlop` counts. A row that looks like one target responds anywhere on it, so a switch with a label is a `SwitchRow` (`settings/components.tsx`).
-21. `Segmented` for one choice out of a few, `BottomSheet` for a sheet, and `Popover` for a small menu under a button at the top right.
+21. `Segmented` for one choice out of a few, `BottomSheet` for a sheet, and `Popover` for a small menu beside the button that opens it.
 22. `confirmAction` for every yes or no question. `Alert.alert` is only for a message with one OK button.
 23. `MessagePage` for a page where something is missing, and `FailedRead` for one that couldn't load. It has a heading, at most one line, and one button.
 

@@ -1,12 +1,16 @@
 import {
-  type RoutineFolderView,
   type RoutineSummary,
   resolveExerciseName,
   type Uuid,
 } from "@lite/core";
 import { useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, RefreshControl, View } from "react-native";
+import {
+  ActivityIndicator,
+  RefreshControl,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
@@ -14,11 +18,8 @@ import { useRoutineActions } from "@/routines/actions";
 import {
   EmptyRoutines,
   FolderHeader,
-  NameForm,
   RoutineCard,
   SectionLabel,
-  Sheet,
-  SheetActions,
 } from "@/routines/components";
 import { useRoutineList } from "@/routines/data";
 import { type SectionKey, UNFILED } from "@/routines/drag";
@@ -28,10 +29,10 @@ import {
   DropSection,
   useRoutineDrag,
 } from "@/routines/drag-list";
-import { exercisePreview, groupRoutines, plural } from "@/routines/logic";
+import { exercisePreview, groupRoutines } from "@/routines/logic";
+import { useRoutineMenus } from "@/routines/routine-menus";
 import { useToday } from "@/routines/use-today";
 import { routinesOn } from "@/routines/weekdays";
-import { confirmAction } from "@/settings/confirm";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
@@ -40,13 +41,6 @@ import { Pressable } from "@/ui/pressable";
 import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
-
-type SheetState =
-  | { kind: "routine"; routine: RoutineSummary }
-  | { kind: "move"; routine: RoutineSummary }
-  | { kind: "folder"; folder: RoutineFolderView }
-  | { kind: "renameFolder"; folder: RoutineFolderView }
-  | { kind: "newFolder" };
 
 /**
  * The Routines tab: folders with their routines, then unfiled routines. Each
@@ -69,22 +63,15 @@ export default function RoutinesScreen() {
   const [collapsed, setCollapsed] = useState<ReadonlySet<Uuid>>(new Set());
   const [refreshing, setRefreshing] = useState(false);
 
-  // One sheet host. `seq` remounts its form each time it opens, and the last
-  // content stays rendered while the sheet slides away.
-  const [sheet, setSheet] = useState<(SheetState & { seq: number }) | null>(
-    null,
-  );
-  const lastSheet = useRef<(SheetState & { seq: number }) | null>(null);
-  const seq = useRef(0);
-  const [nameError, setNameError] = useState<string | null>(null);
-  const open = (s: SheetState) => {
-    seq.current += 1;
-    setNameError(null);
-    setSheet({ ...s, seq: seq.current });
-  };
-  const close = () => setSheet(null);
-  if (sheet) lastSheet.current = sheet;
-  const shown = sheet ?? lastSheet.current;
+  const edit = (id: Uuid) =>
+    router.push({ pathname: "/routines/edit", params: { id } });
+  const menus = useRoutineMenus({
+    routines: data?.routines ?? [],
+    folders: data?.folders ?? [],
+    actions,
+    onEdit: edit,
+  });
+  const newFolder = useRef<ViewInstance>(null);
 
   const names = useMemo(
     () => new Map(catalog.items.map((e) => [e.id, e.name])),
@@ -118,8 +105,6 @@ export default function RoutinesScreen() {
         ? { pathname: "/routines/edit", params: { folderId } }
         : "/routines/edit",
     );
-  const edit = (id: Uuid) =>
-    router.push({ pathname: "/routines/edit", params: { id } });
   const toggle = (id: Uuid) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
@@ -171,7 +156,9 @@ export default function RoutinesScreen() {
         startDisabled={actions.busy !== null}
         onOpen={tap(() => edit(r.id))}
         onStart={tap(() => void actions.start(r))}
-        onMore={tap(() => open({ kind: "routine", routine: r }))}
+        onMore={(button) => {
+          if (!drag.justDragged()) menus.openRoutine(r, button);
+        }}
       />
     </DraggableCard>
   );
@@ -195,7 +182,7 @@ export default function RoutinesScreen() {
         {empty ? (
           <EmptyRoutines
             onCreate={() => newRoutine()}
-            onCreateFolder={() => open({ kind: "newFolder" })}
+            onCreateFolder={menus.openNewFolder}
           />
         ) : (
           <>
@@ -207,10 +194,12 @@ export default function RoutinesScreen() {
                   onPress={() => newRoutine()}
                 />
               </View>
-              <Button
-                label="New folder"
-                onPress={() => open({ kind: "newFolder" })}
-              />
+              <View ref={newFolder} collapsable={false}>
+                <Button
+                  label="New folder"
+                  onPress={() => menus.openNewFolder(newFolder.current)}
+                />
+              </View>
             </View>
             {groups.folders.map(({ folder, routines }) => {
               const isCollapsed = collapsed.has(folder.id);
@@ -220,7 +209,7 @@ export default function RoutinesScreen() {
                     folder={folder}
                     collapsed={isCollapsed}
                     onToggle={() => toggle(folder.id)}
-                    onMore={() => open({ kind: "folder", folder })}
+                    onMore={(button) => menus.openFolder(folder, button)}
                   />
                   {!isCollapsed &&
                     (routines.length > 0 ? (
@@ -262,206 +251,9 @@ export default function RoutinesScreen() {
           </>
         )}
       </DragScrollView>
-      <Sheet
-        visible={sheet !== null}
-        drags={shown?.kind !== "newFolder" && shown?.kind !== "renameFolder"}
-        onClose={close}
-      >
-        {shown && (
-          <SheetContent
-            key={shown.seq}
-            sheet={shown}
-            folders={data.folders}
-            busy={actions.busy !== null}
-            nameError={nameError}
-            onOpen={open}
-            onClose={close}
-            onEdit={(id) => {
-              close();
-              edit(id);
-            }}
-            onDuplicate={(id) => {
-              close();
-              void actions.duplicate(id);
-            }}
-            onMove={(id, folderId) => {
-              close();
-              void actions.move(id, folderId);
-            }}
-            onDeleteRoutine={async (r) => {
-              close();
-              const yes = await confirmAction({
-                title: `Delete ${r.name}?`,
-                message: "Workouts you did from it stay in your history.",
-                confirm: "Delete",
-                destructive: true,
-              });
-              if (yes) await actions.remove(r.id);
-            }}
-            onCreateFolder={async (name) => {
-              setNameError(null);
-              const r = await actions.createFolder(name);
-              if (r.ok) close();
-              else if (r.message !== null) setNameError(r.message);
-            }}
-            onRenameFolder={async (id, name) => {
-              setNameError(null);
-              const r = await actions.renameFolder(id, name);
-              if (r.ok) close();
-              else if (r.message !== null) setNameError(r.message);
-            }}
-            onDeleteFolder={async (f) => {
-              close();
-              const yes = await confirmAction({
-                title: `Delete ${f.name}?`,
-                ...(f.routineCount > 0 && {
-                  message: `Its ${plural(f.routineCount, "routine")} ${f.routineCount === 1 ? "moves" : "move"} to My routines.`,
-                }),
-                confirm: "Delete folder",
-                destructive: true,
-              });
-              if (yes) await actions.deleteFolder(f.id);
-            }}
-          />
-        )}
-      </Sheet>
+      {menus.card}
     </GestureHandlerRootView>
   );
-}
-
-function SheetContent({
-  sheet,
-  folders,
-  busy,
-  nameError,
-  onOpen,
-  onClose,
-  onEdit,
-  onDuplicate,
-  onMove,
-  onDeleteRoutine,
-  onCreateFolder,
-  onRenameFolder,
-  onDeleteFolder,
-}: {
-  sheet: SheetState;
-  folders: readonly RoutineFolderView[];
-  busy: boolean;
-  nameError: string | null;
-  onOpen: (s: SheetState) => void;
-  onClose: () => void;
-  onEdit: (id: Uuid) => void;
-  onDuplicate: (id: Uuid) => void;
-  onMove: (id: Uuid, folderId: Uuid | null) => void;
-  onDeleteRoutine: (routine: RoutineSummary) => void;
-  onCreateFolder: (name: string) => void;
-  onRenameFolder: (id: Uuid, name: string) => void;
-  onDeleteFolder: (folder: RoutineFolderView) => void;
-}) {
-  switch (sheet.kind) {
-    case "routine": {
-      const r = sheet.routine;
-      return (
-        <SheetActions
-          title={r.name}
-          disabled={busy}
-          onClose={onClose}
-          actions={[
-            {
-              label: "Edit routine",
-              haptic: "none",
-              onPress: () => onEdit(r.id),
-            },
-            {
-              label: "Duplicate",
-              haptic: "none",
-              onPress: () => onDuplicate(r.id),
-            },
-            {
-              label: "Move to folder",
-              onPress: () => onOpen({ kind: "move", routine: r }),
-            },
-            {
-              label: "Delete routine",
-              destructive: true,
-              onPress: () => onDeleteRoutine(r),
-            },
-          ]}
-        />
-      );
-    }
-    case "move": {
-      const r = sheet.routine;
-      const to = (folderId: Uuid | null) => () =>
-        folderId === r.folderId ? onClose() : onMove(r.id, folderId);
-      return (
-        <SheetActions
-          title={`Move ${r.name}`}
-          disabled={busy}
-          onClose={onClose}
-          actions={[
-            {
-              label: "No folder",
-              selected: r.folderId === null,
-              onPress: to(null),
-            },
-            ...folders.map((f) => ({
-              key: f.id,
-              label: f.name,
-              selected: r.folderId === f.id,
-              onPress: to(f.id),
-            })),
-          ]}
-        />
-      );
-    }
-    case "folder": {
-      const f = sheet.folder;
-      return (
-        <SheetActions
-          title={f.name}
-          subtitle={plural(f.routineCount, "routine")}
-          disabled={busy}
-          onClose={onClose}
-          actions={[
-            {
-              label: "Rename folder",
-              onPress: () => onOpen({ kind: "renameFolder", folder: f }),
-            },
-            {
-              label: "Delete folder",
-              destructive: true,
-              onPress: () => onDeleteFolder(f),
-            },
-          ]}
-        />
-      );
-    }
-    case "renameFolder":
-      return (
-        <NameForm
-          title="Rename folder"
-          initial={sheet.folder.name}
-          confirmLabel="Save"
-          busy={busy}
-          error={nameError}
-          onSubmit={(name) => onRenameFolder(sheet.folder.id, name)}
-          onClose={onClose}
-        />
-      );
-    case "newFolder":
-      return (
-        <NameForm
-          title="New folder"
-          initial=""
-          confirmLabel="Create"
-          busy={busy}
-          error={nameError}
-          onSubmit={onCreateFolder}
-          onClose={onClose}
-        />
-      );
-  }
 }
 
 const useStyles = themedStyles((c) => ({

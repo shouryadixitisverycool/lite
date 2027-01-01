@@ -2,6 +2,7 @@
 import {
   buildRightSides,
   createRightSideReader,
+  type DoneAs,
   gramsToUnit,
   MAX_NOTES_LENGTH,
   MAX_ROUTINE_EXERCISES,
@@ -45,30 +46,13 @@ export function setTypeName(type: string): string {
   return SET_TYPE_NAMES[type as SetType] ?? "Set";
 }
 
-/** Rest presets the editor offers, in seconds. Null keeps the app's default. */
-export const REST_PRESETS: readonly (number | null)[] = [
-  null,
-  30,
-  60,
-  90,
-  120,
-  180,
-  300,
-];
-
-/** "1:30" for 90, "Default" for null. */
+/** "1:30" for 90, "Off" for 0, "Default" for null. */
 export function restLabel(seconds: number | null): string {
   if (seconds === null) return "Default";
+  if (seconds === 0) return "Off";
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-/** The rest chips for an exercise: the presets, plus its own value if it isn't one. */
-export function restOptions(current: number | null): (number | null)[] {
-  if (REST_PRESETS.includes(current)) return [...REST_PRESETS];
-  const timed = [...REST_PRESETS.filter((r) => r !== null), current as number];
-  return [null, ...timed.sort((a, b) => a - b)];
 }
 
 export function plural(n: number, noun: string, many = `${noun}s`): string {
@@ -226,7 +210,24 @@ export interface DraftSet {
   loadedRightWeight: LoadedWeight;
   /** Editor state only. It is never saved. */
   fill: Record<FillColumn, FillState>;
+  /** What the right side had when joining dropped numbers of its own, so splitting brings them back. Never saved. */
+  joinedRight?: RightSide | undefined;
 }
+
+type RightSide = Pick<
+  DraftSet,
+  "rightWeight" | "rightReps" | "loadedRightWeight"
+> & {
+  fill: Pick<DraftSet["fill"], "rightWeight" | "rightReps">;
+  /** The set its numbers went along with. Undefined if it came first. */
+  leadKey: string | undefined;
+  /** Whether that set had two sides then. */
+  leadSplit: boolean;
+  /** The ones that only went along with that, and still do when they come back. */
+  along: readonly (keyof typeof LEFT_OF)[];
+  /** The ones of those that were also the same as its own left. */
+  even: readonly (keyof typeof LEFT_OF)[];
+};
 
 export interface DraftExercise {
   key: string;
@@ -346,6 +347,85 @@ function leadOf(sets: readonly DraftSet[], index: number): DraftSet | null {
 /** What a set has in a column. An even set answers for both sides. */
 function valueIn(set: DraftSet, column: FillColumn): string | number | null {
   return isRight(column) && !set.split ? set[LEFT_OF[column]] : set[column];
+}
+
+/** What the lead of a right side has: the first set's, or in that set the left. */
+function leadValue(
+  sets: readonly DraftSet[],
+  index: number,
+  column: keyof typeof LEFT_OF,
+): string {
+  const lead = leadOf(sets, index);
+  const from = lead ?? sets[index];
+  return from ? from[lead?.split ? column : LEFT_OF[column]] : "";
+}
+
+/** The right side a set had before you joined it. */
+function rightSideOf(sets: readonly DraftSet[], index: number, set: DraftSet) {
+  const { rightWeight, rightReps, loadedRightWeight, fill } = set;
+  const along = (["rightWeight", "rightReps"] as const).filter(
+    (c) =>
+      (fill[c] === "follows" || fill[c] === "filled") &&
+      set[c] === leadValue(sets, index, c),
+  );
+  return {
+    rightWeight,
+    rightReps,
+    loadedRightWeight,
+    fill: { rightWeight: fill.rightWeight, rightReps: fill.rightReps },
+    leadKey: leadOf(sets, index)?.key,
+    leadSplit: leadOf(sets, index)?.split ?? false,
+    along,
+    even: along.filter((c) => set[c] === set[LEFT_OF[c]]),
+  } satisfies RightSide;
+}
+
+/**
+ * Brings back the right side a joined set had. What only went along takes its
+ * lead's number of now, because that may have changed. With another lead, or one
+ * whose right side is still joined, it takes its own left's if it had the same,
+ * or else the number it had.
+ */
+function withRightSide(
+  sets: readonly DraftSet[],
+  index: number,
+  set: DraftSet,
+  had: RightSide,
+): DraftSet {
+  const lead = leadOf(sets, index);
+  const sameLead =
+    lead?.key === had.leadKey && (!had.leadSplit || lead?.split === true);
+  const { rightWeight, rightReps, loadedRightWeight } = had;
+  const next: DraftSet = {
+    ...set,
+    rightWeight,
+    rightReps,
+    loadedRightWeight,
+    split: true,
+    fill: { ...set.fill, ...had.fill },
+    joinedRight: undefined,
+  };
+  for (const c of sameLead ? had.along : had.even) {
+    const from = sameLead && lead ? lead : set;
+    const column = from !== set && from.split ? c : LEFT_OF[c];
+    next[c] = from[column];
+    if (c === "rightWeight")
+      next.loadedRightWeight =
+        column === "rightWeight" ? from.loadedRightWeight : from.loadedWeight;
+  }
+  if (sameLead) return next;
+  const link = (c: keyof typeof LEFT_OF): FillState =>
+    next.fill[c] === "typed"
+      ? "typed"
+      : lead
+        ? linkTo(lead, next, c)
+        : "follows";
+  next.fill = {
+    ...next.fill,
+    rightWeight: link("rightWeight"),
+    rightReps: link("rightReps"),
+  };
+  return lead ? next : linkOwnRight(next);
 }
 
 /** How a field nobody typed in relates to its lead. */
@@ -506,17 +586,33 @@ export function addSet(
     return linkSets(next, sets);
   const lastLeads = leadOf(sets, from) === null;
   // Nobody typed in the copy itself.
-  const copied = (column: FillColumn): FillState => {
-    const fill = last.fill[column];
+  const copied = (column: FillColumn, from = last.fill): FillState => {
+    const fill = from[column];
     // A number typed in this session fills the copy, as if the copy had been there.
     if (lastLeads)
       return fill === "typed" || fill === "filled" ? "filled" : "follows";
     return fill === "typed" ? "differs" : fill;
   };
+  const had = added.type === "drop" ? undefined : last.joinedRight;
   return [
     ...sets,
     {
       ...added,
+      // A joined set's copy gets its right side too, once you split them.
+      joinedRight: had && {
+        ...had,
+        fill: {
+          rightWeight: copied("rightWeight", { ...last.fill, ...had.fill }),
+          rightReps: copied("rightReps", { ...last.fill, ...had.fill }),
+        },
+        ...(lastLeads
+          ? {
+              leadKey: last.key,
+              leadSplit: true,
+              along: ["rightWeight", "rightReps"] as const,
+            }
+          : {}),
+      },
       fill: {
         weight: copied("weight"),
         reps: copied("reps"),
@@ -562,7 +658,8 @@ const JOINED = {
 /**
  * Gives a set and the later ones of its exercise a left and a right side, or
  * joins them again, as splitting does in a workout. A split starts with the
- * same numbers on both sides, and joining keeps the left's. Drop sets stay even.
+ * same numbers on both sides, and joining keeps the left's. Splitting again
+ * brings back the numbers of its own that the right had. Drop sets stay even.
  */
 export function splitSets(
   sets: readonly DraftSet[],
@@ -577,8 +674,19 @@ export function splitSets(
       rightWeight: "follows",
       rightReps: "follows",
     } as const;
-    if (!split) return { ...s, ...JOINED, fill };
+    if (!split)
+      return {
+        ...s,
+        ...JOINED,
+        fill,
+        joinedRight:
+          s.rightWeight === s.weight && s.rightReps === s.reps
+            ? undefined
+            : rightSideOf(sets, i, s),
+      };
     if (s.type === "drop") return s;
+    // Once the sets before it have theirs.
+    if (s.joinedRight) return s;
     return {
       ...s,
       split: true,
@@ -588,9 +696,15 @@ export function splitSets(
       fill,
     };
   });
+  // A lead comes before the sets that go along with it, so this goes in order.
+  if (split && from >= 0)
+    next.forEach((s, i) => {
+      if (i >= from && s.type !== "drop" && !s.split && s.joinedRight)
+        next[i] = withRightSide(next, i, s, s.joinedRight);
+    });
   // A new right side follows the first set's only if it has the same numbers.
   return next.map((s, i) => {
-    if (s === sets[i] || !s.split) return s;
+    if (s === sets[i] || !s.split || sets[i]?.joinedRight) return s;
     const lead = leadOf(next, i);
     if (lead === null) return s;
     return {
@@ -602,6 +716,16 @@ export function splitSets(
       },
     };
   });
+}
+
+/** An exercise's sets for how you do it: two sides for "Left, then right", and even for the rest. */
+export function planFor(sets: readonly DraftSet[], doneAs: DoneAs): DraftSet[] {
+  return splitSets(sets, sets[0]?.key ?? "", doneAs === "leftRight");
+}
+
+/** Whether joining this set, or a later one, dropped numbers the right side had. */
+export function keptLeft(sets: readonly DraftSet[], from = 0): boolean {
+  return sets.slice(from).some((s) => !s.split && s.joinedRight !== undefined);
 }
 
 /** Changes a set's type. One that becomes a drop set is joined, because drops have no sides. */
@@ -629,17 +753,6 @@ export function newExercise(exerciseId: Uuid, split = false): DraftExercise {
     notes: "",
     sets: split ? splitSets(sets, sets[0]?.key ?? "", true) : sets,
   };
-}
-
-/** Moves the item at `from` by `by` places, or returns the list unchanged at an edge. */
-export function move<T>(list: readonly T[], from: number, by: -1 | 1): T[] {
-  const to = from + by;
-  if (from < 0 || from >= list.length || to < 0 || to >= list.length)
-    return [...list];
-  const next = [...list];
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item as T);
-  return next;
 }
 
 /** Where a problem is, so the editor can mark that field. */
@@ -965,7 +1078,14 @@ export function sameDraft(a: RoutineDraft, b: RoutineDraft): boolean {
     exercises: d.exercises.map(({ key: _k, sets, ...e }) => ({
       ...e,
       sets: sets.map(
-        ({ key: _s, fill: _f, loadedWeight, loadedRightWeight, ...s }) => ({
+        ({
+          key: _s,
+          fill: _f,
+          joinedRight: _j,
+          loadedWeight,
+          loadedRightWeight,
+          ...s
+        }) => ({
           ...s,
           // Stored grams only count while their text is still the weight.
           grams: loadedWeight?.text === s.weight ? loadedWeight.grams : null,

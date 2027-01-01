@@ -20,6 +20,8 @@ export type SetRow = SplitFields &
 export interface EntryView {
   id: Uuid;
   exerciseId: Uuid;
+  /** Neighbours with the same number are done as one. */
+  supersetGroup: number | null;
   restSeconds: number | null;
   /** The note for this workout only. */
   notes: string | null;
@@ -82,12 +84,13 @@ export async function readActiveWorkout(
   const entries = await db.all<{
     id: Uuid;
     exerciseId: Uuid;
+    supersetGroup: number | null;
     restSeconds: number | null;
     notes: string | null;
     lastingNote: string | null;
     sides: Sides | null;
   }>(
-    `SELECT e.id, e.exercise_id AS exerciseId, e.rest_seconds AS restSeconds, e.notes, e.sides, n.text AS lastingNote
+    `SELECT e.id, e.exercise_id AS exerciseId, e.superset_group AS supersetGroup, e.rest_seconds AS restSeconds, e.notes, e.sides, n.text AS lastingNote
      FROM exercise_entries e
      LEFT JOIN exercise_notes n ON n.owner_id = ? AND n.exercise_id = e.exercise_id
      WHERE e.workout_id = ? ORDER BY e.position, e.id`,

@@ -244,20 +244,6 @@ export function nextSetType(type: string): KnownSetType {
   return SET_TYPES[(i + 1) % SET_TYPES.length] ?? "normal";
 }
 
-/** Rest choices for an exercise. Null means the app default, 0 means no timer. */
-export const REST_OPTIONS: readonly (number | null)[] = [
-  null,
-  0,
-  30,
-  60,
-  90,
-  120,
-  150,
-  180,
-  240,
-  300,
-];
-
 /** "Default (1:30)", "Off", "45 s", "2:30". */
 export function restLabel(seconds: number | null, defaultSeconds = 90): string {
   if (seconds === null) return `Default (${restClock(defaultSeconds)})`;
@@ -270,21 +256,6 @@ function restClock(seconds: number): string {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
-}
-
-/** The entry ids with `id` moved one place up (-1) or down (1). Null when it can't move. */
-export function moveEntry<T>(
-  ids: readonly T[],
-  id: T,
-  direction: -1 | 1,
-): T[] | null {
-  const i = ids.indexOf(id);
-  const j = i + direction;
-  if (i < 0 || j < 0 || j >= ids.length) return null;
-  const next = [...ids];
-  next[i] = ids[j] as T;
-  next[j] = id;
-  return next;
 }
 
 /** Compact volume for stat tiles: "820 kg", "12.4k kg", "1.2M lb". */

@@ -45,7 +45,6 @@ import {
   useExerciseCatalog,
 } from "@/exercises/use-exercise-catalog";
 import { useSelfRead } from "@/history/use-self-read";
-import { notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
@@ -56,6 +55,7 @@ import { TextField } from "@/ui/text-field";
 import { Text, themedStyles } from "@/ui/theme";
 import { DoneAsPicker } from "@/workout/done-as";
 import { workoutEdits } from "@/workout/edits";
+import { sayKeptCount } from "@/workout/kept-count";
 import { hasDoneAs } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
@@ -174,7 +174,7 @@ function BuiltInForm({
         setBusy(false);
         Haptic.confirm();
         router.back();
-        if (keptCount) sayKeptCount(exercise.name);
+        if (keptCount) sayKeptCount([exercise.name]);
       },
       (e: unknown) => {
         inFlight.current = false;
@@ -205,13 +205,6 @@ function BuiltInForm({
     </View>
   );
 }
-
-/** The running workout has sets logged with the old count, which holds for the whole exercise. */
-const sayKeptCount = (name: string) =>
-  notify(
-    "This workout keeps its count",
-    `${name} already has logged sets, so its volume counts as before in this workout. You can correct it in History when you're done.`,
-  );
 
 function Form({
   existing,
@@ -274,7 +267,7 @@ function Form({
         if (added || !andAdd) Haptic.confirm();
         if (!andAdd) {
           router.back();
-          if (keptCount) sayKeptCount(check.name);
+          if (keptCount) sayKeptCount([check.name]);
           return;
         }
         if (!added) alertWorkoutFinished(check.name);
