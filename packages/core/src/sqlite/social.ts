@@ -192,7 +192,7 @@ export interface IncomingActivity {
   items: IncomingActivityItem[];
   /** All unread ones, also those past `limit`. */
   unreadCount: number;
-  /** Pass to `markActivitySeen` when the list has been shown. Null if it's empty. */
+  /** When the newest of all of them happened. Null if there are none. */
   newestMs: number | null;
 }
 

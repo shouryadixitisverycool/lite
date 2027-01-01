@@ -35,20 +35,59 @@ export function useVisibleWorkout(id: string | null) {
   );
 }
 
+/**
+ * While the notification list is in front it keeps alerts about you quiet,
+ * since the list shows the same things as they come. It clears the ones from
+ * before once a sync has brought what they're about. While syncing fails the
+ * list can't show them, so then alerts come as usual. Returns whether the list
+ * is the screen in front.
+ */
+export function useListInFront() {
+  const { engine } = useAppStore().sync;
+  const inFront = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      inFront.current = true;
+      const { status } = engine.getState();
+      let syncs = status !== "backoff" && status !== "blocked";
+      const update = () =>
+        PushNative.setListVisible(syncs && AppState.currentState === "active");
+      update();
+      const sub = AppState.addEventListener("change", update);
+      const unsubscribe = engine.subscribe((e) => {
+        if (e.type === "cycle_backoff" || e.type === "blocked") syncs = false;
+        else if (e.type === "cycle_succeeded") syncs = true;
+        else return;
+        update();
+        if (syncs && AppState.currentState === "active")
+          PushNative.clearListed();
+      });
+      engine.trigger("manual_refresh");
+      return () => {
+        sub.remove();
+        unsubscribe();
+        inFront.current = false;
+        PushNative.setListVisible(false);
+      };
+    }, [engine]),
+  );
+  return inFront;
+}
+
 // Long enough for a slow connection, short enough that "gone" still shows up.
 const ARRIVAL_TIMEOUT_MS = 10_000;
 
 /**
- * A tapped alert can open a workout this phone hasn't pulled yet. While
- * `missing`, asks for a sync and returns true until one succeeds, so the screen
- * can wait before saying the workout is gone. Offline it gives up after a while.
+ * A tapped alert can open a workout or a friend this phone hasn't pulled yet.
+ * While `missing`, asks for a sync and returns true until one succeeds, so the
+ * screen can wait before saying it's gone. Offline it gives up after a while.
  */
-export function useAwaitingWorkout(
+export function useAwaitingSync(
   missing: boolean,
   refresh: () => Promise<void>,
 ): boolean {
   const { engine } = useAppStore().sync;
-  // Which read was waited for, so another workout on the same screen waits too.
+  // Which read was waited for, so another one on the same screen waits too.
   const [waitedFor, setWaitedFor] = useState<unknown>(null);
   const waited = waitedFor === refresh;
   useEffect(() => {

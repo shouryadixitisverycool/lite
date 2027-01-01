@@ -1200,6 +1200,125 @@ describe("readRecentFriendActivity", () => {
     ).toEqual([]);
   });
 
+  it("leaves out a private workout, should one ever arrive", async () => {
+    const { store } = await openMemory();
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      for (const [id, hidden] of [
+        [u(0x8f0), false],
+        [u(0x8f1), true],
+      ] as const)
+        await tx.upsertWorkout(
+          makeWorkout({
+            id,
+            ownerId: KAI,
+            startedAt: new Date(NOW_MS - DAY_MS).toISOString(),
+            private: hidden,
+          }),
+        );
+    });
+    const { items } = await store.getRecentFriendActivity({ nowMs: NOW_MS });
+    expect(items.map((i) => i.summary.workout.id)).toEqual([u(0x8f0)]);
+  });
+
+  it("gives each workout its best set: a record, then the best lift, then the longest, with a warm-up last", async () => {
+    const { store } = await openMemory();
+    type Seed = Partial<StoredWorkoutSet> & { of: Uuid };
+    const workouts: [number, Seed[]][] = [
+      [
+        1,
+        [
+          { of: LIB_DEADLIFT, weightG: 180_000, reps: 5 },
+          { of: LIB_BENCH, weightG: 80_000, reps: 3, prKinds: ["weight"] },
+          { of: LIB_BENCH, weightG: 82_500, reps: 3, prKinds: ["weight"] },
+        ],
+      ],
+      [
+        2,
+        [
+          { of: LIB_BENCH, type: "warmup", weightG: 100_000, reps: 5 },
+          { of: CUSTOM_SEAL_ROW, weightG: 60_000, reps: 10 },
+          { of: CUSTOM_SEAL_ROW, weightG: 65_000, reps: 5 },
+          {
+            of: LIB_SQUAT,
+            weightG: 200_000,
+            reps: 5,
+            completedAt: null,
+          },
+        ],
+      ],
+      [
+        3,
+        [
+          { of: LIB_PLANK, weightG: null, reps: null, durationS: 60 },
+          { of: LIB_PLANK, weightG: null, reps: null, durationS: 90 },
+        ],
+      ],
+      [4, [{ of: LIB_BENCH, completedAt: null }]],
+      [5, [{ of: CUSTOM_ZERCHER, weightG: 70_000, reps: 5 }]],
+      [6, [{ of: LIB_BENCH, type: "warmup", weightG: 40_000, reps: 5 }]],
+    ];
+    await store.transaction(async (tx) => {
+      await tx.setMetadata({ owners: OWNERS });
+      await tx.upsertCustomExercise(
+        makeCustomExercise({
+          id: CUSTOM_SEAL_ROW,
+          ownerId: KAI,
+          name: "Seal Row",
+          primaryMuscles: ["lats"],
+        }),
+      );
+      for (const [days, sets] of workouts) {
+        const workoutId = u(0x900 + days);
+        await tx.upsertWorkout(
+          makeWorkout({
+            id: workoutId,
+            ownerId: KAI,
+            startedAt: new Date(NOW_MS - days * DAY_MS).toISOString(),
+          }),
+        );
+        for (const [i, { of, ...set }] of sets.entries()) {
+          const entryId = u(0xa00 + days * 16 + i);
+          await tx.upsertEntry(
+            makeEntry({
+              id: entryId,
+              ownerId: KAI,
+              workoutId,
+              exerciseId: of,
+              position: i,
+            }),
+          );
+          await tx.upsertSet(
+            makeSet({
+              id: u(0xb00 + days * 16 + i),
+              ownerId: KAI,
+              workoutId,
+              entryId,
+              position: 0,
+              ...set,
+            }),
+          );
+        }
+      }
+    });
+    const { items } = await store.getRecentFriendActivity({ nowMs: NOW_MS });
+    expect(
+      items.map(({ summary: { bestSet }, bestExercise }) => [
+        bestSet && (bestSet.set.weightG ?? bestSet.set.durationS),
+        bestExercise?.name ?? null,
+      ]),
+    ).toEqual([
+      [82_500, "Barbell Bench Press - Medium Grip"],
+      [60_000, "Seal Row"],
+      [90, "Plank"],
+      [null, null],
+      // The exercise hasn't arrived.
+      [70_000, null],
+      // Only a warm-up.
+      [null, null],
+    ]);
+  });
+
   it("applies serverClockOffsetMs to the recent cutoff and tie-breaks equal timestamps by id DESC", async () => {
     const { store } = await openMemory();
     const wHighId = u(0x390);

@@ -300,14 +300,6 @@ export function oneRmLabel(grams: number | null, unit: WeightUnit): string {
     : `Estimated max ${formatWeight(rounded, unit).replace(" ", "\u00a0")}`;
 }
 
-/** "1st", "2nd", "3rd", "11th". */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  if (tens >= 11 && tens <= 13) return `${n}th`;
-  const suffix = ["th", "st", "nd", "rd"][n % 10] ?? "th";
-  return `${n}${n % 10 > 3 ? "th" : suffix}`;
-}
-
 /** The alert after "Save as routine". Says what the routine left out and what it added. */
 export function routineSavedMessage(
   name: string,

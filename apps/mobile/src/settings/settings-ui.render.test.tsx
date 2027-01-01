@@ -264,6 +264,8 @@ function installFakeServer() {
         friendPr: true,
         reaction: true,
         comment: true,
+        answer: true,
+        joined: true,
         fromTheFuture: true,
       } as Record<string, boolean>,
     },
@@ -1205,6 +1207,17 @@ describe("settings and Hevy import", () => {
       expect(mockPush.unregister.mock.calls).toEqual([[DEVICE_ID]]);
     });
 
+    it("leaves out the kinds an older server doesn't know", async () => {
+      delete net.server.push.categories.answer;
+      delete net.server.push.categories.joined;
+      await open("/settings/friends");
+      expect(
+        await screen.findByRole("switch", { name: "A friend comments on you" }),
+      ).toBeTruthy();
+      expect(screen.queryByText("Answers you")).toBeNull();
+      expect(screen.queryByText("Accepts your invite")).toBeNull();
+    });
+
     it("shows the rows while loading, with nothing to switch and no state", async () => {
       const titles = [
         "Starts training",
@@ -1212,6 +1225,8 @@ describe("settings and Hevy import", () => {
         "Hits a PR",
         "Reacts to you",
         "Comments on you",
+        "Answers you",
+        "Accepts your invite",
       ];
       net.server.push.categories.friendPr = false;
       const release = holdServer();
@@ -1316,7 +1331,7 @@ describe("settings and Hevy import", () => {
 
     it("says a switch or a revoke failed, also after you leave its page", async () => {
       await open("/settings");
-      const friends = "Friends. They see new workouts, 5 alerts";
+      const friends = "Friends. They see new workouts, 7 alerts";
       await fireEvent.press(
         await screen.findByRole("button", { name: friends }),
       );
@@ -1446,7 +1461,7 @@ describe("settings and Hevy import", () => {
       net.server.hold = null;
       await act(async () => router.push("/settings/zen"));
       await act(async () => router.back());
-      const row = "Friends. They see new workouts, 5 alerts";
+      const row = "Friends. They see new workouts, 7 alerts";
       expect(await screen.findByRole("button", { name: row })).toBeTruthy();
       expect(loads()).toBeGreaterThan(before);
       // What the held answer says when it comes at last.
@@ -1460,14 +1475,14 @@ describe("settings and Hevy import", () => {
       await open("/settings");
       const row = (about: string) =>
         screen.findByRole("button", { name: `Friends. ${about}` });
-      await fireEvent.press(await row("They see new workouts, 5 alerts"));
+      await fireEvent.press(await row("They see new workouts, 7 alerts"));
       await fireEvent.press(
         await screen.findByRole("switch", { name: "A friend hits a PR" }),
       );
       await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
       // Back at once, before the server has the switch.
       await act(async () => router.back());
-      await row("Only you see new workouts, 4 alerts");
+      await row("Only you see new workouts, 6 alerts");
 
       mockPush.allowed = false;
       await cleanup();
@@ -1500,7 +1515,7 @@ describe("settings and Hevy import", () => {
       Object.assign(net.server.push, push);
       await open("/settings/friends");
       expect(
-        await screen.findByText(/This server doesn't send notifications/),
+        await screen.findByText(/This server doesn't send alerts/),
       ).toBeTruthy();
       expect(mockPush.register).not.toHaveBeenCalled();
     });

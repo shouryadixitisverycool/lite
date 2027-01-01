@@ -2,7 +2,6 @@ import {
   displayReactionEmoji,
   EVEN_SET,
   formatWeight,
-  type IncomingActivityItem,
   loggedSides,
   readSide,
   type SideName,
@@ -49,16 +48,6 @@ export function durationLabel(ms: number | null): string | null {
   const m = minutes % 60;
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
-}
-
-/** The summary block line, like "3 sets Bench press" (docs/UI.md, "Friends screen"). */
-export function setsLabel(
-  count: number,
-  exerciseId: string,
-  nameOf: NameOf,
-): string {
-  const name = nameOf(exerciseId) ?? "Unknown exercise";
-  return `${count} ${count === 1 ? "set" : "sets"} ${name}`;
 }
 
 export function trainingNowLabel(
@@ -245,25 +234,6 @@ function evenLabel(set: LoggedSet, unit: WeightUnit): string {
     set.durationS ? clockLabel(set.durationS) : null,
     set.distanceM ? distanceLabel(set.distanceM) : null,
   ]
-    .filter(Boolean)
-    .join(", ");
-}
-
-/** What a reaction or comment is on: "Upper, Yesterday", or "Barbell Squat 99 kg × 5, Lower" for a set. */
-export function activityDetail(
-  item: IncomingActivityItem,
-  unit: WeightUnit,
-  nowMs: number,
-): string {
-  const workout = item.workoutTitle.trim() || "Workout";
-  if (item.kind === "reaction" && item.set) {
-    const set = [
-      item.set.exerciseName ?? "Unknown exercise",
-      setValueLabel(item.set, unit),
-    ];
-    return `${set.filter(Boolean).join(" ")}, ${workout}`;
-  }
-  return [workout, whenLabel(Date.parse(item.workoutStartedAt), nowMs)]
     .filter(Boolean)
     .join(", ");
 }

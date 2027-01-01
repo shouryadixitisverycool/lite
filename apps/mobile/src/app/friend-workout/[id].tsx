@@ -66,7 +66,7 @@ import {
 } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { useIsLive } from "@/friends/use-is-live";
-import { useAwaitingWorkout, useVisibleWorkout } from "@/push/hooks";
+import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
@@ -201,7 +201,7 @@ export default function FriendWorkoutScreen() {
   );
 
   useVisibleWorkout(id);
-  const awaiting = useAwaitingWorkout(view?.detail === null, refresh);
+  const awaiting = useAwaitingSync(view?.detail === null, refresh);
 
   const react = useToggleReaction(refresh);
   const removedIds = useHiddenFriends();

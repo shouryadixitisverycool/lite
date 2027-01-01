@@ -31,6 +31,7 @@ import {
 import { DEMO } from "@/demo";
 import { type ParsedSignupInvite, serverLabel } from "@/friends/invite-link";
 import { keepUnposted, loadUnposted } from "@/friends/unposted";
+import { loadLeftOut } from "@/inbox/listed";
 import { forgetBars, loadGym } from "@/iron/gym";
 import { Onboarding } from "@/onboarding/onboarding";
 import { useOpenedInvite } from "@/onboarding/opened-invite";
@@ -130,6 +131,7 @@ async function openAppStore(
   await loadUnposted(ownerId);
   await loadGym();
   await loadZen();
+  await loadLeftOut();
   const sync = createPreviewSync
     ? createPreviewSync()
     : startSync({
