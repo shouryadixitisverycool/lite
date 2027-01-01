@@ -33,6 +33,7 @@ import { isOldHelpClosed } from "@/exercises/old-help-offer";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
+import { glyphs } from "@/ui/icon-glyphs";
 import * as profile from "./profile";
 
 const mockSecureStore = new Map<string, string>();
@@ -600,6 +601,20 @@ describe("settings and Hevy import", () => {
       expect(
         await screen.findByRole("button", { name: "Account, Alex B. Synced" }),
       ).toBeTruthy();
+    });
+
+    it("has an arrow on Look, which opens the themes and the bottom bar", async () => {
+      await open("/settings");
+      const look = await screen.findByRole("button", {
+        name: "Look. Themes and bottom bar",
+      });
+      const arrow = String.fromCharCode(glyphs.chevron_right);
+      // Only drawn: the button's name already says where it goes.
+      expect(within(look).queryByText(arrow)).toBeNull();
+      within(look).getByText(arrow, { includeHiddenElements: true });
+      await fireEvent.press(look);
+      await screen.findByRole("button", { name: "Lite, light and dark" });
+      expect(screen).toHavePathname("/settings/appearance");
     });
 
     it("switches kg and lb", async () => {
