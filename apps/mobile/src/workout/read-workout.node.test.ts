@@ -1106,6 +1106,7 @@ describe("readActiveWorkout parity and batching", () => {
         attempt: 1,
         delayMs: 1_000,
         reason: "timeout",
+        failure: { kind: "unreachable", timedOut: true },
       }),
     ).toBe(true);
     expect(
@@ -1180,6 +1181,7 @@ describe("readActiveWorkout parity and batching", () => {
       attempt: 1,
       delayMs: 1_000,
       reason: "page 2 failed",
+      failure: { kind: "unreachable" as const, timedOut: true },
     };
     if (shouldInvalidateWorkoutHistory(ev)) cache.invalidate();
     const after = await store.read((d) =>
