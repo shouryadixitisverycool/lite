@@ -128,7 +128,7 @@ export function shouldInvalidateWorkoutHistory(e: SyncEngineEvent): boolean {
     cycleChangedRows(e) ||
     e.type === "cycle_backoff" ||
     e.type === "blocked" ||
-    (e.type === "pull_progress" && e.rowsApplied > 0)
+    (e.type === "pull_progress" && e.progress.rowsApplied > 0)
   );
 }
 

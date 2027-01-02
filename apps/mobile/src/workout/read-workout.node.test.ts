@@ -1066,8 +1066,7 @@ describe("readActiveWorkout parity and batching", () => {
         pushedOps: 2,
         rejectedOps: 0,
         pulledRows: 0,
-        pages: 0,
-        durationMs: 10,
+        pulledPages: 0,
       }),
     ).toBe(false);
     expect(
@@ -1076,24 +1075,29 @@ describe("readActiveWorkout parity and batching", () => {
         pushedOps: 0,
         rejectedOps: 0,
         pulledRows: 3,
-        pages: 1,
-        durationMs: 10,
+        pulledPages: 1,
       }),
     ).toBe(true);
     expect(
       shouldInvalidateWorkoutHistory({
         type: "pull_progress",
-        page: 1,
-        rowsApplied: 0,
-        hasMore: true,
+        progress: {
+          pagesApplied: 1,
+          rowsApplied: 0,
+          setsApplied: 0,
+          hasMore: true,
+        },
       }),
     ).toBe(false);
     expect(
       shouldInvalidateWorkoutHistory({
         type: "pull_progress",
-        page: 1,
-        rowsApplied: 5,
-        hasMore: true,
+        progress: {
+          pagesApplied: 1,
+          rowsApplied: 5,
+          setsApplied: 2,
+          hasMore: true,
+        },
       }),
     ).toBe(true);
     expect(
@@ -1101,13 +1105,13 @@ describe("readActiveWorkout parity and batching", () => {
         type: "cycle_backoff",
         attempt: 1,
         delayMs: 1_000,
-        error: new Error("timeout"),
+        reason: "timeout",
       }),
     ).toBe(true);
     expect(
       shouldInvalidateWorkoutHistory({
         type: "blocked",
-        block: { kind: "auth_required", message: "expired" },
+        block: { kind: "unauthorized" },
       }),
     ).toBe(true);
 
@@ -1175,7 +1179,7 @@ describe("readActiveWorkout parity and batching", () => {
       type: "cycle_backoff" as const,
       attempt: 1,
       delayMs: 1_000,
-      error: new Error("page 2 failed"),
+      reason: "page 2 failed",
     };
     if (shouldInvalidateWorkoutHistory(ev)) cache.invalidate();
     const after = await store.read((d) =>
