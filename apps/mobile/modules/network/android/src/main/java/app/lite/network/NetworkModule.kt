@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.DnsResolver
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
+import android.os.CancellationSignal
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -34,17 +36,18 @@ class NetworkModule : Module() {
       return context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     }
 
-  private var callback: ConnectivityManager.NetworkCallback? = null
-
-  /** What the app heard last. Android reports one network several times, and only a change is news. */
-  private var told: Pair<Network?, Boolean?>? = null
+  private var watcher: Watcher? = null
 
   override fun definition() = ModuleDefinition {
     Name("LiteNetwork")
 
     Events("onChange")
 
-    Function("isConnected") { manager.activeNetwork != null }
+    Function("isConnected") {
+      // Expo starts observing a moment after the app asks. What the app hears here has to be
+      // what the watcher compares with, or a change in between is lost.
+      watch().connected
+    }
 
     // Not on the modules' own thread: a lookup without an answer takes many seconds.
     AsyncFunction("resolves") Coroutine { host: String ->
@@ -59,47 +62,41 @@ class NetworkModule : Module() {
       }
     }
 
-    OnStartObserving("onChange") { watch() }
+    OnStartObserving("onChange") {
+      watch()
+      Unit
+    }
 
     OnStopObserving("onChange") { unwatch() }
 
     OnDestroy { unwatch() }
   }
 
-  private fun watch() {
-    if (callback != null) return
-    // The app asks isConnected itself when it starts to listen.
-    told = manager.activeNetwork.let { it to (it != null) }
-    val watcher = object : ConnectivityManager.NetworkCallback() {
-      // Also when the phone moves from one network to another, without a loss in between.
-      override fun onAvailable(network: Network) = tell(network, true)
-
-      override fun onLost(network: Network) = tell(null, false)
-
-      // Android can keep a network from this app alone, like while it saves data or a VPN that
-      // must be on is off. The phone is connected then, so this isn't "no network".
-      override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
-        tell(network, if (blocked) null else true)
+  @Synchronized
+  private fun watch(): Watcher = watcher
+    ?: Watcher(manager) { sendEvent("onChange", bundleOf("connected" to it)) }.also {
+      it.start()
+      watcher = it
     }
-    manager.registerDefaultNetworkCallback(watcher)
-    callback = watcher
-  }
 
+  @Synchronized
   private fun unwatch() {
-    callback?.let { manager.unregisterNetworkCallback(it) }
-    callback = null
+    watcher?.stop()
+    watcher = null
   }
 
   /** Whether DNS answers that nobody has this name. Before Android 10 there's no way to ask. */
   private suspend fun isUnknownName(host: String): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
     return suspendCancellableCoroutine { done ->
+      val stop = CancellationSignal()
+      done.invokeOnCancellation { stop.cancel() }
       DnsResolver.getInstance().query(
         null,
         host,
         DnsResolver.FLAG_EMPTY,
         Dispatchers.IO.asExecutor(),
-        null,
+        stop,
         object : DnsResolver.Callback<List<InetAddress>> {
           override fun onAnswer(answer: List<InetAddress>, rcode: Int) =
             done.resume(rcode == NXDOMAIN)
@@ -109,11 +106,82 @@ class NetworkModule : Module() {
       )
     }
   }
+}
 
-  private fun tell(network: Network?, connected: Boolean?) {
-    val now = network to connected
-    if (now == told) return
-    told = now
-    sendEvent("onChange", bundleOf("connected" to connected))
+/** What the phone is connected through. `connected` is null when that's unknown. */
+private data class Link(val network: Network?, val carriers: List<Int>, val connected: Boolean?)
+
+private val CARRIERS = listOf(
+  NetworkCapabilities.TRANSPORT_WIFI,
+  NetworkCapabilities.TRANSPORT_CELLULAR,
+  NetworkCapabilities.TRANSPORT_ETHERNET,
+  NetworkCapabilities.TRANSPORT_BLUETOOTH,
+)
+
+private fun ConnectivityManager.look(
+  network: Network?,
+  capabilities: NetworkCapabilities? = network?.let { getNetworkCapabilities(it) },
+): Link {
+  val carriers = CARRIERS.filter { capabilities?.hasTransport(it) == true }
+  val onlyVpn =
+    carriers.isEmpty() && capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+  return Link(network, carriers, if (onlyVpn) hasCarrier() else network != null)
+}
+
+/** A VPN stays on in airplane mode, with nothing under it. Some never say what they run on, so this looks for it. */
+@Suppress("DEPRECATION")
+private fun ConnectivityManager.hasCarrier() = allNetworks.any {
+  val capabilities = getNetworkCapabilities(it)
+  capabilities != null &&
+    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+    !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+}
+
+/** Says when the phone gets a network, loses it or moves to another. Android calls this on a thread of its own. */
+private class Watcher(
+  private val manager: ConnectivityManager,
+  private val onChange: (Boolean?) -> Unit,
+) : ConnectivityManager.NetworkCallback() {
+  /** What the app heard last. Android reports one network many times, and only a change is news. */
+  private var link = manager.look(manager.activeNetwork)
+  private var blocked = false
+
+  val connected: Boolean?
+    @Synchronized get() = link.connected
+
+  fun start() = manager.registerDefaultNetworkCallback(this)
+
+  // Android throws when it has already let go of it.
+  fun stop() {
+    runCatching { manager.unregisterNetworkCallback(this) }
+  }
+
+  // Since Android 8 the capabilities always follow. They also change when Wi-Fi under a VPN does.
+  override fun onAvailable(network: Network) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) tell(manager.look(network))
+  }
+
+  override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+    tell(manager.look(network, capabilities))
+
+  override fun onLost(network: Network) = tell(Link(null, emptyList(), false))
+
+  // Android can keep a network from this app alone, like while it saves data or a VPN that
+  // must be on is off. The phone is connected then, so this isn't "no network".
+  override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+    synchronized(this) { this.blocked = blocked }
+    tell(manager.look(network))
+  }
+
+  private fun tell(now: Link) {
+    val next = synchronized(this) {
+      // The block belongs to the network it was told about.
+      if (now.network != link.network && now.connected == false) blocked = false
+      val next = if (blocked && now.connected == true) now.copy(connected = null) else now
+      if (next == link) return
+      link = next
+      next
+    }
+    onChange(next.connected)
   }
 }

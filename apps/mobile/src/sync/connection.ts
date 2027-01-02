@@ -126,6 +126,12 @@ export function trackConnection(options: {
   /** Since when it's unknown whether the server can be reached. Null while it can. */
   let doubtSince: number | null = now();
   let cycleSince: number | null = null;
+  /** Since when the app itself keeps failing. The server answers each time, so that says nothing. */
+  let localSince: number | null = null;
+  /** The phone couldn't save in the last sync. */
+  let storage: "full" | "broken" | null = null;
+  /** The phone got a network or changed it, and no sync has started on it yet. */
+  let moved = false;
   let failure: SyncFailure | null = null;
   let addressMissing = false;
   let lookups = 0;
@@ -157,10 +163,10 @@ export function trackConnection(options: {
     const pick = (): ConnectionId | null => {
       if (block) return BLOCKS[block.kind];
       // It wrote nothing, so what someone logs now may be lost. That can't wait.
-      if (failure?.kind === "local" && failure.storage)
-        return failure.storage === "full" ? "full" : "unsaved";
+      if (storage) return storage === "full" ? "full" : "unsaved";
       if (networkLostAt !== null && past(networkLostAt, T.offline))
         return "offline";
+      if (localSince !== null && past(localSince, T.trouble)) return "local";
       if (
         regainedAt !== null &&
         was !== null &&
@@ -172,11 +178,15 @@ export function trackConnection(options: {
       if (lifted && !past(lifted.until, 0)) return lifted.id;
       if (doubtSince !== null) {
         const inTrouble = was !== null && !REACHED.has(was);
-        // An answer with an error is certain, so it needn't wait once something shows.
-        if (failure?.kind === "server_error" && inTrouble) return "error";
+        // An answer with an error is certain, so it needn't wait once a reason shows.
+        if (
+          failure?.kind === "server_error" &&
+          inTrouble &&
+          was !== "connecting"
+        )
+          return "error";
         if (past(doubtSince, T.trouble)) {
           if (failure?.kind === "server_error") return "error";
-          if (failure?.kind === "local") return "local";
           return addressMissing ? "notfound" : "silent";
         }
         // The next thing to say may be seconds away. Don't blink in between.
@@ -317,19 +327,35 @@ export function trackConnection(options: {
     onSyncEvent(e: SyncEngineEvent) {
       if (e.type === "cycle_started") {
         cycleSince = now();
+        moved = false;
         return;
       }
       if (e.type === "push_progress" || e.type === "pull_progress") trust();
       else if (e.type === "cycle_succeeded") {
         trust();
+        localSince = null;
+        storage = null;
         synced = true;
         syncedAt = Date.now();
         // The count of what's left comes right after.
         regainedAt = now();
       } else if (e.type === "cycle_backoff") {
         lifted = null;
-        doubt(cycleSince ?? undefined);
+        // What hung on the network before this one says nothing about the server.
+        if (moved && doubtSince !== null) doubtSince = now();
         failure = e.failure;
+        storage = failure.kind === "local" ? failure.storage : null;
+        // The app's own trouble says nothing about the server.
+        if (failure.kind === "local") {
+          localSince ??= cycleSince ?? now();
+          synced = false;
+        } else {
+          localSince = null;
+          doubt(moved ? undefined : (cycleSince ?? undefined));
+        }
+        // Something answered, so the phone isn't cut off.
+        if (failure.kind === "server_error" || failure.kind === "not_lite")
+          networkLostAt = null;
         if (e.failure.kind === "unreachable") checkAddress();
         else {
           addressMissing = false;
@@ -337,6 +363,8 @@ export function trackConnection(options: {
         }
       } else if (e.type === "blocked") {
         block = e.block;
+        localSince = null;
+        storage = null;
         trust();
         synced = false;
       } else if (e.type === "unblocked") {
@@ -374,6 +402,8 @@ export function trackConnection(options: {
       const at = now();
       if (doubtSince !== null)
         doubtSince = Math.min(doubtSince, at - T.trouble);
+      if (localSince !== null)
+        localSince = Math.min(localSince, at - T.trouble);
       if (networkLostAt !== null)
         networkLostAt = Math.min(networkLostAt, at - T.offline);
       asked = true;
@@ -388,18 +418,20 @@ export function trackConnection(options: {
       update();
     },
     onNetwork(has: boolean | null) {
-      if (has === network) return;
+      const arrived = has === true && network !== null;
+      if (has === network && !arrived) return;
       const at = now();
+      if (arrived) moved = true;
       if (has === false) {
         networkLostAt = at;
         regainedAt = null;
-      } else if (network === false) {
+      } else if (arrived || network === false) {
         networkLostAt = null;
         regainedAt = at;
-        // What failed without a network says nothing about the server.
+        // What failed on the last network, or without one, says nothing about this one.
         if (doubtSince !== null) {
           doubtSince = at;
-          if (failure?.kind !== "local") forgetFailure();
+          forgetFailure();
         }
       }
       network = has;
@@ -428,12 +460,17 @@ export function trackConnection(options: {
       // Android can cut an app off from the network in the background, and lets go a moment after it's back.
       if (networkLostAt !== null && shown?.id !== "offline") networkLostAt = at;
       // Time away doesn't count against the server, unless trouble showed before.
-      if (doubtSince !== null && (shown === null || REACHED.has(shown.id)))
+      // Nothing was tried on a network that came while away.
+      if (
+        doubtSince !== null &&
+        (moved || shown === null || REACHED.has(shown.id))
+      )
         doubtSince = at;
+      if (moved && regainedAt !== null) regainedAt = at;
+      if (localSince !== null && shown?.id !== "local") localSince = at;
       if (gone < 0 || gone >= T.away) {
-        doubtSince = null;
-        // What's wrong on the phone itself is still wrong.
-        if (failure?.kind !== "local") forgetFailure();
+        doubtSince = localSince = null;
+        forgetFailure();
         regainedAt = lifted = null;
         if (networkLostAt !== null) networkLostAt = at;
         troubled = false;

@@ -256,8 +256,9 @@ The engine gives each failed cycle a cause, `SyncFailure` in `packages/core/src/
 - It never names a cause the app can't know. Silence can be a VPN that's off, a server that's off or a wrong route, so the VPN is only a hint. "Can't find your server" needs DNS to answer that the name doesn't exist. Android can only be asked that since version 10.
 - Short drops show nothing. "Offline" waits 2 s, "Connecting" 3 s, and a reason 10 s, counted from when the connection broke, or from the last thing the server answered. What shows stays at least 1 s. A block shows at once, because it needs someone. After it lifts, its words stay until the server answers, for 10 s at most.
 - "Everything is synced" shows for 2 s after trouble that showed, once nothing waits and nothing is held for a server update.
-- Time in the background doesn't count toward these waits, unless trouble showed before.
-- The network only decides words. Without one the app still syncs as usual, and an answer from the server hides "You're offline", because a server at home can be reached on Wi-Fi without internet. Only Android reports its network. Elsewhere the app never says offline.
+- Time in the background doesn't count toward these waits, unless trouble showed before. A network the phone got or moved to starts them over, also in the background.
+- A fault in the app itself counts until a whole sync works, because the server answers every time.
+- The network only decides words. Without one the app still syncs as usual, and any answer from the server, an error too, hides "You're offline", because a server at home can be reached on Wi-Fi without internet. A VPN that's on with nothing under it, like in airplane mode, is no network. Only Android reports its network. Elsewhere the app never says offline.
 - "This phone is signed out" covers a sign-out, a removal from the device list and an account the server no longer has. The server answers `401` to all three, and sign-ins don't expire.
 - When the phone can't save, because it's full or its database is broken, sets someone logs may be lost. That shows at once and keeps its words, unlike other faults in the app. `storageFault` knows it from SQLite's message.
 - After a failed pull to refresh the reason shows at once, without the waits.

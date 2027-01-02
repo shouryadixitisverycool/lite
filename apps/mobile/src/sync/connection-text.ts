@@ -33,7 +33,7 @@ export function connectionText(state: ConnectionState): ConnectionText {
         icon: "sync",
         short: "Connecting",
         title: "Connecting",
-        detail: "Your server hasn't answered yet.",
+        detail: "Trying to sync with your server.",
         button: null,
       };
     case "offline":

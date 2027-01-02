@@ -191,6 +191,50 @@ describe("a server that doesn't answer", () => {
     expect(now()).toBe("silent");
   });
 
+  it("says so when the app fails after every page, though the server answers", async () => {
+    tracker.onSocketStatus("connected");
+    for (let i = 0; i < 11; i++) {
+      start();
+      page();
+      tracker.onSyncEvent({
+        type: "cycle_backoff",
+        attempt: 0,
+        delayMs: 1_000,
+        reason: "x",
+        failure: { kind: "local", storage: null },
+      });
+      await wait(1_000);
+    }
+    expect(now()).toBe("local");
+    expect(seen).toEqual(["local"]);
+    succeed();
+    await wait(1_000);
+    expect(now()).toBe("back");
+  });
+
+  it("never says it's connecting when only the app fails", async () => {
+    connect();
+    fail({ kind: "local", storage: null });
+    await wait(10_000);
+    expect(seen).toEqual(["local"]);
+  });
+
+  it("doesn't say offline when the app fails on a server it reached without a network", async () => {
+    connect();
+    tracker.onNetwork(false);
+    start();
+    page();
+    tracker.onSyncEvent({
+      type: "cycle_backoff",
+      attempt: 0,
+      delayMs: 1_000,
+      reason: "x",
+      failure: { kind: "local", storage: null },
+    });
+    await wait(10_000);
+    expect(seen).toEqual(["local"]);
+  });
+
   it("says when the phone itself is at fault", async () => {
     tracker.onSocketStatus("connected");
     fail({ kind: "local", storage: null });
@@ -220,10 +264,11 @@ describe("a server that answers with errors", () => {
     connect();
     fail(ERROR);
     await wait(3_000);
-    // Something shows, and an error is certain.
     expect(now()).toBe("connecting");
     fail(ERROR);
-    await wait(1_000);
+    await wait(6_999);
+    expect(now()).toBe("connecting");
+    await wait(1);
     expect(now()).toBe("error");
   });
 
@@ -272,6 +317,20 @@ describe("offline", () => {
     expect(now()).toBe("back");
     await wait(600_000);
     expect(now()).toBeNull();
+  });
+
+  it("hides when a server answers with errors without a network", async () => {
+    connect();
+    tracker.onNetwork(false);
+    drop();
+    await wait(5_000);
+    expect(now()).toBe("offline");
+    fail(ERROR);
+    expect(now()).toBe("error");
+    await wait(60_000);
+    fail(ERROR);
+    await wait(60_000);
+    expect(now()).toBe("error");
   });
 
   it("comes back when that server stops answering too", async () => {
@@ -349,6 +408,61 @@ describe("offline next to other signs", () => {
     connect();
     await wait(60_000);
     expect(seen).toEqual([]);
+  });
+
+  it("doesn't blame the server when Wi-Fi comes back while you're in the phone's settings", async () => {
+    connect();
+    tracker.onNetwork(false);
+    drop();
+    fail();
+    await wait(5_000);
+    expect(now()).toBe("offline");
+    tracker.setForeground(false);
+    await wait(3_000);
+    tracker.onNetwork(true);
+    await wait(12_000);
+    tracker.setForeground(true);
+    await wait(1_500);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual(["offline", "back", null]);
+  });
+
+  it("gives a new network its own time when a request still hangs on the old one", async () => {
+    connect();
+    start();
+    await wait(5_000);
+    tracker.onNetwork(true);
+    await wait(55_000);
+    tracker.onSyncEvent({
+      type: "cycle_backoff",
+      attempt: 0,
+      delayMs: 1_000,
+      reason: "x",
+      failure: { kind: "unreachable", timedOut: true },
+    });
+    await wait(1_000);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual([]);
+  });
+
+  it("starts over on another network while sync waits to retry", async () => {
+    found = false;
+    connect();
+    drop();
+    fail();
+    await wait(12_000);
+    expect(now()).toBe("notfound");
+    tracker.onNetwork(true);
+    // The name can lead somewhere on this network, like with a VPN.
+    await wait(3_000);
+    expect(now()).toBe("connecting");
+    await wait(6_900);
+    expect(now()).toBe("connecting");
+    fail();
+    await wait(100);
+    expect(now()).toBe("notfound");
   });
 
   it("stays through a short trip to another app", async () => {
@@ -789,6 +903,88 @@ describe("in the background", () => {
     await wait(3_000);
     expect(now()).toBe("connecting");
   });
+});
+
+describe("a phone that can't save", () => {
+  const FULL: SyncFailure = { kind: "local", storage: "full" };
+
+  it("says so the whole time, also while the next sync brings pages", async () => {
+    connect();
+    for (let i = 0; i < 5; i++) {
+      start();
+      page();
+      await wait(2_000);
+      tracker.onSyncEvent({
+        type: "cycle_backoff",
+        attempt: 0,
+        delayMs: 1_000,
+        reason: "x",
+        failure: FULL,
+      });
+      await wait(5_000);
+    }
+    expect(seen).toEqual(["full"]);
+    succeed();
+    await wait(1_000);
+    expect(now()).toBe("back");
+  });
+
+  it("still says so after a long trip to another app", async () => {
+    connect();
+    fail(FULL);
+    tracker.setForeground(false);
+    await wait(60_000);
+    tracker.setForeground(true);
+    await wait(20_000);
+    expect(seen).toEqual(["full"]);
+  });
+});
+
+describe("a pull to refresh that fails", () => {
+  const shown = () => tracker.connection.get();
+
+  it("says why at once, and not after the usual wait", async () => {
+    connect();
+    fail();
+    tracker.onAsked();
+    expect(shown()).toMatchObject({ id: "silent", asked: true });
+  });
+
+  it("says offline at once without a network", async () => {
+    connect();
+    tracker.onNetwork(false);
+    fail();
+    tracker.onAsked();
+    expect(shown()).toMatchObject({ id: "offline", asked: true });
+  });
+
+  it("says at once that the app fails", async () => {
+    connect();
+    fail({ kind: "local", storage: null });
+    tracker.onAsked();
+    expect(shown()).toMatchObject({ id: "local", asked: true });
+  });
+
+  it("is news again when the reason already shows", async () => {
+    connect();
+    fail();
+    await wait(12_000);
+    const before = shown();
+    expect(before).toMatchObject({ id: "silent", asked: false });
+    fail();
+    tracker.onAsked();
+    expect(shown()).toMatchObject({ id: "silent", asked: true });
+    expect(shown()?.since).toBeGreaterThan(before?.since ?? 0);
+  });
+});
+
+it("knows when sync last worked", async () => {
+  expect(tracker.connection.syncedAt()).toBeNull();
+  connect();
+  const at = Date.now();
+  await wait(5_000);
+  fail();
+  expect(tracker.connection.syncedAt()).toBe(at);
 });
 
 it("keeps the same object until something changes", async () => {
