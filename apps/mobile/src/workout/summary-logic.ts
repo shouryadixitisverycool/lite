@@ -138,13 +138,9 @@ export function recordRows(
     if (kind === "volume") return groupDigits(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
-  /** A weight of help beside one without: "20 help" and "no help". On its own the row's unit says it. */
+  /** A weight of help beside one without: "20 kg help" and "no help". */
   const helped = (g: number | null): string | null =>
-    g === null
-      ? null
-      : g === 0
-        ? "no help"
-        : `${gramsToUnit(Math.abs(g), unit)}${g < 0 ? "\u00a0help" : ""}`;
+    g === null ? null : g === 0 ? "no help" : formatWeight(g, unit);
   const helpRow = (kind: PrKind): RecordRow | null => {
     if (kind === "weight") {
       const [was, now] = [before.weight, after.weight];
@@ -152,10 +148,11 @@ export function recordRows(
       const both = now < 0 && (was === null || was < 0);
       return {
         kind,
-        label: "Help",
+        label: now > 0 ? (LABELS[kind] ?? kind) : "Help",
         before: both ? show(kind, was && Math.abs(was)) : helped(was),
         after: (both ? show(kind, Math.abs(now)) : helped(now)) ?? "",
-        unit: now === 0 ? "" : both ? `${unit} help` : unit,
+        // Beside each other, each has its own unit.
+        unit: both ? `${unit} help` : "",
       };
     }
     if (kind !== "reps" || !earned) return null;

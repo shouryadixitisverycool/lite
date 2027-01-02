@@ -555,19 +555,26 @@ describe("home, history and progress", () => {
     expect(shown()).toBe(0);
 
     // The line of an exercise opens its page, where its sets are.
-    const [, line] = screen.getAllByRole("button", {
-      name: /^Barbell Curl, 30\skg/,
-    });
-    if (!line) throw new Error("no line");
-    await fireEvent.press(line);
+    // Its page is beside this one, where a screen reader doesn't find it yet.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Barbell Curl, 30\skg/ }),
+    );
     expect(shown()).toBe(2);
     expect(screen.getByText("30 kg × 10")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
 
+    // The way there passes the pages between, and stays on the one you chose.
     const { width } = Dimensions.get("window");
-    await fireEvent.scroll(screen.getByTestId("lift-pager"), {
-      nativeEvent: { contentOffset: { x: width, y: 0 } },
-    });
+    const scrollTo = (x: number) =>
+      fireEvent.scroll(screen.getByTestId("lift-pager"), {
+        nativeEvent: { contentOffset: { x, y: 0 } },
+      });
+    for (const x of [0.1, 0.9, 1.4, 1.9, 2]) {
+      await scrollTo(x * width);
+      expect(shown()).toBe(2);
+    }
+
+    await scrollTo(width);
     expect(shown()).toBe(1);
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
 
@@ -949,6 +956,7 @@ describe("home, history and progress", () => {
       }),
       "longPress",
     );
+    await turnTo("the whole workout");
     expect(await screen.findByText(/^900\skg$/)).toBeTruthy();
 
     await act(() => expoRouter.back());
@@ -980,13 +988,15 @@ describe("home, history and progress", () => {
         name: "Both sides, 100 × 5 × 2 is 1,000 kg",
       }),
     );
-    expect(await screen.findByText(/^1,300\skg$/)).toBeTruthy();
-    expect(sides()).toEqual({ sides: 2 });
+    await waitFor(() => expect(sides()).toEqual({ sides: 2 }));
     // The set itself still says what was lifted, and the record counts both sides.
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
     expect(
-      screen.getByText(/^Most in one set 1,000\skg, was 450\skg$/),
+      await screen.findByText(/^Most in one set 1,000\skg, was 450\skg$/),
     ).toBeTruthy();
+    await turnTo("the whole workout");
+    expect(await screen.findByText(/^1,300\skg$/)).toBeTruthy();
+    await turnTo(BENCH_NAME);
 
     await fireEvent(
       screen.getByRole("button", {
@@ -994,6 +1004,7 @@ describe("home, history and progress", () => {
       }),
       "longPress",
     );
+    await turnTo("the whole workout");
     expect(await screen.findByText(/^800\skg$/)).toBeTruthy();
     expect(sides()).toEqual({ sides: null });
   });
@@ -1372,6 +1383,8 @@ describe("home, history and progress", () => {
       const { bright, ...pose } = you();
       expect(pose).toEqual({ move: "idle", motion: "still" });
       expect(bright.length).toBeGreaterThan(0);
+      // In words too, for who can't see the colour.
+      expect(screen.getByText(/^Chest, /)).toBeTruthy();
       // On the exercise's page you do it.
       await turnTo(BENCH_NAME);
       await waitFor(() => expect(you().move).toBe("bench"));

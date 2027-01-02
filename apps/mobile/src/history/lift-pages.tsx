@@ -3,7 +3,7 @@ import {
   type SelfWorkoutDetail,
   type WeightUnit,
 } from "@lite/core";
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   Animated,
   type NativeScrollEvent,
@@ -15,7 +15,12 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { clockLabel, groupByEmoji, reactedLabel } from "@/friends/logic";
+import {
+  clockLabel,
+  durationLabel,
+  groupByEmoji,
+  reactedLabel,
+} from "@/friends/logic";
 import { countLabel, muscleTags, noteText, rpeLabel } from "@/friends/stats";
 import { weightText } from "@/home/lifts";
 import { useGlWorks } from "@/stage/gl-support";
@@ -62,19 +67,46 @@ export interface Finished {
   openLift: (lift: Lift) => void;
 }
 
+/** The page you're on, 0 for the whole workout, and how to turn to another. */
+export function useLiftPager() {
+  const [at, setAt] = useState(0);
+  const pager = useRef<ScrollViewInstance>(null);
+  // Where a tap is taking you. The pages it passes on the way don't count.
+  const going = useRef<number | null>(null);
+  const { width } = useWindowDimensions();
+  const still = useReduceMotion() !== false;
+  return {
+    at,
+    pager,
+    go: (i: number) => {
+      if (i !== at) going.current = i;
+      setAt(i);
+      pager.current?.scrollTo({ x: i * width, animated: !still });
+    },
+    /** Your finger takes over. */
+    grab: () => {
+      going.current = null;
+    },
+    passed: (i: number) => {
+      if (going.current !== null && i !== going.current) return;
+      going.current = null;
+      if (i === at) return;
+      setAt(i);
+      Haptic.tick();
+    },
+  };
+}
+
 /** Your workout one lift at a time, as on Home. The first page is the whole workout. */
 export function LiftPages({
   w,
-  at,
-  setAt,
-  go,
-  pager,
+  turn: { at, go, pager, grab, passed },
+  toTop,
 }: {
   w: Finished;
-  at: number;
-  setAt: (i: number) => void;
-  go: (i: number) => void;
-  pager: RefObject<ScrollViewInstance | null>;
+  turn: ReturnType<typeof useLiftPager>;
+  /** Scrolls the screen up, for a tap on a line far down. */
+  toTop: () => void;
 }) {
   const styles = useStyles();
   const { width } = useWindowDimensions();
@@ -89,14 +121,17 @@ export function LiftPages({
   );
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
-    if (i === at || i < 0 || i > w.lifts.length) return;
-    setAt(i);
-    Haptic.tick();
+    if (i >= 0 && i <= w.lifts.length) passed(i);
   };
-  const page = [styles.page, { width }, works && styles.underStage];
+  const page = [
+    styles.page,
+    { width },
+    works ? styles.underStage : styles.noStage,
+  ];
   const sets = tie(
     `${countLabel(w.data.completedSetCount, "set")} in ${w.time.value} ${w.time.unit}`,
   );
+  const spoken = `${countLabel(w.data.completedSetCount, "set")} in ${durationLabel(w.data.durationMs ?? 0)}`;
   const first = w.lifts[0];
   return (
     <>
@@ -104,11 +139,6 @@ export function LiftPages({
         {w.title}
         <Text role="small">{longDateLabel(w.startMs)}</Text>
       </View>
-      {!works && w.data.primaryMuscles.length > 0 && (
-        <Text style={styles.names}>
-          {muscleTags(w.data.primaryMuscles, 6).join(", ")}
-        </Text>
-      )}
       <View>
         {works && (
           <You
@@ -126,11 +156,22 @@ export function LiftPages({
           pagingEnabled
           showsHorizontalScrollIndicator={false}
           scrollEventThrottle={16}
+          keyboardShouldPersistTaps="handled"
+          onScrollBeginDrag={grab}
           onScroll={scrolled}
         >
-          <View style={page}>
-            <BigText width={width - 32}>{w.volume ?? sets}</BigText>
-            <Text role="heading" numberOfLines={large ? undefined : 1}>
+          <View style={page} aria-hidden={index !== 0}>
+            <BigText
+              width={width - 32}
+              accessibilityLabel={w.volume ? undefined : spoken}
+            >
+              {w.volume ?? sets}
+            </BigText>
+            <Text
+              role="heading"
+              numberOfLines={large ? undefined : 1}
+              accessibilityLabel={w.volume ? spoken : undefined}
+            >
               {w.volume
                 ? sets
                 : muscleTags(w.data.primaryMuscles, 4).join(", ")}
@@ -150,6 +191,7 @@ export function LiftPages({
               key={l.entry.id}
               w={w}
               lift={l}
+              hidden={index !== i + 1}
               next={w.lifts[i + 1]}
               go={() => go(i + 2)}
               style={page}
@@ -173,7 +215,17 @@ export function LiftPages({
         />
       )}
       <Appear key={index}>
-        {lift ? <OneLift w={w} lift={lift} /> : <Whole w={w} go={go} />}
+        {lift ? (
+          <OneLift w={w} lift={lift} />
+        ) : (
+          <Whole
+            w={w}
+            go={(i) => {
+              go(i);
+              toTop();
+            }}
+          />
+        )}
       </Appear>
     </>
   );
@@ -182,12 +234,15 @@ export function LiftPages({
 function LiftWords({
   w,
   lift,
+  hidden,
   next,
   go,
   style,
 }: {
   w: Finished;
   lift: Lift;
+  /** Another page shows, so a screen reader skips it. */
+  hidden: boolean;
   next: Lift | undefined;
   /** To the next one. */
   go: () => void;
@@ -202,7 +257,7 @@ function LiftWords({
   const big = weight ?? bestOf(lift) ?? sets;
   const beaten = lift.records.length > 0;
   return (
-    <View style={style}>
+    <View style={style} aria-hidden={hidden}>
       <Pressable
         feedback="dim"
         onPress={() => w.openLift(lift)}
@@ -278,6 +333,7 @@ function OneLift({ w, lift }: { w: Finished; lift: Lift }) {
           <View style={styles.grow}>
             {top && (
               <Text style={styles.strong}>
+                {/* The big number already says it. */}
                 {top.kind === "weight" && top.was
                   ? `${top.label}, was ${top.was}`
                   : recordLine(top)}
@@ -307,6 +363,12 @@ function Whole({ w, go }: { w: Finished; go: (i: number) => void }) {
   const large = useLargeText();
   return (
     <View style={styles.whole}>
+      {/* What's lit up, in words. Without a volume they're beside the sets. */}
+      {w.volume && w.data.primaryMuscles.length > 0 && (
+        <Text role="small" style={styles.pad}>
+          {muscleTags(w.data.primaryMuscles, 6).join(", ")}
+        </Text>
+      )}
       {w.cheers}
       <View>
         {w.lifts.map((l, i) => {
@@ -405,6 +467,7 @@ const useStyles = themedStyles((c) => ({
   head: { paddingHorizontal: 16, paddingTop: 8, zIndex: 1 },
   stage: { position: "absolute", top: 0, left: 0, right: 0, height: STAGE },
   page: { paddingHorizontal: 16 },
+  noStage: { paddingTop: 16 },
   underStage: { paddingTop: STAGE - WORDS },
   bigRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 2 },
@@ -420,7 +483,6 @@ const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   quiet: { color: c.muted },
   pad: { paddingHorizontal: 16 },
-  names: { paddingHorizontal: 16, paddingVertical: 8 },
   body: { paddingHorizontal: 16, paddingTop: 8, gap: 16 },
   recordRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   whole: { paddingTop: 8, gap: 24 },

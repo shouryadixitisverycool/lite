@@ -31,8 +31,9 @@ export function You({
 }) {
   const room = useRoom();
   const key = muscles.join();
-  const doing = lift?.top;
-  const [setId, grams] = [doing?.id ?? "", doing?.weightG ?? null];
+  const setId = lift?.top?.id ?? "";
+  // The weight the page says, also when another set has the record.
+  const grams = lift?.view?.weightG ?? null;
   const item = lift?.item ?? null;
   const scene = useMemo((): Scene => {
     const person = me();

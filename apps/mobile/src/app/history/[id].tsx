@@ -16,13 +16,7 @@ import {
 } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  ScrollView,
-  type ScrollViewInstance,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Moment, ReachedPlates } from "@/achievements/components";
 import { useReachedBefore } from "@/achievements/use-achievements";
@@ -40,7 +34,7 @@ import { groupByEmoji, reactedLabel } from "@/friends/logic";
 import { countLabel, volumeLabel } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
 import { liftsOf } from "@/history/finished-lifts";
-import { type Finished, LiftPages } from "@/history/lift-pages";
+import { type Finished, LiftPages, useLiftPager } from "@/history/lift-pages";
 import { vsLastTimeWords } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
@@ -54,7 +48,6 @@ import { IconButton } from "@/ui/icon-button";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { usePopover } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
-import { useReduceMotion } from "@/ui/reduce-motion";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
@@ -166,15 +159,7 @@ export default function SelfWorkoutScreen() {
   const unit = app.weightUnit;
   // The figure is made from these, so they stay the same until the workout changes.
   const lifts = useMemo(() => (data ? liftsOf(data, unit) : []), [data, unit]);
-  // The page you're on: the whole workout, then each exercise.
-  const [at, setAt] = useState(0);
-  const pager = useRef<ScrollViewInstance>(null);
-  const { width } = useWindowDimensions();
-  const still = useReduceMotion() !== false;
-  const turnTo = (i: number) => {
-    setAt(i);
-    pager.current?.scrollTo({ x: i * width, animated: !still });
-  };
+  const turn = useLiftPager();
 
   // The summary can sit on any screen the workout was opened from, and ends at home all the same.
   const goHome = () => router.dismissTo("/");
@@ -459,10 +444,8 @@ export default function SelfWorkoutScreen() {
         >
           <LiftPages
             w={finished}
-            at={at}
-            setAt={setAt}
-            go={turnTo}
-            pager={pager}
+            turn={turn}
+            toTop={() => scroll.current?.scrollTo({ y: 0, animated: false })}
           />
         </ScrollView>
         {social && !afterFinish && (
@@ -471,7 +454,7 @@ export default function SelfWorkoutScreen() {
             onChanged={refresh}
             onPost={(commentId) => {
               // The comments are on the first page.
-              turnTo(0);
+              turn.go(0);
               onPost(commentId);
             }}
           />

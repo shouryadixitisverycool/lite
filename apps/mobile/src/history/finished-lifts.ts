@@ -14,7 +14,7 @@ import {
   type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import { noteText } from "../friends/stats";
+import { groupSupersets, noteText } from "../friends/stats";
 import { doneLifts, type LiftView } from "../home/lifts";
 import { tie } from "../ui/tie";
 import {
@@ -51,6 +51,9 @@ export interface RecordWords {
   was: string | null;
 }
 
+/** A row's unit goes with its new number. */
+const oldUnit = (r: RecordRow) =>
+  r.kind === "reps" ? (r.before === "1" ? "rep" : "reps") : r.unit;
 const withUnit = (value: string, unit: string) =>
   tie(unit ? `${value} ${unit}` : value);
 
@@ -66,9 +69,11 @@ export const ranked = (rows: readonly RecordRow[]): RecordWords[] =>
       // Less help has words of its own.
       label:
         r.label.startsWith("Help") || r.label.startsWith("Reps,")
-          ? r.label.replace("Help", "Least help yet")
+          ? r.label
+              .replace("Help", "Least help yet")
+              .replace("Reps,", "Most reps with")
           : (WORDS[r.kind] ?? r.label),
-      was: r.before === null ? null : withUnit(r.before, r.unit),
+      was: r.before === null ? null : withUnit(r.before, oldUnit(r)),
     }));
 
 /** The set that did it, or else the best one. */
@@ -127,6 +132,7 @@ export function liftsOf(
   const shown = detail.entries.filter(
     (e) => e.sets.some(isAnySideLogged) || noteText(e.notes),
   );
+  const supersets = groupSupersets(shown, (e) => e.supersetGroup);
   return shown.map((entry) => {
     const old = before[entry.id];
     const countedOf = (e: SelfWorkoutDetailEntry) =>
@@ -160,17 +166,14 @@ export function liftsOf(
       records,
       top: topSet(entry.sets, kind),
       with:
-        entry.supersetGroup === null
-          ? []
-          : shown
-              .filter(
-                (o) => o !== entry && o.supersetGroup === entry.supersetGroup,
-              )
-              .map(nameOf),
+        supersets
+          .find((g) => g.items.includes(entry))
+          ?.items.filter((o) => o !== entry)
+          .map(nameOf) ?? [],
     };
   });
 }
 
-/** "Estimated max 104 kg, was 101 kg". */
+/** "Estimated max 104 kg, was 101 kg", or "Most reps, 8 reps, was 7 reps". */
 export const recordLine = (r: RecordWords) =>
-  `${r.label} ${r.now}${r.was ? `, was ${r.was}` : ""}`;
+  `${r.label}${r.kind === "reps" ? "," : ""} ${r.now}${r.was ? `, was ${r.was}` : ""}`;

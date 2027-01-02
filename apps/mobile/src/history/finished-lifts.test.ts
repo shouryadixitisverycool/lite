@@ -1,6 +1,7 @@
-import type { PrKind } from "@lite/core";
+import { emptyExercisePrBests, type PrKind } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { tie } from "../ui/tie";
+import { recordRows } from "../workout/summary-logic";
 import { ranked, recordLine } from "./finished-lifts";
 
 const row = (
@@ -32,6 +33,34 @@ describe("an exercise's records", () => {
   it("says less help in its own words", () => {
     const [less] = ranked([row("weight", "20", "15", "Help")]);
     expect(less?.label).toBe("Least help yet");
+  });
+
+  it("gives the old number its own unit, with help, without and for one rep", () => {
+    const line = (
+      kind: "weight" | "reps",
+      was: number,
+      now: number,
+      helpG?: number,
+    ) => {
+      const best = (n: number) => ({ ...emptyExercisePrBests(), [kind]: n });
+      const earned =
+        helpG === undefined ? null : { weightG: helpG, before: was, reps: now };
+      const rows = recordRows([kind], best(was), best(now), "kg", earned);
+      return ranked(rows).map((r) => recordLine(r).replaceAll("\u00a0", " "));
+    };
+    expect(line("weight", -20_000, 5000)).toEqual([
+      "Heaviest yet 5 kg, was 20 kg help",
+    ]);
+    expect(line("weight", -20_000, 0)).toEqual([
+      "Least help yet no help, was 20 kg help",
+    ]);
+    expect(line("weight", -20_000, -15_000)).toEqual([
+      "Least help yet 15 kg help, was 20 kg help",
+    ]);
+    expect(line("reps", 1, 5)).toEqual(["Most reps, 5 reps, was 1 rep"]);
+    expect(line("reps", 8, 10, -20_000)).toEqual([
+      "Most reps with 20 kg help, 10 reps, was 8 reps",
+    ]);
   });
 });
 
