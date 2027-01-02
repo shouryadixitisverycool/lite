@@ -62,11 +62,13 @@ export function useSyncStatus({ diag, refresh }: Props) {
   useEffect(() => {
     // Only you can clear these, and the button you tapped went with them.
     const cleared = was.current.refused > 0 && refused === 0;
+    was.current.refused = refused;
     if (syncing && !cleared) return;
     const moved = was.current.trouble !== trouble;
-    was.current = { trouble, refused };
+    was.current.trouble = trouble;
     const yours = asked.current || cleared;
-    if (!syncing) asked.current = false;
+    // The sync that's still running may move it again, away from where you are.
+    asked.current = syncing;
     if (!focused || !(moved || cleared)) return;
     if (yours) focusScreenReader(titleRef);
     else AccessibilityInfo.announceForAccessibility(words);

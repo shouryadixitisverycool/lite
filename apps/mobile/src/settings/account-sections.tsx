@@ -122,7 +122,7 @@ export function PhonesSection() {
     return (
       <View>
         <Line title={thisDevice.name} detail="This phone" />
-        <Line title="Couldn't load your phones" detail={state.message}>
+        <Line title="Couldn't load your other phones" detail={state.message}>
           <Button label="Try again" kind="plain" onPress={reload} />
         </Line>
       </View>

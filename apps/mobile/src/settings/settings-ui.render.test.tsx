@@ -1073,6 +1073,27 @@ describe("settings and Hevy import", () => {
       expect(screen.getByText("Can't reach your server")).toBeTruthy();
     });
 
+    it("moves a screen reader at once when the last refused change goes during a sync", async () => {
+      await open("/settings");
+      mockSqliteDb?.exec(
+        `INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES ('0193c8a1-0000-7000-8000-0000000000e9', '0193c8a1-0000-7000-8000-0000000000f8', 'set', '0193c8a1-0000-7000-8000-0000000000c8', 'invalid_field', 'reps must be between 0 and 1000', ${NOW})`,
+      );
+      await act(async () => router.push("/settings/account"));
+      await screen.findByText("The server refused 1 change");
+      await screen.findByText("iPad Air");
+      const release = holdServer();
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      await screen.findByText("Syncing");
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await fireEvent.press(screen.getByRole("button", { name: /^Dismiss / }));
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
+      expect(screen.getByText("Syncing")).toBeTruthy();
+      await release();
+      await screen.findByText("Synced");
+    });
+
     it("says why sync stopped over the phones when the app is too old", async () => {
       net.server.needsNewApp = true;
       await open("/settings/account");
