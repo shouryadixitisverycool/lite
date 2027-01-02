@@ -6,7 +6,7 @@ export interface ConfirmOptions {
   title: string;
   /** One short line, only for a consequence the title doesn't say. */
   message?: string;
-  /** The button that goes ahead, like "Revoke". */
+  /** The button that goes ahead, like "Remove". */
   confirm: string;
   destructive?: boolean;
   /** `none` when what it does plays its own. */
