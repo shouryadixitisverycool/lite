@@ -296,6 +296,26 @@ it("gives the workout's line to the sentence, then back to the time and the sets
   expect(screen.queryByText("No answer")).toBeNull();
 });
 
+it("keeps the workout's sentence while a new count or reason is measured", async () => {
+  await show(workout);
+  await say("waiting", { waiting: 1 });
+  expect(screen.getByText("24 min")).toBeTruthy();
+  await layOut(200, 60, 80, 16, 190, 110);
+  const only = (title: string) => {
+    expect(screen.getByText(title)).toBeTruthy();
+    expect(screen.queryByText("24 min")).toBeNull();
+  };
+  only("Sending 1 change");
+  await say("waiting", { waiting: 2 });
+  only("Sending 2 changes");
+  await say("silent");
+  only("Sending 2 changes");
+  await layOut(200, 60, 80, 16, 190, 110);
+  only("Your server isn't answering");
+  await say(null);
+  expect(screen.getByText("24 min")).toBeTruthy();
+});
+
 it("drops the count of sets, then the time, where two words need the room", async () => {
   await show(workout);
   await say("refused");

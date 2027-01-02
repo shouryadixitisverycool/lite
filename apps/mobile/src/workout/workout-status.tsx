@@ -3,6 +3,8 @@ import { type LayoutChangeEvent, View } from "react-native";
 import { plural } from "@/settings/logic";
 import { type Safe, useConnectionStatus } from "@/sync/connection-sheet";
 import { ConnectionStatus, Unseen } from "@/sync/connection-status";
+import type { ConnectionText } from "@/sync/connection-text";
+import type { Said } from "@/sync/use-connection";
 import { useLargeText } from "@/ui/large-text";
 import { themedStyles } from "@/ui/theme";
 import { HeaderStatus } from "./header-status";
@@ -23,6 +25,15 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
   const styles = useStyles();
   const large = useLargeText();
   const { said, open, sheet } = useConnectionStatus(workoutSafe);
+  // Measuring takes a frame. Until then the last words stay, and before any nothing changes.
+  const [drawn, setDrawn] = useState<Said | null>(null);
+  if (!said && drawn) setDrawn(null);
+  else if (
+    said &&
+    drawn?.state.id === said.state.id &&
+    (drawn.state !== said.state || drawn.fresh !== said.fresh)
+  )
+    setDrawn(said);
   const [room, setRoom] = useState(0);
   const [widths, setWidths] = useState({
     all: 0,
@@ -31,67 +42,59 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
     icon: 0,
     title: 0,
   });
-  /** The sentence that `widths.title` is for. */
-  const [measured, setMeasured] = useState("");
   const measure = (part: keyof typeof widths) => (e: LayoutChangeEvent) => {
     const { width } = e.nativeEvent.layout;
     setWidths((w) => (w[part] === width ? w : { ...w, [part]: width }));
   };
-  const text = said?.text;
-  const whole =
-    said?.fresh === true &&
-    !large &&
-    measured === said.text.title &&
-    widths.title <= room;
+  const text = said && drawn?.text;
+  const whole = drawn?.fresh === true && !large && widths.title <= room;
   const words = !text
     ? null
     : whole
       ? text.title
-      : said?.words
+      : drawn?.words
         ? text.short
         : null;
   const need = words ? widths.short : widths.icon;
   const fits = (beside: number) => beside + GAP + need <= room;
-  // Until it's measured, which takes a frame, nothing else changes.
-  const ready = need > 0;
-  const keep =
-    !text || !ready
-      ? "all"
-      : whole
-        ? "none"
-        : fits(widths.all)
-          ? "all"
-          : fits(widths.time)
-            ? "time"
-            : "none";
-  const status = (shown: string | null) =>
-    text && <ConnectionStatus text={text} words={shown} onPress={open} />;
+  const keep = !text
+    ? "all"
+    : whole
+      ? "none"
+      : fits(widths.all)
+        ? "all"
+        : fits(widths.time)
+          ? "time"
+          : "none";
+  const status = (of: ConnectionText, shown: string | null) => (
+    <ConnectionStatus text={of} words={shown} onPress={open} />
+  );
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
-      {text && (
-        <Unseen>
+      {said && (
+        // Another reason has other widths, so it's measured from the start.
+        <Unseen key={said.state.id}>
           <View style={styles.own} onLayout={measure("time")}>
             <HeaderStatus {...times} brief />
           </View>
           <View style={styles.own} onLayout={measure("short")}>
-            {status(text.short)}
+            {status(said.text, said.text.short)}
           </View>
           <View style={styles.own} onLayout={measure("icon")}>
-            {status(null)}
+            {status(said.text, null)}
           </View>
           <View
             style={styles.own}
-            key={text.title}
             onLayout={(e) => {
               measure("title")(e);
-              setMeasured(text.title);
+              setDrawn(said);
             }}
           >
-            {status(text.title)}
+            {status(said.text, said.text.title)}
           </View>
         </Unseen>
       )}
-      {text && (
+      {said && (
         <View
           style={[styles.own, styles.size]}
           onLayout={measure("all")}
@@ -103,13 +106,9 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
           <HeaderStatus {...times} />
         </View>
       )}
-      <View style={[styles.line, text && styles.over]}>
+      <View style={[styles.line, said && styles.over]}>
         {keep !== "none" && <HeaderStatus {...times} brief={keep === "time"} />}
-        {text && (
-          <View style={ready ? styles.said : styles.unready}>
-            {status(words)}
-          </View>
-        )}
+        {text && <View style={styles.said}>{status(text, words)}</View>}
       </View>
       {sheet}
     </View>
@@ -120,7 +119,6 @@ const useStyles = themedStyles(() => ({
   own: { alignSelf: "flex-start" },
   line: { flexDirection: "row", alignItems: "center", gap: GAP },
   said: { flexShrink: 1, minWidth: 0 },
-  unready: { position: "absolute", opacity: 0 },
   size: { opacity: 0 },
   over: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 },
 }));

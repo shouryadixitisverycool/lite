@@ -1063,6 +1063,8 @@ describe("settings and Hevy import", () => {
         expect(screen.queryByText("Syncing")).toBeNull();
         await act(() => jest.advanceTimersByTimeAsync(10_000));
       }
+      // The sync gives up after a minute. That's a fresh reason, and Account says it.
+      await act(() => jest.advanceTimersByTimeAsync(25_000));
       // Your tap moved it, and Settings has nothing new to say.
       expect(follow).toHaveBeenCalledWith(expect.anything(), "focus");
       await act(async () => router.back());

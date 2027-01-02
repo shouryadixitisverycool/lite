@@ -54,6 +54,7 @@ export function useSyncStatus({ diag, refresh }: Props) {
   const titleRef = useRef<TextInstance>(null);
   /** Until when a move is the answer to your tap. */
   const yoursUntil = useRef(0);
+  const taps = useRef(0);
   const focused = useIsFocused();
   const refused = diag.totalErrorCount;
   // "Synced" over changes that weren't would be untrue.
@@ -81,8 +82,10 @@ export function useSyncStatus({ diag, refresh }: Props) {
         yoursUntil.current,
         performance.now() + ANSWER_MS,
       );
-    if (!focused || !(moved || cleared)) return;
-    if (trouble) connectionHeard(shown);
+    if (!focused) return;
+    // The line here says it, so Settings needn't.
+    if (!syncing) connectionHeard(shown);
+    if (!moved && !cleared) return;
     if (yours) focusScreenReader(titleRef);
     else AccessibilityInfo.announceForAccessibility(words);
   });
@@ -91,10 +94,13 @@ export function useSyncStatus({ diag, refresh }: Props) {
     if (syncing) return;
     yoursUntil.current = Number.POSITIVE_INFINITY;
     setManual(true);
+    const tap = ++taps.current;
+    // A tap after this one has a turn of its own.
+    const over = () => {
+      if (mounted.current && tap === taps.current) setManual(false);
+    };
     // Without an answer the sync goes on for a minute, and what's wrong is known sooner.
-    const enough = setTimeout(() => {
-      if (mounted.current) setManual(false);
-    }, CONNECTION_MS.trouble);
+    const enough = setTimeout(over, CONNECTION_MS.trouble);
     // When it fails, this says why at once.
     void app.sync
       .refresh()
@@ -102,7 +108,7 @@ export function useSyncStatus({ diag, refresh }: Props) {
       .then(() => (mounted.current ? refresh() : undefined))
       .finally(() => {
         clearTimeout(enough);
-        if (mounted.current) setManual(false);
+        over();
       });
   };
   return {
