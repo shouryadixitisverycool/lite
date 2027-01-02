@@ -1,7 +1,7 @@
 import type { SyncDiagnostics } from "@lite/core";
 import { useRouter } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { View } from "react-native";
 import type { AccountDevice } from "@/account/client";
 import { thisDevice } from "@/account/this-device";
 import { useAppStore } from "@/data/app-store";
@@ -10,12 +10,12 @@ import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { dropQuestion } from "@/ui/question";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Text, themedStyles } from "@/ui/theme";
 import { accountApi } from "./account-api";
-import { Note, Row } from "./components";
 import { confirmAction, notify } from "./confirm";
 import { notifyFailure } from "./failure";
 import { useDevices, useEngineState, useMounted } from "./hooks";
+import { Line } from "./line";
 import {
   accountStatus,
   deviceSubtitle,
@@ -23,7 +23,6 @@ import {
   serverHost,
   syncSummary,
 } from "./logic";
-import { Card } from "./page";
 
 const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
 
@@ -84,103 +83,87 @@ export function AccountRow({
   );
 }
 
-/** Every phone signed in to this account, and to which server. Revoking one signs it out there. */
-export function DevicesSection() {
+/** This phone, then the others signed in to this account. Removing one signs it out there. */
+export function PhonesSection() {
   const styles = useStyles();
-  const c = useColors();
   const app = useAppStore();
   const mounted = useMounted();
-  const { state, reload, remove } = useDevices();
-  const [revoking, setRevoking] = useState<string | null>(null);
+  const { state, reload, remove: forget } = useDevices();
+  const [removing, setRemoving] = useState<string | null>(null);
   // A ref, so a second tap while the confirm is open doesn't stack another.
   const confirming = useRef(false);
 
-  const revoke = async (device: AccountDevice) => {
-    if (revoking || confirming.current) return;
+  const remove = async (device: AccountDevice) => {
+    if (removing || confirming.current) return;
     const name = deviceName(device);
     confirming.current = true;
     const ok = await confirmAction({
-      title: `Revoke ${name}?`,
+      title: `Remove ${name}?`,
       message: "It's signed out and stops syncing.",
-      confirm: "Revoke",
+      confirm: "Remove",
       destructive: true,
     });
     confirming.current = false;
     if (!ok || !mounted.current) return;
-    setRevoking(device.id);
+    setRemoving(device.id);
     const r = await accountApi(app.session).revokeDevice(device.id);
     const gone = r.ok || r.kind === "not_found";
     if (mounted.current) {
-      setRevoking(null);
-      if (gone) remove(device.id);
+      setRemoving(null);
+      if (gone) forget(device.id);
     }
     // Also after you leave the page: that phone is still signed in. Not after you
     // sign out, when it's no longer about your account.
     if (!gone && (mounted.current || r.kind !== "unauthorized"))
-      notify(`Couldn't revoke ${name}`, r.message);
+      notify(`Couldn't remove ${name}`, r.message);
   };
 
-  const { serverUrl, user } = app.session;
+  if (state.kind === "error")
+    return (
+      <Line title="Couldn't load your phones" detail={state.message}>
+        <Button label="Try again" kind="plain" onPress={reload} />
+      </Line>
+    );
+  if (state.kind === "loading")
+    return (
+      <View>
+        <Line title={thisDevice.name} detail="This phone" />
+        <View style={styles.loading}>
+          <Text role="small" accessibilityState={{ busy: true }}>
+            Looking for your other phones
+          </Text>
+        </View>
+      </View>
+    );
   return (
-    <Card tight>
-      {state.kind === "loading" && (
-        <View
-          accessible
-          accessibilityLabel="Loading devices…"
-          accessibilityState={{ busy: true }}
-        >
-          {/* This device's own row, unseen, so its text wraps like the one that replaces it. */}
-          <View
-            style={styles.unseen}
-            importantForAccessibility="no-hide-descendants"
-            accessibilityElementsHidden
+    <View>
+      {state.devices.map((d) => {
+        const here = d.current || d.id === app.session.deviceId;
+        return (
+          <Line
+            key={d.id}
+            title={deviceName(d)}
+            detail={here ? "This phone" : deviceSubtitle(d, Date.now())}
+            strong={here}
           >
-            <Row title={thisDevice.name} subtitle="This device" />
-          </View>
-          <View style={styles.loading}>
-            <ActivityIndicator color={c.primary} />
-            <Text style={styles.muted}>Loading devices…</Text>
-          </View>
-        </View>
-      )}
-      {state.kind === "error" && (
-        <View style={styles.failed}>
-          <Note text={state.message} />
-          <View style={styles.actions}>
-            <Button label="Try again" kind="secondary" onPress={reload} />
-          </View>
-        </View>
-      )}
-      {state.kind === "ready" &&
-        state.devices.map((d) => {
-          const current = d.current || d.id === app.session.deviceId;
-          return (
-            <Row
-              key={d.id}
-              title={deviceName(d)}
-              subtitle={current ? "This device" : deviceSubtitle(d, Date.now())}
-              right={
-                current ? undefined : (
-                  <Button
-                    label="Revoke"
-                    kind="plain"
-                    busy={revoking === d.id}
-                    disabled={revoking !== null && revoking !== d.id}
-                    accessibilityLabel={`Revoke ${deviceName(d)}`}
-                    onPress={() => void revoke(d)}
-                  />
-                )
-              }
-            />
-          );
-        })}
-      <Row title="Server" subtitle={serverUrl} />
-      <Row title="Signed in as" subtitle={`@${user.username}`} />
-    </Card>
+            {!here && (
+              <Button
+                label="Remove"
+                kind="plain"
+                busy={removing === d.id}
+                disabled={removing !== null && removing !== d.id}
+                accessibilityLabel={`Remove ${deviceName(d)}`}
+                onPress={() => void remove(d)}
+              />
+            )}
+          </Line>
+        );
+      })}
+    </View>
   );
 }
 
-/** Signs out here. The server forgets this device; the workouts stay on the phone. */
+/** Signs out here. The server forgets this phone, and the workouts stay on it. */
 export function SignOutSection({ pending }: { pending: number }) {
   const styles = useStyles();
   const app = useAppStore();
@@ -188,6 +171,10 @@ export function SignOutSection({ pending }: { pending: number }) {
   const [busy, setBusy] = useState(false);
   const confirming = useRef(false);
   const host = serverHost(app.session.serverUrl);
+  // Plain HTTP is worth seeing.
+  const shownServer = /^http:/i.test(app.session.serverUrl)
+    ? `http://${host}`
+    : host;
   const username = app.session.user.username;
 
   const signOut = async () => {
@@ -224,12 +211,12 @@ export function SignOutSection({ pending }: { pending: number }) {
       // unauthorized: the server already forgot this token, which is the goal.
       if (r.ok || r.kind === "unauthorized") return true;
       if (!mounted.current) return false;
-      // A Revoke tapped meanwhile would answer this one for you.
+      // A Remove tapped meanwhile would answer this one for you.
       dropQuestion();
       const offline = r.kind === "unreachable" || r.kind === "unavailable";
       return confirmAction({
         title: "Sign out on this phone only?",
-        message: `${offline ? `Couldn't reach ${host}.` : r.message} This phone stays in your device list.`,
+        message: `${offline ? `Couldn't reach ${host}.` : r.message} This phone stays in your list of phones.`,
         confirm: "Sign out anyway",
         destructive: true,
       });
@@ -245,32 +232,17 @@ export function SignOutSection({ pending }: { pending: number }) {
         busy={busy}
         onPress={() => void signOut()}
       />
+      <Text role="small" accessibilityLabel={`Your server, ${shownServer}`}>
+        {shownServer}
+      </Text>
     </View>
   );
 }
 
 const useStyles = themedStyles((c) => ({
-  muted: { fontSize: 13, color: c.muted },
-  actions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-  },
-  unseen: { opacity: 0 },
-  loading: {
-    position: "absolute",
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
-  failed: { paddingHorizontal: 16, paddingVertical: 8, gap: 12 },
-  signOut: { alignItems: "center", paddingTop: 8 },
+  // As tall as one more phone.
+  loading: { minHeight: 56, justifyContent: "center" },
+  signOut: { alignItems: "center", gap: 4, paddingTop: 8 },
   me: {
     minHeight: 64,
     paddingRight: 16,
