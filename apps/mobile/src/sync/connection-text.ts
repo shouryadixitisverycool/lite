@@ -1,5 +1,5 @@
 import { groupDigits } from "../friends/stats";
-import { plural } from "../settings/logic";
+import { plural, refusedTitle } from "../settings/logic";
 import type { IconName } from "../ui/icon-glyphs";
 import type { ConnectionState } from "./connection";
 
@@ -138,7 +138,7 @@ export function connectionText(state: ConnectionState): ConnectionText {
         kind: "act",
         icon: "sync_problem",
         short: `${groupDigits(state.refused)} refused`,
-        title: `Your server refused ${plural(state.refused, "change")}`,
+        title: refusedTitle(state.refused),
         detail: `${state.refused === 1 ? "It's" : "They're"} still on this phone. Everything else syncs.`,
         button: {
           label: state.refused === 1 ? "See the change" : "See the changes",

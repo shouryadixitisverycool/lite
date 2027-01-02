@@ -1,7 +1,6 @@
 import { HevyCsvFormatError, type HevyImportCounts } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import {
-  accountStatus,
   agoLabel,
   alertOf,
   alertSettings,
@@ -16,100 +15,9 @@ import {
   REST_ALERTS,
   serverHost,
   sortDevices,
-  syncSummary,
 } from "./logic";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
-const idle = { status: "idle" as const, block: null };
-
-describe("syncSummary", () => {
-  it("waits for the first sync before anything else", () => {
-    const s = syncSummary(
-      { firstSyncDone: false, pendingOutboxCount: 4, heldOutboxCount: 0 },
-      idle,
-      NOW,
-    );
-    expect(s.title).toBe("Waiting for first sync");
-    expect(s.tone).toBe("waiting");
-  });
-
-  it("counts pending changes, then says synced", () => {
-    expect(
-      syncSummary(
-        { firstSyncDone: true, pendingOutboxCount: 1, heldOutboxCount: 0 },
-        idle,
-        NOW,
-      ).title,
-    ).toBe("1 pending change");
-    expect(
-      syncSummary(
-        { firstSyncDone: true, pendingOutboxCount: 12, heldOutboxCount: 0 },
-        idle,
-        NOW,
-      ).title,
-    ).toBe("12 pending changes");
-    const held = (heldOutboxCount: number) =>
-      syncSummary(
-        { firstSyncDone: true, pendingOutboxCount: 2, heldOutboxCount },
-        idle,
-        NOW,
-      ).detail;
-    expect(held(2)).toBe("Waiting for a server update.");
-    expect(held(1)).toBe("1 waiting for a server update.");
-    const synced = syncSummary(
-      { firstSyncDone: true, pendingOutboxCount: 0, heldOutboxCount: 0 },
-      idle,
-      NOW,
-    );
-    expect(synced).toEqual({ title: "Synced", detail: null, tone: "ok" });
-  });
-
-  it("explains a backoff with its countdown, and a block", () => {
-    const s = syncSummary(
-      { firstSyncDone: true, pendingOutboxCount: 2, heldOutboxCount: 0 },
-      { status: "backoff", block: null },
-      NOW,
-      NOW + 8_200,
-    );
-    expect(s).toEqual({
-      title: "Can't reach your server",
-      detail: "Retrying in 9s. 2 changes waiting.",
-      tone: "error",
-    });
-    // Unreachable wins over the first-sync wait too.
-    expect(
-      syncSummary(
-        { firstSyncDone: false, pendingOutboxCount: 0, heldOutboxCount: 0 },
-        { status: "backoff", block: null },
-        NOW,
-        null,
-      ).title,
-    ).toBe("Can't reach your server");
-    const blocked = syncSummary(
-      { firstSyncDone: true, pendingOutboxCount: 0, heldOutboxCount: 0 },
-      {
-        status: "blocked",
-        block: { kind: "protocol_too_old", minProtocolVersion: 3 },
-      },
-      NOW,
-    );
-    expect(blocked.title).toBe("Sync paused");
-    expect(blocked.detail).toBe("Update lite to keep syncing.");
-    expect(blocked.tone).toBe("error");
-    // Before the first sync too, with the waiting changes counted.
-    const early = syncSummary(
-      { firstSyncDone: false, pendingOutboxCount: 3, heldOutboxCount: 0 },
-      { status: "blocked", block: { kind: "protocol_too_new" } },
-      NOW,
-    );
-    expect(early).toEqual({
-      title: "Sync paused",
-      detail:
-        "Your lite server is older than this app. Ask whoever runs it to update. 3 changes waiting.",
-      tone: "error",
-    });
-  });
-});
 
 describe("labels", () => {
   it("names entities, with a fallback for ones from a newer app", () => {
@@ -249,21 +157,6 @@ describe("sortDevices", () => {
 
 describe("Settings' lines", () => {
   const summary = { title: "Synced", detail: null, tone: "ok" as const };
-
-  it("puts refused changes before how sync is doing", () => {
-    expect(accountStatus({ totalErrorCount: 0 }, summary)).toEqual({
-      text: "Synced",
-      wrong: false,
-    });
-    expect(
-      accountStatus({ totalErrorCount: 0 }, { ...summary, tone: "error" })
-        .wrong,
-    ).toBe(true);
-    expect(accountStatus({ totalErrorCount: 1 }, summary)).toEqual({
-      text: "1 change didn't sync",
-      wrong: true,
-    });
-  });
 
   it("sums up the Friends page, without the alerts while they're unknown", () => {
     const about = { onlyMe: false, blocked: false };

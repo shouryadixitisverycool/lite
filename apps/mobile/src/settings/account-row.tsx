@@ -14,7 +14,7 @@ import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useEngineState } from "./hooks";
-import { accountStatus, syncSummary } from "./logic";
+import { accountStatus, syncSummary } from "./sync-summary";
 
 /**
  * Your picture and name, and how sync is going. The connection's words take the line under the
@@ -35,15 +35,13 @@ export function AccountRow({
   const { state, nowMs } = useEngineState();
   const syncedAt = useSyncedAt();
   const { said, open, sheet } = useConnectionStatus(logSafe);
-  // A retry that hasn't lasted long enough to say why isn't news yet.
-  const engine =
-    state.status === "backoff" ? { ...state, status: "idle" as const } : state;
   const healthy = !diag
     ? null
     : // The demo has no server to sync with.
       DEMO
       ? `@${app.session.user.username}`
-      : accountStatus(diag, syncSummary(diag, engine, nowMs)).text;
+      : // The connection has its own words below.
+        accountStatus(diag, syncSummary(diag, state, null, nowMs));
   const text = said?.text;
   const large = useLargeText();
   const quiet =

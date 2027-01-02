@@ -3,9 +3,6 @@ import type {
   HevyImportCounts,
   HevyImportProgress,
   HevyMaybeHelp,
-  SyncBlockState,
-  SyncDiagnostics,
-  SyncEngineStatus,
 } from "@lite/core";
 import type { AccountDevice } from "@/account/client";
 import { groupDigits } from "../friends/stats";
@@ -51,112 +48,8 @@ export function friendsSummary(o: {
   return `${who}, ${o.alerts === 0 ? "no alerts" : plural(o.alerts, "alert")}`;
 }
 
-export type SyncTone = "ok" | "busy" | "waiting" | "error";
-
-export interface SyncSummary {
-  title: string;
-  detail: string | null;
-  tone: SyncTone;
-}
-
-/**
- * The headline of the sync card. Local counts decide the title, and the
- * engine's state adds why it isn't done yet.
- */
-export function syncSummary(
-  diag: Pick<
-    SyncDiagnostics,
-    "firstSyncDone" | "pendingOutboxCount" | "heldOutboxCount"
-  >,
-  engine: { status: SyncEngineStatus; block: SyncBlockState | null },
-  nowMs: number,
-  nextRetryAtMs: number | null = null,
-): SyncSummary {
-  const detail = engineDetail(engine, nowMs, nextRetryAtMs);
-  const pending =
-    diag.pendingOutboxCount > 0
-      ? `${plural(diag.pendingOutboxCount, "change")} waiting.`
-      : null;
-  // Stopped until someone updates the app or the server; the counts below can't change.
-  if (engine.status === "blocked")
-    return {
-      title: "Sync paused",
-      detail: [detail, pending].filter(Boolean).join(" ") || null,
-      tone: "error",
-    };
-  // Retrying on its own, but nothing gets through until the server answers.
-  if (engine.status === "backoff")
-    return {
-      title: "Can't reach your server",
-      detail: [detail, pending].filter(Boolean).join(" "),
-      tone: "error",
-    };
-  if (!diag.firstSyncDone)
-    return {
-      title: "Waiting for first sync",
-      detail:
-        detail ??
-        "Your workouts from the server download on the first sync. Logging works in the meantime.",
-      tone: engine.status === "syncing" ? "busy" : "waiting",
-    };
-  if (diag.pendingOutboxCount > 0)
-    return {
-      title: `${plural(diag.pendingOutboxCount, "pending change")}`,
-      detail:
-        detail ??
-        (diag.heldOutboxCount === 0
-          ? "They upload on the next sync."
-          : diag.heldOutboxCount === diag.pendingOutboxCount
-            ? "Waiting for a server update."
-            : `${groupDigits(diag.heldOutboxCount)} waiting for a server update.`),
-      tone: engine.status === "syncing" ? "busy" : "waiting",
-    };
-  return { title: "Synced", detail, tone: "ok" };
-}
-
-/** The line under your name in Settings. Refused changes come first, because only you can clear them. */
-export function accountStatus(
-  diag: Pick<SyncDiagnostics, "totalErrorCount">,
-  summary: SyncSummary,
-): { text: string; wrong: boolean } {
-  if (diag.totalErrorCount > 0)
-    return {
-      text: `${plural(diag.totalErrorCount, "change")} didn't sync`,
-      wrong: true,
-    };
-  return { text: summary.title, wrong: summary.tone === "error" };
-}
-
-function engineDetail(
-  engine: { status: SyncEngineStatus; block: SyncBlockState | null },
-  nowMs: number,
-  nextRetryAtMs: number | null,
-): string | null {
-  if (engine.status === "syncing") return "Syncing now…";
-  if (engine.status === "backoff") {
-    if (nextRetryAtMs === null || nextRetryAtMs <= nowMs)
-      return "Retrying soon.";
-    const s = Math.ceil((nextRetryAtMs - nowMs) / 1000);
-    return s < 60
-      ? `Retrying in ${s}s.`
-      : `Retrying in ${Math.ceil(s / 60)} min.`;
-  }
-  if (engine.status === "blocked" && engine.block) {
-    switch (engine.block.kind) {
-      case "unauthorized":
-        return "This phone is signed out. Sign in again to sync.";
-      case "protocol_too_old":
-        return "Update lite to keep syncing.";
-      case "protocol_too_new":
-        return "Your lite server is older than this app. Ask whoever runs it to update.";
-      case "client_error":
-        return engine.block.message
-          ? `The server refused to sync: ${engine.block.message}`
-          : "The server refused to sync. Try again later.";
-    }
-  }
-  return null;
-}
+export const refusedTitle = (count: number) =>
+  `Your server refused ${plural(count, "change")}`;
 
 const ENTITY_LABELS: Record<string, string> = {
   workout: "Workout",

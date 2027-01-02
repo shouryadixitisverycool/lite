@@ -41,7 +41,7 @@ function ConfirmSheet({ question }: { question: Question }) {
       question
       style={styles.sheet}
       closeLabel={null}
-      onShow={() => focusScreenReader(title.current)}
+      onShow={() => focusScreenReader(title)}
       onClose={no}
     >
       <SheetScroll testID="confirm-sheet-scroll" style={styles.scroll}>
