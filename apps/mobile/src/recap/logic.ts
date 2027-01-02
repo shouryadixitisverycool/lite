@@ -236,8 +236,6 @@ export interface Best {
   title: string;
   /** "42% of their sets". */
   detail: string;
-  /** What to light on them, when it's about a muscle. */
-  muscle: string | null;
 }
 
 /**
@@ -257,10 +255,8 @@ export function bestThings(
   const liftWords = (r: Recap) => {
     const lift = r.bestLifts[0];
     if (!lift) return "";
-    const set =
-      gramsToUnit(lift.weightG, unit) > 0
-        ? `${formatWeight(lift.weightG, unit)} × ${lift.reps}`
-        : countLabel(lift.reps, "rep");
+    // Core has only lifts with weight here.
+    const set = `${formatWeight(lift.weightG, unit)} × ${lift.reps}`;
     return lift.exerciseName ? `${set}, ${lift.exerciseName}` : set;
   };
   const kinds: {
@@ -280,12 +276,15 @@ export function bestThings(
       detail: (n) => countLabel(n, "workout"),
     },
     {
-      of: (r) => r.totals.durationMs / Math.max(1, r.totals.workouts),
+      of: (r) => {
+        const each = r.totals.durationMs / Math.max(1, r.totals.workouts);
+        return each < 60_000 ? 0 : each;
+      },
       title: two ? "Longer workouts" : "Longest workouts",
       detail: (n) => `${recapTime(n)} each`,
     },
     {
-      of: (r) => r.totals.volumeG,
+      of: (r) => (volumeWords(r.totals.volumeG, unit) ? r.totals.volumeG : 0),
       title: `${most} weight lifted`,
       detail: (n) => compactVolume(n, unit),
     },
@@ -300,7 +299,8 @@ export function bestThings(
       detail: (n) => countLabel(n, "exercise"),
     },
   ];
-  const left = new Set(kinds);
+  // With nobody to compare with, there's no most.
+  const left = new Set(people.length > 1 ? kinds : []);
   const wins = (who: Recap) =>
     [...left].filter((k) => {
       const n = k.of(who);
@@ -317,7 +317,6 @@ export function bestThings(
       out.set(owner.userId, {
         title: kind.title,
         detail: kind.detail(kind.of(recap), recap),
-        muscle: null,
       });
     }
   }
@@ -347,19 +346,22 @@ export function bestThings(
       }))
       .sort((a, b) => b.over - a.over)[0];
     const days = recap.trainedDays.filter((d) => shared.has(d)).length;
-    if (into && into.over > 0) {
+    if (
+      people.length > 1 &&
+      into &&
+      into.over > 0 &&
+      share(recap, into.muscle) >= 0.01
+    ) {
       taken.add(into.muscle);
       out.set(owner.userId, {
         title: `${most} into ${muscleLabel(into.muscle).toLowerCase()}`,
         detail: `${Math.round(share(recap, into.muscle) * 100)}% of their sets`,
-        muscle: into.muscle,
       });
     } else if (days > 0 && !company) {
       company = true;
       out.set(owner.userId, {
         title: "In good company",
         detail: `${countLabel(days, "day")} with someone else`,
-        muscle: null,
       });
     } else {
       const lift = recap.bestLifts[0];
@@ -369,8 +371,9 @@ export function bestThings(
           : countLabel(recap.totals.workouts, "workout"),
         detail: lift
           ? liftWords(recap)
-          : `${recapTime(recap.totals.durationMs)} trained`,
-        muscle: null,
+          : recap.totals.durationMs < 60_000
+            ? ""
+            : `${recapTime(recap.totals.durationMs)} trained`,
       });
     }
   }

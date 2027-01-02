@@ -122,6 +122,8 @@ export function You({
             ) : (
               <View
                 accessible
+                // Says a picked month's number.
+                accessibilityLiveRegion="polite"
                 accessibilityLabel={[
                   countLabel(workouts, "workout"),
                   !month && line,
@@ -150,8 +152,13 @@ export function You({
                 {rows.map((m, i) => {
                   if (!m)
                     return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: only room, for a month with fewer
-                      <View key={i} style={styles.muscle}>
+                      <View
+                        // biome-ignore lint/suspicious/noArrayIndexKey: only room, for a month with fewer
+                        key={i}
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
+                        style={styles.muscle}
+                      >
                         <Text> </Text>
                         <Text role="small"> </Text>
                       </View>
@@ -263,13 +270,20 @@ export function Rail({
   const last = recap.period.year === now.getFullYear() ? now.getMonth() : 11;
   const near = (x: number) =>
     Math.max(0, Math.min(11, Math.floor((x - 16) / step)));
+  // More than one move can come before the pick is drawn.
+  const at = useRef(picked);
+  at.current = picked;
+  const follow = ({ x }: { x: number }) => {
+    const m = near(x);
+    if (m === at.current || !counts[m]) return;
+    at.current = m;
+    onPick(m);
+  };
   const pan = usePan({
     origin: useRef({ x: 0, y: 0 }),
     axis: "x",
-    onMove: ({ x }) => {
-      const m = near(x);
-      if (m !== picked && (counts[m] ?? 0) > 0) onPick(m);
-    },
+    onStart: follow,
+    onMove: follow,
   });
   return (
     <View>

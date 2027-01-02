@@ -163,6 +163,11 @@ export function Swipe({
   const pan = usePan({
     origin: useRef({ x: 0, y: 0 }),
     axis: "x",
+    // A new drag has the page now, so the old one doesn't pull it back.
+    onStart: () => {
+      clearTimeout(late.current);
+      way.current = 0;
+    },
     onMove: ({ dx }) => slide.setValue(can(dx < 0 ? 1 : -1) ? dx : dx * 0.25),
     onEnd: ({ dx, vx, lead }, cancelled) => {
       const gone = dx + lead;
@@ -209,7 +214,10 @@ export function Totals({
   return (
     <View style={styles.totals}>
       {all.length === 0 && (
-        <View>
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <Text role="date"> </Text>
           <Text role="small"> </Text>
         </View>
@@ -291,7 +299,10 @@ export function Days({
                     maxFontSizeMultiplier={1.4}
                     style={[
                       d.trained && styles.onTrained,
-                      today !== null && d.day > today && styles.later,
+                      !d.trained &&
+                        today !== null &&
+                        d.day > today &&
+                        styles.later,
                     ]}
                   >
                     {d.day}

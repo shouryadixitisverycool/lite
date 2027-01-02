@@ -303,6 +303,33 @@ describe("the group", () => {
     expect(best.get("a")?.title).not.toBe("Stronger lift");
   });
 
+  it("compares nobody when only one trained, and says nothing about 0", () => {
+    const away = member("away", { totals: totals({ workouts: 0 }) });
+    const lift = {
+      weightG: 60_000,
+      oneRmG: 70_000,
+      reps: 5,
+      exerciseName: "Barbell Squat",
+    };
+    const alone = bestThings(
+      group([member("a", { bestLifts: [lift] }), away]),
+      "kg",
+    );
+    expect(alone.get("a")).toEqual({
+      title: "Best lift",
+      detail: "60 kg × 5, Barbell Squat",
+    });
+    const short = (volumeG: number, durationMs: number) => ({
+      totals: totals({ workouts: 1, durationMs, volumeG, records: 0 }),
+    });
+    const best = bestThings(
+      group([member("a", short(400, 20_000)), member("b", short(0, 0))]),
+      "kg",
+    );
+    for (const who of ["a", "b"])
+      expect(best.get(who)).toEqual({ title: "1 workout", detail: "" });
+  });
+
   it("says more, not most, for two", () => {
     const a = member("a", { totals: totals({ workouts: 12 }) });
     const b = member("b", { totals: totals({ records: 9 }) });

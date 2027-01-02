@@ -1,11 +1,20 @@
 // Dragging a recap to the next month, and along the year's bars.
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { Swipe } from "./components";
 import type { OwnData } from "./use-recaps";
 import { Rail } from "./you";
 
-jest.mock("@/ui/reduce-motion", () => ({ useReduceMotion: () => true }));
+let mockStill = true;
+jest.mock("@/ui/reduce-motion", () => ({ useReduceMotion: () => mockStill }));
 
 let clock = 1_000_000;
 type Handlers = Record<string, (e: unknown) => unknown>;
@@ -14,7 +23,7 @@ type Handlers = Record<string, (e: unknown) => unknown>;
 async function drag(
   inside: ReturnType<typeof screen.getByText>,
   places: number[],
-  { ms = 200, end = "lets go" as "lets go" | "is taken" } = {},
+  { ms = 200, end = "lets go" as "lets go" | "is taken" | "still down" } = {},
 ) {
   let node: typeof inside | null = inside;
   while (node && !node.props.onMoveShouldSetResponder) node = node.parent;
@@ -57,6 +66,7 @@ async function drag(
     if (on.onMoveShouldSetResponder?.(move) !== true) return;
     on.onResponderGrant?.(move);
     for (const x of more) on.onResponderMove?.(at(x));
+    if (end === "still down") return;
     const up = at(last);
     if (end === "lets go") on.onResponderRelease?.(up);
     else on.onResponderTerminate?.(up);
@@ -75,18 +85,25 @@ describe("a swipe", () => {
     }
     throw new Error("nothing slides");
   };
-  const setup = async (can: (by: 1 | -1) => boolean = () => true) => {
-    const onStep = jest.fn();
-    await render(
-      <Swipe at="2026-12" can={can} onStep={onStep}>
-        <Text>December</Text>
-      </Swipe>,
-    );
+  const onStep = jest.fn();
+  const page = (at: string, can: (by: 1 | -1) => boolean = () => true) => (
+    <Swipe at={at} can={can} onStep={onStep}>
+      <Text>December</Text>
+    </Swipe>
+  );
+  const setup = async (can?: (by: 1 | -1) => boolean) => {
+    onStep.mockClear();
+    await render(page("2026-12", can));
     return onStep;
   };
 
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    mockStill = true;
+    jest.useRealTimers();
+  });
 
   it("goes to the next one when it's dragged far, and back the other way", async () => {
     const onStep = await setup();
@@ -113,6 +130,33 @@ describe("a swipe", () => {
     expect(pulled()).toBeLessThan(0);
     await act(async () => jest.advanceTimersByTime(1_000));
     expect(pulled()).toBe(0);
+  });
+
+  it("goes on a short, fast flick", async () => {
+    const onStep = await setup();
+    await drag(screen.getByText("December"), [300, 285, 260], { ms: 16 });
+    expect(onStep).toHaveBeenLastCalledWith(1);
+  });
+
+  it("isn't pulled back in the middle of the next drag", async () => {
+    await setup();
+    const text = screen.getByText("December");
+    await drag(text, [300, 285, 240, 200]);
+    await act(async () => jest.advanceTimersByTime(900));
+    await drag(text, [300, 285, 250], { end: "still down" });
+    const held = pulled();
+    expect(held).toBeLessThan(0);
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(pulled()).toBe(held);
+  });
+
+  it("starts the next one on the side it comes from", async () => {
+    mockStill = false;
+    await setup();
+    await drag(screen.getByText("December"), [300, 285, 240, 200]);
+    await act(async () => screen.rerender(page("2027-1")));
+    // The spring home is native, so it doesn't run here.
+    expect(pulled()).toBeGreaterThan(0);
   });
 });
 
@@ -141,6 +185,7 @@ it("follows a finger along the year, past the months without workouts", async ()
     x(4) - 20,
     x(4),
     x(4) + 1,
+    x(4) + 2,
     x(5),
     x(6),
   ]);

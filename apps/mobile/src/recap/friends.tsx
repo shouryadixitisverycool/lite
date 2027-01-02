@@ -57,7 +57,8 @@ export function FriendsMonth({
   const index = members.findIndex((m) => m.owner.userId === who);
   const member = members[index];
   const best = useMemo(() => bestThings(recap, unit), [recap, unit]);
-  const [top, setTop] = useState(110);
+  // Close to what it will measure, so they start in place.
+  const [top, setTop] = useState(Math.round(HEAD + 20 * fontScale));
   // The same for every month, as the 3D starts over when its size changes.
   const tall =
     HEAD + 24 * fontScale + Math.max(290, Math.min(370, height * 0.34));
@@ -136,6 +137,11 @@ export function FriendsMonth({
               // Whoever stepped forward is where photoOf puts them.
               const x = on ? spot.x * 0.8 : spot.x;
               const lift = on ? 0 : spot.lift;
+              // The back row is only tapped above the front one's heads.
+              const tallest = Math.max(
+                48,
+                (lift ? lift + 2.05 - HEADS : HEADS) * scale,
+              );
               return (
                 <Pressable
                   key={m.owner.userId}
@@ -150,9 +156,8 @@ export function FriendsMonth({
                     zIndex: on ? 1 : 0,
                     left: width / 2 + x * scale - wide / 2,
                     width: wide,
-                    top: floor - (lift ? lift + 2.05 : HEADS) * scale,
-                    // The back row is only tapped above the front one's heads.
-                    height: (lift ? lift + 2.05 - HEADS : HEADS) * scale,
+                    top: floor - (lift ? HEADS * scale : 0) - tallest,
+                    height: tallest,
                   }}
                 />
               );
@@ -171,7 +176,7 @@ export function FriendsMonth({
         onPick={(i) => choose(i - 1)}
       />
       <Swipe
-        at={who ?? "all"}
+        at={member ? member.owner.userId : "all"}
         can={(by) => index + by >= -1 && index + by < members.length}
         onStep={(by) => setWho(members[index + by]?.owner.userId ?? null)}
       >

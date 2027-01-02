@@ -3767,6 +3767,9 @@ describe("friends and live follow-along", () => {
       net.server.owners = net.server.owners.filter((o) => o.self);
       await open("/recap/group");
       expect(await screen.findByText("Only you so far")).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Previous month" }),
+      ).toBeNull();
       await act(async () => appRouter.push("/recap"));
       expect(await screen.findByText("No workouts yet")).toBeTruthy();
       expect(screen.queryByRole("tab", { name: "Friends" })).toBeNull();

@@ -1,6 +1,7 @@
 import type { GroupRecap, Uuid } from "@lite/core";
 import { describe, expect, it } from "vitest";
-import { frameOf, spotsOf } from "./photo";
+import type { Room } from "../stage/people";
+import { frameOf, photoOf, spotsOf } from "./photo";
 
 const crowd = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -31,4 +32,23 @@ describe("the photo", () => {
     expect(five.height).toBeGreaterThan(four.height);
     expect(five.middle).toBeGreaterThan(four.middle);
   });
+});
+
+it("brings someone from the back row to the front, and nobody else", () => {
+  const members = crowd(5).map((m) => ({
+    ...m,
+    recap: { muscles: [] },
+  })) as unknown as GroupRecap["members"];
+  const spots = spotsOf(members, ME);
+  const who = members.find((m) => (spots.get(m.owner.userId)?.lift ?? 0) > 0)
+    ?.owner.userId as Uuid;
+  const scene = (picked: Uuid | null) =>
+    photoOf(members, ME, spots, {} as Room, { top: 0, bottom: 0 }, picked);
+  const out = scene(who).figures.find((f) => f.id === who);
+  expect(out).toMatchObject({ lift: 0, ring: { tone: "ink" } });
+  const others = (s: ReturnType<typeof scene>) =>
+    s.figures.filter((f) => f.id !== who);
+  expect(others(scene(who))).toEqual(others(scene(null)));
+  for (const f of others(scene(who)))
+    expect(out?.at[1]).toBeGreaterThan(f.at[1]);
 });

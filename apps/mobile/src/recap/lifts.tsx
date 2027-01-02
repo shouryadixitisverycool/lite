@@ -1,7 +1,6 @@
 // Your best lifts as pictures of you doing them, side by side.
 import {
   formatWeight,
-  gramsToUnit,
   type RecapLift,
   resolveExercise,
   type WeightUnit,
@@ -12,7 +11,7 @@ import { useGlWorks } from "@/stage/gl-support";
 import { moveOf } from "@/stage/moves";
 import { me } from "@/stage/people";
 import { doingSet, figureSpec } from "@/stage/person-figure";
-import { usePicture } from "@/stage/stills";
+import { holdStills, usePicture } from "@/stage/stills";
 import { useRoom } from "@/stage/use-room";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
@@ -42,6 +41,8 @@ export function LiftRow({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        onScroll={holdStills}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.row}
       >
         {lifts.map((l) => (
@@ -111,13 +112,13 @@ function Lift({
       accessibilityLabel={`${lift.exerciseName ?? "Unknown exercise"}, ${weight} for ${lift.reps}`}
       accessibilityHint="Shows your progress on it"
     >
-      {has3d && (
+      {has3d && item && (
         <View style={{ width, height: width }}>
           {uri && <Image source={{ uri }} style={{ width, height: width }} />}
         </View>
       )}
       <Text role="date" numberOfLines={1} adjustsFontSizeToFit>
-        {gramsToUnit(lift.weightG, unit) > 0 ? weight : `${lift.reps} reps`}
+        {weight}
       </Text>
       <Text numberOfLines={large ? undefined : 2} style={styles.name}>
         {lift.exerciseName ?? "Unknown exercise"}

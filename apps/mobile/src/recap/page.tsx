@@ -49,7 +49,8 @@ export function RecapPage({ opens }: { opens: "own" | "friends" }) {
       {action && <View style={styles.action}>{action}</View>}
     </View>
   );
-  const content = () => {
+  /** What it says in place of a recap. */
+  const instead = () => {
     if (!synced)
       return message(
         "Your history is still syncing",
@@ -73,28 +74,17 @@ export function RecapPage({ opens }: { opens: "own" | "friends" }) {
           "This shows up after the next sync.",
         );
     }
-    return (
-      <ScrollView
-        contentContainerStyle={[styles.scroll, end]}
-        onScroll={holdStills}
-        scrollEventThrottle={16}
-      >
-        {data.page === "friends" ? (
-          <FriendsMonth data={data} can={can} onStep={step} />
-        ) : (
-          <You data={data} can={can} onStep={step} go={go} />
-        )}
-      </ScrollView>
-    );
+    return null;
   };
+  const note = instead();
   return (
     <View style={styles.page}>
       <ScreenTitle
         title="Recap"
         beside={84}
-        // Which months there are isn't known before the first sync.
+        // No month to step from while there's only a message.
         headerRight={() =>
-          synced && (
+          !note && (
             <PeriodArrows
               period={recap.period}
               canGoBack={can(-1)}
@@ -118,7 +108,19 @@ export function RecapPage({ opens }: { opens: "own" | "friends" }) {
           ]}
         />
       </View>
-      {content()}
+      {note ?? (
+        <ScrollView
+          contentContainerStyle={[styles.scroll, end]}
+          onScroll={holdStills}
+          scrollEventThrottle={16}
+        >
+          {data.page === "friends" ? (
+            <FriendsMonth data={data} can={can} onStep={step} />
+          ) : (
+            <You data={data} can={can} onStep={step} go={go} />
+          )}
+        </ScrollView>
+      )}
     </View>
   );
 }
