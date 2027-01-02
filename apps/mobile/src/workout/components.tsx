@@ -13,6 +13,7 @@ import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Icon } from "@/ui/icon";
 import { Pressable, type PressHaptic } from "@/ui/pressable";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
+import { useBlurOnHide } from "@/ui/use-blur-on-hide";
 
 export interface SheetAction {
   label: string;
@@ -359,6 +360,8 @@ export function NotesInput({
   const c = useColors();
   const field = useDraft({ value, pending: notesPending, onCommit, drafts });
   const [focused, setFocused] = useState(autoFocus);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  useBlurOnHide(input, focused);
   const writing = focused || field.draft.trim() !== "";
   const report = useRef(onWriting);
   report.current = onWriting;
@@ -367,6 +370,7 @@ export function NotesInput({
   }, [writing]);
   return (
     <TextInput
+      ref={input}
       value={field.draft}
       onChangeText={field.setDraft}
       onFocus={() => {

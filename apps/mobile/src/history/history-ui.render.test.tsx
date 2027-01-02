@@ -35,6 +35,7 @@ import {
   AccessibilityInfo,
   Alert,
   AppState,
+  Dimensions,
   Platform,
   ScrollView,
   StyleSheet,
@@ -553,8 +554,22 @@ describe("home, history and progress", () => {
     expect(lineOver("Bent Over Barbell Row")).toBe(1);
   });
 
-  it("draws an empty notes field as a box you can tap, in light and dark", async () => {
+  it("hides an empty note behind a small button, and goes back to it when you leave the field blank", async () => {
     const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    const add = { name: "Add a note" };
+    await fireEvent.press(await screen.findByRole("button", add));
+    const field = screen.getByLabelText("Workout notes");
+    expect(field.props.autoFocus).toBe(true);
+    await fireEvent(field, "focus");
+    await fireEvent(field, "blur");
+    expect(screen.queryByLabelText("Workout notes")).toBeNull();
+    expect(screen.getByRole("button", add)).toBeTruthy();
+  });
+
+  it("draws a notes field as a box you can tap, in light and dark", async () => {
+    const { push } = seedHistory();
+    push.notes = "Felt strong";
     await open(`/history/${push.id}`);
     await screen.findByLabelText("Workout notes");
     for (const mode of ["light", "dark"] as const) {
@@ -967,6 +982,7 @@ describe("home, history and progress", () => {
       ).toEqual({ title: "Push day" }),
     );
 
+    await fireEvent.press(screen.getByRole("button", { name: "Add a note" }));
     const notes = screen.getByLabelText("Workout notes");
     await fireEvent.changeText(notes, "  Felt strong  ");
     await fireEvent(notes, "blur");
@@ -995,6 +1011,29 @@ describe("home, history and progress", () => {
     // Large text leaves no room for both, so the numbers can go under the label.
     const max = screen.getByLabelText("Estimated max, 105 to 116.5 kg");
     expect(StyleSheet.flatten(max.props.style).flexWrap).toBe("wrap");
+    // The unit shares a row with its number, and that row can't wrap.
+    const withUnit = within(max).getByText("116.5").parent;
+    expect(within(withUnit as never).getByText("kg")).toBeTruthy();
+    const numbers = withUnit?.parent;
+    for (const row of [withUnit, numbers])
+      expect(StyleSheet.flatten(row?.props.style)).toMatchObject({
+        flexDirection: "row",
+      });
+    const wraps = () =>
+      [withUnit, numbers].map(
+        (row) => StyleSheet.flatten(row?.props.style).flexWrap,
+      );
+    // The tests' own phone has large text, where the new number may go under the old one.
+    expect(wraps()).toEqual([undefined, "wrap"]);
+    const window = Dimensions.get("window");
+    try {
+      await act(async () =>
+        Dimensions.set({ window: { ...window, fontScale: 1 } }),
+      );
+      expect(wraps()).toEqual([undefined, undefined]);
+    } finally {
+      await act(async () => Dimensions.set({ window }));
+    }
   });
 
   it("saves your own workout as a routine", async () => {
