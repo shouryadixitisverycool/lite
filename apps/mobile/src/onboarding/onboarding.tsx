@@ -143,7 +143,7 @@ function Account({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(
     signInAgain
-      ? "Your sign-in expired. Sign in again to sync. Workouts on this phone stay."
+      ? "This phone is signed out. Sign in again to sync. Workouts on this phone stay."
       : null,
   );
 

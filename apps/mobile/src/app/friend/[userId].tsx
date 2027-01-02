@@ -61,6 +61,7 @@ import { compactVolume } from "@/history/logic";
 import { useAwaitingSync } from "@/push/hooks";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
+import { NotHereYet } from "@/sync/not-here-yet";
 import { Icon } from "@/ui/icon";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
@@ -233,7 +234,15 @@ export default function FriendProfileScreen() {
     return (
       <>
         {header}
-        <Text style={styles.waiting}>Loading friend…</Text>
+        {awaiting === "loading" ? (
+          <Text style={styles.waiting}>Loading friend…</Text>
+        ) : (
+          <NotHereYet
+            what="friend"
+            trouble={awaiting}
+            back={{ label: "Back to friends", onPress: goToFriends }}
+          />
+        )}
       </>
     );
   if (hidden || data === null || data === undefined)

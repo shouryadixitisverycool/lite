@@ -1136,8 +1136,8 @@ describe("settings and Hevy import", () => {
       expect(
         sql("SELECT id FROM workouts WHERE id = ?", LITE_WORKOUT),
       ).toHaveLength(1);
-      // No "sign-in expired" note: this sign-out was on purpose.
-      expect(screen.queryByText(/sign-in expired/)).toBeNull();
+      // No "signed out" note: this sign-out was on purpose.
+      expect(screen.queryByText(/This phone is signed out/)).toBeNull();
 
       // Sync stopped: nothing more goes out after a while.
       const after = net.calls.length;
@@ -1296,7 +1296,7 @@ describe("settings and Hevy import", () => {
       await answer("Sign out?", "Sign out");
       await screen.findByRole("header", { name: "Sign in" });
       expect(askedOnSheet()).toBeNull();
-      expect(screen.queryByText(/sign-in expired/)).toBeNull();
+      expect(screen.queryByText(/This phone is signed out/)).toBeNull();
     });
 
     it("takes the question away when the server ends the sign-in while it's open", async () => {
@@ -1307,7 +1307,7 @@ describe("settings and Hevy import", () => {
       await act(async () => {
         for (const socket of sockets) socket.close(4401, "revoked");
       });
-      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(await screen.findByText(/This phone is signed out/)).toBeTruthy();
       expect(askedOnSheet()).toBeNull();
       expect(net.calls.some((call) => call.includes("/v1/logout"))).toBe(false);
     });
@@ -1331,7 +1331,7 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answer("Sign out?", "Sign out");
       await answer("Sign out on this phone only?", "Cancel");
-      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(await screen.findByText(/This phone is signed out/)).toBeTruthy();
       // The same person signs in again, so their rests stay.
       expect(mockKvStore.get("restSettings")).toBe(rests);
       expect(mockSecureStore.has("session")).toBe(false);

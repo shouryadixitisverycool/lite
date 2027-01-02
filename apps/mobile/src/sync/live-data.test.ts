@@ -14,6 +14,7 @@ const failed: SyncEngineEvent = {
   attempt: 0,
   delayMs: 1_000,
   reason: "offline",
+  failure: { kind: "unreachable", timedOut: false },
 };
 
 let tracker: ReturnType<typeof trackLiveData>;

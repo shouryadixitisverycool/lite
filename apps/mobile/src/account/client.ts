@@ -263,7 +263,8 @@ const SERVER_TOO_OLD =
   "This server runs an older lite than the app. Ask whoever runs it to update.";
 const AUTH_UNREACHABLE =
   "Couldn't reach the server. Check your connection and try again.";
-const SESSION_EXPIRED = "Your session expired. Sign in again.";
+// Signed out here, removed from the device list, or no longer on the server: it can't tell which.
+const SESSION_EXPIRED = "This phone is signed out. Sign in again.";
 const DEVICE_NOT_FOUND = "That device wasn't found.";
 const SERVER_UNAVAILABLE =
   "The server is temporarily unavailable. Try again shortly.";
@@ -271,6 +272,9 @@ const SERVER_ERROR =
   "The server had a problem. Try again, or tell whoever runs it.";
 const unreachable = (host: string) =>
   `Couldn't reach ${host}. Check the server URL and your connection.`;
+const answeredError = (host: string) =>
+  `${host} answered with an error. Try again in a moment.`;
+const busy = (host: string) => `${host} is busy. Try again in a moment.`;
 const notLite = (host: string) => `${host} isn't a lite server. Check the URL.`;
 
 // A regex, not `new URL`, because React Native's URL doesn't implement most getters.
@@ -293,6 +297,9 @@ async function post(
 
   const meta = await request(fetch, `${base}/v1/meta`, { method: "GET" });
   if (!meta) return { ok: false, message: unreachable(host) };
+  // Maybe lite's own error, maybe its proxy's while lite starts. The address can still be right.
+  if (meta.status >= 500) return { ok: false, message: answeredError(host) };
+  if (meta.status === 429) return { ok: false, message: busy(host) };
   const m = meta.json as
     | { protocolVersion?: unknown; minProtocolVersion?: unknown }
     | undefined;

@@ -1716,6 +1716,44 @@ describe("friends and live follow-along", () => {
     ).toBeTruthy();
   });
 
+  it("says why a workout isn't here yet instead of calling it gone, and opens it once it syncs", async () => {
+    const late = net.server.workouts.find((w) => w.ownerId === JUN);
+    if (!late) throw new Error("no workout to withhold");
+    const all = net.server.workouts;
+    net.server.workouts = all.filter((w) => w !== late);
+    net.server.failPulls = true;
+    await open(`/friend-workout/${late.id}`);
+    expect(await screen.findByText("Loading workout…")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(15_000));
+    expect(
+      screen.queryByText("This workout is no longer available"),
+    ).toBeNull();
+    expect(screen.getByText("Your server has a problem")).toBeTruthy();
+    expect(screen.getByText(/^This workout isn't on this phone/)).toBeTruthy();
+
+    net.server.workouts = all;
+    net.server.failPulls = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByRole("button", { name: "Save as routine" }),
+    ).toBeTruthy();
+  });
+
+  it("doesn't call a friend you can't sync yet a former friend", async () => {
+    const at = net.server.owners.findIndex((o) => o.userId === JUN);
+    const [jun] = net.server.owners.splice(at, 1);
+    await open("/");
+    await screen.findByRole("button", { name: "Notifications" });
+    if (jun) net.server.owners.push(jun);
+    await net.disconnect();
+    await act(async () => appRouter.push(`/friend/${JUN}`));
+    await act(() => jest.advanceTimersByTimeAsync(15_000));
+    expect(screen.queryByText("You're no longer friends")).toBeNull();
+    expect(screen.getByText(/^This friend isn't on this phone/)).toBeTruthy();
+    await net.reconnect();
+    expect(await screen.findByLabelText(/^Trained on /)).toBeTruthy();
+  });
+
   describe("inviting someone new without adding a friend", () => {
     const openNew = async () => {
       await open("/add-friend");
