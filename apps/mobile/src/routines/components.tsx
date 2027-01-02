@@ -1,6 +1,12 @@
-import type { ComponentProps } from "react";
+import {
+  type ComponentProps,
+  type ComponentRef,
+  useRef,
+  useState,
+} from "react";
 import { TextInput } from "react-native";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
+import { useBlurOnHide } from "@/ui/use-blur-on-hide";
 
 /** A filled multi-line input for notes. */
 export function NotesField({
@@ -14,12 +20,24 @@ export function NotesField({
 }) {
   const styles = useStyles();
   const c = useColors();
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const [focused, setFocused] = useState(false);
+  useBlurOnHide(input, focused);
   return (
     // It scrolls inside past its maxHeight, so the line in use stays above the keyboard.
     <TextInput
       multiline
       textAlignVertical="top"
       {...props}
+      ref={input}
+      onFocus={(e) => {
+        setFocused(true);
+        props.onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        props.onBlur?.(e);
+      }}
       style={[
         styles.notes,
         compact && styles.notesCompact,

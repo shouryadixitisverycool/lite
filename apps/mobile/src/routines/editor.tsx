@@ -15,6 +15,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import { clockLabel } from "@/friends/logic";
+import { AddNote } from "@/ui/add-note";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -176,12 +177,10 @@ export const ExerciseBlock = memo(function ExerciseBlock({
           onPress={() => onMenu(exercise.key)}
         />
         {!note.shown && (
-          <Chip
-            icon="add"
-            label="Note"
-            accessibilityLabel={`Add a note for ${name}`}
-            haptic="tap"
+          <AddNote
+            label={`Add a note for ${name}`}
             onPress={note.open}
+            style={styles.addNote}
           />
         )}
       </View>
@@ -443,13 +442,13 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 });
 
 /**
- * A note stays behind an "Add a note" chip until it has text. While it's
+ * A note stays behind a small "+ Note" button until it has text. While it's
  * focused it stays open, so clearing it doesn't take the field away.
  */
 export function useNote(text: string) {
   const [editing, setEditing] = useState(false);
   return {
-    shown: editing || text.length > 0,
+    shown: editing || text.trim() !== "",
     open: () => setEditing(true),
     close: () => setEditing(false),
     field: {
@@ -561,6 +560,8 @@ const useStyles = themedStyles((c) => ({
   name: { fontSize: 18, fontWeight: "700" },
   subtitle: { fontSize: 14, color: c.muted },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  // As tall as the chip beside it. The rest of its 48 is over the gaps.
+  addNote: { alignSelf: "center", marginVertical: -6 },
   table: { gap: 6 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   colLabel: { fontSize: 13, color: c.muted, textAlign: "center" },

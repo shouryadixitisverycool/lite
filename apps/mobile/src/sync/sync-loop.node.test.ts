@@ -8,6 +8,7 @@ import {
   type Uuid,
 } from "@lite/core";
 import { expect, it, vi } from "vitest";
+import { wipeLocalData } from "../data/account-switch";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { LIVE_GRACE_MS } from "./live-data";
@@ -55,9 +56,8 @@ const emptyPull = () => ({
 });
 
 async function setup(server: FetchLike = offline) {
-  const store = await SqliteSyncStore.open(
-    expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:"))),
-  );
+  const db = expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:")));
+  const store = await SqliteSyncStore.open(db);
   const requests: string[] = [];
   const fetch: FetchLike = (url, init) => {
     requests.push(new URL(url).pathname);
@@ -92,7 +92,7 @@ async function setup(server: FetchLike = offline) {
     },
   });
   await flush();
-  return { sync, store, requests, sockets };
+  return { sync, store, db, requests, sockets };
 }
 
 it("runs a cycle and opens /v1/live on start", async () => {
@@ -244,6 +244,7 @@ it("names the side to update when the protocol blocks sync", () => {
 
 it("treats pr_recomputed as a local row change even on a 0-row recovery pull", () => {
   expect(cycleChangedRows({ type: "pr_recomputed" })).toBe(true);
+  expect(cycleChangedRows({ type: "rows_repaired" })).toBe(true);
   expect(
     cycleChangedRows({
       type: "cycle_succeeded",
@@ -436,4 +437,16 @@ it("friends' rows count as live from the first sync with the socket open until t
   expect(sync.liveData.era()).toBeNull();
   clock.mockRestore();
   sync.stop();
+});
+
+it("repairs old finish times after the first full sync, and again for another account", async () => {
+  const { sync, store, db } = await setup(async (url) =>
+    json(url.endsWith("/v1/meta") ? meta : emptyPull()),
+  );
+  const repaired = async () =>
+    (await store.transaction((tx) => tx.getMetadata())).finishTimesRepaired;
+  await vi.waitFor(async () => expect(await repaired()).toBe(true));
+  sync.stop();
+  await wipeLocalData(store, db);
+  expect(await repaired()).toBe(false);
 });

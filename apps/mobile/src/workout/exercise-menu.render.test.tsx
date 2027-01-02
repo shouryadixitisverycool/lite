@@ -39,3 +39,27 @@ it("shows a pick at once, and later what another phone changes", async () => {
   await screen.rerender(menu(240));
   expect(screen.getByRole("button", { name: "Rest, 4 minutes" })).toBeTruthy();
 });
+
+it("keeps a blank note box when you leave its field for the picker", async () => {
+  await render(
+    <ExerciseMenu
+      name="Squat"
+      index={0}
+      count={2}
+      rest={null}
+      defaultRest={90}
+      onRest={async () => {}}
+      notes={{ always: note, today: note }}
+      onDetails={() => {}}
+      onOrder={() => {}}
+      onRemove={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
+  const always = screen.getByLabelText("Note for every time");
+  await fireEvent(always, "focus");
+  await fireEvent(always, "blur");
+  await fireEvent.press(screen.getByRole("tab", { name: "Today only" }));
+  expect(screen.getByLabelText("Note for today").props.autoFocus).toBe(true);
+});
