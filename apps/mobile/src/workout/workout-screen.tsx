@@ -71,6 +71,7 @@ import { DoneAsRow, useDoneAs } from "@/routines/done-as-sheet";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
+import { cycleChangedRows } from "@/sync/sync-loop";
 import { useGlWorks } from "@/stage/gl-support";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
@@ -2110,7 +2111,7 @@ function useSyncTrouble(
           void refresh();
         } else if (e.type === "cycle_succeeded") {
           setTrouble(null);
-          if (waiting.current > 0) void refresh();
+          if (waiting.current > 0 && !cycleChangedRows(e)) void refresh();
         }
       }),
     [app, refresh],

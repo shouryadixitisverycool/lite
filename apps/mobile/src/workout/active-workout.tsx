@@ -35,8 +35,7 @@ import {
   setStartAlarm,
   showRestNotification,
 } from "@/ui/rest-notification";
-import { isDone } from "./parts";
-import { readActiveWorkout } from "./read-workout";
+import { readRunningWorkout } from "./read-workout";
 import { loadRestDirection, saveRestDirection } from "./rest-direction";
 import {
   loadRestSettings,
@@ -472,8 +471,8 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
     () =>
       app.store
         .read(async (db) => {
-          const v = await readActiveWorkout(db, app.ownerId);
-          // Nothing starts while one runs, and this runs after every logged set.
+          const v = await readRunningWorkout(db, app.ownerId);
+          // Nothing starts while one runs, and this runs on every route change.
           if (v) return { v, routines: null };
           const routines = await readRoutinesToStart(db, app.ownerId).catch(
             (e: unknown) => {
@@ -485,18 +484,7 @@ export function ActiveWorkoutProvider({ children }: { children: ReactNode }) {
         })
         .then(({ v, routines }) => {
           if (routines) setRoutines(routines);
-          setWorkout(
-            v && {
-              id: v.id,
-              title: v.title,
-              startedAt: v.startedAt,
-              openSetIds: new Set(
-                v.entries.flatMap((e) =>
-                  e.sets.filter((s) => !isDone(s)).map((s) => s.id),
-                ),
-              ),
-            },
-          );
+          setWorkout(v);
         }, notifyLoadError),
     [app],
   );

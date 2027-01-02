@@ -5,7 +5,12 @@ import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useVisibleWorkout } from "@/push/hooks";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
-import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
+import {
+  type ActiveWorkoutHistoryCache,
+  createActiveWorkoutHistoryCache,
+  readActiveWorkout,
+  type WorkoutView,
+} from "@/workout/read-workout";
 import { workoutScreen } from "@/workout/workout-on-stack";
 import { WorkoutScreen } from "@/workout/workout-screen";
 
@@ -27,9 +32,20 @@ export default function WorkoutRoute() {
   // True while Finish or Discard saves, and once this screen is leaving, so
   // another read that finds no workout doesn't navigate too.
   const ending = useRef(false);
+  const historyCache = useRef<ActiveWorkoutHistoryCache | null>(null);
+  if (!historyCache.current)
+    historyCache.current = createActiveWorkoutHistoryCache();
+  useEffect(() => {
+    historyCache.current?.invalidate();
+  }, [app.store, app.ownerId]);
 
   const read = useCallback(
-    () => app.store.read((db) => readActiveWorkout(db, app.ownerId)),
+    () =>
+      app.store.read((db) =>
+        readActiveWorkout(db, app.ownerId, {
+          historyCache: historyCache.current ?? undefined,
+        }),
+      ),
     [app],
   );
   const leave = useCallback(
@@ -59,13 +75,18 @@ export default function WorkoutRoute() {
   );
   useFocusEffect(
     useCallback(() => {
+      // Another screen may have edited or deleted past workouts while this route was unfocused.
+      historyCache.current?.invalidate();
       void check();
     }, [check]),
   );
   useEffect(
     () =>
       app.sync.engine.subscribe((e) => {
-        if (cycleChangedRows(e)) void check();
+        if (cycleChangedRows(e)) {
+          historyCache.current?.invalidate();
+          void check();
+        }
       }),
     [app, check],
   );
