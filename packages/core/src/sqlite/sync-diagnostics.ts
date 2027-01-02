@@ -145,17 +145,19 @@ export async function readSyncDiagnostics(
   };
 }
 
-/** How many changes wait to be sent, without those held for a server update, and how many the server refused. */
+/** How many changes wait to be sent, how many are held for a server update, and how many the server refused. */
 export async function readSyncCounts(
   db: SqlDatabase,
-): Promise<{ waiting: number; refused: number }> {
-  const [outbox, held, errors] = await Promise.all([
+): Promise<{ waiting: number; held: number; refused: number }> {
+  const [outbox, heldRow, errors] = await Promise.all([
     db.get<CountRow>(SELECT_OUTBOX_COUNT_SQL),
     db.get<CountRow>(SELECT_HELD_COUNT_SQL),
     db.get<CountRow>(SELECT_SYNC_ERROR_COUNT_SQL),
   ]);
+  const held = Number(heldRow?.count ?? 0);
   return {
-    waiting: Number(outbox?.count ?? 0) - Number(held?.count ?? 0),
+    waiting: Number(outbox?.count ?? 0) - held,
+    held,
     refused: Number(errors?.count ?? 0),
   };
 }

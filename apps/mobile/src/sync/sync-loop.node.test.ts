@@ -192,6 +192,25 @@ it("a cycle that succeeds after an offline one reopens a live socket waiting to 
   sync.stop();
 });
 
+it("retries at once when the phone moves to another network", async () => {
+  let tell: (has: boolean | null) => void = () => {};
+  const network: Network = {
+    watch: (onChange) => {
+      tell = onChange;
+      onChange(true);
+      return () => {};
+    },
+    lookUp: async () => null,
+  };
+  const { sync, requests } = await setup(offline, { network });
+  expect(sync.engine.getState().status).toBe("backoff");
+  const before = requests.length;
+  tell(true);
+  await flush();
+  expect(requests.length).toBeGreaterThan(before);
+  sync.stop();
+});
+
 it("records a rejected op with the app's id generator, so it leaves the outbox", async () => {
   // React Native has no crypto.getRandomValues, so core's default generator can't make the sync_errors id there.
   const pushed: { opId: string }[] = [];

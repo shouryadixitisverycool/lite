@@ -238,7 +238,8 @@ Some events show the server can be reached again. Then the client retries early 
 
 | Event | Cuts the backoff short |
 |---|---|
-| App comes to the foreground, network changes from offline to online, pull to refresh, launch | Always |
+| App comes to the foreground, the phone gets a network or moves to another one, pull to refresh, launch | Always |
+| The live socket has been closed for 1.5 s | Never. It starts a sync to check on the server only when no retry is waiting. |
 | Live `hello` | Retries at once if no live message has cut this failure streak short yet. After that, a retry pulled forward by a live message starts at least `min(300 s, 1 s × 2^n)` after the previous one, where `n` is how many there have been in the streak. A `hello` that comes sooner moves the retry to the end of that gap, never later than it was already due. It never goes below an active `Retry-After` floor. The socket just connected, so a restart or proxy `502`/`503` recovers at once. A server that is going down can still deliver a last `hello` or `ping`, and that must not make the client ignore the `hello` after the restart. With a broken database and a flapping socket, the gaps grow until `hello` adds at most one retry every 5 minutes. A live socket that the server closes for its protocol version follows the same rule, unless the app itself is too old. |
 | Live `changed` or `ping`, or a ping frame | Only if no live message has cut this failure streak short yet, `hello` included, and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
 
@@ -253,8 +254,9 @@ Retrying a push is always safe. Every operation has an ID, and the server answer
 The engine gives each failed cycle a cause, `SyncFailure` in `packages/core/src/sync/engine.ts`: no answer, an answer that isn't from lite, an error from the server, or a fault in the app itself. `apps/mobile/src/sync/connection.ts` turns that, the live socket and the phone's network into the one state to show, and `connection-text.ts` has its words. The rules:
 
 - It never names a cause the app can't know. Silence can be a VPN that's off, a server that's off or a wrong route, so the VPN is only a hint. "Can't find your server" needs DNS to answer that the name doesn't exist. Android can only be asked that since version 10.
-- Short drops show nothing. "Offline" waits 2 s, "Connecting" 3 s, and a reason 10 s, counted from when the connection broke, or from the last thing the server answered. What shows stays at least 1 s. A block shows at once, because it needs someone.
-- "Everything is synced" shows for 2 s after trouble that showed, once nothing waits.
+- Short drops show nothing. "Offline" waits 2 s, "Connecting" 3 s, and a reason 10 s, counted from when the connection broke, or from the last thing the server answered. What shows stays at least 1 s. A block shows at once, because it needs someone. After it lifts, its words stay until the server answers, for 10 s at most.
+- "Everything is synced" shows for 2 s after trouble that showed, once nothing waits and nothing is held for a server update.
+- Time in the background doesn't count toward these waits, unless trouble showed before.
 - The network only decides words. Without one the app still syncs as usual, and an answer from the server hides "You're offline", because a server at home can be reached on Wi-Fi without internet. Only Android reports its network. Elsewhere the app never says offline.
 - "This phone is signed out" covers a sign-out, a removal from the device list and an account the server no longer has. The server answers `401` to all three, and sign-ins don't expire.
 

@@ -168,11 +168,17 @@ export function startSync(options: {
     if (e.type === "commentNotPosted") options.onCommentNotPosted(e);
   });
   // The phone's word only starts a sync. It never holds one back: a server at
-  // home can answer on a network that Android calls useless.
+  // home can answer on a network that Android calls useless. Moving from one
+  // network to another, like a VPN coming on, says true twice.
   let hadNetwork: boolean | null = null;
   const unwatch = options.network?.watch((has) => {
     connection.onNetwork(has);
-    if (has && hadNetwork === false && foreground) engine.trigger("online");
+    if (
+      has &&
+      foreground &&
+      (hadNetwork === false || engine.getState().status === "backoff")
+    )
+      engine.trigger("online");
     hadNetwork = has;
   });
   connection.start();

@@ -70,6 +70,7 @@ describe("SQLite sync diagnostics", () => {
       expect(diag.heldOutboxCount).toBe(held);
       expect(await store.read(readSyncCounts)).toEqual({
         waiting: 2 - held,
+        held,
         refused: 0,
       });
     }

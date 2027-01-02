@@ -69,6 +69,11 @@ const connect = () => {
   tracker.onSocketStatus("connected");
   succeed();
 };
+const counts = (waiting: number, refused = 0, held = 0) => ({
+  waiting,
+  refused,
+  held,
+});
 const drop = () => tracker.onSocketStatus("reconnecting");
 
 describe("a short drop", () => {
@@ -378,13 +383,13 @@ describe("recovery", () => {
   });
 
   it("waits with 'synced' until nothing is left to send", async () => {
-    tracker.onCounts({ waiting: 3, refused: 0 });
+    tracker.onCounts(counts(3));
     fail();
     await wait(20_000);
     connect();
     await wait(500);
     expect(now()).toBe("silent");
-    tracker.onCounts({ waiting: 0, refused: 0 });
+    tracker.onCounts(counts(0));
     expect(now()).toBe("back");
     expect(seen).toEqual(["connecting", "silent", "back"]);
   });
@@ -435,7 +440,7 @@ describe("a good sync that takes a while after its page", () => {
     [
       "waiting",
       async () => {
-        tracker.onCounts({ waiting: 1, refused: 0 });
+        tracker.onCounts(counts(1));
         await wait(20_000);
       },
     ],
@@ -450,7 +455,7 @@ describe("a good sync that takes a while after its page", () => {
     await wait(80);
     finish();
     await wait(80);
-    tracker.onCounts({ waiting: 0, refused: 0 });
+    tracker.onCounts(counts(0));
     await wait(5_000);
     expect(seen.slice(seen.indexOf(id))).toEqual([id, "back", null]);
   });
@@ -536,7 +541,7 @@ describe("what needs a person", () => {
 
   it("counts refused changes, below any trouble with the connection", async () => {
     connect();
-    tracker.onCounts({ waiting: 0, refused: 2 });
+    tracker.onCounts(counts(0, 2));
     expect(tracker.connection.get()).toMatchObject({
       id: "rejected",
       refused: 2,
@@ -548,14 +553,35 @@ describe("what needs a person", () => {
     await wait(1_000);
     connect();
     expect(now()).toBe("rejected");
-    tracker.onCounts({ waiting: 0, refused: 0 });
+    tracker.onCounts(counts(0));
+    // Still the old number for the second it has to stay.
+    expect(tracker.connection.get()).toMatchObject({
+      id: "rejected",
+      refused: 2,
+    });
+    await wait(60_000);
+    expect(seen).toEqual(["rejected", "connecting", "rejected", null]);
+  });
+
+  it.each<[SyncBlockState, ConnectionId]>([
+    [{ kind: "protocol_too_old" }, "appold"],
+    [{ kind: "protocol_too_new" }, "serverold"],
+  ])("goes straight to 'synced' after an update: %o", async (block, id) => {
+    connect();
+    tracker.onSyncEvent({ type: "blocked", block });
+    drop();
+    await wait(60_000);
+    tracker.onSyncEvent({ type: "unblocked" });
+    await wait(500);
+    connect();
+    expect(seen).toEqual([id, "back"]);
   });
 });
 
 describe("changes that wait", () => {
   it("shows after 10 seconds, with the count as it goes down", async () => {
     connect();
-    tracker.onCounts({ waiting: 3, refused: 0 });
+    tracker.onCounts(counts(3));
     await wait(9_999);
     expect(now()).toBeNull();
     await wait(1);
@@ -564,14 +590,103 @@ describe("changes that wait", () => {
       waiting: 3,
     });
     await wait(2_000);
-    tracker.onCounts({ waiting: 1, refused: 0 });
+    tracker.onCounts(counts(1));
     expect(tracker.connection.get()?.waiting).toBe(1);
-    tracker.onCounts({ waiting: 0, refused: 0 });
+    tracker.onCounts(counts(0));
     expect(now()).toBe("back");
   });
 });
 
+describe("changes held for a server update", () => {
+  it("never says everything is synced, then or later", async () => {
+    tracker.onCounts(counts(0, 0, 2));
+    fail();
+    await wait(20_000);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual(["connecting", "silent", null]);
+    tracker.onCounts(counts(0));
+    succeed();
+    await wait(60_000);
+    expect(seen).toEqual(["connecting", "silent", null]);
+  });
+});
+
+describe("a sync that hangs while the server is there", () => {
+  it.each<[string, () => void]>([
+    [
+      "the socket came back",
+      () => {
+        drop();
+        tracker.onSocketStatus("connected");
+      },
+    ],
+    ["a ping", () => tracker.onAlive()],
+  ])("counts from the last sign of it: %s", async (_, sign) => {
+    connect();
+    start();
+    await wait(20_000);
+    sign();
+    tracker.onSyncEvent({
+      type: "cycle_backoff",
+      attempt: 0,
+      delayMs: 1_000,
+      reason: "x",
+      failure: { kind: "unreachable", timedOut: true },
+    });
+    expect(now()).toBeNull();
+    await wait(3_000);
+    expect(now()).toBe("connecting");
+  });
+});
+
+describe("the check after the live socket drops", () => {
+  it("leaves a failed sync to its own retry, also when the socket comes and goes", async () => {
+    connect();
+    fail();
+    for (let i = 0; i < 5; i++) {
+      tracker.onSocketStatus("connected");
+      drop();
+      await wait(5_000);
+    }
+    expect(probe).not.toHaveBeenCalled();
+    connect();
+    drop();
+    await wait(1_500);
+    expect(probe).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("in the background", () => {
+  it("doesn't count a short trip against a server that was just lost", async () => {
+    connect();
+    drop();
+    await wait(1_000);
+    tracker.setForeground(false);
+    await wait(20_000);
+    tracker.setForeground(true);
+    await wait(2_000);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual([]);
+  });
+
+  it("doesn't count a short trip for changes that wait", async () => {
+    connect();
+    tracker.onCounts(counts(1));
+    tracker.setForeground(false);
+    drop();
+    await wait(20_000);
+    tracker.setForeground(true);
+    // The sync that sends them is still on its way.
+    tracker.onSocketStatus("connected");
+    await wait(2_000);
+    succeed();
+    tracker.onCounts(counts(0));
+    await wait(60_000);
+    expect(seen).toEqual([]);
+  });
+
   it("says nothing new, and looks again when the app is back", async () => {
     connect();
     tracker.setForeground(false);
