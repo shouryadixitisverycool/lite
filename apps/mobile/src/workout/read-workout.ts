@@ -406,7 +406,8 @@ export async function readActiveWorkout(
     for (const exerciseId of toCache) {
       const existing = cache.get(exerciseId);
       cache.setIfCurrent(gen, ownerId, workout.id, exerciseId, {
-        lastTime: lastTimeByExercise.get(exerciseId) ?? existing?.lastTime ?? [],
+        lastTime:
+          lastTimeByExercise.get(exerciseId) ?? existing?.lastTime ?? [],
         historicalOwnWeightsG: includeOwnWeights
           ? (historicalOwnWeightsByExercise.get(exerciseId) ?? [])
           : (existing?.historicalOwnWeightsG ?? null),

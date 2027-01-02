@@ -32,21 +32,30 @@ export default function WorkoutRoute() {
   // True while Finish or Discard saves, and once this screen is leaving, so
   // another read that finds no workout doesn't navigate too.
   const ending = useRef(false);
-  const historyCache = useRef<ActiveWorkoutHistoryCache | null>(null);
-  if (!historyCache.current)
-    historyCache.current = createActiveWorkoutHistoryCache();
-  useEffect(() => {
-    historyCache.current?.invalidate();
-  }, [app.store, app.ownerId]);
+  const historyCacheRef = useRef<{
+    store: typeof app.store;
+    ownerId: typeof app.ownerId;
+    cache: ActiveWorkoutHistoryCache;
+  } | null>(null);
+  if (
+    !historyCacheRef.current ||
+    historyCacheRef.current.store !== app.store ||
+    historyCacheRef.current.ownerId !== app.ownerId
+  ) {
+    historyCacheRef.current = {
+      store: app.store,
+      ownerId: app.ownerId,
+      cache: createActiveWorkoutHistoryCache(),
+    };
+  }
+  const historyCache = historyCacheRef.current.cache;
 
   const read = useCallback(
     () =>
       app.store.read((db) =>
-        readActiveWorkout(db, app.ownerId, {
-          historyCache: historyCache.current ?? undefined,
-        }),
+        readActiveWorkout(db, app.ownerId, { historyCache }),
       ),
-    [app],
+    [app, historyCache],
   );
   const leave = useCallback(
     () => (router.canGoBack() ? router.back() : router.replace("/")),
@@ -76,19 +85,19 @@ export default function WorkoutRoute() {
   useFocusEffect(
     useCallback(() => {
       // Another screen may have edited or deleted past workouts while this route was unfocused.
-      historyCache.current?.invalidate();
+      historyCache.invalidate();
       void check();
-    }, [check]),
+    }, [check, historyCache]),
   );
   useEffect(
     () =>
       app.sync.engine.subscribe((e) => {
         if (cycleChangedRows(e)) {
-          historyCache.current?.invalidate();
+          historyCache.invalidate();
           void check();
         }
       }),
-    [app, check],
+    [app, check, historyCache],
   );
 
   // Wait for the catalog too, or a custom exercise would show as
