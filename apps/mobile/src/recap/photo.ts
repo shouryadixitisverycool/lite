@@ -54,6 +54,25 @@ export function frameOf(spots: ReadonlyMap<Uuid, Spot>) {
   };
 }
 
+/** Where a tap is for someone, in metres from the middle and up from the floor. */
+export function tapOf(
+  spots: ReadonlyMap<Uuid, Spot>,
+  spot: Spot,
+  out: boolean,
+) {
+  // Whoever stepped forward is where photoOf puts them.
+  if (out || spot.lift === 0)
+    return { x: out ? spot.x * 0.8 : spot.x, width: 0.62, from: 0, to: 1.85 };
+  const to = spot.lift + 2.05;
+  const behind = [...spots.values()].some(
+    (s) => s.lift === 0 && Math.abs(s.x - spot.x) < 0.2,
+  );
+  // Behind a head only what's above it, and between two heads down to the shoulders.
+  return behind
+    ? { x: spot.x, width: 0.62, from: 1.85, to }
+    : { x: spot.x, width: 0.5, from: 1.5, to };
+}
+
 /** `who` has stepped forward, with a ring around their feet. */
 export function photoOf(
   members: GroupRecap["members"],

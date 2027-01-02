@@ -20,14 +20,12 @@ import {
   periodKey,
   togetherLine,
 } from "./logic";
-import { frameOf, photoOf, spotsOf } from "./photo";
+import { frameOf, photoOf, spotsOf, tapOf } from "./photo";
 import type { FriendsData } from "./use-recaps";
 
 const NO_EQUIPMENT: readonly never[] = [];
 /** Room under their feet, for the one who steps forward. */
 const FRONT = 54;
-/** Above this many metres, a tap is for the back row. */
-const HEADS = 1.85;
 /** The biggest a month's name gets, without the line under it. */
 const HEAD = 8 + 112 * 1.1;
 
@@ -122,16 +120,10 @@ export function FriendsMonth({
             members.map((m, i) => {
               const spot = spots.get(m.owner.userId);
               if (!spot) return null;
-              const wide = Math.max(48, 0.62 * scale);
               const on = i === index;
-              // Whoever stepped forward is where photoOf puts them.
-              const x = on ? spot.x * 0.8 : spot.x;
-              const lift = on ? 0 : spot.lift;
-              // The back row is only tapped above the front one's heads.
-              const tallest = Math.max(
-                48,
-                (lift ? lift + 2.05 - HEADS : HEADS) * scale,
-              );
+              const tap = tapOf(spots, spot, on);
+              const wide = Math.max(48, tap.width * scale);
+              const high = Math.max(48, (tap.to - tap.from) * scale);
               return (
                 <Pressable
                   key={m.owner.userId}
@@ -143,11 +135,12 @@ export function FriendsMonth({
                   accessibilityLabel={`${nameOf(m, ownerId)}, ${countLabel(m.recap.totals.workouts, "workout")}`}
                   style={{
                     position: "absolute",
-                    zIndex: on ? 1 : 0,
-                    left: width / 2 + x * scale - wide / 2,
+                    // The back row is on top between the front one's heads.
+                    zIndex: on ? 2 : tap.from > 0 ? 1 : 0,
+                    left: width / 2 + tap.x * scale - wide / 2,
                     width: wide,
-                    top: floor - (lift ? HEADS * scale : 0) - tallest,
-                    height: tallest,
+                    top: floor - tap.from * scale - high,
+                    height: high,
                   }}
                 />
               );
