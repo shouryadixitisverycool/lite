@@ -30,6 +30,7 @@ import {
 import { AccessibilityInfo, Alert, AppState, ScrollView } from "react-native";
 import { thisDevice } from "@/account/this-device";
 import { isOldHelpClosed } from "@/exercises/old-help-offer";
+import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { dragSheet, sheetDrags } from "@/ui/bottom-sheet.testing";
 import { answerSheet, askedOnSheet } from "@/ui/confirm-sheet.testing";
 import { Haptic } from "@/ui/haptic";
@@ -243,6 +244,8 @@ function installFakeServer() {
     workouts: [liteWorkout()],
     /** Pulls answer 503 while set, so the first sync never finishes. */
     failPulls: false,
+    /** The server has dropped this app's version of the protocol. */
+    needsNewApp: false,
     /** The device list and logout throw like an unreachable server while set. */
     offline: false,
     /** The device list, the push settings and logout wait for it while set. */
@@ -339,8 +342,8 @@ function installFakeServer() {
         return json(200, {
           version: "test",
           commit: "test",
-          protocolVersion: PROTOCOL_VERSION,
-          minProtocolVersion: PROTOCOL_VERSION,
+          protocolVersion: PROTOCOL_VERSION + (server.needsNewApp ? 1 : 0),
+          minProtocolVersion: PROTOCOL_VERSION + (server.needsNewApp ? 1 : 0),
         });
       if (url.pathname === "/v1/sync/push" && method === "POST") {
         const req = JSON.parse(init?.body ?? "{}") as PushRequest;
@@ -353,6 +356,7 @@ function installFakeServer() {
         return json(200, res);
       }
       if (url.pathname === "/v1/sync/pull") {
+        if (server.hold) await server.hold;
         if (server.failPulls) return json(503, { error: "unavailable" });
         const res: PullResponse = {
           serverTime: new Date().toISOString(),
@@ -573,7 +577,13 @@ describe("settings and Hevy import", () => {
   describe("settings", () => {
     it("saves the display name", async () => {
       await open("/settings/account");
-      const field = await screen.findByLabelText("Display name");
+      const change = (name: string) =>
+        fireEvent.press(
+          screen.getByRole("button", { name: `Change name, ${name}` }),
+        );
+      await screen.findByRole("button", { name: "Change name, alex" });
+      await change("alex");
+      const field = screen.getByLabelText("Name your friends see");
       expect(field.props.value).toBe("alex");
 
       await fireEvent.changeText(field, "  Alex B ");
@@ -590,18 +600,108 @@ describe("settings and Hevy import", () => {
       await waitFor(() => expect(net.pushedEntities).toContain("profile"));
 
       // An empty name doesn't save.
-      await fireEvent.changeText(screen.getByLabelText("Display name"), "  ");
+      await change("Alex B");
+      await fireEvent.changeText(
+        screen.getByLabelText("Name your friends see"),
+        "  ",
+      );
       await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
       expect(
         await screen.findByText("Enter a name your friends see."),
       ).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
-      expect(screen.getByDisplayValue("Alex B")).toBeTruthy();
+      expect(screen.getByText("Alex B")).toBeTruthy();
+      expect(screen.queryByLabelText("Name your friends see")).toBeNull();
 
       await act(async () => router.push("/settings"));
       expect(
         await screen.findByRole("button", { name: "Account, Alex B. Synced" }),
       ).toBeTruthy();
+    });
+
+    it("puts a screen reader back on your name after Save and after Cancel", async () => {
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await open("/settings/account");
+      const change = async (from: string) =>
+        fireEvent.press(
+          await screen.findByRole("button", { name: `Change name, ${from}` }),
+        );
+      await change("alex");
+      await fireEvent.changeText(
+        screen.getByLabelText("Name your friends see"),
+        "Alex B",
+      );
+      expect(follow).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
+      await screen.findByText("Saved. Friends see it after the next sync.");
+      // Android drops an event for a view that isn't on screen yet.
+      expect(follow).not.toHaveBeenCalled();
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
+
+      await change("Alex B");
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
+      expect(follow).toHaveBeenLastCalledWith(expect.anything(), "focus");
+    });
+
+    it("keeps a name another phone changed while the field was open and untouched", async () => {
+      await open("/settings/account");
+      const change = async (from: string) => {
+        await fireEvent.press(
+          await screen.findByRole("button", { name: `Change name, ${from}` }),
+        );
+        return screen.getByLabelText("Name your friends see");
+      };
+      const save = () =>
+        fireEvent.press(screen.getByRole("button", { name: "Save name" }));
+      await fireEvent.changeText(await change("alex"), "Alex B");
+      await save();
+      const field = await change("Alex B");
+      expect(field.props.value).toBe("Alex B");
+
+      mockSqliteDb?.exec("UPDATE profiles SET display_name = 'Robin'");
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      await waitFor(() =>
+        expect(screen.getByLabelText("Name your friends see").props.value).toBe(
+          "Robin",
+        ),
+      );
+      await save();
+      await screen.findByRole("button", { name: "Change name, Robin" });
+      expect(sql("SELECT display_name FROM profiles")).toEqual([
+        { display_name: "Robin" },
+      ]);
+
+      // Cancel drops what you typed.
+      await fireEvent.changeText(await change("Robin"), "Sam");
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      await screen.findByRole("button", { name: "Change name, Robin" });
+    });
+
+    it("shows your workouts, and keeps what you typed when the 3D fails", async () => {
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      await open("/settings/account");
+      expect(await screen.findByText("1 workout")).toBeTruthy();
+      expect(screen.getByText(/^Since /)).toBeTruthy();
+      expect(screen.getByTestId("you")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Change name, alex" }),
+      );
+      await fireEvent.changeText(
+        screen.getByLabelText("Name your friends see"),
+        "Sam\nLee",
+      );
+      try {
+        await act(async () => glFailed(new Error("no context")));
+        expect(screen.queryByTestId("you")).toBeNull();
+        expect(screen.getByLabelText("Name your friends see").props.value).toBe(
+          "Sam Lee",
+        );
+      } finally {
+        await act(async () => forgetGlFailure());
+      }
     });
 
     it("has an arrow on Look, which opens the themes and the bottom bar", async () => {
@@ -699,7 +799,9 @@ describe("settings and Hevy import", () => {
         ).toBe(true),
       );
       await act(async () => router.push("/settings/account"));
-      expect(await screen.findByDisplayValue("alex")).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: "Change name, alex" }),
+      ).toBeTruthy();
     });
 
     it("shows sync status, and dismisses and clears sync errors", async () => {
@@ -762,6 +864,8 @@ describe("settings and Hevy import", () => {
       expect(
         await screen.findByText("The server refused 2 changes"),
       ).toBeTruthy();
+      expect(screen.getByText("Everything else is synced")).toBeTruthy();
+      expect(screen.queryByText("Synced")).toBeNull();
       expect(screen.queryByText("reps must be between 0 and 1000")).toBeNull();
 
       await act(async () => router.push("/settings"));
@@ -837,7 +941,7 @@ describe("settings and Hevy import", () => {
       );
     });
 
-    it("lists devices, retries when offline, and revokes another device", async () => {
+    it("lists your phones, retries when offline, and removes another one", async () => {
       net.server.offline = true;
       await open("/settings/account");
       expect(
@@ -845,45 +949,162 @@ describe("settings and Hevy import", () => {
           "Couldn't reach the server. Check your connection and try again.",
         ),
       ).toBeTruthy();
+      expect(screen.getByText(thisDevice.name)).toBeTruthy();
+      expect(screen.getByText("This phone")).toBeTruthy();
       net.server.offline = false;
       await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
 
       expect(await screen.findByText("Pixel 8")).toBeTruthy();
-      expect(screen.getByText("This device")).toBeTruthy();
-      expect(screen.getByText(SERVER_URL)).toBeTruthy();
+      expect(screen.getByText("This phone")).toBeTruthy();
+      expect(screen.getByText("lite.example.test")).toBeTruthy();
       expect(screen.getByText("@alex")).toBeTruthy();
       expect(screen.getByText("iOS, 3 days ago")).toBeTruthy();
       expect(screen.queryByText(/devices signed in/)).toBeNull();
-      // No revoke button on this device.
+      // This one can only sign out.
       expect(
-        screen.queryByRole("button", { name: "Revoke Pixel 8" }),
+        screen.queryByRole("button", { name: "Remove Pixel 8" }),
       ).toBeNull();
 
       await fireEvent.press(
-        screen.getByRole("button", { name: "Revoke iPad Air" }),
+        screen.getByRole("button", { name: "Remove iPad Air" }),
       );
-      await answer("Revoke iPad Air?", "Revoke");
+      await answer("Remove iPad Air?", "Remove");
       await waitFor(() => expect(screen.queryByText("iPad Air")).toBeNull());
       expect(net.calls).toContain(`DELETE /v1/devices/${IPAD_ID}`);
     });
 
-    it("holds one device row's place while the list loads", async () => {
+    it("has this phone there while it looks for the others", async () => {
       const release = holdServer();
       await open("/settings/account");
-      const loading = await screen.findByLabelText("Loading devices…");
+      const loading = await screen.findByText("Looking for your other phones");
       expect(loading.props.accessibilityState).toEqual({ busy: true });
-      // Jest has no layout, so this checks the texts that give the row its height.
-      const held = [thisDevice.name, "This device"];
-      for (const text of held) {
-        expect(
-          within(loading).getByText(text, { includeHiddenElements: true }),
-        ).toBeTruthy();
-        expect(screen.queryByText(text)).toBeNull();
-      }
+      expect(screen.getByText(thisDevice.name)).toBeTruthy();
+      expect(screen.getByText("This phone")).toBeTruthy();
 
       await release();
-      expect(await screen.findByText("Pixel 8")).toBeTruthy();
-      expect(screen.queryByLabelText("Loading devices…")).toBeNull();
+      expect(await screen.findByText("iPad Air")).toBeTruthy();
+      expect(screen.queryByText("Looking for your other phones")).toBeNull();
+    });
+
+    // Which comes first on the page.
+    const first = () => {
+      const page = JSON.stringify(screen.toJSON());
+      return page.indexOf('"Sync now"') < page.indexOf('"iPad Air"')
+        ? "sync"
+        : "phones";
+    };
+
+    it("puts sync over the phones only while something's wrong, and holds it there through a retry", async () => {
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      net.server.failPulls = true;
+      await open("/settings/account");
+      await screen.findByText("Can't reach your server");
+      await screen.findByText("iPad Air");
+      expect(first()).toBe("sync");
+
+      const release = holdServer();
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      expect(await screen.findByText("Syncing")).toBeTruthy();
+      expect(first()).toBe("sync");
+      // The old reason is out of sight, and its room stays.
+      expect(screen.queryByText(/^Retrying/)).toBeNull();
+      screen.getByText(/^Retrying/, { includeHiddenElements: true });
+      expect(follow).not.toHaveBeenCalled();
+
+      net.server.failPulls = false;
+      await release();
+      expect(await screen.findByText("Synced")).toBeTruthy();
+      await waitFor(() => expect(first()).toBe("phones"));
+      // Your tap moved it, so a screen reader goes along.
+      await waitFor(() =>
+        expect(follow).toHaveBeenCalledWith(expect.anything(), "focus"),
+      );
+    });
+
+    it("tells a screen reader about changes refused while you were away", async () => {
+      const said = jest
+        .spyOn(AccessibilityInfo, "announceForAccessibility")
+        .mockClear();
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await open("/settings/account");
+      await screen.findByText("Synced");
+      await act(async () => router.push("/settings/appearance"));
+      mockSqliteDb?.exec(
+        `INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES ('0193c8a1-0000-7000-8000-0000000000e7', '0193c8a1-0000-7000-8000-0000000000f7', 'set', '0193c8a1-0000-7000-8000-0000000000c7', 'invalid_field', 'reps must be between 0 and 1000', ${NOW})`,
+      );
+      expect(said).not.toHaveBeenCalled();
+      await act(async () => router.back());
+      await screen.findByText("The server refused 1 change");
+      expect(said.mock.calls).toEqual([
+        ["The server refused 1 change. Everything else is synced"],
+      ]);
+
+      // You dismissed it, so a screen reader goes along.
+      follow.mockClear();
+      await fireEvent.press(screen.getByRole("button", { name: /^Dismiss / }));
+      await screen.findByText("Synced");
+      await waitFor(() =>
+        expect(follow).toHaveBeenCalledWith(expect.anything(), "focus"),
+      );
+      expect(said).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a screen reader's place when the last refused change goes while sync is failing", async () => {
+      net.server.failPulls = true;
+      await open("/settings/account");
+      await screen.findByText("Can't reach your server");
+      await act(async () => router.push("/settings/appearance"));
+      mockSqliteDb?.exec(
+        `INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES ('0193c8a1-0000-7000-8000-0000000000e8', '0193c8a1-0000-7000-8000-0000000000f8', 'set', '0193c8a1-0000-7000-8000-0000000000c8', 'invalid_field', 'reps must be between 0 and 1000', ${NOW})`,
+      );
+      await act(async () => router.back());
+      await screen.findByText("The server refused 1 change");
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await fireEvent.press(screen.getByRole("button", { name: /^Dismiss / }));
+      await waitFor(() =>
+        expect(screen.queryByText("The server refused 1 change")).toBeNull(),
+      );
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
+      expect(screen.getByText("Can't reach your server")).toBeTruthy();
+    });
+
+    it("moves a screen reader at once when the last refused change goes during a sync", async () => {
+      await open("/settings");
+      mockSqliteDb?.exec(
+        `INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES ('0193c8a1-0000-7000-8000-0000000000e9', '0193c8a1-0000-7000-8000-0000000000f8', 'set', '0193c8a1-0000-7000-8000-0000000000c8', 'invalid_field', 'reps must be between 0 and 1000', ${NOW})`,
+      );
+      await act(async () => router.push("/settings/account"));
+      await screen.findByText("The server refused 1 change");
+      await screen.findByText("iPad Air");
+      const release = holdServer();
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      await screen.findByText("Syncing");
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await fireEvent.press(screen.getByRole("button", { name: /^Dismiss / }));
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
+      expect(screen.getByText("Syncing")).toBeTruthy();
+      await release();
+      await screen.findByText("Synced");
+    });
+
+    it("says why sync stopped over the phones when the app is too old", async () => {
+      net.server.needsNewApp = true;
+      await open("/settings/account");
+      expect(await screen.findByText("Sync paused")).toBeTruthy();
+      // The app's own notice says it too.
+      expect(
+        screen.getAllByText("Update lite to keep syncing.").length,
+      ).toBeGreaterThan(0);
+      await screen.findByText("iPad Air");
+      expect(first()).toBe("sync");
     });
 
     it("signs out on the server and keeps local data", async () => {
@@ -1155,18 +1376,18 @@ describe("settings and Hevy import", () => {
       },
     );
 
-    it("still asks about an offline sign-out over a Revoke opened meanwhile", async () => {
+    it("still asks about an offline sign-out over a Remove opened meanwhile", async () => {
       await open("/settings/account");
       expect(await screen.findByText("Synced")).toBeTruthy();
-      const [revoke] = await screen.findAllByRole("button", {
-        name: /^Revoke /,
+      const [remove] = await screen.findAllByRole("button", {
+        name: /^Remove /,
       });
       net.server.offline = true;
       const release = holdServer();
       await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
       await answer("Sign out?", "Sign out");
-      await fireEvent.press(revoke as never);
-      expect(askedOnSheet()?.title).toMatch(/^Revoke /);
+      await fireEvent.press(remove as never);
+      expect(askedOnSheet()?.title).toMatch(/^Remove /);
       await release();
       await answer("Sign out on this phone only?", "Cancel");
       expect(mockSecureStore.has("session")).toBe(true);
@@ -1523,16 +1744,16 @@ describe("settings and Hevy import", () => {
 
       await act(async () => router.push("/settings/account"));
       await fireEvent.press(
-        await screen.findByRole("button", { name: "Revoke iPad Air" }),
+        await screen.findByRole("button", { name: "Remove iPad Air" }),
       );
       release = holdServer();
-      await answer("Revoke iPad Air?", "Revoke");
+      await answer("Remove iPad Air?", "Remove");
       await act(async () => router.back());
       net.server.offline = true;
       await release();
       await waitFor(() =>
         expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
-          "Couldn't revoke iPad Air",
+          "Couldn't remove iPad Air",
         ),
       );
     });
@@ -1565,7 +1786,10 @@ describe("settings and Hevy import", () => {
         ScrollView as unknown as { prototype: { scrollTo: jest.Mock } }
       ).prototype;
       await open("/settings/account");
-      const field = await screen.findByLabelText("Display name");
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Change name, alex" }),
+      );
+      const field = screen.getByLabelText("Name your friends see");
       const layout = (at: typeof field, y: number, height: number) =>
         fireEvent(at, "layout", {
           nativeEvent: { layout: { x: 0, y, width: 320, height } },
@@ -1612,8 +1836,11 @@ describe("settings and Hevy import", () => {
       );
 
       await act(async () => router.push("/settings/account"));
+      await fireEvent.press(
+        await screen.findByRole("button", { name: "Change name, alex" }),
+      );
       await fireEvent.changeText(
-        await screen.findByLabelText("Display name"),
+        screen.getByLabelText("Name your friends see"),
         "Sam",
       );
       await fireEvent.press(screen.getByRole("button", { name: "Save name" }));

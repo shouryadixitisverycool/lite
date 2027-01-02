@@ -25,6 +25,27 @@ window.addEventListener(
   { capture: true },
 );
 
+// The lab starts again while you look at it, and for a moment nothing answers. Without its database the app is an error
+// screen for good, so a file that didn't come is asked for again.
+const { fetch: fetchOnce } = window;
+window.fetch = async (input, init) => {
+  const from = input instanceof Request ? input.url : String(input);
+  const { origin, pathname, search } = new URL(from, window.location.href);
+  const isFile =
+    origin === window.location.origin &&
+    /\.(wasm|bin)\b/.test(pathname + search);
+  for (let tries = 1; ; tries++) {
+    const last = !isFile || tries === 60;
+    try {
+      const answer = await fetchOnce.call(window, input as RequestInfo, init);
+      if (answer.ok || answer.status === 304 || last) return answer;
+    } catch (e) {
+      if (last || init?.signal?.aborted) throw e;
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+};
+
 const textScale = Number(labState().text) || 1;
 
 // react-native-web always says 1 here, and passes this same object to every listener. Ours is the first.
