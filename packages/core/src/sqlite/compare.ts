@@ -12,11 +12,11 @@ import type { SqlDatabase, SqlRow } from "./driver.ts";
 import { SPLIT_COLUMNS_SQL, splitFieldsOf } from "./rows.ts";
 import {
   betterSideSql,
+  COUNT_SET_GROUPS_SQL,
   groupVolumeG,
   LAST_LOGGED_MS_SQL,
   readDefaultSides,
   readFinishedSetTotals,
-  SET_GROUP_SQL,
   scaledOneRmSql,
   VOLUME_COLUMNS_SQL,
   type VolumeColumns,
@@ -506,7 +506,7 @@ const COMPARE_WORKOUTS_BOUNDED_SQL = `${COMPARE_WORKOUTS_ALL_SQL}
 const COMPARE_EXERCISE_AGG_SELECT = `
 SELECT
   e.exercise_id,
-  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_set_count,
+  ${COUNT_SET_GROUPS_SQL} AS completed_set_count,
   ${VOLUME_COLUMNS_SQL},
   ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
@@ -786,7 +786,7 @@ export async function readFriendCompare(
 
 const EXERCISE_LEADERBOARD_BASE_SQL = `
 SELECT
-  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_set_count,
+  ${COUNT_SET_GROUPS_SQL} AS completed_set_count,
   ${BEST_WEIGHT_SQL},
   ${SCALED_ONE_RM_MAX_SQL},
   ${BEST_SET_KEY_SQL},
