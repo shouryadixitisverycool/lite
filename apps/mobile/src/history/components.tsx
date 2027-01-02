@@ -23,7 +23,6 @@ import {
   rangeChange,
 } from "./chart";
 import {
-  type DeltaItem,
   dayMonthLabel,
   longDateLabel,
   otherMonthLabel,
@@ -135,42 +134,6 @@ const DATE_TEXT = 28;
 const DATE_WIDTH = 40 - DATE_TEXT;
 
 const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-/** Sets, reps, volume and percent against the last comparable workout (Setgraph). */
-export function DeltaStrip({ items }: { items: readonly DeltaItem[] }) {
-  const styles = useStyles();
-  const large = useLargeText();
-  return (
-    <View style={[styles.deltas, large && styles.deltasLarge]}>
-      {items.map((d) => (
-        <View
-          key={d.label}
-          style={styles.delta}
-          accessible
-          accessibilityLabel={
-            // "Sets 0" sounds like a count. "Change 0%" doesn't.
-            d.trend === 0 && d.label !== "Change"
-              ? `${d.label}, no change`
-              : `${d.label} ${d.value}`
-          }
-        >
-          <Text
-            style={[
-              styles.deltaValue,
-              d.trend > 0 && styles.up,
-              d.trend < 0 && styles.down,
-            ]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-          >
-            {d.value}
-          </Text>
-          <Text style={styles.deltaLabel}>{d.label}</Text>
-        </View>
-      ))}
-    </View>
-  );
-}
 
 const CHART_HEIGHT = 168;
 /** Room on the right for the y-axis labels, so they never sit on the line. */
@@ -385,13 +348,6 @@ const useStyles = themedStyles((c) => ({
   rowDate: { alignItems: "center" },
   rowMonth: { textAlign: "center" },
   rowTitle: { fontWeight: "600" },
-  deltas: { flexDirection: "row", gap: 16 },
-  deltasLarge: { flexWrap: "wrap", rowGap: 8 },
-  // As wide as its own number, since a volume needs more room than a set count.
-  delta: { flexGrow: 1, flexShrink: 1 },
-  deltaValue: { fontSize: 20, fontWeight: "600" },
-  deltaLabel: { fontSize: 13, color: c.muted },
-  up: { color: c.text },
   down: { color: c.muted },
   chartCard: { gap: 12 },
   chartHead: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
