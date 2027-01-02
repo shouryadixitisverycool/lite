@@ -68,7 +68,7 @@ import { useUnposted } from "@/friends/unposted";
 import { useIsLive } from "@/friends/use-is-live";
 import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
-import { useFriendsSafe } from "@/sync/connection-sheet";
+import { friendsSafe } from "@/sync/connection-sheet";
 import { ConnectionTitle } from "@/sync/connection-title";
 import { NotHereYet } from "@/sync/not-here-yet";
 import { Haptic } from "@/ui/haptic";
@@ -211,7 +211,6 @@ export default function FriendWorkoutScreen() {
   const { scroll, onPost, onRow } = useRevealPosted();
   const unposted = useUnposted().filter((c) => c.workoutId === id);
 
-  const safe = useFriendsSafe();
   const onRefresh = () => {
     Haptic.tick();
     setRefreshing(true);
@@ -231,7 +230,9 @@ export default function FriendWorkoutScreen() {
     view?.detail != null && removedIds.has(view.detail.owner.userId);
   const title =
     !hidden && view?.detail ? view.detail.owner.displayName : "Workout";
-  const header = <ConnectionTitle title={title} shows="asked" safe={safe} />;
+  const header = (
+    <ConnectionTitle title={title} shows="asked" safe={friendsSafe} />
+  );
   const failure = failureFor(refresh);
   if (view === undefined)
     return failure ? (

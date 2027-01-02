@@ -26,7 +26,7 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
-import { useFriendsSafe } from "@/sync/connection-sheet";
+import { friendsSafe } from "@/sync/connection-sheet";
 import { ConnectionTitle } from "@/sync/connection-title";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
@@ -66,8 +66,9 @@ export default function CompareScreen() {
   const removedIds = useHiddenFriends();
   const hidden = removedIds.has(userId);
 
-  const safe = useFriendsSafe();
-  const header = <ConnectionTitle title="Compare" shows="asked" safe={safe} />;
+  const header = (
+    <ConnectionTitle title="Compare" shows="asked" safe={friendsSafe} />
+  );
   if (!hidden && data === undefined)
     return failure ? (
       <>

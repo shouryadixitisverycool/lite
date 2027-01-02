@@ -11,7 +11,7 @@ import { useSelfRead } from "@/history/use-self-read";
 import { Bell } from "@/inbox/bell";
 import { currentMonth, periodName } from "@/recap/logic";
 import { useNowToday } from "@/routines/use-today";
-import { useConnectionStatus, useLogSafe } from "@/sync/connection-sheet";
+import { logSafe, useConnectionStatus } from "@/sync/connection-sheet";
 import { ConnectionStatus, FitStatus } from "@/sync/connection-status";
 import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
@@ -70,7 +70,7 @@ export function HomeScreen({ running }: { running: boolean }) {
   const month = currentMonth(serverNow);
   const days = weekStrip(data?.home.trainedDays ?? [], serverNow);
   const week = data && homeWeek(data, days);
-  const { said, open, sheet } = useConnectionStatus(useLogSafe());
+  const { said, open, sheet } = useConnectionStatus(logSafe);
 
   return (
     <View style={[styles.screen, { paddingTop: top }]}>

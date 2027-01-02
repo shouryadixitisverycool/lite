@@ -29,10 +29,15 @@ export function useConnection(shows: Shows = "all"): Said | null {
   const state = useSyncExternalStore(connection.subscribe, connection.get);
   const focused = useIsFocused();
   const text = state && connectionText(state);
+  // A pull to refresh is answered on the screen it was made on, until you leave it.
+  const askedAt = state?.askedAt ?? null;
+  const [elsewhere, setElsewhere] = useState(askedAt);
+  if (!focused && elsewhere !== askedAt) setElsewhere(askedAt);
+  const asked = askedAt !== null && askedAt !== elsewhere;
   const hidden =
     state !== null &&
     shows !== "all" &&
-    !state.asked &&
+    !asked &&
     (shows === "asked" || text?.kind !== "act");
   const news = state && `${state.id} ${state.since}`;
   const [old, setOld] = useState<string | null>(null);
@@ -42,14 +47,12 @@ export function useConnection(shows: Shows = "all"): Said | null {
     return () => clearTimeout(timer);
   }, [news, focused, hidden]);
 
-  // After a pull to refresh it's said again, as the answer to that.
-  const toSay = state && (state.asked ? news : state.id);
   const title = text?.title;
   useEffect(() => {
-    if (!focused || hidden || toSay === spoken) return;
-    spoken = toSay;
+    if (!focused || hidden || news === spoken) return;
+    spoken = news;
     if (title) AccessibilityInfo.announceForAccessibility(title);
-  }, [focused, hidden, toSay, title]);
+  }, [focused, hidden, news, title]);
 
   if (!state || !text || hidden) return null;
   const fresh = news !== old;

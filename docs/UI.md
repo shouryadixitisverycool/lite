@@ -82,8 +82,8 @@ When sync has trouble, the app says what's wrong in the same words and with the 
 - On Friends, Routines and Home the words take the title's place, and the icon is on the right. Routines only shows what needs you, because nothing else there depends on the server.
 - On Settings the line under your name says it, and the icon stays on your picture. Then the line says when sync last worked. Large text wraps there.
 - In a workout the whole sentence has the line under the workout's name to itself for 4 s. After that the time and the sets are back. When two words don't fit beside them, the count of sets goes first, then the time. The line is always one line high, so the sets never move.
-- Pull to refresh says why it failed at once. Leaderboards and a friend's pages only speak up then.
-- A screen reader hears each change once, whatever screen you're on, and again after a failed pull to refresh.
+- Pull to refresh says why it failed at once. Leaderboards and a friend's pages only speak up then, until you leave the page.
+- On the screens that show it, a screen reader hears each change once, and again after a failed pull to refresh.
 
 ## Large text
 

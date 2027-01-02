@@ -75,7 +75,6 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { plural } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
-import { useConnectionStatus } from "@/sync/connection-sheet";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
@@ -436,10 +435,6 @@ export function WorkoutScreen({
   const prSeq = useRef(0);
   // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
   const [justTicked, setJustTicked] = useState<string | null>(null);
-  const waiting = app.sync.connection.get()?.waiting ?? 0;
-  const connection = useConnectionStatus(
-    `This workout is saved on this phone.${waiting > 0 ? ` ${plural(waiting, "change")} ${waiting === 1 ? "hasn't" : "haven't"} reached your server yet.` : ""}`,
-  );
   const tight =
     largeText && room < ROOM_FOR_SETS + SETS_TEXT_ROOM * (fontScale - 1);
   const roomForRest =
@@ -1509,8 +1504,6 @@ export function WorkoutScreen({
   );
   const status = (
     <WorkoutStatus
-      said={connection.said}
-      onConnection={connection.open}
       elapsedMs={Math.max(0, Date.now() - startedMs)}
       done={p.done}
       total={p.total}
@@ -1952,7 +1945,6 @@ export function WorkoutScreen({
       />
 
       {finishSheet}
-      {connection.sheet}
       {stillGoing}
       {zenSheet && (
         <ZenSheet workoutId={workoutId} onClose={() => setZenSheet(false)} />

@@ -9,7 +9,7 @@ const say = (id: ConnectionId, more: Partial<ConnectionState> = {}) =>
     waiting: 0,
     refused: 0,
     since: 0,
-    asked: false,
+    askedAt: null,
     ...more,
   });
 

@@ -61,7 +61,7 @@ import { compactVolume } from "@/history/logic";
 import { useAwaitingSync } from "@/push/hooks";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
-import { useFriendsSafe } from "@/sync/connection-sheet";
+import { friendsSafe } from "@/sync/connection-sheet";
 import { ConnectionTitle } from "@/sync/connection-title";
 import { NotHereYet } from "@/sync/not-here-yet";
 import { Icon } from "@/ui/icon";
@@ -217,8 +217,9 @@ export default function FriendProfileScreen() {
     ),
     [name],
   );
-  const safe = useFriendsSafe();
-  const header = <ConnectionTitle title={name} shows="asked" safe={safe} />;
+  const header = (
+    <ConnectionTitle title={name} shows="asked" safe={friendsSafe} />
+  );
   if (!hidden && data === undefined)
     return failure ? (
       <>
@@ -234,7 +235,7 @@ export default function FriendProfileScreen() {
       beside={48}
       headerRight={headerRight}
       shows="asked"
-      safe={safe}
+      safe={friendsSafe}
     />
   );
   // They may have just accepted your invite, and an alert brought you here.

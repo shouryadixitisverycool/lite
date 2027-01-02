@@ -2,7 +2,7 @@ import { type ReactNode, useCallback } from "react";
 import { useWindowDimensions, View } from "react-native";
 import { ScreenTitle, titleRoom, titleWidth } from "@/ui/screen-title";
 import { themedStyles } from "@/ui/theme";
-import { useConnectionStatus } from "./connection-sheet";
+import { type Safe, useConnectionStatus } from "./connection-sheet";
 import { ConnectionStatus } from "./connection-status";
 import type { Shows } from "./use-connection";
 
@@ -26,7 +26,7 @@ export function ConnectionTitle({
   beside?: number;
   headerRight?: () => ReactNode;
   /** What's kept on the phone, for the sheet. */
-  safe: string;
+  safe: Safe;
   shows?: Shows;
 }) {
   const styles = useStyles();

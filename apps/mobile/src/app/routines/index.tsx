@@ -29,7 +29,7 @@ import {
 } from "@/routines/routine-stage";
 import { useNowToday } from "@/routines/use-today";
 import { people } from "@/stage/engine";
-import { useLogSafe } from "@/sync/connection-sheet";
+import { logSafe } from "@/sync/connection-sheet";
 import { ConnectionTitle } from "@/sync/connection-title";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
@@ -90,7 +90,6 @@ export default function RoutinesScreen() {
       .then(refresh)
       .finally(() => setRefreshing(false));
   };
-  const safe = useLogSafe();
   const newRoutine = useCallback(
     (folderId?: Uuid) =>
       router.push(
@@ -198,7 +197,7 @@ export default function RoutinesScreen() {
     <ConnectionTitle
       title="Routines"
       shows="act"
-      safe={safe}
+      safe={logSafe}
       beside={folder ? 96 : 48}
       headerRight={() =>
         data ? (

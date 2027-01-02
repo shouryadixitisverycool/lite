@@ -35,7 +35,7 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
-import { useFriendsSafe } from "@/sync/connection-sheet";
+import { friendsSafe } from "@/sync/connection-sheet";
 import { ConnectionTitle } from "@/sync/connection-title";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -76,7 +76,6 @@ export default function LeaderboardsScreen() {
   const end = useListEnd(32);
   const c = useColors();
   const app = useAppStore();
-  const safe = useFriendsSafe();
   const [board, setBoard] = useState<Board>("activity");
   const [refreshing, setRefreshing] = useState(false);
   const refreshActive = useRef<(() => Promise<void>) | null>(null);
@@ -112,7 +111,7 @@ export default function LeaderboardsScreen() {
         />
       }
     >
-      <ConnectionTitle title="Leaderboards" shows="asked" safe={safe} />
+      <ConnectionTitle title="Leaderboards" shows="asked" safe={friendsSafe} />
       <Segmented
         label="Leaderboard"
         value={board}

@@ -81,7 +81,7 @@ Every request to `/v1/*` except `/v1/meta` carries `X-Lite-Protocol: <n>`, the c
 |---|---|---|
 | `n < minProtocolVersion` | `426 {"error":"protocol_too_old","minProtocolVersion":m}` | "Update lite to sync" with "Get the update". Logging keeps working offline and the outbox keeps growing. |
 | `min <= n <= protocolVersion` | Normal service | Nothing |
-| `n > protocolVersion` | `400 {"error":"protocol_too_new","protocolVersion":p}` | Nothing if the app still supports version `p`, see [below](#a-server-older-than-the-app). Otherwise "Your lite server is older than this app. Ask whoever runs it to update." |
+| `n > protocolVersion` | `400 {"error":"protocol_too_new","protocolVersion":p}` | Nothing if the app still supports version `p`, see [below](#a-server-older-than-the-app). Otherwise "Your server needs an update". |
 
 The app checks `/v1/meta` at launch and before each sync cycle if the last check is over an hour old, so it can say so without waiting for a failed request.
 
@@ -89,7 +89,7 @@ Update order: server first, then apps. The server owner is in the friend group, 
 
 ### A server older than the app
 
-The app has its own floor, `MIN_SERVER_PROTOCOL_VERSION` in `packages/core/src/protocol/constants.ts`. It's 3 today. If the server's `protocolVersion` is at or above the floor, the app speaks the lower of the two versions, in the header of every request and of the live socket. Below the floor it stops and shows the banner.
+The app has its own floor, `MIN_SERVER_PROTOCOL_VERSION` in `packages/core/src/protocol/constants.ts`. It's 3 today. If the server's `protocolVersion` is at or above the floor, the app speaks the lower of the two versions, in the header of every request and of the live socket. Below the floor it stops and says so.
 
 Someone sets the floor by hand in each release. It isn't "one below the current version", because each step down needs a check of what the older server would get wrong. Version 2 servers are below it because they reject private workouts and comments.
 

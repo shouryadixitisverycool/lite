@@ -51,8 +51,8 @@ export interface ConnectionState {
   refused: number;
   /** When this last became news, on `performance.now()`: it began, or someone pulled to refresh in vain. */
   since: number;
-  /** Someone pulled to refresh in vain, and this is why. */
-  asked: boolean;
+  /** When someone last pulled to refresh in vain during this trouble, or null. */
+  askedAt: number | null;
 }
 
 export interface Connection {
@@ -128,7 +128,7 @@ export function trackConnection(options: {
   let cycleSince: number | null = null;
   /** Since when the app itself keeps failing. The server answers each time, so that says nothing. */
   let localSince: number | null = null;
-  /** The phone couldn't save in the last sync. */
+  /** The phone couldn't save in a sync, and none has worked since. */
   let storage: "full" | "broken" | null = null;
   /** The phone got a network or changed it, and no sync has started on it yet. */
   let moved = false;
@@ -255,7 +255,7 @@ export function trackConnection(options: {
         waiting,
         refused,
         since: again || id !== was ? at : (shown?.since ?? at),
-        asked: again || (id === was && shown?.asked === true),
+        askedAt: again ? at : (shown?.askedAt ?? null),
       };
     if (next !== Number.POSITIVE_INFINITY)
       timer = setTimeout(update, Math.max(0, next - at));
@@ -344,7 +344,8 @@ export function trackConnection(options: {
         // What hung on the network before this one says nothing about the server.
         if (moved && doubtSince !== null) doubtSince = now();
         failure = e.failure;
-        storage = failure.kind === "local" ? failure.storage : null;
+        // Only a sync that works shows that the phone can save again.
+        if (failure.kind === "local") storage = failure.storage ?? storage;
         // The app's own trouble says nothing about the server.
         if (failure.kind === "local") {
           localSince ??= cycleSince ?? now();
@@ -364,7 +365,6 @@ export function trackConnection(options: {
       } else if (e.type === "blocked") {
         block = e.block;
         localSince = null;
-        storage = null;
         trust();
         synced = false;
       } else if (e.type === "unblocked") {

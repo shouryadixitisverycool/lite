@@ -937,6 +937,27 @@ describe("a phone that can't save", () => {
     expect(now()).toBe("back");
   });
 
+  it("still says so when the server can't be reached or fails", async () => {
+    connect();
+    fail(FULL);
+    await wait(2_000);
+    for (const failure of [
+      undefined,
+      { kind: "server_error", status: 502 },
+    ] as const) {
+      fail(failure);
+      await wait(15_000);
+    }
+    tracker.onNetwork(false);
+    await wait(5_000);
+    fail({ kind: "local", storage: null });
+    await wait(15_000);
+    expect(seen).toEqual(["full"]);
+    succeed();
+    await wait(1_000);
+    expect(now()).toBe("back");
+  });
+
   it("still says so after a long trip to another app", async () => {
     connect();
     fail(FULL);
@@ -955,7 +976,10 @@ describe("a pull to refresh that fails", () => {
     connect();
     fail();
     tracker.onAsked();
-    expect(shown()).toMatchObject({ id: "silent", asked: true });
+    expect(shown()).toMatchObject({
+      id: "silent",
+      askedAt: expect.any(Number),
+    });
   });
 
   it("says offline at once without a network", async () => {
@@ -963,14 +987,36 @@ describe("a pull to refresh that fails", () => {
     tracker.onNetwork(false);
     fail();
     tracker.onAsked();
-    expect(shown()).toMatchObject({ id: "offline", asked: true });
+    expect(shown()).toMatchObject({
+      id: "offline",
+      askedAt: expect.any(Number),
+    });
   });
 
   it("says at once that the app fails", async () => {
     connect();
     fail({ kind: "local", storage: null });
     tracker.onAsked();
-    expect(shown()).toMatchObject({ id: "local", asked: true });
+    expect(shown()).toMatchObject({ id: "local", askedAt: expect.any(Number) });
+  });
+
+  it("stays the answer when a surer reason comes a moment later", async () => {
+    connect();
+    fail();
+    await wait(4_000);
+    expect(shown()).toMatchObject({ id: "connecting", askedAt: null });
+    tracker.onAsked();
+    const asked = shown()?.askedAt;
+    expect(asked).toEqual(expect.any(Number));
+    fail({ kind: "server_error", status: 502 });
+    await wait(1_500);
+    expect(shown()).toMatchObject({ id: "error", askedAt: asked });
+    succeed();
+    await wait(4_000);
+    expect(shown()).toBeNull();
+    fail();
+    await wait(12_000);
+    expect(shown()).toMatchObject({ id: "silent", askedAt: null });
   });
 
   it("is news again when the reason already shows", async () => {
@@ -978,10 +1024,13 @@ describe("a pull to refresh that fails", () => {
     fail();
     await wait(12_000);
     const before = shown();
-    expect(before).toMatchObject({ id: "silent", asked: false });
+    expect(before).toMatchObject({ id: "silent", askedAt: null });
     fail();
     tracker.onAsked();
-    expect(shown()).toMatchObject({ id: "silent", asked: true });
+    expect(shown()).toMatchObject({
+      id: "silent",
+      askedAt: expect.any(Number),
+    });
     expect(shown()?.since).toBeGreaterThan(before?.since ?? 0);
   });
 });

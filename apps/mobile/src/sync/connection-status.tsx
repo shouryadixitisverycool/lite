@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { Animated, View } from "react-native";
 import { Icon } from "@/ui/icon";
 import { useTextScale } from "@/ui/large-text";
@@ -17,7 +17,8 @@ function Fade({ id, children }: { id: string; children: ReactNode }) {
   const styles = useStyles();
   const still = useReduceMotion() !== false;
   const seen = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
+  // Before the new words are drawn, or they'd show for a frame and then fade in.
+  useLayoutEffect(() => {
     if (still || !id) return seen.setValue(1);
     seen.setValue(0);
     const run = Animated.timing(seen, {
@@ -92,7 +93,7 @@ export function ConnectionStatus({
   );
 }
 
-/** The first of `tries` that fits whole, or only the icon. */
+/** The first of `tries` that fits whole, or only the icon. What needs someone always keeps its words. */
 export function FitStatus({
   text,
   tries,
@@ -108,7 +109,9 @@ export function FitStatus({
   const keyOf = (t: { words: string; role: string }) => `${t.role} ${t.words}`;
   const measured = room > 0 && tries.every((t) => need[keyOf(t)] !== undefined);
   const fits = measured
-    ? tries.find((t) => (need[keyOf(t)] ?? 0) <= room)
+    ? (tries.find((t) => (need[keyOf(t)] ?? 0) <= room) ??
+      // With words in it, the line may also get more room.
+      (text.kind === "act" ? tries.at(-1) : undefined))
     : tries[0];
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>

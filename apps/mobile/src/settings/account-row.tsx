@@ -4,8 +4,8 @@ import { StyleSheet, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { DEMO } from "@/demo";
 import {
+  logSafe,
   useConnectionStatus,
-  useLogSafe,
   useSyncedAt,
 } from "@/sync/connection-sheet";
 import { FitStatus } from "@/sync/connection-status";
@@ -34,7 +34,7 @@ export function AccountRow({
   const app = useAppStore();
   const { state, nowMs } = useEngineState();
   const syncedAt = useSyncedAt();
-  const { said, open, sheet } = useConnectionStatus(useLogSafe());
+  const { said, open, sheet } = useConnectionStatus(logSafe);
   // A retry that hasn't lasted long enough to say why isn't news yet.
   const engine =
     state.status === "backoff" ? { ...state, status: "idle" as const } : state;

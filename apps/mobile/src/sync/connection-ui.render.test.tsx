@@ -10,7 +10,7 @@ import { AccessibilityInfo, Dimensions, Linking, Text } from "react-native";
 import { AccountRow } from "@/settings/account-row";
 import { WorkoutStatus } from "@/workout/workout-status";
 import type { ConnectionId, ConnectionState } from "./connection";
-import { useConnectionStatus, useLogSafe } from "./connection-sheet";
+import { logSafe, useConnectionStatus } from "./connection-sheet";
 import { FitStatus } from "./connection-status";
 import { RELEASES_URL } from "./connection-text";
 import { ConnectionTitle } from "./connection-title";
@@ -56,7 +56,7 @@ const say = async (
     waiting: 0,
     refused: id === "rejected" ? 2 : 0,
     since: performance.now(),
-    asked: false,
+    askedAt: null,
     ...more,
   };
   await act(() => {
@@ -96,7 +96,7 @@ afterEach(async () => {
 });
 
 function Line({ shows }: { shows?: Shows }) {
-  const { said, open, sheet } = useConnectionStatus(useLogSafe(), shows);
+  const { said, open, sheet } = useConnectionStatus(logSafe, shows);
   return (
     <>
       {said && (
@@ -141,7 +141,7 @@ it("tells a screen reader each change once, and the same one again only after a 
   await act(() => router.push("/other"));
   await wait(1_000);
   expect(heard).toHaveBeenCalledTimes(2);
-  await say("silent", { asked: true });
+  await say("silent", { askedAt: performance.now() });
   expect(heard).toHaveBeenCalledTimes(3);
   expect(heard).toHaveBeenLastCalledWith("Your server isn't answering");
 });
@@ -151,15 +151,50 @@ it("shows a page only what it has a place for", async () => {
   await say("silent");
   expect(screen.queryByRole("button")).toBeNull();
   expect(heard).not.toHaveBeenCalled();
-  await say("silent", { asked: true });
+  await say("silent", { askedAt: performance.now() });
   expect(screen.getByText("Your server isn't answering")).toBeTruthy();
   await say("appold");
   expect(screen.getByText("Update lite to sync")).toBeTruthy();
+});
 
+it("answers a pull to refresh only on the page it was made on, also with a surer reason", async () => {
+  await show(<Line />, <Line shows="asked" />);
+  const first = { askedAt: performance.now() };
+  await say("silent", first);
   await act(() => router.push("/other"));
-  expect(screen.queryByText("Update lite to sync")).toBeNull();
-  await say("appold", { asked: true });
-  expect(screen.getByText("Update lite to sync")).toBeTruthy();
+  await wait(1_000);
+  expect(screen.queryByText("Your server isn't answering")).toBeNull();
+
+  const second = { askedAt: performance.now() };
+  await say("silent", second);
+  expect(screen.getByText("Your server isn't answering")).toBeTruthy();
+  await press("Your server isn't answering");
+  await say("notfound", second);
+  expect(screen.getByText(/^Its address doesn't lead anywhere/)).toBeTruthy();
+});
+
+it("announces the same trouble again when it ended on a screen without it", async () => {
+  await show(<Line />, <Text>A past workout</Text>);
+  await say("offline");
+  await act(() => router.push("/other"));
+  await wait(1_000);
+  await say(null);
+  await wait(1_000);
+  await say("offline");
+  expect(heard).toHaveBeenCalledTimes(1);
+  await act(() => router.back());
+  await wait(1_000);
+  expect(heard).toHaveBeenCalledTimes(2);
+});
+
+it("keeps red words on a line too short for them", async () => {
+  await show(<Line />);
+  await say("refused");
+  await layOut(100, 190);
+  expect(screen.getByText("Your server refused to sync")).toBeTruthy();
+  await say("silent");
+  await layOut(100, 190);
+  expect(screen.queryByText("Your server isn't answering")).toBeNull();
 });
 
 it("opens a sheet that follows the connection and closes when it's over", async () => {
@@ -239,25 +274,20 @@ const layOut = async (...widths: number[]) => {
   }
 };
 
-function Workout() {
-  const { said, open } = useConnectionStatus("");
-  return (
-    <WorkoutStatus
-      elapsedMs={24 * 60_000}
-      done={4}
-      total={13}
-      isPrivate={false}
-      said={said}
-      onConnection={open}
-    />
-  );
-}
+const workout = (
+  <WorkoutStatus
+    elapsedMs={24 * 60_000}
+    done={4}
+    total={13}
+    isPrivate={false}
+  />
+);
 
 it("gives the workout's line to the sentence, then back to the time and the sets", async () => {
-  await show(<Workout />);
+  await show(workout);
   await say("silent");
-  // The line, then the time with the sets, the time alone, two words and the sentence.
-  await layOut(200, 110, 60, 80, 190);
+  // The line, then the time alone, two words, the icon, the sentence, and the time with the sets.
+  await layOut(200, 60, 80, 16, 190, 110);
   expect(screen.getByText("Your server isn't answering")).toBeTruthy();
   expect(screen.queryByText("24 min")).toBeNull();
   await wait(4_100);
@@ -267,24 +297,24 @@ it("gives the workout's line to the sentence, then back to the time and the sets
 });
 
 it("drops the count of sets, then the time, where two words need the room", async () => {
-  await show(<Workout />);
+  await show(workout);
   await say("refused");
-  await layOut(200, 110, 60, 80, 190);
+  await layOut(200, 60, 80, 16, 190, 110);
   await wait(4_100);
   expect(screen.getByText("Refused")).toBeTruthy();
   expect(screen.getByText("4/13")).toBeTruthy();
-  await layOut(160, 110, 60, 80, 190);
+  await layOut(160, 60, 80, 16, 190, 110);
   expect(screen.queryByText("4/13")).toBeNull();
   expect(screen.getByText("24 min")).toBeTruthy();
-  await layOut(140, 110, 60, 80, 190);
+  await layOut(140, 60, 80, 16, 190, 110);
   expect(screen.queryByText("24 min")).toBeNull();
   expect(screen.getByText("Refused")).toBeTruthy();
 });
 
 it("uses two words at once where the sentence doesn't fit", async () => {
-  await show(<Workout />);
+  await show(workout);
   await say("silent");
-  await layOut(180, 110, 60, 70, 190);
+  await layOut(180, 60, 70, 16, 190, 110);
   expect(screen.queryByText("Your server isn't answering")).toBeNull();
   expect(screen.getByText("No answer")).toBeTruthy();
 });
@@ -292,7 +322,7 @@ it("uses two words at once where the sentence doesn't fit", async () => {
 it("puts the words in a page's title, and then an icon beside the title", async () => {
   await renderRouter({
     _layout: () => <Stack />,
-    index: () => <ConnectionTitle title="Friends" safe="" />,
+    index: () => <ConnectionTitle title="Friends" safe={logSafe} />,
   });
   const title = () =>
     screen.container

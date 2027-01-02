@@ -6,7 +6,7 @@ import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
 import { Icon } from "@/ui/icon";
 import { Text, themedStyles } from "@/ui/theme";
-import type { ConnectionId } from "./connection";
+import type { ConnectionId, ConnectionState } from "./connection";
 import { connectionText } from "./connection-text";
 import { type Said, type Shows, useConnection } from "./use-connection";
 import { useConnectionAction } from "./use-connection-action";
@@ -30,17 +30,16 @@ export function useSyncedAt(): string | null {
     : `on ${dayMonthLabel(ms, now)}`;
 }
 
+/** What's kept on the phone. `at` is when sync last worked, if it has. */
+export type Safe = (at: string | null, state: ConnectionState) => string;
+
 /** What's safe on a page about friends. */
-export function useFriendsSafe(): string {
-  const at = useSyncedAt();
-  return `You see what arrived last${at ? `, ${at}` : ""}. Reactions you send now go out later.`;
-}
+export const friendsSafe: Safe = (at) =>
+  `You see what arrived last${at ? `, ${at}` : ""}. Reactions you send now go out later.`;
 
 /** What's safe on any other page. */
-export function useLogSafe(): string {
-  const at = useSyncedAt();
-  return `Everything you log stays on this phone until it syncs.${at ? ` Last synced ${at}.` : ""}`;
-}
+export const logSafe: Safe = (at) =>
+  `Everything you log stays on this phone until it syncs.${at ? ` Last synced ${at}.` : ""}`;
 
 /**
  * What a tap on the connection opens: what's happening, what's safe, and the one thing to do.
@@ -53,11 +52,12 @@ export function ConnectionSheet({
 }: {
   /** Null while it's closed. */
   said: Said | null;
-  safe: string;
+  safe: Safe;
   onClose: () => void;
 }) {
   const styles = useStyles();
   const act = useConnectionAction();
+  const syncedAt = useSyncedAt();
   // The sheet slides away with its words on.
   const last = useRef(said);
   if (said) last.current = said;
@@ -84,7 +84,7 @@ export function ConnectionSheet({
             <View style={styles.safe}>
               <Icon name="smartphone" size="small" color="muted" />
               <Text role="small" style={styles.grow}>
-                {safe}
+                {safe(syncedAt, state)}
               </Text>
             </View>
           )}
@@ -106,7 +106,7 @@ export function ConnectionSheet({
 
 /** The connection on this screen, with the sheet a tap on it opens. */
 export function useConnectionStatus(
-  safe: string,
+  safe: Safe,
   shows?: Shows,
 ): {
   said: Said | null;

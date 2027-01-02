@@ -192,7 +192,6 @@ export function AppStoreProvider({
     app: AppStore;
     unit: WeightUnit;
   } | null>(null);
-  // Sync stopped until one side updates; logging carries on.
   useEffect(() => {
     let active = true;
     // Start session reads in parallel with opening SQLite so native cold start
