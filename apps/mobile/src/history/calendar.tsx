@@ -67,6 +67,14 @@ export function Calendar({
   const going = useRef<number | null>(null);
   // Another name may not have this month.
   const at = nearestMonth(months, month);
+  /** Where the days are, and the page's width when it put them there. */
+  const x = useRef(at * width);
+  const wide = useRef(0);
+  const slide = (i: number, animated: boolean) => {
+    // Already there, nothing scrolls, and the next scroll is yours.
+    going.current = Math.abs(x.current - i * width) > 1 ? i : null;
+    pager.current?.scrollToOffset({ offset: i * width, animated });
+  };
   const shown = months[at];
   // The swipe goes on while the workouts under it change.
   const under = useDeferredValue(shown);
@@ -75,8 +83,10 @@ export function Calendar({
   // Another name has other months, and a turned phone another width.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a swipe moves it itself
   useEffect(() => {
-    going.current = at;
-    pager.current?.scrollToOffset({ offset: at * width, animated: false });
+    // A read that changes nothing here leaves your swipe alone.
+    if (wide.current === width && Math.round(x.current / width) === at) return;
+    wide.current = width;
+    slide(at, false);
   }, [width, months]);
   const turn = (i: number) => {
     const to = months[i];
@@ -86,12 +96,12 @@ export function Calendar({
   };
   const go = (i: number) => {
     turn(i);
-    going.current = i;
-    pager.current?.scrollToOffset({ offset: i * width, animated: !still });
+    slide(i, !still);
   };
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     holdStills();
-    const i = Math.round(e.nativeEvent.contentOffset.x / width);
+    x.current = e.nativeEvent.contentOffset.x;
+    const i = Math.round(x.current / width);
     if (going.current !== null && i !== going.current) return;
     going.current = null;
     turn(i);

@@ -768,6 +768,17 @@ describe("home, history and progress", () => {
     await fireEvent.press(screen.getByRole("button", day));
     expect(screen.getByRole("button", { name: /^Pull, Mon 15/ })).toBeTruthy();
 
+    // Your own swipe turns the month, also right after it opens.
+    const { width } = Dimensions.get("window");
+    const scrollTo = (x: number) =>
+      fireEvent.scroll(screen.getByTestId("month-pager"), {
+        nativeEvent: { contentOffset: { x: x * width, y: 0 } },
+      });
+    await scrollTo(1);
+    expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
+    await scrollTo(0);
+    expect(screen.getByRole("header", { name: "June" })).toBeTruthy();
+
     const later = () =>
       screen.getByRole("button", { name: "Later month" }).props
         .accessibilityState?.disabled;
@@ -778,11 +789,8 @@ describe("home, history and progress", () => {
     expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
     expect(later()).not.toBe(true);
     // The slide starts nearer the month you left, and doesn't go back to it.
-    const { width } = Dimensions.get("window");
     for (const x of [0.1, 0.6, 1]) {
-      await fireEvent.scroll(screen.getByTestId("month-pager"), {
-        nativeEvent: { contentOffset: { x: x * width, y: 0 } },
-      });
+      await scrollTo(x);
       expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
     }
 

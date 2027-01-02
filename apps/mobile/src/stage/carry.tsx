@@ -34,8 +34,6 @@ export function carry(
   then: () => void,
   frame?: Frame,
 ) {
-  // The second of two quick taps would open it twice.
-  if (carried && performance.now() - carried.at < 500) return;
   if (!view || !uri) return then();
   view.measureInWindow((x, y, width) => {
     carried = { uri, x, y, size: width, frame, at: performance.now() };

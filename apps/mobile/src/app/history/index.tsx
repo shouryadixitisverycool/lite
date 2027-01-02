@@ -1,5 +1,5 @@
 import { formatWeight, type Uuid } from "@lite/core";
-import { useRouter } from "expo-router";
+import { useNavigation, useRouter } from "expo-router";
 import {
   type ComponentRef,
   type ReactNode,
@@ -67,9 +67,14 @@ export default function WorkoutsScreen() {
   const list = useAllWorkouts();
   const names = useNames(list.workouts);
   const router = useRouter();
+  const navigation = useNavigation();
   const open = useCallback(
-    (id: Uuid) => router.push({ pathname: "/history/[id]", params: { id } }),
-    [router],
+    (id: Uuid) => {
+      // The second of two quick taps would open it twice.
+      if (navigation.isFocused())
+        router.push({ pathname: "/history/[id]", params: { id } });
+    },
+    [router, navigation],
   );
   const [calendar, setCalendar] = useState(false);
   const months = useMemo(() => byMonth(names.shown ?? []), [names.shown]);
