@@ -463,6 +463,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
 - You edit the title in place, here and while the workout runs. A title too long for its line ends in "…" until you tap it, and again when you leave it.
 - Its menu is a popover with Save as routine, who can see the workout, and a bin that deletes it after asking. Without a logged set there's nothing to save, so Save as routine isn't there. Right after Finish the screen has no header, so the menu's button is beside the title.
+- In New bests the unit always stays on the line of its number. With large text the new number may go under the old one.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
 ## Progress

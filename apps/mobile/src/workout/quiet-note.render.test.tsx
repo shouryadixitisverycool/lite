@@ -92,10 +92,7 @@ it("leaves the field when Android's back hides the keyboard", async () => {
   await render(<Page />);
   await fireEvent.press(add() as never);
   await fireEvent(field() as never, "focus");
-  const blur = jest.fn();
-  jest
-    .spyOn(TextInput.State, "currentlyFocusedInput")
-    .mockReturnValue({ blur } as never);
+  const blur = jest.mocked(TextInput.prototype.blur).mockClear();
   await act(async () => void DeviceEventEmitter.emit("keyboardDidHide"));
   expect(blur).toHaveBeenCalledTimes(1);
 });

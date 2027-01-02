@@ -559,14 +559,9 @@ const useStyles = themedStyles((c) => ({
   headText: { flex: 1, gap: 2, marginRight: 12 },
   name: { fontSize: 18, fontWeight: "700" },
   subtitle: { fontSize: 14, color: c.muted },
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 12,
-  },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   // As tall as the chip beside it. The rest of its 48 is over the gaps.
-  addNote: { marginVertical: -6 },
+  addNote: { alignSelf: "center", marginVertical: -6 },
   table: { gap: 6 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   colLabel: { fontSize: 13, color: c.muted, textAlign: "center" },

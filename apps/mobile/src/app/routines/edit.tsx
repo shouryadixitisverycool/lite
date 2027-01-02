@@ -918,14 +918,9 @@ export default function RoutineEditorScreen() {
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
   screen: { padding: 16, paddingBottom: 24, gap: 12 },
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 12,
-  },
+  chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   // As tall as the chip beside it. The rest of its 48 is over the gaps.
-  addNote: { marginVertical: -6 },
+  addNote: { alignSelf: "center", marginVertical: -6 },
   empty: { paddingVertical: 48, textAlign: "center", color: c.muted },
   // Docked, so Save and Add exercises stay in reach of a thumb.
   footer: {

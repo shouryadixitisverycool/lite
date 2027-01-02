@@ -35,6 +35,7 @@ import {
   AccessibilityInfo,
   Alert,
   AppState,
+  Dimensions,
   Platform,
   ScrollView,
   StyleSheet,
@@ -1022,7 +1023,14 @@ describe("home, history and progress", () => {
       [withUnit, numbers].map(
         (row) => StyleSheet.flatten(row?.props.style).flexWrap,
       );
+    // The tests' own phone has large text, where the new number may go under the old one.
+    expect(wraps()).toEqual([undefined, "wrap"]);
+    const window = Dimensions.get("window");
+    await act(async () =>
+      Dimensions.set({ window: { ...window, fontScale: 1 } }),
+    );
     expect(wraps()).toEqual([undefined, undefined]);
+    await act(async () => Dimensions.set({ window }));
   });
 
   it("saves your own workout as a routine", async () => {
