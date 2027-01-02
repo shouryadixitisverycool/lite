@@ -91,7 +91,11 @@ export function topSet(
   // The last one beat the ones before it.
   return (
     did.at(-1) ??
-    [...all].sort((a, b) => compareLifts(betterLift(a), betterLift(b)))[0] ??
+    [...all].sort(
+      (a, b) =>
+        compareLifts(betterLift(a), betterLift(b)) ||
+        (b.durationS ?? 0) - (a.durationS ?? 0),
+    )[0] ??
     null
   );
 }

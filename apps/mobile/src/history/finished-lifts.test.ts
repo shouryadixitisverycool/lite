@@ -2,7 +2,7 @@ import { emptyExercisePrBests, type PrKind } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { tie } from "../ui/tie";
 import { recordRows } from "../workout/summary-logic";
-import { ranked, recordLine } from "./finished-lifts";
+import { ranked, recordLine, topSet } from "./finished-lifts";
 
 const row = (
   kind: PrKind,
@@ -51,6 +51,7 @@ describe("an exercise's records", () => {
     expect(line("weight", -20_000, 5000)).toEqual([
       "Heaviest yet 5 kg, was 20 kg help",
     ]);
+    expect(line("weight", 0, 5000)).toEqual(["Heaviest yet 5 kg, was no help"]);
     expect(line("weight", -20_000, 0)).toEqual([
       "First time without help, was 20 kg help",
     ]);
@@ -62,6 +63,21 @@ describe("an exercise's records", () => {
       "Most reps with 20 kg help, 10 reps, was 8 reps",
     ]);
   });
+});
+
+it("has the longest set of a timed exercise without a record", () => {
+  const sets = [30, 90, 60].map((durationS) => ({
+    type: "normal",
+    weightG: null,
+    reps: null,
+    otherWeightG: null,
+    otherReps: null,
+    durationS,
+    completedAt: "2026-06-10T18:00:00Z",
+    otherCompletedAt: null,
+    prKinds: [],
+  })) as unknown as Parameters<typeof topSet>[0];
+  expect(topSet(sets, null)?.durationS).toBe(90);
 });
 
 it("keeps a number and its unit together", () => {

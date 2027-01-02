@@ -149,6 +149,8 @@ describe("against last time", () => {
   it("leads with what changed when the volume didn't", () => {
     expect(words(0, 4, 1).title).toBe("4 more reps than last time");
     expect(words(0, 0, -1).title).toBe("1 fewer set than last time");
+    // Under half a kilo more.
+    expect(words(250, 4, 0).title).toBe("4 more reps than last time");
     expect(words(0, 0, 0)).toEqual({
       title: "Same as last time",
       details: "8 Jun",
