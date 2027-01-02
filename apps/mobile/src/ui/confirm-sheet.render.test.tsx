@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react-native";
 import { useEffect, useState } from "react";
@@ -248,7 +249,7 @@ describe("what it says", () => {
       const title = screen.getByRole("header", { name: "Revoke Spare phone?" });
       expect(title).toBeTruthy();
       await fireEvent(screen.root as never, "show");
-      expect(send).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
       expect(send).toHaveBeenCalledWith(expect.anything(), "focus");
     } finally {
       send.mockRestore();

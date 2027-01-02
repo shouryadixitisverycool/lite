@@ -75,7 +75,7 @@ import { ScreenTitle } from "@/ui/screen-title";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { setLabels } from "@/workout/logic";
-import { PrMark } from "@/workout/pr-mark";
+import { SetCell } from "@/workout/set-cell";
 import { SetValue } from "@/workout/set-value";
 
 // Keeps elapsed time current while the friend trains. Sets arrive through sync, not this clock.
@@ -601,14 +601,9 @@ function EntryCard({
         return (
           <FadeIn key={set.id} animate={isNew(set.id)}>
             <View style={styles.setRow}>
-              <View style={styles.setLabel}>
-                <Text role="small" numberOfLines={1}>
-                  {label}
-                </Text>
-              </View>
+              <SetCell label={label} pr={pr} />
               <View style={styles.setBody}>
                 <SetValue set={set} unit={unit} />
-                {pr && <PrMark />}
                 {rpe && <Text role="small">{rpe}</Text>}
               </View>
               {(pr || summary.count > 0) && (
@@ -661,7 +656,6 @@ const useStyles = themedStyles(() => ({
     gap: 12,
     minHeight: 52,
   },
-  setLabel: { minWidth: 28, alignItems: "center" },
   setBody: {
     flex: 1,
     flexDirection: "row",

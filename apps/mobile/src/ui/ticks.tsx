@@ -7,10 +7,13 @@ export function Ticks({
   items,
   index,
   onPick,
+  doneWord = "done",
 }: {
   items: readonly { key: string; name: string; done?: boolean }[];
   index: number;
   onPick: (index: number) => void;
+  /** What a screen reader says for a coloured one. */
+  doneWord?: string;
 }) {
   const styles = useStyles();
   if (items.length < 2) return null;
@@ -23,7 +26,7 @@ export function Ticks({
           hitSlop={{ top: 8, bottom: 8 }}
           onPress={() => onPick(i)}
           accessibilityRole="button"
-          accessibilityLabel={`Show ${l.name}, ${i + 1} of ${items.length}${l.done ? ", done" : ""}`}
+          accessibilityLabel={`Show ${l.name}, ${i + 1} of ${items.length}${l.done ? `, ${doneWord}` : ""}`}
           accessibilityState={{ selected: i === index }}
         >
           <View
