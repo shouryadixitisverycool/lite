@@ -7,6 +7,7 @@ import type {
   Timestamp,
   Uuid,
 } from "../protocol/types.ts";
+import type { SqlDatabase } from "../sqlite/driver.ts";
 import type {
   LocalWriter,
   StoredWorkoutSet,
@@ -125,6 +126,8 @@ export interface SetActionsOptions {
   detectPrKinds: DetectPrKinds;
   /** Fills empty weight and reps, or a timed set's empty time, on "set done", and the watch's `upcoming` hints. */
   lookupPreviousPerformance: LookupPreviousPerformance;
+  /** Optional SQLite connection backing `tx`, so `finishWorkout` recounts records through indexes. */
+  db?: SqlDatabase | null | undefined;
 }
 
 /**
@@ -182,7 +185,7 @@ export interface SetActions {
 }
 
 export function createSetActions(options: SetActionsOptions): SetActions {
-  const { writer, detectPrKinds, lookupPreviousPerformance } = options;
+  const { writer, detectPrKinds, lookupPreviousPerformance, db } = options;
 
   return {
     async completeSet(tx, setId, completedAt, side = null) {
@@ -237,7 +240,7 @@ export function createSetActions(options: SetActionsOptions): SetActions {
     },
 
     async finishWorkout(tx, workoutId, finishedAt) {
-      await finishWorkout(tx, writer, workoutId, finishedAt);
+      await finishWorkout(tx, writer, workoutId, finishedAt, db);
     },
   };
 }

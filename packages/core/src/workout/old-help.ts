@@ -111,11 +111,10 @@ async function recount(
   db: SqlDatabase | null | undefined,
   { ownerId, exerciseId }: HelpTarget,
 ) {
-  const { loadExerciseWorkoutsFrom } = createPrLoaders(db);
   await recomputeExercisePrs(tx, writer, {
     ownerId,
     exerciseId,
-    ...(loadExerciseWorkoutsFrom ? { loadExerciseWorkoutsFrom } : {}),
+    ...createPrLoaders(db),
   });
 }
 

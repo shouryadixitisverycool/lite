@@ -6,6 +6,7 @@ import {
   createSqlitePrDetector,
   detectPrKinds,
   migrateSqliteSchema,
+  readExerciseWorkoutSetsFrom,
   readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
   recomputeWorkoutExercisePrs,
@@ -76,26 +77,105 @@ describe("SQLite PR history query & migration v3", () => {
       fromStartedAt: "2026-12-15T09:00:00.000Z",
       excludeWorkoutId: nextId(),
     });
-    expect(statements).toHaveLength(2);
+    await readExerciseWorkoutSetsFrom(recording, {
+      ownerId: SAM,
+      exerciseId: BENCH,
+      fromStartedAt: "2026-12-15T09:00:00.000Z",
+      excludeWorkoutId: nextId(),
+    });
+    await readExerciseWorkoutSetsFrom(recording, {
+      ownerId: SAM,
+      exerciseId: BENCH,
+      fromStartedAt: "not-a-timestamp",
+      excludeWorkoutId: nextId(),
+    });
+    expect(statements).toHaveLength(4);
 
-    for (const [i, sql] of statements.entries()) {
-      const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
-      const plan = raw
-        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
-        .all(...placeholders) as Array<{ detail: string }>;
-      const details = plan.map((p) => p.detail);
+    const assertPlans = (phase: string) => {
+      for (const [i, sql] of statements.entries()) {
+        const placeholders = (sql.match(/\?/g) ?? []).map(() => "x");
+        const plan = raw
+          .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .all(...placeholders) as Array<{ detail: string }>;
+        const details = plan.map((p) => p.detail);
 
-      for (const detail of details) {
-        expect(/^SCAN\s+/.test(detail), `${detail}\n  in ${sql}`).toBe(false);
+        for (const detail of details) {
+          expect(
+            /^SCAN\s+/.test(detail),
+            `[${phase}] ${detail}\n  in ${sql}`,
+          ).toBe(false);
+        }
+        const entryIdx = details.findIndex((d) =>
+          d.includes("exercise_entries_owner_exercise"),
+        );
+        expect(
+          entryIdx,
+          `[${phase}] ${details.join(" | ")}`,
+        ).toBeGreaterThanOrEqual(0);
+        expect(
+          details.some((d) => d.includes("sets_owner")),
+          `[${phase}] ${details.join(" | ")}`,
+        ).toBe(false);
+        if (i === 0 || i === 2 || i === 3) {
+          const workoutIdx = details.findIndex((d) =>
+            d.includes("sqlite_autoindex_workouts_1"),
+          );
+          const setsIdx = details.findIndex((d) => d.includes("sets_entry"));
+          expect(
+            workoutIdx,
+            `[${phase}] ${details.join(" | ")}`,
+          ).toBeGreaterThan(entryIdx);
+          expect(setsIdx, `[${phase}] ${details.join(" | ")}`).toBeGreaterThan(
+            workoutIdx,
+          );
+        }
       }
-      expect(
-        details.some((d) => d.includes("exercise_entries_owner_exercise")),
-      ).toBe(true);
-      if (i === 0) {
-        expect(details.some((d) => d.includes("sets_entry"))).toBe(true);
-        expect(details.some((d) => d.includes("sets_owner"))).toBe(false);
+    };
+
+    assertPlans("before ANALYZE");
+
+    // Populate many workouts across multiple owners so ANALYZE has realistic stats.
+    const insW = raw.prepare(
+      `INSERT INTO workouts (id, owner_id, title, started_at, started_at_ms, finished_at, source, private, sync_error)
+       VALUES (?, ?, 'W', ?, ?, ?, 'app', 0, 0)`,
+    );
+    const insE = raw.prepare(
+      `INSERT INTO exercise_entries (id, owner_id, workout_id, exercise_id, position, sync_error)
+       VALUES (?, ?, ?, ?, ?, 0)`,
+    );
+    const insS = raw.prepare(
+      `INSERT INTO sets (id, owner_id, workout_id, entry_id, position, type, weight_g, reps, completed_at, completed_at_ms, pr_kinds_json, sync_error)
+       VALUES (?, ?, ?, ?, ?, 'normal', 80000, 8, ?, ?, '[]', 0)`,
+    );
+    raw.exec("BEGIN");
+    const owners = [SAM, RIA, nextId(), nextId()];
+    const baseMs = Date.parse("2025-01-01T09:00:00.000Z");
+    for (let o = 0; o < owners.length; o++) {
+      const owner = owners[o] as Uuid;
+      for (let w = 0; w < 120; w++) {
+        const wId = nextId();
+        const ms = baseMs + w * 86_400_000;
+        const iso = new Date(ms).toISOString();
+        insW.run(wId, owner, iso, ms, iso);
+        for (let ex = 0; ex < 3; ex++) {
+          const eId = nextId();
+          insE.run(
+            eId,
+            owner,
+            wId,
+            ex === 0 ? BENCH : ex === 1 ? SQUAT : "ex-3",
+            ex,
+          );
+          for (let s = 0; s < 4; s++) {
+            insS.run(nextId(), owner, wId, eId, s, iso, ms);
+          }
+        }
       }
     }
+    raw.exec("COMMIT");
+    raw.exec("ANALYZE");
+
+    assertPlans("after ANALYZE");
     raw.close();
   });
 

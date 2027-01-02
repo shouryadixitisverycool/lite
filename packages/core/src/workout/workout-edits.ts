@@ -505,14 +505,13 @@ export async function updateCustomExercise(
   }
 
   await writer.patchCustomExercise(tx, exerciseId, patch);
-  const { loadExerciseWorkoutsFrom } = createPrLoaders(db);
   const patchedPrSetCount =
     patch.sides === undefined
       ? 0
       : await recomputeExercisePrs(tx, writer, {
           ownerId,
           exerciseId,
-          ...(loadExerciseWorkoutsFrom ? { loadExerciseWorkoutsFrom } : {}),
+          ...createPrLoaders(db),
         });
   return { updated: true, patchedPrSetCount };
 }
