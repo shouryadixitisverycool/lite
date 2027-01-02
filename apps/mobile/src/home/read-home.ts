@@ -104,6 +104,7 @@ async function readRunningForHome(
      ORDER BY position, id`,
     [workout.id],
   );
+  if (entries.length === 0) return { ...workout, entries: [] };
   const rawSets = await db.all<
     Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
   >(

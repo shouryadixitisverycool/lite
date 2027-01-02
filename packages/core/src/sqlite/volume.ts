@@ -89,7 +89,9 @@ export const SET_REPS_SQL = betterSideSql(
  *
  * That keeps library defaults out of the database, so there is no copy to
  * refresh when `libraryVersion` changes, and it costs one default lookup per
- * exercise rather than one per set.
+ * exercise rather than one per set. `readFinishedSetTotals` builds its flat
+ * query from `ALL_LIBRARY_EXERCISES` at module load (never stored in SQLite) so
+ * it can sum in one pass without sorting every set by `exercise_id`.
  */
 export const VOLUME_COLUMNS_SQL = `
   COALESCE(
@@ -225,29 +227,7 @@ async function sumTotals(
   return { completedSets, volumeG };
 }
 
-const FINISHED_TOTALS_GROUPED_SQL = `
-SELECT
-  e.exercise_id AS exercise_id,
-  ${COUNT_SET_GROUPS_SQL} AS completed_sets,
-  ${VOLUME_COLUMNS_SQL}
-FROM workouts w INDEXED BY workouts_owner_finished
-JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
-JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
-WHERE w.owner_id = ?
-  AND w.finished_at IS NOT NULL
-  AND +e.owner_id = ?
-  AND +s.owner_id = ?
-  AND s.completed_at IS NOT NULL`;
-
-function finishedTotalsFlatSql(
-  customSides2Count: number,
-  range?: { sinceMs: number; untilMs: number; sharedOnly?: boolean },
-): string {
-  const twoSidedSql =
-    customSides2Count === 0
-      ? `e.exercise_id IN (${LIBRARY_SIDES_2_SQL})`
-      : `(e.exercise_id IN (${LIBRARY_SIDES_2_SQL}) OR e.exercise_id IN (${Array.from({ length: customSides2Count }, () => "?").join(", ")}))`;
-  return `
+const FINISHED_TOTALS_BASE_SQL = `
 SELECT
   ${COUNT_SET_GROUPS_SQL} AS completed_sets,
   COALESCE(
@@ -255,7 +235,14 @@ SELECT
       CASE
         WHEN s.side IS NOT NULL THEN ${SPLIT_VOLUME_SQL}
         WHEN s.weight_g > 0 AND s.reps > 0 THEN
-          s.weight_g * s.reps * COALESCE(e.sides, CASE WHEN ${twoSidedSql} THEN 2 ELSE 1 END)
+          s.weight_g * s.reps * COALESCE(
+            e.sides,
+            CASE
+              WHEN e.exercise_id IN (${LIBRARY_SIDES_2_SQL}) THEN 2
+              WHEN c.sides = 2 THEN 2
+              ELSE 1
+            END
+          )
         ELSE 0
       END
     ),
@@ -263,17 +250,20 @@ SELECT
   ) AS volume_g
 FROM workouts w INDEXED BY workouts_owner_finished
 JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
+LEFT JOIN custom_exercises c ON c.id = e.exercise_id
 JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
 WHERE w.owner_id = ?
   AND w.finished_at IS NOT NULL
   AND +e.owner_id = ?
   AND +s.owner_id = ?
-  AND s.completed_at IS NOT NULL${
-    range
-      ? `\n  AND w.started_at_ms >= ?\n  AND w.started_at_ms <= ?${range.sharedOnly ? "\n  AND w.private = 0" : ""}`
-      : ""
-  }`;
-}
+  AND s.completed_at IS NOT NULL`;
+
+const FINISHED_TOTALS_RANGE_SQL = `${FINISHED_TOTALS_BASE_SQL}
+  AND w.started_at_ms >= ?
+  AND w.started_at_ms <= ?`;
+
+const FINISHED_TOTALS_RANGE_SHARED_SQL = `${FINISHED_TOTALS_RANGE_SQL}
+  AND w.private = 0`;
 
 /**
  * Totals across an owner's finished workouts, optionally only those started in
@@ -285,49 +275,21 @@ export async function readFinishedSetTotals(
   ownerId: Uuid,
   range?: { sinceMs: number; untilMs: number; sharedOnly?: boolean },
 ): Promise<SetTotals> {
-  const customSides2Rows = await db.all<{ id: string }>(
-    "SELECT id FROM custom_exercises WHERE owner_id = ? AND sides = 2",
-    [ownerId],
-  );
-  const customSides2 = customSides2Rows
-    .map((r) => String(r.id))
-    .filter((id) => getLibraryExercise(id) === null);
-
-  if (customSides2.length <= LOOKUP_CHUNK_SIZE) {
-    const params = range
-      ? [
-          ...customSides2,
-          ownerId,
-          ownerId,
-          ownerId,
-          range.sinceMs,
-          range.untilMs,
-        ]
-      : [...customSides2, ownerId, ownerId, ownerId];
-    const row = await db.get<{ completed_sets: number; volume_g: number }>(
-      finishedTotalsFlatSql(customSides2.length, range),
-      params,
-    );
-    return {
-      completedSets: Number(row?.completed_sets ?? 0),
-      volumeG: Number(row?.volume_g ?? 0),
-    };
-  }
-
-  const rows = range
-    ? await db.all<SetTotalsRow>(
-        `${FINISHED_TOTALS_GROUPED_SQL}
-  AND w.started_at_ms >= ?
-  AND w.started_at_ms <= ?${range.sharedOnly ? "\n  AND w.private = 0" : ""}
-GROUP BY e.exercise_id`,
+  const row = range
+    ? await db.get<{ completed_sets: number; volume_g: number }>(
+        range.sharedOnly
+          ? FINISHED_TOTALS_RANGE_SHARED_SQL
+          : FINISHED_TOTALS_RANGE_SQL,
         [ownerId, ownerId, ownerId, range.sinceMs, range.untilMs],
       )
-    : await db.all<SetTotalsRow>(
-        `${FINISHED_TOTALS_GROUPED_SQL}
-GROUP BY e.exercise_id`,
+    : await db.get<{ completed_sets: number; volume_g: number }>(
+        FINISHED_TOTALS_BASE_SQL,
         [ownerId, ownerId, ownerId],
       );
-  return sumTotals(db, rows);
+  return {
+    completedSets: Number(row?.completed_sets ?? 0),
+    volumeG: Number(row?.volume_g ?? 0),
+  };
 }
 
 const WORKOUT_TOTALS_SQL = `

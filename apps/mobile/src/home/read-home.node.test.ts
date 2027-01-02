@@ -394,6 +394,45 @@ describe("readHome", () => {
         exerciseId: customId,
         position: 5,
       });
+
+      // 7. Planned weightG: 0 -> skips lastTime (0 is a number, not null).
+      const e7 = genId();
+      await writer.createEntry(tx, e7, {
+        workoutId: wid,
+        exerciseId: PUSHUPS,
+        position: 6,
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e7,
+        position: 0,
+        weightG: 0,
+        reps: 12,
+        completedAt: null,
+      });
+
+      // 8. Split set with weightG: null and otherWeightG: 25_000 -> skips lastTime.
+      const e8 = genId();
+      await writer.createEntry(tx, e8, {
+        workoutId: wid,
+        exerciseId: customId,
+        position: 7,
+      });
+      const s8 = genId();
+      await writer.createSet(tx, s8, {
+        workoutId: wid,
+        entryId: e8,
+        position: 0,
+        weightG: null,
+        reps: null,
+        completedAt: null,
+      });
+      await writer.patchSet(tx, s8, {
+        side: "left",
+        otherWeightG: 25_000,
+        otherReps: 8,
+        otherCompletedAt: null,
+      });
     });
 
     const queries: string[] = [];

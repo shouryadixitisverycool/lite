@@ -346,7 +346,6 @@ export async function readInboxUnreadCount(
     return 0;
   }
   const marks = await readMarks(db, options.ownerId, meta);
-  if (marks.seenMs === Number.MAX_SAFE_INTEGER) return 0;
   const sinceMs =
     options.nowMs + marks.serverClockOffsetMs - INBOX_DAYS * DAY_MS;
   const floorMs = Math.max(sinceMs, marks.seenMs, marks.allClearedMs);

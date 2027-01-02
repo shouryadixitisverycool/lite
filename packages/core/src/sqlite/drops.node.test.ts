@@ -422,4 +422,56 @@ describe("a set and its drops count as one", () => {
     expect(recap.totals.sets).toBe(expectedGroups);
     expect(recap.totals.volumeG).toBe(expectedVolume);
   });
+
+  it("readFinishedSetTotals resolves a two-sided custom exercise owned by another user", async () => {
+    const h = await open();
+    const { readFinishedSetTotals, readWorkoutSetTotals } = await import(
+      "./volume.ts"
+    );
+    const FRIEND_CUSTOM_2 = h.nextId();
+    const at = "2026-12-18T10:00:00.000Z";
+    const workoutId = h.nextId();
+    const entryId = h.nextId();
+
+    await h.store.transaction(async (tx) => {
+      // Custom exercise belongs to RIA, referenced by SAM's workout (e.g., copied before sync).
+      await tx.upsertCustomExercise({
+        id: FRIEND_CUSTOM_2,
+        ownerId: RIA,
+        updatedAt: "2026-12-18T09:00:00.000Z",
+        name: "Friend Split Squat",
+        kind: "weightReps",
+        equipment: "dumbbell",
+        primaryMuscles: ["quads"],
+        secondaryMuscles: [],
+        archived: false,
+        sides: 2,
+      });
+      const w = h.writerFor(SAM);
+      await w.createWorkout(tx, workoutId, {
+        title: "Copied",
+        startedAt: at,
+        finishedAt: at,
+      });
+      await w.createEntry(tx, entryId, {
+        workoutId,
+        exerciseId: FRIEND_CUSTOM_2,
+        position: 0,
+      });
+      await w.createSet(tx, h.nextId(), {
+        workoutId,
+        entryId,
+        position: 0,
+        weightG: 20_000,
+        reps: 5,
+        completedAt: at,
+      });
+    });
+
+    const finished = await readFinishedSetTotals(h.db, SAM);
+    const oneWorkout = await readWorkoutSetTotals(h.db, SAM, workoutId);
+    // 20,000 g * 5 reps * 2 sides = 200,000 g-reps.
+    expect(finished).toEqual({ completedSets: 1, volumeG: 200_000 });
+    expect(oneWorkout.volumeG).toBe(200_000);
+  });
 });
