@@ -83,6 +83,8 @@ const AT_ONCE: ReadonlySet<ConnectionId> = new Set([
 ]);
 /** What a later success should be announced after. */
 const QUIET: ReadonlySet<ConnectionId> = new Set(["back", "rejected"]);
+/** Shows while the server can be reached, so a new drop still gets its full wait. */
+const REACHED: ReadonlySet<ConnectionId> = new Set([...QUIET, "waiting"]);
 
 /** Doesn't jump when someone sets the phone's clock. */
 const now = () => performance.now();
@@ -117,8 +119,6 @@ export function trackConnection(options: {
   let addressMissing = false;
   let lookups = 0;
   let block: SyncBlockState | null = null;
-  /** A sync failed and the engine waits to run it again. */
-  let backingOff = false;
   /** What a block said, kept after it lifts until the server answers. */
   let lifted: { id: ConnectionId; until: number } | null = null;
   let counts: ConnectionCounts = { waiting: 0, refused: 0, held: 0 };
@@ -154,7 +154,7 @@ export function trackConnection(options: {
         return was;
       if (lifted && !past(lifted.until, 0)) return lifted.id;
       if (doubtSince !== null) {
-        const inTrouble = was !== null && !QUIET.has(was);
+        const inTrouble = was !== null && !REACHED.has(was);
         // An answer with an error is certain, so it needn't wait once something shows.
         if (failure?.kind === "server_error" && inTrouble) return "error";
         if (past(doubtSince, T.trouble)) {
@@ -165,7 +165,8 @@ export function trackConnection(options: {
         // The next thing to say may be seconds away. Don't blink in between.
         if (past(doubtSince, T.connecting) || inTrouble) return "connecting";
         // A short drop changes nothing about these.
-        return counts.refused > 0 ? "rejected" : null;
+        if (counts.refused > 0) return "rejected";
+        return was === "waiting" && counts.waiting > 0 ? was : null;
       }
       if (counts.refused > 0) return "rejected";
       if (waitingSince !== null && past(waitingSince, T.waiting))
@@ -185,8 +186,7 @@ export function trackConnection(options: {
     const at = now();
     if (probeAt !== null && at >= probeAt) {
       probeAt = null;
-      // A failed sync already has its next try. Dropped sockets mustn't keep pulling that forward.
-      if (!backingOff) options.probe();
+      options.probe();
       // The probe's own events can have updated everything already.
       clearTimeout(timer);
     }
@@ -236,14 +236,20 @@ export function trackConnection(options: {
       // The rest of this sync can take a while. Until it's done, what shows stays.
       regainedAt = at;
       synced = false;
-      if (waitingSince !== null) waitingSince = at;
+      resend();
     }
+    // It answered, so a block that lifted is over.
+    lifted = null;
     doubtSince = null;
     // It was reached, so whatever the phone says about its network, it isn't cut off.
     networkLostAt = null;
     // A failure later in this sync is a new one.
     if (cycleSince !== null) cycleSince = at;
     forgetFailure();
+  };
+  /** Changes get a new chance to go out. What already shows stays. */
+  const resend = () => {
+    if (waitingSince !== null && shown?.id !== "waiting") waitingSince = now();
   };
   /** The server was there just now, so a sync that hangs counts from here. */
   const heard = () => {
@@ -288,13 +294,10 @@ export function trackConnection(options: {
       else if (e.type === "cycle_succeeded") {
         trust();
         synced = true;
-        lifted = null;
-        backingOff = false;
         // The count of what's left comes right after.
         regainedAt = now();
       } else if (e.type === "cycle_backoff") {
         lifted = null;
-        backingOff = true;
         doubt(cycleSince ?? undefined);
         failure = e.failure;
         if (e.failure.kind === "unreachable") checkAddress();
@@ -304,8 +307,6 @@ export function trackConnection(options: {
         }
       } else if (e.type === "blocked") {
         block = e.block;
-        lifted = null;
-        backingOff = false;
         trust();
         synced = false;
       } else if (e.type === "unblocked") {
@@ -328,8 +329,7 @@ export function trackConnection(options: {
         regainedAt = now();
         // A server that answers sync with errors can still take the socket.
         if (failure?.kind !== "server_error" && failure?.kind !== "local") {
-          if (doubtSince !== null && waitingSince !== null)
-            waitingSince = now();
+          if (doubtSince !== null) resend();
           doubtSince = null;
           forgetFailure();
         }
@@ -388,7 +388,7 @@ export function trackConnection(options: {
       // Android can cut an app off from the network in the background, and lets go a moment after it's back.
       if (networkLostAt !== null && shown?.id !== "offline") networkLostAt = at;
       // Time away doesn't count against the server, unless trouble showed before.
-      if (doubtSince !== null && (shown === null || QUIET.has(shown.id)))
+      if (doubtSince !== null && (shown === null || REACHED.has(shown.id)))
         doubtSince = at;
       if (gone < 0 || gone >= T.away) {
         doubtSince = null;

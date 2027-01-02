@@ -10,8 +10,9 @@ declare class NetworkModule extends NativeModule<{
 /** What the phone knows about its network. Null is "can't tell", which never counts as offline. */
 export interface Network {
   /**
-   * Whether the phone has a network, now and after each change. Wi-Fi without
-   * internet counts, because a server at home still answers there.
+   * Whether the phone has a network, now and after each change. True again means
+   * it moved to another network. Wi-Fi without internet counts, because a server
+   * at home still answers there.
    */
   watch(onChange: (has: boolean | null) => void): () => void;
   /** Whether this host name leads to an address. False only when DNS says it doesn't exist. */

@@ -510,6 +510,22 @@ describe("what needs a person", () => {
     expect(now()).toBe(id);
   });
 
+  it("stops asking for an update soon after the server answers", async () => {
+    connect();
+    tracker.onSyncEvent({
+      type: "blocked",
+      block: { kind: "protocol_too_old", minProtocolVersion: 3 },
+    });
+    await wait(5_000);
+    tracker.onSyncEvent({ type: "unblocked" });
+    start();
+    for (let i = 0; i < 4; i++) {
+      await wait(1_000);
+      page();
+    }
+    expect(now()).toBeNull();
+  });
+
   it("outranks being offline", async () => {
     connect();
     tracker.onSyncEvent({ type: "blocked", block: REFUSED });
@@ -640,20 +656,56 @@ describe("a sync that hangs while the server is there", () => {
   });
 });
 
-describe("the check after the live socket drops", () => {
-  it("leaves a failed sync to its own retry, also when the socket comes and goes", async () => {
+describe("while changes are being sent", () => {
+  const sending = async () => {
     connect();
-    fail();
-    for (let i = 0; i < 5; i++) {
-      tracker.onSocketStatus("connected");
-      drop();
-      await wait(5_000);
-    }
-    expect(probe).not.toHaveBeenCalled();
-    connect();
+    tracker.onCounts(counts(3));
+    await wait(15_000);
+    expect(now()).toBe("waiting");
+  };
+
+  it("doesn't change for a short drop", async () => {
+    await sending();
     drop();
-    await wait(1_500);
-    expect(probe).toHaveBeenCalledTimes(1);
+    await wait(300);
+    tracker.onSocketStatus("connected");
+    await wait(20_000);
+    expect(seen).toEqual(["waiting"]);
+  });
+
+  it("doesn't change for a trip to another app, even when a sync fails there", async () => {
+    await sending();
+    tracker.setForeground(false);
+    drop();
+    fail();
+    await wait(20_000);
+    tracker.setForeground(true);
+    await wait(300);
+    tracker.onSocketStatus("connected");
+    await wait(20_000);
+    expect(seen).toEqual(["waiting"]);
+  });
+
+  it("doesn't change for one error", async () => {
+    await sending();
+    fail(ERROR);
+    await wait(500);
+    succeed();
+    tracker.onCounts(counts(0));
+    await wait(20_000);
+    expect(seen).toEqual(["waiting", "back", null]);
+  });
+
+  it("gives way to real trouble after the usual wait", async () => {
+    await sending();
+    drop();
+    fail();
+    await wait(2_999);
+    expect(now()).toBe("waiting");
+    await wait(1);
+    expect(now()).toBe("connecting");
+    await wait(7_000);
+    expect(seen).toEqual(["waiting", "connecting", "silent"]);
   });
 });
 

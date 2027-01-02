@@ -239,7 +239,7 @@ Some events show the server can be reached again. Then the client retries early 
 | Event | Cuts the backoff short |
 |---|---|
 | App comes to the foreground, the phone gets a network or moves to another one, pull to refresh, launch | Always |
-| The live socket has been closed for 1.5 s | Never. It starts a sync to check on the server only when no retry is waiting. |
+| The live socket has been closed for 1.5 s | Never. It starts a sync to check on the server only when none runs and no retry is waiting. |
 | Live `hello` | Retries at once if no live message has cut this failure streak short yet. After that, a retry pulled forward by a live message starts at least `min(300 s, 1 s × 2^n)` after the previous one, where `n` is how many there have been in the streak. A `hello` that comes sooner moves the retry to the end of that gap, never later than it was already due. It never goes below an active `Retry-After` floor. The socket just connected, so a restart or proxy `502`/`503` recovers at once. A server that is going down can still deliver a last `hello` or `ping`, and that must not make the client ignore the `hello` after the restart. With a broken database and a flapping socket, the gaps grow until `hello` adds at most one retry every 5 minutes. A live socket that the server closes for its protocol version follows the same rule, unless the app itself is too old. |
 | Live `changed` or `ping`, or a ping frame | Only if no live message has cut this failure streak short yet, `hello` included, and only if the last failure got no HTTP response (refused, reset, timed out). After a `5xx` the server was reachable already. A keepalive proves nothing new, and retrying on each one would turn a broken database into a request every 30 s from every phone. |
 

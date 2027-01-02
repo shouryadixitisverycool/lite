@@ -192,23 +192,80 @@ it("a cycle that succeeds after an offline one reopens a live socket waiting to 
   sync.stop();
 });
 
-it("retries at once when the phone moves to another network", async () => {
-  let tell: (has: boolean | null) => void = () => {};
-  const network: Network = {
-    watch: (onChange) => {
-      tell = onChange;
-      onChange(true);
-      return () => {};
-    },
-    lookUp: async () => null,
+describe("a move to another network", () => {
+  const moving = () => {
+    let tell: (has: boolean | null) => void = () => {};
+    const network: Network = {
+      watch: (onChange) => {
+        tell = onChange;
+        onChange(true);
+        return () => {};
+      },
+      lookUp: async () => null,
+    };
+    return { network, move: () => tell(true) };
   };
-  const { sync, requests } = await setup(offline, { network });
+
+  it("retries a sync that waits", async () => {
+    const { network, move } = moving();
+    const { sync, requests } = await setup(offline, { network });
+    expect(sync.engine.getState().status).toBe("backoff");
+    const before = requests.length;
+    move();
+    await flush();
+    expect(requests.length).toBeGreaterThan(before);
+    sync.stop();
+  });
+
+  it("retries right after a request that hung on the old one", async () => {
+    const { network, move } = moving();
+    let giveUp = () => {};
+    const { sync, requests } = await setup(
+      () =>
+        new Promise((_, reject) => {
+          giveUp = () => reject(new Error("timed out"));
+        }),
+      { network },
+    );
+    expect(sync.engine.getState().status).toBe("syncing");
+    expect(requests).toHaveLength(1);
+    move();
+    giveUp();
+    await flush();
+    await flush();
+    expect(requests).toHaveLength(2);
+    sync.stop();
+  });
+});
+
+it("checks on the server when the socket drops, but leaves a failed sync to its own retry", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.99);
+  let online = true;
+  const { sync, sockets } = await setup(async (url) => {
+    if (!online) throw new Error("offline");
+    return json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull());
+  });
+  const probed = async () => {
+    const trigger = vi.spyOn(sync.engine, "trigger");
+    sockets.at(-1)?.onopen?.();
+    sockets.at(-1)?.onmessage?.({
+      data: JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, self: ME }),
+    });
+    await flush();
+    sockets.at(-1)?.onclose?.({ code: 1006 });
+    await new Promise((r) => setTimeout(r, 1_600));
+    const calls = trigger.mock.calls.filter(([why]) => why === "online").length;
+    trigger.mockRestore();
+    return calls;
+  };
+  expect(await probed()).toBe(1);
+  online = false;
+  await sync.engine.requestCycle("manual_refresh");
+  await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(1), 5_000);
   expect(sync.engine.getState().status).toBe("backoff");
-  const before = requests.length;
-  tell(true);
-  await flush();
-  expect(requests.length).toBeGreaterThan(before);
+  expect(await probed()).toBe(0);
   sync.stop();
+  vi.restoreAllMocks();
 });
 
 it("records a rejected op with the app's id generator, so it leaves the outbox", async () => {

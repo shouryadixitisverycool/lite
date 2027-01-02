@@ -33,7 +33,7 @@ export function NotHereYet({
       onPress={button ? press[button.action] : back.onPress}
     >
       <Text role="small">
-        {`This ${what} isn't on this phone yet. It opens as soon as lite syncs.`}
+        {`This ${what} isn't on this phone yet. lite looks for it again when it syncs.`}
       </Text>
     </MessagePage>
   );

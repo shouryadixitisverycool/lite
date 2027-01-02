@@ -36,6 +36,9 @@ class NetworkModule : Module() {
 
   private var callback: ConnectivityManager.NetworkCallback? = null
 
+  /** What the app heard last. Android reports one network several times, and only a change is news. */
+  private var told: Pair<Network?, Boolean?>? = null
+
   override fun definition() = ModuleDefinition {
     Name("LiteNetwork")
 
@@ -65,16 +68,18 @@ class NetworkModule : Module() {
 
   private fun watch() {
     if (callback != null) return
+    // The app asks isConnected itself when it starts to listen.
+    told = manager.activeNetwork.let { it to (it != null) }
     val watcher = object : ConnectivityManager.NetworkCallback() {
       // Also when the phone moves from one network to another, without a loss in between.
-      override fun onAvailable(network: Network) = tell(true)
+      override fun onAvailable(network: Network) = tell(network, true)
 
-      override fun onLost(network: Network) = tell(false)
+      override fun onLost(network: Network) = tell(null, false)
 
       // Android can keep a network from this app alone, like while it saves data or a VPN that
       // must be on is off. The phone is connected then, so this isn't "no network".
       override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
-        tell(if (blocked) null else true)
+        tell(network, if (blocked) null else true)
     }
     manager.registerDefaultNetworkCallback(watcher)
     callback = watcher
@@ -105,5 +110,10 @@ class NetworkModule : Module() {
     }
   }
 
-  private fun tell(connected: Boolean?) = sendEvent("onChange", bundleOf("connected" to connected))
+  private fun tell(network: Network?, connected: Boolean?) {
+    val now = network to connected
+    if (now == told) return
+    told = now
+    sendEvent("onChange", bundleOf("connected" to connected))
+  }
 }

@@ -113,7 +113,11 @@ export function startSync(options: {
   const tracker = trackLiveData();
   const host = hostOf(session.serverUrl);
   const connection = trackConnection({
-    probe: () => engine.trigger("online"),
+    // A sync that runs finds out too, and a failed one has its next try. Sockets
+    // that keep dropping mustn't pull that forward.
+    probe: () => {
+      if (engine.getState().status === "idle") engine.trigger("online");
+    },
     lookUp: () => options.network?.lookUp(host) ?? Promise.resolve(null),
   });
   const live = new LiveClient({
@@ -124,7 +128,10 @@ export function startSync(options: {
     onHelloVersion: (v) => engine.noteServerVersion(v),
     onVersionRefused: (code, sent) =>
       engine.handleLiveVersionRefused(code, sent),
-    onNudge: (e) => engine.requestCycle(e.reason),
+    onNudge: (e) => {
+      connection.onAlive();
+      return engine.requestCycle(e.reason);
+    },
     // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
     onAlive: () => {
       engine.noteServerReachable();
@@ -169,18 +176,14 @@ export function startSync(options: {
   });
   // The phone's word only starts a sync. It never holds one back: a server at
   // home can answer on a network that Android calls useless. Moving from one
-  // network to another, like a VPN coming on, says true twice.
-  let hadNetwork: boolean | null = null;
+  // network to another, like a VPN coming on, says true again. The request
+  // that runs then may hang on the old one, and the engine tries again after it.
+  let watching = false;
   const unwatch = options.network?.watch((has) => {
     connection.onNetwork(has);
-    if (
-      has &&
-      foreground &&
-      (hadNetwork === false || engine.getState().status === "backoff")
-    )
-      engine.trigger("online");
-    hadNetwork = has;
+    if (has && foreground && watching) engine.trigger("online");
   });
+  watching = true;
   connection.start();
   count();
   engine.start();
