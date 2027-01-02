@@ -80,7 +80,11 @@ function Rows({
             />
           )}
           {note === "" && !writing && (
-            <AddNote label="Add note" onPress={() => setWriting(true)} />
+            <AddNote
+              label="Add note"
+              onPress={() => setWriting(true)}
+              style={styles.addNote}
+            />
           )}
         </View>
       )}
@@ -182,6 +186,8 @@ function LastRow({
 
 const useStyles = themedStyles(() => ({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  // As tall as the buttons beside it, so nothing moves when it goes.
+  addNote: { marginVertical: -4 },
   stacked: { flexDirection: "column", alignItems: "stretch" },
   who: { flex: 1, minWidth: 0 },
 }));
