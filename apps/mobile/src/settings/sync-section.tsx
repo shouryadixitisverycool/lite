@@ -47,10 +47,8 @@ export function useSyncStatus({ diag, refresh }: Props) {
 
   // Sync moves to another card then, and a screen reader would lose its place.
   const titleRef = useRef<TextInstance>(null);
-  // What you tapped that can move it.
-  const tapped = useRef<"sync" | "list" | null>(null);
+  const asked = useRef(false);
   const focused = useIsFocused();
-  const was = useRef(trouble);
   const refused = diag.totalErrorCount;
   // "Synced" over changes that weren't would be untrue.
   const title =
@@ -60,20 +58,23 @@ export function useSyncStatus({ diag, refresh }: Props) {
   const words = [refused > 0 && refusedTitle(refused), title, summary.detail]
     .filter(Boolean)
     .join(". ");
+  const was = useRef({ trouble, refused });
   useEffect(() => {
     if (syncing) return;
-    if (was.current !== trouble) {
-      was.current = trouble;
-      if (!focused) return;
-      if (tapped.current) focusScreenReader(titleRef.current);
-      else AccessibilityInfo.announceForAccessibility(words);
-      tapped.current = null;
-    } else if (tapped.current === "sync") tapped.current = null;
+    const moved = was.current.trouble !== trouble;
+    // Only you can clear these, and the button you tapped went with them.
+    const cleared = was.current.refused > 0 && refused === 0;
+    was.current = { trouble, refused };
+    const yours = asked.current || cleared;
+    asked.current = false;
+    if (!focused || !(moved || cleared)) return;
+    if (yours) focusScreenReader(titleRef.current);
+    else AccessibilityInfo.announceForAccessibility(words);
   });
 
   const syncNow = () => {
     if (syncing) return;
-    tapped.current = "sync";
+    asked.current = true;
     setManual(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -91,10 +92,6 @@ export function useSyncStatus({ diag, refresh }: Props) {
     trouble,
     title,
     titleRef,
-    /** Call it before the last refused change goes, which moves it too. */
-    emptying: () => {
-      tapped.current = "list";
-    },
   };
 }
 
@@ -102,7 +99,7 @@ export function useSyncStatus({ diag, refresh }: Props) {
 export function SyncSection({
   diag,
   refresh,
-  status: { summary, syncing, syncNow, title, titleRef, emptying },
+  status: { summary, syncing, syncNow, title, titleRef },
 }: Props & { status: ReturnType<typeof useSyncStatus> }) {
   const styles = useStyles();
   const refused = diag.totalErrorCount > 0;
@@ -124,9 +121,7 @@ export function SyncSection({
           onPress={syncNow}
         />
       </Line>
-      {refused && (
-        <SyncErrors diag={diag} refresh={refresh} emptying={emptying} />
-      )}
+      {refused && <SyncErrors diag={diag} refresh={refresh} />}
     </View>
   );
 }
@@ -140,11 +135,7 @@ const refusedTitle = (count: number) =>
 /** The server's message, or its code if the message is blank. */
 const reason = (e: SyncErrorItem) => e.message.trim() || e.code;
 
-function SyncErrors({
-  diag,
-  refresh,
-  emptying,
-}: Props & { emptying: () => void }) {
+function SyncErrors({ diag, refresh }: Props) {
   const styles = useStyles();
   const app = useAppStore();
   const [all, setAll] = useState(false);
@@ -164,7 +155,6 @@ function SyncErrors({
       if (mounted.current) notifyFailure("Couldn't update the list", e);
     }
     if (!mounted.current) return;
-    if (key === "all" || count === 1) emptying();
     await refresh();
     if (mounted.current) setBusy(null);
   };

@@ -24,7 +24,7 @@ import {
   syncSummary,
 } from "./logic";
 
-const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed device";
+const deviceName = (d: AccountDevice) => d.name.trim() || "Unnamed phone";
 
 /** The way to invite someone who has no account on your server. */
 export function InviteButton() {
