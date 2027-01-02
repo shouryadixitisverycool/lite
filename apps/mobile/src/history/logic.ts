@@ -1,6 +1,7 @@
 // Pure rules for Home, History and the exercise progress chart. Free of React Native so vitest runs them in Node.
 import { formatWeight, type WeightUnit } from "@lite/core";
 import { groupDigits, localDateKey, volumeLabel } from "../friends/stats";
+import { tie } from "../ui/tie";
 
 /** Sunday first, like `Date.getDay()`. */
 export const DAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -162,45 +163,35 @@ export function signed(n: number, format: (abs: number) => string = String) {
   return `${n > 0 ? "+" : "−"}${format(Math.abs(n))}`;
 }
 
-export interface DeltaItem {
-  label: string;
-  value: string;
-  /** 1 for up, -1 for down, 0 for no change. */
-  trend: -1 | 0 | 1;
-}
-
-/** The "vs last time" strip (docs/UI.md, "Progress"): sets, reps, volume and percent. */
-export function vsLastTimeItems(
+/** How a workout compares with the last one like it: the volume leads, or else the reps or the sets. */
+export function vsLastTimeWords(
   vs: {
     setsDelta: number;
     repsDelta: number;
     volumeDeltaG: number;
-    volumePercentChange: number | null;
+    previousStartedAt: string;
   },
   unit: WeightUnit,
-): DeltaItem[] {
-  const trend = (n: number): -1 | 0 | 1 => (n > 0 ? 1 : n < 0 ? -1 : 0);
-  const items: DeltaItem[] = [
-    { label: "Sets", value: signed(vs.setsDelta), trend: trend(vs.setsDelta) },
-    { label: "Reps", value: signed(vs.repsDelta), trend: trend(vs.repsDelta) },
-    {
-      label: "Volume",
-      value: signed(
-        vs.volumeDeltaG,
-        (g) => volumeLabel(g, unit) ?? `0 ${unit}`,
-      ),
-      trend: trend(vs.volumeDeltaG),
-    },
-  ];
-  if (vs.volumePercentChange !== null) {
-    const pct = Math.round(vs.volumePercentChange);
-    items.push({
-      label: "Change",
-      value: signed(pct, (p) => `${p}%`),
-      trend: trend(pct),
-    });
-  }
-  return items;
+  nowMs: number,
+): { title: string; details: string } {
+  const gap = (n: number, one: string) =>
+    `${Math.abs(n)} ${n > 0 ? "more" : "fewer"} ${Math.abs(n) === 1 ? one : `${one}s`}`;
+  const volume = volumeLabel(Math.abs(vs.volumeDeltaG), unit);
+  const words = [
+    volume &&
+      // Too little to see after rounding.
+      volume !== `0 ${unit}` &&
+      `${volume} ${vs.volumeDeltaG > 0 ? "more" : "less"}`,
+    vs.repsDelta !== 0 && gap(vs.repsDelta, "rep"),
+    vs.setsDelta !== 0 && gap(vs.setsDelta, "set"),
+  ].filter((w) => typeof w === "string");
+  const [lead, ...rest] = words;
+  return {
+    title: tie(lead ? `${lead} than last time` : "Same as last time"),
+    details: [dayMonthLabel(Date.parse(vs.previousStartedAt), nowMs), ...rest]
+      .map(tie)
+      .join(", "),
+  };
 }
 
 const PR_NAMES: Record<string, string> = {

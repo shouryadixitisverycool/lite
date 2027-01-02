@@ -92,7 +92,7 @@ Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:
 - Let content wrap, stack or scroll. `useLargeText()` in `apps/mobile/src/ui/large-text.ts` says when to change a layout. Don't compare with 1.3 yourself, because Android reports slightly less than that for its 1.3x setting.
 - A box with text in it gets a `minHeight`, not a `height`. When a size has to follow the text, multiply it by `useTextScale()`.
 - Drop `flex: 1` in the large style and use `flexGrow` and `flexShrink`. Adding `flexBasis: "auto"` after `flex: 1` doesn't undo its equal widths.
-- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The time and the two totals on a finished workout stop at 1.5x, and the tab bar's labels at what fits a quarter of the width. The closed deck's buttons stop at 1.3x, or they'd push the check off the card. So do the minutes on the rest ruler, which have a fixed space between them. The number on the bell stops at 1.15x, or it'd cover the bell.
+- Don't cap the text. The exceptions are text that is already very large or has one fixed line. The tab bar's labels stop at what fits a quarter of the width. The closed deck's buttons stop at 1.3x, or they'd push the check off the card. So do the minutes on the rest ruler, which have a fixed space between them. The number on the bell stops at 1.15x, or it'd cover the bell.
 - Changing the text or display size restarts Android's activity. `react-native-screens` is patched (`patches/`) so it still notices closing screens after that. Without it, closing a screen that has both a back arrow and a header button can crash. Drop the patch once a stable release attaches its listener to the new surface.
 
 ## Navigation bar
@@ -147,7 +147,7 @@ How you do an exercise is a setting of the exercise, built-in or custom. You cha
 - Saving without tapping a card saves no answer. Tapping the lit one does.
 - A new answer goes for exercises you add from then on, and for the sets in a running workout with nothing logged. It never changes a logged set or a finished workout. The count is one number for the whole exercise in a workout, so once a set is logged that workout keeps the old one. A message says so if that changes what the sets still to do count for.
 - A routine's planned split wins. Its even sets don't count as a choice, because a plan from before split sets has only those.
-- History has the controls to correct one finished workout: a pill beside each exercise's name, "×1" in outline with a whole person or "×2" filled in ink with a person split down the middle.
+- History has the controls to correct one finished workout: a pill above each exercise's sets, "×1" in outline with a whole person or "×2" filled in ink with a person split down the middle.
   - A tap opens a sheet, "Volume counts", with two cards: Once and Both sides. Each does the sum with a logged set, like "20 × 8 × 2" and "320 kg". Holding the pill switches without the sheet, with a tick, and a screen reader says the new choice. With large text the cards stack and scroll.
   - It never says "per side" or "one side", which on a barbell reads as the plates on one end.
   - Only a lift whose volume is weight times reps has the pill, so not assisted, reps-only or timed ones.
@@ -478,11 +478,13 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## A finished workout
 
-- You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag sideways to turn yourself. Without 3D only the names are there.
-- A superset starts with a label, "Superset, 2 exercises". It has no lines between its exercises and a line after the last.
+- It's you and one page at a time, as on Home (`src/history/lift-pages.tsx`). The first page is the whole workout: its volume, its sets and time, and you standing with the muscles you trained lit up. Then each exercise has a page, where you do its best set with that weight. Swipe, tap the next one's name, or tap a tick. The ticks of exercises with a new best are in the accent colour. Under the ticks are the muscles' names, also without 3D. Then you're not there, and the pages stay.
+- Under the first page every exercise is one line with its weight. One with a new best says what it beat, like "Heaviest yet, was 82.5 kg". A tap on the line turns to that exercise. Then come how it compares with last time, what you reached, your notes and the comments. Posting a comment turns back to this page.
+- Under an exercise's page are its records, the one that says the most first, then the others in its superset, its note and its sets. A tap on its name opens its progress. A gain too small to see after rounding isn't shown.
+- "2,156 kg more than last time" opens that workout. The volume leads, and the date, reps and sets that changed come under it. With the same volume the reps lead, or else the sets, and with no change at all it says "Same as last time". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", it isn't there.
+- A done set's number is on accent, with an arrow when it set a record (`src/workout/set-cell.tsx`). A friend's workout has the same ones.
 - You edit the title in place, here and while the workout runs. A title too long for its line ends in "…" until you tap it, and again when you leave it.
 - Its menu is a popover with Save as routine, who can see the workout, and a bin that deletes it after asking. Without a logged set there's nothing to save, so Save as routine isn't there. Right after Finish the screen has no header, so the menu's button is beside the title.
-- In New bests the unit always stays on the line of its number. With large text the new number may go under the old one.
 - A split set shows both sides in its row, "L 15 kg × 10  R 15 kg × 8", left first whichever you logged first. A side that doesn't fit goes on its own line, and RPE and reactions go under it. A screen reader reads each side as one item. A friend's workout uses the same `src/workout/set-value.tsx`.
 
 ## Progress
@@ -490,7 +492,6 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - An exercise's page shows you doing it under the chart, with a light weight, the muscles it works lit up and their names on the left. When its name doesn't say how it goes, or no move here is close to it, you stand (`shownMoveFor` in `src/stage/moves.ts`). About half the library stands. Without 3D the names stay as two lines.
 - One chart per exercise with a range toggle (3M, 6M, 1Y, All, as in Ischys), and under it which number to draw, such as Estimated max, Weight or Volume. Both are the kit's `Segmented`. Nothing more.
 - The page has no how-to steps, and the app doesn't ship their text. Your own note is at the top, or a small "+ Note" without one. A library exercise ends with you and the muscles, and your own exercise with Archive. Edit is at the top.
-- The workout summary has a "vs last time" line for sets, reps, volume and percent change (Setgraph). Sets, reps or volume that stayed the same show a plain 0, which a screen reader hears as "no change". It compares with the last workout from the same routine, or with the same title when there is no routine. Without one, or with the default title "Workout", the line isn't there.
 
 ## Achievements
 

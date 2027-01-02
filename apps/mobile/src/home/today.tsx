@@ -1,11 +1,5 @@
 import { useRouter } from "expo-router";
-import {
-  type ComponentProps,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -15,13 +9,13 @@ import {
   View,
 } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { BigText } from "@/ui/big-text";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
 import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
 import { Ticks } from "@/ui/ticks";
-import { roles } from "@/ui/type";
 import { useOpenWorkout } from "@/workout/active-workout";
 import { PrMark } from "@/workout/pr-mark";
 import { LiftBox } from "./lift-box";
@@ -91,29 +85,6 @@ export function Today({
       )}
       {session && <Links session={session} />}
     </>
-  );
-}
-
-/** The biggest text already fills a narrow phone, so it grows less than the rest. */
-const MAX_SCALE = 1.3;
-
-/** Android cuts off what's outside the line, and a "g" or an "Å" needs this much of it. */
-const BIG_LINE = 78 / 64;
-
-/**
- * The biggest words on Home. It scales itself, because React Native on Android
- * stops the letters at `maxFontSizeMultiplier` but lets the line grow on.
- */
-function BigText({ style, ...props }: ComponentProps<typeof Text>) {
-  const { fontScale } = useWindowDimensions();
-  const fontSize = roles.timer.fontSize * Math.min(MAX_SCALE, fontScale);
-  return (
-    <Text
-      role="timer"
-      allowFontScaling={false}
-      {...props}
-      style={[{ fontSize, lineHeight: fontSize * BIG_LINE }, style]}
-    />
   );
 }
 

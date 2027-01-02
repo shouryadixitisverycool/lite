@@ -963,7 +963,7 @@ describe("friends and live follow-along", () => {
     live.updatedAt = ago(0);
     await net.changed(MIRA);
     expect(await screen.findAllByText("85 kg × 3")).toHaveLength(2);
-    expect(screen.getByLabelText("New best")).toBeTruthy();
+    expect(screen.getByLabelText(/^Set \d+, new best$/)).toBeTruthy();
     expect(screen.getByText("3 sets")).toBeTruthy();
 
     // Mira finishes. The banner turns into the finished summary.
@@ -1387,7 +1387,7 @@ describe("friends and live follow-along", () => {
     expect(screen.getByText("Zercher carry")).toBeTruthy();
     expect(screen.queryByText("Latest set")).toBeNull();
     expect(screen.queryByTestId("friend-panel")).toBeNull();
-    expect(screen.getByLabelText("New best")).toBeTruthy();
+    expect(screen.getByLabelText(/^Set \d+, new best$/)).toBeTruthy();
     const pr = "Incline Dumbbell Press 65 kg × 5 PR";
     await pickEmoji(`React to ${pr}`, "React with 👏");
     expect(
@@ -1422,7 +1422,7 @@ describe("friends and live follow-along", () => {
     const hidden = { includeHiddenElements: true };
     const glyph = (name: IconName) => String.fromCharCode(glyphs[name]);
     expect(
-      within(screen.getByLabelText("New best")).getByText(
+      within(screen.getByLabelText(/^Set \d+, new best$/)).getByText(
         glyph("arrow_upward"),
         hidden,
       ),

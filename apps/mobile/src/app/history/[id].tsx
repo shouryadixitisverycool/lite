@@ -1,18 +1,12 @@
 import {
   type ExercisePrBests,
-  gramsToUnit,
-  isAnySideLogged,
-  isSplit,
   readCustomExercises,
   readPriorExercisePrBests,
   readSelfWorkoutDetail,
   readWorkoutSocial,
-  resolveExercise,
-  type SelfWorkoutDetailEntry,
   type Sides,
   type SqlDatabase,
   type Uuid,
-  type WeightUnit,
 } from "@lite/core";
 import {
   Stack,
@@ -36,38 +30,22 @@ import {
   UnpostedComments,
   useRevealPosted,
 } from "@/friends/comments";
-import { durationLabel, groupByEmoji, reactedLabel } from "@/friends/logic";
-import {
-  countLabel,
-  groupDigits,
-  groupSupersets,
-  muscleTags,
-  noteText,
-  rpeLabel,
-} from "@/friends/stats";
+import { groupByEmoji, reactedLabel } from "@/friends/logic";
+import { countLabel, volumeLabel } from "@/friends/stats";
 import { useUnposted } from "@/friends/unposted";
-import { DeltaStrip } from "@/history/components";
-import {
-  longDateLabel,
-  shortDateLabel,
-  vsLastTimeItems,
-} from "@/history/logic";
+import { liftsOf } from "@/history/finished-lifts";
+import { type Finished, LiftPages, useLiftPager } from "@/history/lift-pages";
+import { vsLastTimeWords } from "@/history/logic";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
-import { useGlWorks } from "@/stage/gl-support";
-import { heatForExercise } from "@/stage/heat";
-import { me } from "@/stage/people";
-import { standing } from "@/stage/person-figure";
-import { PersonPanel } from "@/stage/person-panel";
 import { NotHereYet } from "@/sync/not-here-yet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
 import { IconButton } from "@/ui/icon-button";
-import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { usePopover } from "@/ui/popover";
 import { Pressable } from "@/ui/pressable";
@@ -76,37 +54,25 @@ import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
 import { TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
-import { setLabels } from "@/workout/logic";
 import { QuietNote } from "@/workout/quiet-note";
-import { SetValue } from "@/workout/set-value";
 import { SidesPill, SidesSheet } from "@/workout/sides";
 import { countsSides, exampleSet } from "@/workout/sides-logic";
-import {
-  bestsOf,
-  dialCentre,
-  dialLaps,
-  earnedReps,
-  minutesBetween,
-  recordRows,
-  timeRange,
-} from "@/workout/summary-logic";
+import { dialCentre, minutesBetween, timeRange } from "@/workout/summary-logic";
 import { FinishedMenu } from "@/workout/workout-menu";
 
 const noMenu = () => null;
 
 /**
- * One of your finished workouts (UI v1 spec, "Finish"): the hour dial, sets
- * and volume, new bests against the old ones, "vs last time", and every set
- * with its records and who reacted. Title and notes edit in place. The menu
- * hides it from friends, saves it as a routine or deletes it. `done=1` is the
- * screen right after Finish, which ends with Done instead of a back arrow and
- * has the menu beside the title. If the workout reached an achievement, the
- * accent moment comes first, once.
+ * One of your finished workouts: you, the whole workout, then each exercise a
+ * swipe away (`LiftPages`). Title and notes edit in place. The menu hides it
+ * from friends, saves it as a routine or deletes it. `done=1` is the screen
+ * right after Finish, which ends with Done instead of a back arrow and has the
+ * menu beside the title. If the workout reached an achievement, the accent
+ * moment comes first, once.
  */
 export default function SelfWorkoutScreen() {
   const styles = useStyles();
   const end = useListEnd(24);
-  const large = useLargeText();
   const app = useAppStore();
   const router = useRouter();
   const navigation = useNavigation();
@@ -122,7 +88,7 @@ export default function SelfWorkoutScreen() {
         workoutId: id,
       });
       if (!detail) return null;
-      // The old bests for each exercise that set a record, for "New bests".
+      // The old bests for each exercise that set a record, to say what it beat.
       const before: Record<Uuid, ExercisePrBests> = {};
       for (const e of detail.entries) {
         if (!e.sets.some((s) => s.prKinds.length > 0)) continue;
@@ -146,20 +112,13 @@ export default function SelfWorkoutScreen() {
       const custom = await readCustomExercises(db, app.ownerId, {
         includeArchived: true,
       });
-      const countsSidesIds = new Set(
-        detail.entries.flatMap((e) =>
-          countsSides(resolveExercise(e.exerciseId, custom)?.kind)
-            ? [e.id]
-            : [],
-        ),
-      );
       return {
         ...detail,
         before,
         reactions,
         social,
         serverClockOffsetMs,
-        countsSidesIds,
+        custom,
       };
     },
     [app.ownerId, id],
@@ -195,10 +154,13 @@ export default function SelfWorkoutScreen() {
     };
   }, []);
   const drafts = useDrafts();
-  const works = useGlWorks();
   const { scroll, onPost, onRow } = useRevealPosted();
   // The title as typed, so "Save as routine" names the routine what the field shows.
   const titleDraft = useRef<string | null>(null);
+  const unit = app.weightUnit;
+  // The figure is made from these, so they stay the same until the workout changes.
+  const lifts = useMemo(() => (data ? liftsOf(data, unit) : []), [data, unit]);
+  const turn = useLiftPager();
 
   // The summary can sit on any screen the workout was opened from, and ends at home all the same.
   const goHome = () => router.dismissTo("/");
@@ -288,7 +250,6 @@ export default function SelfWorkoutScreen() {
   }
 
   const { workout, social } = data;
-  const unit = app.weightUnit;
   const edits = workoutEdits(app);
   // Resolves false if the save failed, so the field goes back to the saved text.
   const write = (fn: Parameters<typeof writeLocal>[1]) =>
@@ -346,37 +307,133 @@ export default function SelfWorkoutScreen() {
 
   const startMs = Date.parse(workout.startedAt);
   const endMs = startMs + (data.durationMs ?? 0);
-  const minutes = minutesBetween(startMs, endMs);
   const vs = data.vsLastTime;
-  const muscles = muscleTags(data.primaryMuscles, 4).join(", ");
-  const nameOf = (entry: SelfWorkoutDetailEntry) =>
-    entry.exerciseName ??
-    data.customExerciseNames[entry.exerciseId] ??
-    "Unknown exercise";
-  // As on home, an exercise with nothing logged stays out, unless its note has something to say.
-  const shown = data.entries.filter(
-    (e) => e.sets.some(isAnySideLogged) || noteText(e.notes),
-  );
-  const records = data.entries.flatMap((e) => {
-    const before = data.before[e.id];
-    if (!before) return [];
-    // Core leaves warm-ups out of records.
-    const countedOf = (entry: SelfWorkoutDetailEntry) =>
-      entry.sets.filter((s) => isAnySideLogged(s) && s.type !== "warmup");
-    const counted = countedOf(e);
-    const same = data.entries.filter((o) => o.exerciseId === e.exerciseId);
-    const kinds = [...new Set(e.sets.flatMap((s) => s.prKinds))];
-    // One split set, a warm-up too, makes core compare volume on both sides.
-    const hasSplitSet = same.some((o) => o.sets.some(isSplit));
-    const rows = recordRows(
-      kinds,
-      before,
-      { ...bestsOf(counted, e.effectiveSides, e.assisted), hasSplitSet },
-      unit,
-      e.assisted ? earnedReps(same.flatMap(countedOf), before, counted) : null,
-    );
-    return rows.length > 0 ? [{ entry: e, rows }] : [];
-  });
+  const finished: Finished = {
+    data,
+    unit,
+    startMs,
+    time: dialCentre(minutesBetween(startMs, endMs)),
+    range: timeRange(startMs, endMs),
+    lifts,
+    volume: volumeLabel(data.totalVolumeG, unit),
+    title: (
+      <View ref={menu.row} collapsable={false} style={styles.head}>
+        <View style={styles.grow}>
+          <TitleInput
+            value={workout.title}
+            drafts={drafts}
+            onDraftChange={(t) => {
+              titleDraft.current = t;
+            }}
+            onCommit={(t) =>
+              write((tx) => edits.meta(tx, workout.id, { title: t }))
+            }
+          />
+        </View>
+        {afterFinish && (
+          <View ref={menu.button} collapsable={false}>
+            {menuButton()}
+          </View>
+        )}
+      </View>
+    ),
+    cheers: data.reactions.length > 0 && (
+      <View style={styles.cheers}>
+        {groupByEmoji(data.reactions).map((g) => (
+          <View
+            key={g.emoji}
+            style={styles.cheer}
+            accessible
+            accessibilityLabel={reactedLabel([g])}
+          >
+            <Text style={styles.emoji}>{g.emoji}</Text>
+            <Text style={styles.names}>{g.names.join(", ")}</Text>
+          </View>
+        ))}
+      </View>
+    ),
+    news: (workout.private || reached.length > 0) && (
+      <>
+        {workout.private && (
+          <View style={styles.private}>
+            <Icon name="lock" />
+            <View style={styles.grow}>
+              <Text style={styles.strong}>Only you can see this</Text>
+              <Text role="small">
+                It isn't on leaderboards. It still counts in your own stats.
+              </Text>
+            </View>
+            <Button
+              label="Share"
+              accessibilityLabel="Share with friends"
+              onPress={() => setPrivate(false)}
+            />
+          </View>
+        )}
+        {reached.length > 0 && (
+          <ReachedPlates
+            title={moment.fresh ? "Reached today" : "Reached here"}
+            reached={reached}
+            onOpen={(achievementId) =>
+              router.push({
+                pathname: "/achievements/[id]",
+                params: { id: achievementId },
+              })
+            }
+          />
+        )}
+      </>
+    ),
+    lastTime: vs && (
+      <LastTime
+        {...vsLastTimeWords(vs, unit, nowMs)}
+        onOpen={() =>
+          router.push({
+            pathname: "/history/[id]",
+            params: { id: vs.previousWorkoutId },
+          })
+        }
+      />
+    ),
+    notes: (
+      <QuietNote
+        addLabel="Add a note"
+        value={workout.notes ?? ""}
+        placeholder="How did it go?"
+        label="Workout notes"
+        drafts={drafts}
+        onCommit={(text) =>
+          write((tx) => edits.meta(tx, workout.id, { notes: cleanNotes(text) }))
+        }
+      />
+    ),
+    comments: social && (social.comments.length > 0 || unposted.length > 0) && (
+      <View style={styles.pad}>
+        <Comments
+          social={social}
+          nowMs={nowMs + data.serverClockOffsetMs}
+          onChanged={refresh}
+          onRow={onRow}
+        />
+      </View>
+    ),
+    sidesPill: ({ entry, name, item }) =>
+      countsSides(item?.kind) && (
+        <SidesPill
+          name={name}
+          sides={entry.effectiveSides}
+          onPress={() => setSidesFor(entry.id)}
+          onSwitch={() =>
+            setSides(entry.id, entry.effectiveSides === 2 ? 1 : 2)
+          }
+        />
+      ),
+    openLift: ({ entry }) =>
+      router.push({
+        pathname: "/exercises/[id]",
+        params: { id: entry.exerciseId },
+      }),
+  };
 
   return (
     <View
@@ -397,243 +454,22 @@ export default function SelfWorkoutScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View
-            ref={menu.row}
-            collapsable={false}
-            style={[styles.pad, styles.head]}
-          >
-            <View style={styles.grow}>
-              <TitleInput
-                value={workout.title}
-                drafts={drafts}
-                onDraftChange={(t) => {
-                  titleDraft.current = t;
-                }}
-                onCommit={(t) =>
-                  write((tx) => edits.meta(tx, workout.id, { title: t }))
-                }
-              />
-              <Text role="small">{longDateLabel(startMs)}</Text>
-            </View>
-            {afterFinish && (
-              <View ref={menu.button} collapsable={false}>
-                {menuButton()}
-              </View>
-            )}
-          </View>
-
-          <View style={[styles.hero, large && styles.heroLarge]}>
-            <View
-              style={styles.dialColumn}
-              accessible
-              accessibilityLabel={`${durationLabel(endMs - startMs) ?? ""}, ${timeRange(startMs, endMs)}`}
-            >
-              <Dial
-                startMinute={new Date(startMs).getMinutes()}
-                minutes={minutes}
-              />
-              <Text role="minimum" style={styles.range}>
-                {timeRange(startMs, endMs)}
-              </Text>
-            </View>
-            <View style={styles.stats}>
-              <Stat
-                value={groupDigits(data.completedSetCount)}
-                label={data.completedSetCount === 1 ? "set" : "sets"}
-              />
-              <Stat
-                value={groupDigits(gramsToUnit(data.totalVolumeG, unit))}
-                label={`${unit} lifted`}
-              />
-            </View>
-          </View>
-          {muscles.length > 0 &&
-            (works ? (
-              <Worked muscles={data.primaryMuscles} />
-            ) : (
-              <Text role="small" style={styles.pad}>
-                {muscles}
-              </Text>
-            ))}
-          {data.reactions.length > 0 && (
-            <View style={[styles.pad, styles.reactions]}>
-              {groupByEmoji(data.reactions).map((g) => (
-                <View
-                  key={g.emoji}
-                  style={styles.reaction}
-                  accessible
-                  accessibilityLabel={reactedLabel([g])}
-                >
-                  <Text style={styles.reactionEmoji}>{g.emoji}</Text>
-                  <Text style={styles.reactionNames}>{g.names.join(", ")}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {workout.private && (
-            <View style={[styles.block, styles.private]}>
-              <Icon name="lock" />
-              <View style={styles.grow}>
-                <Text style={styles.strong}>Only you can see this</Text>
-                <Text role="small">
-                  It isn't on leaderboards. It still counts in your own stats.
-                </Text>
-              </View>
-              <Button
-                label="Share"
-                accessibilityLabel="Share with friends"
-                onPress={() => setPrivate(false)}
-              />
-            </View>
-          )}
-
-          {reached.length > 0 && (
-            <ReachedPlates
-              title={moment.fresh ? "Reached today" : "Reached here"}
-              reached={reached}
-              onOpen={(achievementId) =>
-                router.push({
-                  pathname: "/achievements/[id]",
-                  params: { id: achievementId },
-                })
-              }
-            />
-          )}
-
-          {records.length > 0 && (
-            <View style={styles.block}>
-              <Text role="heading" accessibilityRole="header">
-                New bests
-              </Text>
-              {records.map(({ entry, rows }) => (
-                <View key={entry.id} style={styles.recordGroup}>
-                  <Text style={styles.strong}>{nameOf(entry)}</Text>
-                  {rows.map((r) => (
-                    <View
-                      key={r.kind}
-                      style={styles.record}
-                      accessible
-                      accessibilityLabel={`${r.label}, ${r.before === null ? "" : `${r.before} to `}${r.after} ${r.unit}`.trim()}
-                    >
-                      <Text role="small" style={styles.recordLabel}>
-                        {r.label}
-                      </Text>
-                      <View
-                        style={[
-                          styles.recordNumbers,
-                          large && styles.recordNumbersLarge,
-                        ]}
-                      >
-                        {r.before !== null && (
-                          <View style={styles.recordValue}>
-                            <Text role="date" style={styles.was}>
-                              {r.before}
-                            </Text>
-                            <Icon
-                              name="arrow_forward"
-                              size="small"
-                              color="muted"
-                            />
-                          </View>
-                        )}
-                        <View style={styles.recordValue}>
-                          <Text role="date">{r.after}</Text>
-                          {r.unit !== "" && <Text role="small">{r.unit}</Text>}
-                        </View>
-                      </View>
-                    </View>
-                  ))}
-                </View>
-              ))}
-            </View>
-          )}
-
-          {vs && (
-            <View style={styles.block}>
-              <Text role="heading" accessibilityRole="header">
-                vs last time
-              </Text>
-              <Text role="small">
-                {[
-                  vs.matchedBy === "routine" ? "Same routine" : "Same title",
-                  vs.previousTitle.trim() || "Workout",
-                  shortDateLabel(Date.parse(vs.previousStartedAt), nowMs),
-                ]
-                  .filter(Boolean)
-                  .join(", ")}
-              </Text>
-              <DeltaStrip items={vsLastTimeItems(vs, unit)} />
-            </View>
-          )}
-
-          <View style={styles.block}>
-            <QuietNote
-              addLabel="Add a note"
-              addStyle={styles.addNote}
-              value={workout.notes ?? ""}
-              placeholder="How did it go?"
-              label="Workout notes"
-              drafts={drafts}
-              onCommit={(text) =>
-                write((tx) =>
-                  edits.meta(tx, workout.id, { notes: cleanNotes(text) }),
-                )
-              }
-            />
-          </View>
-
-          {groupSupersets(shown, (e) => e.supersetGroup).map((group) => {
-            const blocks = group.items.map((entry) => (
-              <ExerciseBlock
-                key={entry.id}
-                entry={entry}
-                name={nameOf(entry)}
-                unit={unit}
-                grouped={group.supersetGroup !== null}
-                sides={
-                  data.countsSidesIds.has(entry.id)
-                    ? entry.effectiveSides
-                    : null
-                }
-                onSides={() => setSidesFor(entry.id)}
-                onSwitchSides={() =>
-                  setSides(entry.id, entry.effectiveSides === 2 ? 1 : 2)
-                }
-                onOpen={() =>
-                  router.push({
-                    pathname: "/exercises/[id]",
-                    params: { id: entry.exerciseId },
-                  })
-                }
-              />
-            ));
-            if (group.supersetGroup === null) return blocks;
-            return (
-              <View
-                key={`superset-${group.items[0]?.id}`}
-                style={styles.superset}
-              >
-                <Text role="small" style={styles.supersetLabel}>
-                  Superset, {countLabel(group.items.length, "exercise")}
-                </Text>
-                {blocks}
-              </View>
-            );
-          })}
-          {social && (social.comments.length > 0 || unposted.length > 0) && (
-            <View style={styles.block}>
-              <Comments
-                social={social}
-                nowMs={nowMs + data.serverClockOffsetMs}
-                onChanged={refresh}
-                onRow={onRow}
-              />
-            </View>
-          )}
+          <LiftPages
+            w={finished}
+            turn={turn}
+            toTop={() => scroll.current?.scrollTo({ y: 0, animated: false })}
+          />
         </ScrollView>
         {social && !afterFinish && (
-          <CommentBar social={social} onChanged={refresh} onPost={onPost} />
+          <CommentBar
+            social={social}
+            onChanged={refresh}
+            onPost={(commentId) => {
+              // The comments are on the first page.
+              turn.go(0);
+              onPost(commentId);
+            }}
+          />
         )}
       </KeyboardAvoidingView>
       {afterFinish && (
@@ -653,7 +489,9 @@ export default function SelfWorkoutScreen() {
         open={
           sidesEntry
             ? {
-                name: nameOf(sidesEntry),
+                name:
+                  lifts.find((l) => l.entry === sidesEntry)?.name ??
+                  "Unknown exercise",
                 sides: sidesEntry.effectiveSides,
                 example: exampleSet(
                   sidesEntry.sets.filter((s) => s.completedAt !== null),
@@ -671,299 +509,58 @@ export default function SelfWorkoutScreen() {
   );
 }
 
-/** The hour dial: one tick per minute, lit clockwise from the start minute; a second lap lights the inner ring (spec call 17). */
-function Dial(props: { startMinute: number; minutes: number }) {
-  const styles = useStyles();
-  // The words inside grow with the text, and the ring with them.
-  const size = DIAL * Math.min(useTextScale(), BIGGEST);
-  const box = { width: size, height: size };
-  const laps = dialLaps(props.minutes);
-  const centre = dialCentre(props.minutes);
-  return (
-    <View style={[styles.dial, box]}>
-      {[0, 1].flatMap((ring) =>
-        ring === 1 && props.minutes <= 60
-          ? []
-          : Array.from({ length: 60 }, (_, i) => (
-              // A full-size layer turned about the dial's centre, with the tick at its top.
-              <View
-                // biome-ignore lint/suspicious/noArrayIndexKey: a tick is its position on the dial
-                key={`${ring}-${i}`}
-                style={[
-                  styles.tickLayer,
-                  box,
-                  {
-                    transform: [
-                      { rotate: `${(props.startMinute + i) * 6}deg` },
-                    ],
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.tick,
-                    ring === 1 && styles.innerTick,
-                    i < (laps[ring] ?? 0) && styles.tickLit,
-                  ]}
-                />
-              </View>
-            )),
-      )}
-      <Text
-        role="date"
-        style={styles.dialValue}
-        maxFontSizeMultiplier={BIGGEST}
-      >
-        {centre.value}
-      </Text>
-      <Text role="minimum">{centre.unit}</Text>
-    </View>
-  );
-}
-
-/** You, with the muscles you trained lit up and their names beside you. */
-function Worked({ muscles }: { muscles: readonly string[] }) {
-  // The list is new after every read of the workout, but says the same.
-  const key = muscles.join();
-  const figure = useMemo(
-    () =>
-      standing(
-        heatForExercise({
-          primaryMuscles: key.split(","),
-          secondaryMuscles: [],
-        }),
-      ),
-    [key],
-  );
-  return (
-    <PersonPanel
-      testID="worked-figure"
-      person={me()}
-      figure={figure}
-      label="Your figure"
-    >
-      <Text role="small">Worked</Text>
-      <Text role="heading" maxFontSizeMultiplier={1.4}>
-        {muscleTags(muscles, 6).join(", ")}
-      </Text>
-    </PersonPanel>
-  );
-}
-
-function Stat(props: { value: string; label: string }) {
-  const styles = useStyles();
-  return (
-    <View>
-      <Text role="date" style={styles.stat} maxFontSizeMultiplier={BIGGEST}>
-        {props.value}
-      </Text>
-      <Text role="small">{props.label}</Text>
-    </View>
-  );
-}
-
-/** One exercise: its name, its note, then one row per logged set with an accent cell, the value, RPE and reactions. */
-function ExerciseBlock({
-  entry,
-  name,
-  unit,
-  grouped,
-  sides,
-  onSides,
-  onSwitchSides,
+/** One sentence on how it compares, which opens the other workout. */
+function LastTime({
+  title,
+  details,
   onOpen,
 }: {
-  entry: SelfWorkoutDetailEntry;
-  name: string;
-  unit: WeightUnit;
-  /** In a superset, which draws the lines above and below all its exercises. */
-  grouped: boolean;
-  /** How many times its sets count toward volume. Null for an exercise without volume. */
-  sides: Sides | null;
-  onSides: () => void;
-  onSwitchSides: () => Promise<boolean>;
+  title: string;
+  details: string;
   onOpen: () => void;
 }) {
   const styles = useStyles();
-  // As wide as two digits need, which grow with the text.
-  const size = CELL - CELL_TEXT + CELL_TEXT * useTextScale();
-  const box = { width: size, height: size };
-  const labels = setLabels(entry.sets.map((s) => s.type));
-  const notes = noteText(entry.notes);
   return (
-    <View style={[styles.block, grouped && styles.grouped]}>
-      <View style={styles.blockHead}>
-        <Pressable
-          feedback="dim"
-          onPress={onOpen}
-          accessibilityRole="button"
-          accessibilityLabel={name}
-          accessibilityHint="Shows this exercise's progress"
-          style={styles.grow}
-        >
-          <Text style={styles.strong}>{name}</Text>
-        </Pressable>
-        {sides !== null && (
-          <SidesPill
-            name={name}
-            sides={sides}
-            onPress={onSides}
-            onSwitch={onSwitchSides}
-          />
-        )}
+    <Pressable
+      feedback="dim"
+      style={styles.lastTime}
+      onPress={onOpen}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${details}`}
+      accessibilityHint="Opens that workout"
+    >
+      <View style={styles.grow}>
+        <Text role="heading">{title}</Text>
+        <Text role="small">{details}</Text>
       </View>
-      {notes && <Text role="small">{notes}</Text>}
-      {entry.sets.map((set, i) => {
-        const rpe = rpeLabel(set.rpe);
-        const reactions = groupByEmoji(set.reactions);
-        const pr = set.prKinds.length > 0;
-        const label = labels[i] ?? "Set";
-        return (
-          <View key={set.id} style={styles.setBlock}>
-            <View style={styles.setRow}>
-              <View
-                style={[styles.cell, box]}
-                accessible
-                accessibilityLabel={`Set ${label}${pr ? ", new best" : ""}`}
-              >
-                {pr && (
-                  <View style={styles.cellArrow}>
-                    <Icon name="arrow_upward" size="tiny" color="onAccent" />
-                  </View>
-                )}
-                <Text style={styles.cellText}>{label}</Text>
-              </View>
-              <View style={styles.setBody}>
-                <SetValue set={set} unit={unit} />
-                {rpe && <Text role="small">{rpe}</Text>}
-                {reactions.length > 0 && (
-                  <Text
-                    role="small"
-                    style={styles.setReactions}
-                    accessibilityLabel={reactedLabel(reactions)}
-                  >
-                    {reactions
-                      .map((g) => `${g.emoji} ${g.names.join(", ")}`)
-                      .join("   ")}
-                  </Text>
-                )}
-              </View>
-            </View>
-          </View>
-        );
-      })}
-    </View>
+      <Icon name="chevron_right" color="muted" />
+    </Pressable>
   );
 }
-
-const DIAL = 120;
-/** The numbers here are already very large, so they stop growing at this. */
-const BIGGEST = 1.5;
-
-const CELL = 36;
-/** How much of that is the number. */
-const CELL_TEXT = 24;
 
 const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   flex: { flex: 1 },
   scroll: { paddingBottom: 24 },
-  pad: { paddingHorizontal: 16, paddingBottom: 12 },
   grow: { flex: 1, minWidth: 0 },
-  // The menu button's own margin makes up the rest of the padding.
-  head: { flexDirection: "row", alignItems: "flex-start", paddingRight: 4 },
-  private: { flexDirection: "row", alignItems: "center", gap: 12 },
   strong: { fontWeight: "600" },
+  pad: { paddingHorizontal: 16 },
   message: { padding: 16, gap: 6 },
-  hero: {
+  // The menu button's own margin makes up the rest of the padding.
+  head: { flexDirection: "row", alignItems: "flex-start", marginRight: -12 },
+  private: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 24,
+    gap: 12,
     paddingHorizontal: 16,
-    paddingBottom: 12,
   },
-  heroLarge: { flexWrap: "wrap", rowGap: 12 },
-  dialColumn: { alignItems: "center" },
-  range: { marginTop: 4 },
-  dial: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tickLayer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    alignItems: "center",
-  },
-  tick: {
-    width: 2.5,
-    height: 9,
-    marginTop: 4,
-    borderRadius: 1,
-    backgroundColor: c.line,
-  },
-  innerTick: { marginTop: 16 },
-  tickLit: { backgroundColor: c.accent },
-  dialValue: { fontSize: 36, lineHeight: 36 },
-  stats: { gap: 12 },
-  stat: { fontSize: 44, lineHeight: 44 },
-  block: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 6,
-    borderTopWidth: 1,
-    borderColor: c.line,
-  },
-  blockHead: { flexDirection: "row", alignItems: "center", gap: 12 },
-  // The space inside its block is enough.
-  addNote: { marginVertical: -12 },
-  recordGroup: { marginTop: 6 },
-  // The numbers go under the label when large text leaves no room for both.
-  record: {
+  cheers: {
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "baseline",
-    columnGap: 8,
-    paddingVertical: 2,
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  recordLabel: { flexGrow: 1, flexShrink: 1 },
-  // No wrap here: a row only as wide as what's in it can round to a hair less, and its last part drops a line.
-  recordNumbers: { flexDirection: "row", alignItems: "baseline", columnGap: 8 },
-  // A whole line, where the new number can go under the old one.
-  recordNumbersLarge: { width: "100%", flexWrap: "wrap" },
-  // The unit stays with its number.
-  recordValue: { flexDirection: "row", alignItems: "baseline", columnGap: 8 },
-  was: { color: c.muted },
-  // A line above and below, none between its exercises. The margin puts the next block's top line over the lower one.
-  superset: {
-    borderTopWidth: 1,
-    borderBottomWidth: 1,
-    marginBottom: -1,
-    borderColor: c.line,
-  },
-  supersetLabel: { paddingHorizontal: 16, paddingTop: 12 },
-  grouped: { borderTopWidth: 0 },
-  setBlock: { gap: 2 },
-  setRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  cell: {
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-    // Every set on a finished workout is logged, so every cell is accent.
-    backgroundColor: c.accent,
-  },
-  cellArrow: { position: "absolute", top: 1, right: 0 },
-  cellText: { fontSize: 16, fontWeight: "600", color: c.onAccent },
-  setBody: {
-    flex: 1,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: 12,
-  },
-  setReactions: { flexGrow: 1, flexShrink: 1, textAlign: "right" },
-  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  reaction: {
+  cheer: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -973,8 +570,15 @@ const useStyles = themedStyles((c) => ({
     borderRadius: 8,
     backgroundColor: c.secondary,
   },
-  reactionEmoji: { fontSize: 18, lineHeight: 24 },
-  reactionNames: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
+  emoji: { fontSize: 18, lineHeight: 24 },
+  names: { flexShrink: 1, fontSize: 14, fontWeight: "600" },
+  lastTime: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 48,
+    paddingHorizontal: 16,
+  },
   footer: {
     paddingHorizontal: 16,
     paddingTop: 12,
