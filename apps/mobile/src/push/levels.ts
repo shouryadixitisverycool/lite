@@ -64,6 +64,8 @@ const KEY = "push-mix";
 
 let ownerId: Uuid | null = null;
 let mix: Choices | null = null;
+/** The kinds there were at your last change, so a later one is new. */
+let seen: readonly string[] = [];
 /** A mix from a tap the server hasn't answered yet. */
 let tried: Choices | null = null;
 const listeners = new Set<() => void>();
@@ -71,16 +73,20 @@ const tell = () => {
   for (const listener of listeners) listener();
 };
 
-function parse(json: string | null, owner: Uuid): Choices | null {
+type Saved = { mix: Choices; seen: readonly string[] };
+
+function parse(json: string | null, owner: Uuid): Saved | null {
   try {
     const saved = JSON.parse(json ?? "null");
     if (saved?.ownerId !== owner || typeof saved.mix !== "object") return null;
     const known = PUSH_CATEGORIES.filter(
       (k) => typeof saved.mix?.[k] === "boolean",
     );
-    return known.length > 0
-      ? Object.fromEntries(known.map((k) => [k, saved.mix[k]]))
-      : null;
+    if (known.length === 0) return null;
+    return {
+      mix: Object.fromEntries(known.map((k) => [k, saved.mix[k]])),
+      seen: Array.isArray(saved.seen) ? saved.seen : known,
+    };
   } catch {
     return null;
   }
@@ -90,7 +96,9 @@ function parse(json: string | null, owner: Uuid): Choices | null {
 export async function loadMix(owner: Uuid): Promise<void> {
   const json = await inOrder(() => Storage.getItem(KEY)).catch(() => null);
   ownerId = owner;
-  mix = parse(json, owner);
+  const saved = parse(json, owner);
+  mix = saved?.mix ?? null;
+  seen = saved?.seen ?? [];
   tried = null;
   tell();
 }
@@ -114,7 +122,7 @@ export function tryMix(owner: Uuid, choices: Choices): () => void {
  * A new one that's off was somebody's choice.
  */
 export function foundMix(owner: Uuid, choices: Choices): void {
-  const isNew = (k: PushCategory) => mix !== null && !(k in mix);
+  const isNew = (k: PushCategory) => mix !== null && !seen.includes(k);
   const known = knownTo(choices);
   const before = Object.fromEntries(
     known.filter((k) => !isNew(k)).map((k) => [k, choices[k]]),
@@ -126,10 +134,16 @@ export function foundMix(owner: Uuid, choices: Choices): void {
 /** Remembers what the server has after your change, if it's a mix. */
 export function keepMix(owner: Uuid, choices: Choices): void {
   // A save can end after someone else signed in.
-  if (owner !== ownerId || levelOf(choices) !== "mix") return;
-  mix = Object.fromEntries(knownTo(choices).map((k) => [k, choices[k]]));
-  tell();
-  const json = JSON.stringify({ ownerId, mix });
+  if (owner !== ownerId) return;
+  const known = knownTo(choices);
+  if (levelOf(choices) === "mix") {
+    mix = Object.fromEntries(known.map((k) => [k, choices[k]]));
+    tell();
+  }
+  // Without a mix of your own there's nothing to keep, and another account's stays.
+  if (!mix) return;
+  seen = known;
+  const json = JSON.stringify({ ownerId, mix, seen });
   void inOrder(() => Storage.setItem(KEY, json)).catch((e: unknown) =>
     console.warn("Couldn't save your mix", e),
   );
