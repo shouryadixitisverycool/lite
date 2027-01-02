@@ -1,7 +1,7 @@
 // Your month, your year and the month with your friends (docs/UI.md, "Recaps").
 import { Stack, useRouter } from "expo-router";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { ScrollView, View } from "react-native";
+import { ScrollView, type ScrollViewInstance, View } from "react-native";
 import { useHiddenFriends } from "@/friends/actions";
 import { holdStills } from "@/stage/stills";
 import { Button } from "@/ui/button";
@@ -29,7 +29,7 @@ export function RecapPage({ opens }: { opens: "own" | "friends" }) {
   const router = useRouter();
   const removedIds = useHiddenFriends();
   const { data, failure, go } = useRecaps(opens);
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ScrollViewInstance>(null);
   const tab = data?.page;
   // Another tab starts at its top. Another month stays where you were.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the tab changes
