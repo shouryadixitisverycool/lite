@@ -2176,6 +2176,28 @@ describe("routines, folders and the tab bar", () => {
     }
   });
 
+  it("leaves a blank note when Android's back hides the keyboard", async () => {
+    await openRoutines({ seeded: false });
+    await fireEvent.press(button("New routine"));
+    await screen.findByLabelText("Routine name");
+    await fireEvent.press(button("Add a note"));
+    const field = screen.getByLabelText("Routine notes");
+    await fireEvent(field, "focus");
+    const blur = jest.mocked(TextInput.prototype.blur).mockClear();
+    jest.useFakeTimers();
+    try {
+      await act(async () => void DeviceEventEmitter.emit("keyboardDidHide"));
+      await act(async () => jest.advanceTimersByTime(1000));
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(blur).toHaveBeenCalledTimes(1);
+    // Jest's `blur` is a mock, so the phone's part is done here.
+    await fireEvent(field, "blur");
+    expect(screen.queryByLabelText("Routine notes")).toBeNull();
+    expect(button("Add a note")).toBeTruthy();
+  });
+
   it("hides the bottom bar while the keyboard is up on a short screen only", async () => {
     // KeyboardAvoidingView listens too, so keep every listener.
     const listeners = new Set<{ event: string; fn: (e: unknown) => void }>();

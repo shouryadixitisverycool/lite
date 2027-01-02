@@ -57,30 +57,33 @@ function Rows({
   };
   return (
     <>
-      <View style={[styles.row, large && styles.stacked]}>
-        {onAddExercise && (
-          <PillButton
-            label="Exercise"
-            icon="add"
-            accessibilityLabel="Add exercise"
-            share={!large}
-            haptic="none"
-            onPress={go(onAddExercise)}
-          />
-        )}
-        {note !== "" && (
-          <PillButton
-            label={note}
-            accessibilityLabel={`Note, ${note}`}
-            expanded={writing}
-            share={!large}
-            onPress={() => setWriting(!writing)}
-          />
-        )}
-        {note === "" && !writing && (
-          <AddNote label="Add note" onPress={() => setWriting(true)} />
-        )}
-      </View>
+      {/* Empty while you write the first note of an empty workout. The gap around it would still show. */}
+      {(onAddExercise || note !== "" || !writing) && (
+        <View style={[styles.row, large && styles.stacked]}>
+          {onAddExercise && (
+            <PillButton
+              label="Exercise"
+              icon="add"
+              accessibilityLabel="Add exercise"
+              share={!large}
+              haptic="none"
+              onPress={go(onAddExercise)}
+            />
+          )}
+          {note !== "" && (
+            <PillButton
+              label={note}
+              accessibilityLabel={`Note, ${note}`}
+              expanded={writing}
+              share={!large}
+              onPress={() => setWriting(!writing)}
+            />
+          )}
+          {note === "" && !writing && (
+            <AddNote label="Add note" onPress={() => setWriting(true)} />
+          )}
+        </View>
+      )}
       {writing && (
         <NotesInput
           {...noteField}

@@ -96,8 +96,12 @@ it("doesn't open the keyboard for a note you have, or one that comes in", async 
 });
 
 describe("when the keyboard goes", () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => jest.useRealTimers());
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
   const emit = (event: string) =>
     act(async () => void DeviceEventEmitter.emit(event));
   const wait = () => act(async () => jest.advanceTimersByTime(1000));
