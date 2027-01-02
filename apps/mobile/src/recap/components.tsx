@@ -195,16 +195,25 @@ export function Swipe({
 /** Time, weight and records, each as wide as it needs. */
 export function Totals({
   of,
+  like,
   unit,
 }: {
   of: { totals: Recap["totals"] };
+  /** What `of` was picked from. The row stays while this one has something in it. */
+  like: { totals: Recap["totals"] };
   unit: WeightUnit;
 }) {
   const styles = useStyles();
   const all = totalsOf(of, unit);
-  if (all.length === 0) return null;
+  if (all.length === 0 && totalsOf(like, unit).length === 0) return null;
   return (
     <View style={styles.totals}>
+      {all.length === 0 && (
+        <View>
+          <Text role="date"> </Text>
+          <Text role="small"> </Text>
+        </View>
+      )}
       {all.map((t) => (
         <View
           key={t.label}

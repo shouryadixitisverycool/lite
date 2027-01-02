@@ -207,7 +207,7 @@ export function You({
           }
         />
       )}
-      {!isEmpty && <Totals of={shown} unit={unit} />}
+      {!isEmpty && <Totals of={shown} like={recap} unit={unit} />}
       {period.kind === "month" && (
         <View style={styles.block}>
           <Days

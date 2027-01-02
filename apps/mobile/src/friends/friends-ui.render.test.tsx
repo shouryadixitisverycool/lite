@@ -3646,6 +3646,11 @@ describe("friends and live follow-along", () => {
         screen.getByRole("button", { name: "June, 2 workouts" }),
       );
       expect(screen.getByLabelText("2 workouts")).toBeTruthy();
+      expect(screen.getByRole("header", { name: "June 2026" })).toBeTruthy();
+      // The lifts are still the year's, and say so.
+      expect(
+        screen.getByRole("header", { name: "Best lifts of 2026" }),
+      ).toBeTruthy();
       await fireEvent.press(screen.getByRole("button", { name: "Open June" }));
       expect(
         await screen.findByRole("header", { name: "June so far" }),

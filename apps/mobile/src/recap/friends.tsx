@@ -88,6 +88,11 @@ export function FriendsMonth({
     setWho(members[i]?.owner.userId ?? null);
   };
   const name = member && nameOf(member, ownerId);
+  const size = nameSize(
+    name ?? "",
+    { width: width - 32, height: 76 },
+    [30, 64],
+  );
   const workouts = member?.recap.totals.workouts ?? 0;
   const thing = who === null ? undefined : best.get(who);
   const title =
@@ -180,13 +185,12 @@ export function FriendsMonth({
                 role="timer"
                 // Fitted to the width, so the phone's text size can't make it bigger.
                 allowFontScaling={false}
+                // A long one takes two lines in the same room.
                 style={{
-                  fontSize: nameSize(
-                    name,
-                    { width: width - 32, height: 76 },
-                    [30, 64],
-                  ),
-                  lineHeight: 72,
+                  fontSize: size,
+                  lineHeight: size * 1.1,
+                  minHeight: 72,
+                  textAlignVertical: "center",
                 }}
               >
                 {name}
@@ -208,7 +212,7 @@ export function FriendsMonth({
           )}
         </View>
       </Swipe>
-      <Totals of={member?.recap ?? recap} unit={unit} />
+      <Totals of={member?.recap ?? recap} like={recap} unit={unit} />
       <DaysTogether data={data} />
       <Text role="small" style={styles.note}>
         Private workouts aren't counted here.

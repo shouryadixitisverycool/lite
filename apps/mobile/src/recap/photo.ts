@@ -1,9 +1,9 @@
 // Everyone on one floor, as for a photo, each lit by their own month.
 import type { GroupRecap, Uuid } from "@lite/core";
-import type { Scene } from "@/stage/engine";
-import { bestSide } from "@/stage/heat";
-import { castCrew, type Room } from "@/stage/people";
-import { figureSpec, standing } from "@/stage/person-figure";
+import type { Scene } from "../stage/engine";
+import { bestSide } from "../stage/heat";
+import { castCrew, type Room } from "../stage/people";
+import { figureSpec, standing } from "../stage/person-figure";
 import { heatOfRecap } from "./logic";
 
 export interface Spot {
