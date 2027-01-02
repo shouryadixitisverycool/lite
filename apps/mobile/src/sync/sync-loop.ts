@@ -52,6 +52,8 @@ export interface SyncLoop {
   liveData: LiveData;
   /** What to tell the person about sync, if anything. */
   connection: Connection;
+  /** Call after refused changes were dismissed, so `connection` counts them again. */
+  recount(): void;
   /** Marks the loop dirty (docs/sync/push-pull.md, "The sync loop"). */
   trigger(reason: SyncTriggerReason): void;
   /**
@@ -124,7 +126,10 @@ export function startSync(options: {
       engine.handleLiveVersionRefused(code, sent),
     onNudge: (e) => engine.requestCycle(e.reason),
     // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
-    onAlive: () => engine.noteServerReachable(),
+    onAlive: () => {
+      engine.noteServerReachable();
+      connection.onAlive();
+    },
     onStatusChange: (status) => {
       tracker.onSocketStatus(status);
       connection.onSocketStatus(status);
@@ -149,6 +154,7 @@ export function startSync(options: {
     tracker.onSyncEvent(e);
     connection.onSyncEvent(e);
     if (
+      e.type === "push_progress" ||
       e.type === "cycle_succeeded" ||
       e.type === "cycle_backoff" ||
       e.type === "blocked"
@@ -177,6 +183,7 @@ export function startSync(options: {
     engine,
     liveData: tracker.data,
     connection: connection.connection,
+    recount: count,
     trigger(reason) {
       if (reason === "local_write") count();
       return engine.trigger(reason);

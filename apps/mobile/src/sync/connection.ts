@@ -82,6 +82,9 @@ const AT_ONCE: ReadonlySet<ConnectionId> = new Set([
 /** What a later success should be announced after. */
 const QUIET: ReadonlySet<ConnectionId> = new Set(["back", "rejected"]);
 
+/** Doesn't jump when someone sets the phone's clock. */
+const now = () => performance.now();
+
 /**
  * Turns what sync, the live socket and the phone's network say into the one
  * thing worth telling the person (docs/sync-protocol.md, "What the app says").
@@ -106,7 +109,7 @@ export function trackConnection(options: {
   let socketUp = false;
   let probeAt: number | null = null;
   /** Since when it's unknown whether the server can be reached. Null while it can. */
-  let doubtSince: number | null = Date.now();
+  let doubtSince: number | null = now();
   let cycleSince: number | null = null;
   let failure: SyncFailure | null = null;
   let addressMissing = false;
@@ -124,11 +127,11 @@ export function trackConnection(options: {
   let synced = false;
 
   /** What to show now, and when to look again if nothing else happens. */
-  const decide = (now: number): [ConnectionId | null, number] => {
+  const decide = (at: number): [ConnectionId | null, number] => {
     let next = Number.POSITIVE_INFINITY;
     /** Whether `since` is `ms` ago. If not, asks for another look then. */
     const past = (since: number, ms: number) => {
-      if (now >= since + ms) return true;
+      if (at >= since + ms) return true;
       next = Math.min(next, since + ms);
       return false;
     };
@@ -141,7 +144,6 @@ export function trackConnection(options: {
         regainedAt !== null &&
         was !== null &&
         !QUIET.has(was) &&
-        was !== "waiting" &&
         !(synced && counts.waiting === 0) &&
         !past(regainedAt, T.regained)
       )
@@ -175,23 +177,23 @@ export function trackConnection(options: {
   const update = () => {
     clearTimeout(timer);
     if (stopped || !foreground) return;
-    const now = Date.now();
-    if (probeAt !== null && now >= probeAt) {
+    const at = now();
+    if (probeAt !== null && at >= probeAt) {
       probeAt = null;
       options.probe();
       // The probe's own events can have updated everything already.
       clearTimeout(timer);
     }
-    let [id, next] = decide(now);
+    let [id, next] = decide(at);
     const was = shown?.id ?? null;
     if (id !== was && was !== null && !(id && AT_ONCE.has(id)))
-      if (now < shownAt + T.least) {
+      if (at < shownAt + T.least) {
         id = was;
         next = Math.min(next, shownAt + T.least);
       }
     if (id !== was) {
-      shownAt = now;
-      if (id === "back") next = Math.min(next, now + T.back);
+      shownAt = at;
+      if (id === "back") next = Math.min(next, at + T.back);
     }
     if (id === "back") troubled = false;
     else if (id !== null && !QUIET.has(id)) troubled = true;
@@ -204,7 +206,7 @@ export function trackConnection(options: {
           shown.refused === counts.refused));
     if (!same) shown = id && { id, network, ...counts };
     if (next !== Number.POSITIVE_INFINITY)
-      timer = setTimeout(update, Math.max(0, next - now));
+      timer = setTimeout(update, Math.max(0, next - at));
     if (!same) for (const listener of listeners) listener();
   };
 
@@ -213,18 +215,27 @@ export function trackConnection(options: {
     addressMissing = false;
     lookups++;
   };
+  /** The server took or sent something. */
   const trust = () => {
+    const at = now();
+    if (doubtSince !== null || networkLostAt !== null) {
+      // The rest of this sync can take a while. Until it's done, what shows stays.
+      regainedAt = at;
+      synced = false;
+      if (waitingSince !== null) waitingSince = at;
+    }
     doubtSince = null;
-    if (waitingSince !== null) waitingSince = Date.now();
     // It was reached, so whatever the phone says about its network, it isn't cut off.
-    networkLostAt = regainedAt = null;
+    networkLostAt = null;
+    // A failure later in this sync is a new one.
+    if (cycleSince !== null) cycleSince = at;
     forgetFailure();
   };
-  const doubt = (since = Date.now()) => {
+  const doubt = (since = now()) => {
     doubtSince ??= since;
     synced = false;
     // The server answered without a network before, and now it doesn't.
-    if (network === false) networkLostAt ??= Date.now();
+    if (network === false) networkLostAt ??= now();
   };
   const checkAddress = () => {
     const mine = ++lookups;
@@ -252,16 +263,16 @@ export function trackConnection(options: {
     connection,
     onSyncEvent(e: SyncEngineEvent) {
       if (e.type === "cycle_started") {
-        cycleSince = Date.now();
+        cycleSince = now();
         return;
       }
-      if (e.type === "pull_progress") trust();
+      if (e.type === "push_progress" || e.type === "pull_progress") trust();
       else if (e.type === "cycle_succeeded") {
         trust();
         synced = true;
         retryingUntil = null;
         // The count of what's left comes right after.
-        regainedAt = Date.now();
+        regainedAt = now();
       } else if (e.type === "cycle_backoff") {
         retryingUntil = null;
         doubt(cycleSince ?? undefined);
@@ -277,8 +288,7 @@ export function trackConnection(options: {
         trust();
         synced = false;
       } else if (e.type === "unblocked") {
-        if (block?.kind === "client_error")
-          retryingUntil = Date.now() + T.trouble;
+        if (block?.kind === "client_error") retryingUntil = now() + T.trouble;
         block = null;
         doubt();
       } else return;
@@ -292,7 +302,7 @@ export function trackConnection(options: {
       if (up) {
         probeAt = null;
         networkLostAt = null;
-        regainedAt = Date.now();
+        regainedAt = now();
         // A server that answers sync with errors can still take the socket.
         if (failure?.kind !== "server_error" && failure?.kind !== "local") {
           doubtSince = null;
@@ -300,22 +310,29 @@ export function trackConnection(options: {
         }
       } else if (!block) {
         doubt();
-        probeAt = Date.now() + T.probe;
+        probeAt = now() + T.probe;
       }
+      update();
+    },
+    /** The live socket got something, so the server is there without a network too. */
+    onAlive() {
+      if (networkLostAt === null) return;
+      networkLostAt = null;
+      regainedAt = now();
       update();
     },
     onNetwork(has: boolean | null) {
       if (has === network) return;
-      const now = Date.now();
+      const at = now();
       if (has === false) {
-        networkLostAt = now;
+        networkLostAt = at;
         regainedAt = null;
       } else if (network === false) {
         networkLostAt = null;
-        regainedAt = now;
+        regainedAt = at;
         // What failed without a network says nothing about the server.
         if (doubtSince !== null) {
-          doubtSince = now;
+          doubtSince = at;
           forgetFailure();
         }
       }
@@ -325,28 +342,31 @@ export function trackConnection(options: {
     onCounts(next: ConnectionCounts) {
       counts = next;
       if (next.waiting === 0) waitingSince = null;
-      else waitingSince ??= Date.now();
+      else waitingSince ??= now();
       update();
     },
     /** Call before the socket closes or opens for it. */
     setForeground(active: boolean) {
       if (active === foreground) return;
       foreground = active;
-      const now = Date.now();
+      const at = now();
       if (!active) {
-        awaySince = now;
+        // The other clock can stand still while the phone sleeps.
+        awaySince = Date.now();
         clearTimeout(timer);
         return;
       }
       probeAt = null;
-      const gone = now - (awaySince ?? now);
+      const gone = Date.now() - (awaySince ?? Date.now());
+      // Android can cut an app off from the network in the background, and lets go a moment after it's back.
+      if (networkLostAt !== null && shown?.id !== "offline") networkLostAt = at;
       if (gone < 0 || gone >= T.away) {
         doubtSince = null;
         forgetFailure();
         regainedAt = retryingUntil = null;
-        if (networkLostAt !== null) networkLostAt = now;
+        if (networkLostAt !== null) networkLostAt = at;
         troubled = false;
-        if (waitingSince !== null) waitingSince = now;
+        if (waitingSince !== null) waitingSince = at;
         if (shown && !block) {
           shown = null;
           for (const listener of listeners) listener();

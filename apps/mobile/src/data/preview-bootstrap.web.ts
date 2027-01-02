@@ -354,6 +354,7 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
     // Sample data, so nobody in it has moved on.
     liveData: alwaysLive,
     connection: alwaysConnected,
+    recount: () => {},
     trigger() {},
     setForeground() {},
     stop() {

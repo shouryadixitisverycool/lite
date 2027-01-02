@@ -2,7 +2,9 @@ package app.lite.network
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.DnsResolver
 import android.net.Network
+import android.os.Build
 import androidx.core.os.bundleOf
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.functions.Coroutine
@@ -10,8 +12,14 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.net.InetAddress
 import java.net.UnknownHostException
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+
+/** The DNS answer "no such name". */
+private const val NXDOMAIN = 3
 
 /**
  * Whether the phone has a network, and whether a host name leads anywhere.
@@ -42,7 +50,8 @@ class NetworkModule : Module() {
           InetAddress.getByName(host)
           true
         } catch (_: UnknownHostException) {
-          false
+          // Also thrown when no DNS server answers, which says nothing about the name.
+          if (isUnknownName(host)) false else null
         }
       }
     }
@@ -62,8 +71,10 @@ class NetworkModule : Module() {
 
       override fun onLost(network: Network) = tell(false)
 
-      // Android can keep the network from this app alone, like while it saves data.
-      override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = tell(!blocked)
+      // Android can keep a network from this app alone, like while it saves data or a VPN that
+      // must be on is off. The phone is connected then, so this isn't "no network".
+      override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
+        tell(if (blocked) null else true)
     }
     manager.registerDefaultNetworkCallback(watcher)
     callback = watcher
@@ -74,5 +85,25 @@ class NetworkModule : Module() {
     callback = null
   }
 
-  private fun tell(connected: Boolean) = sendEvent("onChange", bundleOf("connected" to connected))
+  /** Whether DNS answers that nobody has this name. Before Android 10 there's no way to ask. */
+  private suspend fun isUnknownName(host: String): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+    return suspendCancellableCoroutine { done ->
+      DnsResolver.getInstance().query(
+        null,
+        host,
+        DnsResolver.FLAG_EMPTY,
+        Dispatchers.IO.asExecutor(),
+        null,
+        object : DnsResolver.Callback<List<InetAddress>> {
+          override fun onAnswer(answer: List<InetAddress>, rcode: Int) =
+            done.resume(rcode == NXDOMAIN)
+
+          override fun onError(error: DnsResolver.DnsException) = done.resume(false)
+        },
+      )
+    }
+  }
+
+  private fun tell(connected: Boolean?) = sendEvent("onChange", bundleOf("connected" to connected))
 }

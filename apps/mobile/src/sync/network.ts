@@ -1,10 +1,10 @@
 import { type NativeModule, requireOptionalNativeModule } from "expo";
 
 declare class NetworkModule extends NativeModule<{
-  onChange(e: { connected: boolean }): void;
+  onChange(e: { connected: boolean | null }): void;
 }> {
   isConnected(): boolean;
-  resolves(host: string): Promise<boolean>;
+  resolves(host: string): Promise<boolean | null>;
 }
 
 /** What the phone knows about its network. Null is "can't tell", which never counts as offline. */
@@ -14,7 +14,7 @@ export interface Network {
    * internet counts, because a server at home still answers there.
    */
   watch(onChange: (has: boolean | null) => void): () => void;
-  /** Whether this host name leads to an address. */
+  /** Whether this host name leads to an address. False only when DNS says it doesn't exist. */
   lookUp(host: string): Promise<boolean | null>;
 }
 
@@ -24,9 +24,15 @@ const native = requireOptionalNativeModule<NetworkModule>("LiteNetwork");
 export const phoneNetwork: Network = {
   watch(onChange) {
     if (!native) return () => {};
-    const sub = native.addListener("onChange", (e) => onChange(e.connected));
-    onChange(native.isConnected());
-    return () => sub.remove();
+    try {
+      const sub = native.addListener("onChange", (e) => onChange(e.connected));
+      onChange(native.isConnected());
+      return () => sub.remove();
+    } catch {
+      // It only decides words, so it mustn't keep the app from opening.
+      onChange(null);
+      return () => {};
+    }
   },
   lookUp: (host) => native?.resolves(host) ?? Promise.resolve(null),
 };

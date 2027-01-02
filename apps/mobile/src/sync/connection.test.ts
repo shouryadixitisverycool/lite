@@ -38,7 +38,16 @@ afterEach(() => {
 
 const now = () => tracker.connection.get()?.id ?? null;
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-const succeed = () =>
+const start = () => tracker.onSyncEvent({ type: "cycle_started" });
+const page = () =>
+  tracker.onSyncEvent({ type: "pull_progress", progress: {} as never });
+/** The events of one good sync, in the engine's order. */
+const succeed = () => {
+  start();
+  page();
+  finish();
+};
+const finish = () =>
   tracker.onSyncEvent({
     type: "cycle_succeeded",
     pushedOps: 0,
@@ -295,6 +304,54 @@ describe("offline", () => {
   });
 });
 
+describe("offline next to other signs", () => {
+  it("hides when the live socket still gets something", async () => {
+    connect();
+    tracker.onNetwork(false);
+    await wait(5_000);
+    expect(now()).toBe("offline");
+    tracker.onAlive();
+    expect(now()).toBe("back");
+    await wait(60_000);
+    expect(now()).toBeNull();
+  });
+
+  it("doesn't flash when Android gives the network back after a short trip to another app", async () => {
+    connect();
+    tracker.setForeground(false);
+    await wait(5_000);
+    tracker.onNetwork(false);
+    await wait(15_000);
+    tracker.setForeground(true);
+    await wait(50);
+    tracker.onNetwork(true);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual([]);
+  });
+
+  it("stays through a short trip to another app", async () => {
+    connect();
+    tracker.onNetwork(false);
+    await wait(5_000);
+    tracker.setForeground(false);
+    await wait(5_000);
+    tracker.setForeground(true);
+    expect(now()).toBe("offline");
+    expect(seen).toEqual(["offline"]);
+  });
+});
+
+it("goes on when someone sets the phone's clock back", async () => {
+  fail();
+  await wait(12_000);
+  vi.setSystemTime(Date.now() - 3_600_000);
+  connect();
+  expect(now()).toBe("back");
+  await wait(2_000);
+  expect(now()).toBeNull();
+});
+
 describe("recovery", () => {
   it("says everything is synced for 2 seconds, once", async () => {
     fail();
@@ -357,6 +414,82 @@ describe("recovery", () => {
     tracker.onSyncEvent({ type: "blocked", block: REFUSED });
     expect(now()).toBe("refused");
   });
+});
+
+describe("a good sync that takes a while after its page", () => {
+  it.each<[ConnectionId, () => Promise<void>]>([
+    [
+      "silent",
+      async () => {
+        fail();
+        await wait(20_000);
+      },
+    ],
+    [
+      "offline",
+      async () => {
+        tracker.onNetwork(false);
+        await wait(20_000);
+      },
+    ],
+    [
+      "waiting",
+      async () => {
+        tracker.onCounts({ waiting: 1, refused: 0 });
+        await wait(20_000);
+      },
+    ],
+  ])("goes from %s to 'synced' without a blank", async (id, trouble) => {
+    connect();
+    await trouble();
+    expect(now()).toBe(id);
+    start();
+    tracker.onSyncEvent({ type: "push_progress" });
+    await wait(80);
+    page();
+    await wait(80);
+    finish();
+    await wait(80);
+    tracker.onCounts({ waiting: 0, refused: 0 });
+    await wait(5_000);
+    expect(seen.slice(seen.indexOf(id))).toEqual([id, "back", null]);
+  });
+
+  it("stops saying what was wrong 3 seconds after the first page", async () => {
+    fail();
+    await wait(20_000);
+    start();
+    for (let i = 0; i < 10; i++) {
+      page();
+      await wait(1_000);
+    }
+    expect(now()).toBeNull();
+    finish();
+    expect(now()).toBe("back");
+  });
+
+  it.each([ERROR, UNREACHABLE])(
+    "counts a failure after many pages from the last one: %o",
+    async (failure) => {
+      start();
+      for (let i = 0; i < 20; i++) {
+        await wait(1_000);
+        page();
+      }
+      await wait(200);
+      tracker.onSyncEvent({
+        type: "cycle_backoff",
+        attempt: 0,
+        delayMs: 1_000,
+        reason: "x",
+        failure,
+      });
+      await wait(2_700);
+      expect(seen).toEqual([]);
+      await wait(100);
+      expect(now()).toBe("connecting");
+    },
+  );
 });
 
 describe("what needs a person", () => {

@@ -141,6 +141,8 @@ export type SyncEngineEvent =
   | { type: "blocked"; block: SyncBlockState }
   /** The block is gone and sync runs again. */
   | { type: "unblocked" }
+  /** The server took a batch of changes, and there may be more. */
+  | { type: "push_progress" }
   | { type: "pull_progress"; progress: SyncPullProgress }
   | { type: "pr_recomputed" }
   /** `repairRows` changed local rows. */
@@ -1939,6 +1941,10 @@ export class SyncEngine {
             this.unreportedRejectedOps += outcome.rejectedCount;
             for (const notice of outcome.notices) {
               this.emit(notice);
+            }
+            this.emit({ type: "push_progress" });
+            if (this.isAborted(gen)) {
+              return this.abortResult();
             }
             batchDone = true;
           }

@@ -496,6 +496,19 @@ describe("what the app says about the connection", () => {
     expect(requests.length).toBe(stopped);
   });
 
+  it("counts again when asked to", async () => {
+    let refused = 2;
+    const { sync } = await setup(answering, {
+      readCounts: async () => ({ waiting: 0, refused }),
+    });
+    expect(sync.connection.get()).toMatchObject({ id: "rejected", refused: 2 });
+    refused = 0;
+    sync.recount();
+    await new Promise((r) => setTimeout(r, 1_100));
+    expect(sync.connection.get()).toBeNull();
+    sync.stop();
+  });
+
   it("counts again after each sync", async () => {
     let refused = 0;
     const { sync } = await setup(answering, {
