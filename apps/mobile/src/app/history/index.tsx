@@ -1,273 +1,402 @@
+import { formatWeight, type Uuid } from "@lite/core";
+import { useNavigation, useRouter } from "expo-router";
 import {
-  readSelfWorkouts,
-  type SelfWorkoutCursor,
-  type SelfWorkoutSummary,
-} from "@lite/core";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, View } from "react-native";
-import { useAppStore } from "@/data/app-store";
+  type ComponentRef,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  FlatList,
+  Image,
+  ScrollView,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { countLabel } from "@/friends/stats";
-import { WorkoutSummaryRow } from "@/history/components";
-import { groupByMonth } from "@/history/logic";
-import { COME_BACK, notifyFailure } from "@/settings/failure";
-import { cycleChangedRows } from "@/sync/sync-loop";
+import { Calendar, HEAD, MonthName, type Place } from "@/history/calendar";
+import {
+  type Best,
+  bestText,
+  byMonth,
+  type Month,
+  nearestMonth,
+  type Trained,
+  topOfMonth,
+} from "@/history/trained";
+import { useAllWorkouts, useNames } from "@/history/use-all-workouts";
+import { dayOf, type Opens, socialOf, WorkoutRow } from "@/history/workout-row";
+import { LARGE, liftFrame, useLiftPicture } from "@/history/your-pictures";
+import { carry } from "@/stage/carry";
+import { holdStills } from "@/stage/stills";
+import { BigText } from "@/ui/big-text";
 import { Button } from "@/ui/button";
+import { Icon } from "@/ui/icon";
+import { IconButton } from "@/ui/icon-button";
+import { FailedRead } from "@/ui/message-page";
+import { Pressable } from "@/ui/pressable";
+import { useReduceMotion } from "@/ui/reduce-motion";
 import { ScreenTitle } from "@/ui/screen-title";
+import { Segmented } from "@/ui/segmented";
 import { useListEnd } from "@/ui/tab-room";
-import { Text, themedStyles, useColors } from "@/ui/theme";
-
-const PAGE_SIZE = 20;
-
-interface Loaded {
-  workouts: SelfWorkoutSummary[];
-  nextCursor: SelfWorkoutCursor | null;
-}
+import { Text, themedStyles } from "@/ui/theme";
+import { tie } from "@/ui/tie";
+import { PrMark } from "@/workout/pr-mark";
 
 type Row =
-  | { kind: "month"; key: string; title: string }
   | {
-      kind: "workout";
+      kind: "month";
       key: string;
-      workout: SelfWorkoutSummary;
-      first: boolean;
-    };
+      startMs: number;
+      items: Trained[];
+      top: ReturnType<typeof topOfMonth>;
+    }
+  | { kind: "workout"; key: string; item: Trained };
 
-/** Every finished workout with a logged set, newest first, a page at a time. */
-export default function HistoryScreen() {
-  const styles = useStyles();
+/**
+ * Every finished workout with a logged set, newest first. Each month starts
+ * with you doing the lift that went up most, and its button shows the month as
+ * a calendar instead. A name at the top shows only the workouts with it.
+ */
+export default function WorkoutsScreen() {
   const end = useListEnd(40);
-  const c = useColors();
-  const app = useAppStore();
+  const styles = useStyles();
+  const list = useAllWorkouts();
+  const names = useNames(list.workouts);
   const router = useRouter();
-  const [data, setData] = useState<Loaded | undefined>(undefined);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const loadingMoreRef = useRef(false);
-  // The latest cursor, for a load-more retried outside a render.
-  const cursorRef = useRef<SelfWorkoutCursor | null>(null);
-  // A load-more that a refresh skipped or dropped. FlatList won't fire
-  // onEndReached again for the same content, so the refresh runs it after.
-  const wantMore = useRef(false);
-  const loadMoreRef = useRef<() => void>(() => {});
-  // The `moreTicket` of the page being read, to tell a stale one from a live one.
-  const inFlight = useRef(0);
-  // A refresh replaces the list, so it drops any load-more still in flight. A
-  // load-more never drops a refresh: it waits for it, so a pulled deletion
-  // can't be papered over by a page appended to the old list.
-  const refreshTicket = useRef(0);
-  const moreTicket = useRef(0);
-  const refreshing = useRef<Promise<unknown> | null>(null);
-  const loadedCount = useRef(0);
-  const mounted = useRef(true);
-  const failing = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const fail = useCallback((e: unknown, message?: string) => {
-    if (!mounted.current || failing.current) return;
-    failing.current = true;
-    notifyFailure("Couldn't load history", e, message);
-  }, []);
-
-  // Re-reads from the top, keeping as many rows as are already loaded.
-  const refresh = useCallback(() => {
-    const mine = ++refreshTicket.current;
-    moreTicket.current++;
-    const limit = Math.max(PAGE_SIZE, loadedCount.current);
-    const run = app.store
-      .read((db) => readSelfWorkouts(db, { ownerId: app.ownerId, limit }))
-      .then(
-        (page) => {
-          if (!mounted.current || mine !== refreshTicket.current) return;
-          failing.current = false;
-          loadedCount.current = page.workouts.length;
-          cursorRef.current = page.nextCursor;
-          setData({
-            workouts: page.workouts,
-            nextCursor: page.nextCursor,
-          });
-        },
-        (e: unknown) => fail(e, COME_BACK),
-      );
-    refreshing.current = run;
-    return run.finally(() => {
-      if (refreshing.current !== run) return;
-      refreshing.current = null;
-      if (wantMore.current && mounted.current) {
-        wantMore.current = false;
-        loadMoreRef.current();
-      }
-    });
-  }, [app, fail]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void refresh();
-      return app.sync.engine.subscribe((e) => {
-        if (cycleChangedRows(e)) void refresh();
-      });
-    }, [app, refresh]),
-  );
-
-  const loadMore = () => {
-    const cursor = cursorRef.current;
-    if (!cursor) return;
-    // A ref, because onEndReached can fire twice before loadingMore re-renders.
-    if (loadingMoreRef.current) {
-      // The page in flight is already stale (a refresh replaced the list), so
-      // ask again when it settles; otherwise this is just a duplicate fire.
-      if (inFlight.current !== moreTicket.current) wantMore.current = true;
-      return;
-    }
-    // While a refresh is reading, its result decides what the next page is.
-    if (refreshing.current) {
-      wantMore.current = true;
-      return;
-    }
-    loadingMoreRef.current = true;
-    const mine = ++moreTicket.current;
-    inFlight.current = mine;
-    const base = refreshTicket.current;
-    setLoadingMore(true);
-    void app.store
-      .read((db) =>
-        readSelfWorkouts(db, {
-          ownerId: app.ownerId,
-          limit: PAGE_SIZE,
-          cursor,
-        }),
-      )
-      .then(
-        (page) => {
-          if (!mounted.current) return;
-          if (mine !== moreTicket.current || base !== refreshTicket.current) {
-            // A refresh replaced the list meanwhile; ask again once it lands.
-            wantMore.current = true;
-            return;
-          }
-          cursorRef.current = page.nextCursor;
-          setData((prev) => {
-            if (!prev) return prev;
-            const seen = new Set(prev.workouts.map((w) => w.id));
-            const workouts = [
-              ...prev.workouts,
-              ...page.workouts.filter((w) => !seen.has(w.id)),
-            ];
-            loadedCount.current = workouts.length;
-            return { ...prev, workouts, nextCursor: page.nextCursor };
-          });
-        },
-        // Coming back re-reads only the rows already loaded, so don't suggest it.
-        (e: unknown) => fail(e),
-      )
-      .finally(() => {
-        loadingMoreRef.current = false;
-        if (mounted.current) setLoadingMore(false);
-        // The refresh that dropped this page may have finished first.
-        if (wantMore.current && !refreshing.current && mounted.current) {
-          wantMore.current = false;
-          loadMoreRef.current();
-        }
-      });
-  };
-  loadMoreRef.current = loadMore;
-
-  const header = <ScreenTitle title="Workouts" />;
-  if (!data) return header;
-
-  // A workout finished with nothing logged says nothing here, as on home's Recent.
-  const shown = data.workouts.filter((w) => w.totalSets > 0);
-  const rows: Row[] = groupByMonth(shown, (w) =>
-    Date.parse(w.startedAt),
-  ).flatMap((section) => [
-    {
-      kind: "month" as const,
-      key: `month-${section.title}`,
-      title: section.title,
+  const navigation = useNavigation();
+  const open = useCallback(
+    (id: Uuid) => {
+      // The second of two quick taps would open it twice.
+      if (!navigation.isFocused()) return false;
+      router.push({ pathname: "/history/[id]", params: { id } });
+      return true;
     },
-    ...section.items.map((w, i) => ({
-      kind: "workout" as const,
-      key: w.id,
-      workout: w,
-      first: i === 0,
-    })),
-  ]);
-
+    [router, navigation],
+  );
+  const [calendar, setCalendar] = useState(false);
+  const months = useMemo(() => byMonth(names.shown ?? []), [names.shown]);
+  const rows = useMemo(
+    () =>
+      months.flatMap((m): Row[] => {
+        const top = topOfMonth(m.items);
+        return [
+          { kind: "month", ...m, top },
+          ...m.items
+            .filter((w) => w !== top?.w)
+            .map(
+              (item): Row => ({ kind: "workout", key: item.workout.id, item }),
+            ),
+        ];
+      }),
+    [months],
+  );
+  // The month you're at, in both views.
+  const [month, setMonth] = useState<Pick<Month, "key" | "startMs"> | null>(
+    null,
+  );
+  const toggle = (to: Pick<Month, "key" | "startMs">) => {
+    setMonth(to);
+    setCalendar(!calendar);
+  };
+  const scroll = useRef<FlatList<Row>>(null);
+  /** How often it may still try to get to that month. */
+  const tries = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only right after the switch
+  useEffect(() => {
+    const key = months[nearestMonth(months, month)]?.key;
+    const index = rows.findIndex((r) => r.key === key);
+    if (calendar || index <= 0) return;
+    tries.current = 20;
+    scroll.current?.scrollToIndex({ index, animated: false });
+  }, [calendar]);
+  // The day's workout starts near the bottom of the screen when you tap it.
+  const still = useReduceMotion() !== false;
+  const page = useRef<ComponentRef<typeof ScrollView>>(null);
+  const view = useRef({ y: 0, height: 0 });
+  const reveal = useCallback(
+    ({ row, top, bottom }: Place) => {
+      const room = view.current.height - end.paddingBottom;
+      // All of it, but with the day you tapped still there. Its first lines come before that.
+      const y = Math.max(Math.min(bottom - room, row - 8), top + HEAD - room);
+      if (y > view.current.y) page.current?.scrollTo({ y, animated: !still });
+    },
+    [end, still],
+  );
+  const { unit, nowMs } = list;
+  if (calendar)
+    return (
+      <Ends list={list}>
+        <ScrollView
+          ref={page}
+          contentContainerStyle={end}
+          scrollEventThrottle={32}
+          onScroll={(e) => {
+            holdStills();
+            view.current.y = e.nativeEvent.contentOffset.y;
+          }}
+          onLayout={(e) => {
+            view.current.height = e.nativeEvent.layout.height;
+          }}
+        >
+          <NameFilter names={names} />
+          <Calendar
+            months={months}
+            month={month}
+            onMonth={setMonth}
+            unit={unit}
+            nowMs={nowMs}
+            open={open}
+            reveal={reveal}
+            action={
+              <IconButton
+                icon="format_list_bulleted"
+                color="text"
+                label="Show workouts"
+                onPress={() => setCalendar(false)}
+              />
+            }
+          />
+        </ScrollView>
+      </Ends>
+    );
   return (
-    <>
-      {header}
+    <Ends list={list}>
       <FlatList
+        ref={scroll}
         data={rows}
         keyExtractor={(r) => r.key}
-        contentContainerStyle={[styles.screen, end]}
-        onEndReached={loadMore}
-        onEndReachedThreshold={0.5}
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text role="small">No workouts yet</Text>
-            <View style={styles.emptyAction}>
-              <Button
-                haptic="none"
-                label="Back to home"
-                kind="primary"
-                onPress={() => router.dismissTo("/")}
-              />
-            </View>
-          </View>
-        }
+        onScroll={holdStills}
+        scrollEventThrottle={32}
+        initialNumToRender={5}
+        windowSize={7}
+        contentContainerStyle={end}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          // Far down, it isn't measured yet. Go near it, then to it, unless you scroll yourself.
+          if (tries.current-- <= 0) return;
+          scroll.current?.scrollToOffset({
+            offset: averageItemLength * index,
+            animated: false,
+          });
+          setTimeout(() => {
+            if (tries.current > 0)
+              scroll.current?.scrollToIndex({ index, animated: false });
+          }, 60);
+        }}
+        onScrollBeginDrag={() => {
+          tries.current = 0;
+        }}
+        ListHeaderComponent={<NameFilter names={names} />}
         ListFooterComponent={
-          shown.length === 0 &&
-          !data.nextCursor ? undefined : data.nextCursor ? (
-            <View style={styles.footer}>
-              {loadingMore ? (
-                <ActivityIndicator color={c.primary} />
-              ) : (
-                <Button label="Load more" kind="plain" onPress={loadMore} />
-              )}
-            </View>
-          ) : (
+          list.complete ? (
             <Text role="small" style={styles.end}>
-              {countLabel(shown.length, "workout")}
+              {countLabel(names.shown?.length ?? 0, "workout")}
             </Text>
-          )
+          ) : undefined
         }
-        renderItem={({ item }) =>
-          item.kind === "month" ? (
-            <Text
-              role="heading"
-              style={styles.month}
-              accessibilityRole="header"
-            >
-              {item.title}
-            </Text>
-          ) : (
-            <WorkoutSummaryRow
-              workout={item.workout}
-              unit={app.weightUnit}
-              divider={!item.first}
-              onPress={() =>
-                router.push({
-                  pathname: "/history/[id]",
-                  params: { id: item.workout.id },
-                })
+        renderItem={({ item: r }) =>
+          r.kind === "month" ? (
+            <MonthHead
+              startMs={r.startMs}
+              items={r.items}
+              top={r.top}
+              unit={unit}
+              nowMs={nowMs}
+              open={open}
+              action={
+                <IconButton
+                  icon="calendar_month"
+                  color="text"
+                  label="Show calendar"
+                  onPress={() => toggle(r)}
+                />
               }
             />
+          ) : (
+            <WorkoutRow w={r.item} unit={unit} open={open} />
           )
         }
       />
+    </Ends>
+  );
+}
+
+function MonthHead({
+  startMs,
+  items,
+  top,
+  nowMs,
+  action,
+  ...opens
+}: Opens & {
+  /** Beside the month's name. */
+  action: ReactNode;
+  startMs: number;
+  items: readonly Trained[];
+  top: ReturnType<typeof topOfMonth>;
+  nowMs: number;
+}) {
+  const styles = useStyles();
+  return (
+    <View style={styles.month}>
+      <View style={styles.pad}>
+        <MonthName
+          startMs={startMs}
+          items={items}
+          unit={opens.unit}
+          nowMs={nowMs}
+          action={action}
+        />
+      </View>
+      {top && <Poster {...top} {...opens} />}
+    </View>
+  );
+}
+
+function Ends({
+  list,
+  children,
+}: {
+  list: ReturnType<typeof useAllWorkouts>;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  return (
+    <>
+      <ScreenTitle title="Workouts" />
+      {list.failure ? (
+        <FailedRead {...list.failure} />
+      ) : !list.workouts ||
+        (list.workouts.length === 0 && !list.complete) ? null : list.workouts
+          .length === 0 ? (
+        <View style={{ padding: 16, gap: 16 }}>
+          <Text role="title">No workouts yet</Text>
+          <Button
+            haptic="none"
+            label="Back to home"
+            kind="primary"
+            onPress={() => router.dismissTo("/")}
+          />
+        </View>
+      ) : (
+        children
+      )}
     </>
   );
 }
 
+/** Nothing until you've trained under two names more than once. */
+function NameFilter({ names }: { names: ReturnType<typeof useNames> }) {
+  if (names.options.length === 0) return null;
+  return (
+    // The row has the page's margin itself, and scrolls to its edges.
+    <View style={{ paddingTop: 8 }}>
+      <Segmented
+        label="Show"
+        options={names.options}
+        value={names.name}
+        onChange={names.setName}
+        scrolls
+      />
+    </View>
+  );
+}
+
+/** You doing the month's best set. */
+function Poster({
+  w,
+  best,
+  wasG,
+  unit,
+  open,
+}: Opens & { w: Trained; best: Best; wasG: number }) {
+  const styles = useStyles();
+  const { width } = useWindowDimensions();
+  const { uri, failed } = useLiftPicture(best, unit, LARGE);
+  const picture = useRef<ComponentRef<typeof Image>>(null);
+  const side = Math.min(width - 32, 320);
+  const social = socialOf(w);
+  const text = bestText(best, unit);
+  // Help stays with its unit, or "20 kg help" would read as 20 kg lifted.
+  const [, number = text, size] = text.match(/^(\S+)\s(.+)$/) ?? [];
+  const up = wasG > 0 && `${formatWeight((best.weightG ?? 0) - wasG, unit)} up`;
+  return (
+    <Pressable
+      feedback="dim"
+      style={styles.pad}
+      onPress={() =>
+        carry(
+          picture.current,
+          uri,
+          () => open(w.workout.id),
+          liftFrame(best, unit),
+        )
+      }
+      accessibilityRole="button"
+      accessibilityLabel={[
+        best.name,
+        text,
+        up ? `${up} this month` : best.record && "New best",
+        w.title,
+        dayOf(w.startMs),
+        social,
+        w.workout.private && "only you can see it",
+      ]
+        .filter(Boolean)
+        .join(", ")}
+    >
+      <View style={styles.words}>
+        <View style={styles.big}>
+          {best.record && <PrMark />}
+          <BigText size={88} width={width - 120}>
+            {number}
+          </BigText>
+          {size && <Text role="value">{size}</Text>}
+        </View>
+        <Text role="heading">{best.name}</Text>
+        <Text role="small">
+          {[up && `${tie(up)} this month`, w.title, dayOf(w.startMs)]
+            .filter(Boolean)
+            .join(", ")}
+        </Text>
+        {(social !== "" || w.workout.private) && (
+          <View style={styles.social}>
+            {w.workout.private && <Icon name="lock" size="small" />}
+            {social !== "" && <Text role="small">{social}</Text>}
+          </View>
+        )}
+      </View>
+      {!failed && (
+        <View style={[styles.picture, { width: side, height: side }]}>
+          {uri && (
+            <Image
+              ref={picture}
+              source={{ uri }}
+              style={{ width: side, height: side }}
+              accessible={false}
+            />
+          )}
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 const useStyles = themedStyles(() => ({
-  screen: { paddingHorizontal: 16 },
-  month: { marginTop: 20, marginBottom: 2 },
-  empty: { alignItems: "flex-start", gap: 16, paddingVertical: 24 },
-  emptyAction: { alignSelf: "stretch" },
-  footer: { paddingVertical: 12, alignItems: "center" },
   end: { textAlign: "center", paddingVertical: 16 },
+  social: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pad: { paddingHorizontal: 16 },
+  month: { paddingTop: 24, paddingBottom: 8, gap: 16 },
+  // The picture has air over the head, and the words use it.
+  picture: { alignSelf: "flex-end", marginTop: -24, marginRight: -16 },
+  words: { zIndex: 1 },
+  big: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: 6,
+  },
 }));

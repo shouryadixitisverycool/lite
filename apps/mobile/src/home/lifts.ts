@@ -147,7 +147,10 @@ export function doneLifts(d: SelfWorkoutDetail, customs: Customs): LiftView[] {
 }
 
 /** "115 kg", "20 kg help", or null for a lift without a weight. */
-export function weightText(lift: LiftView, unit: WeightUnit): string | null {
+export function weightText(
+  lift: Pick<LiftView, "weightG">,
+  unit: WeightUnit,
+): string | null {
   if (lift.weightG === null || lift.weightG === 0) return null;
   const size = formatWeight(Math.abs(lift.weightG), unit);
   return lift.weightG < 0 ? `${size} help` : size;

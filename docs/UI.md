@@ -69,7 +69,7 @@ The button at the header's right end opens it as a popover, from the top:
 
 ## When something fails
 
-- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. The workout list has its own reader and still alerts, and the routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
+- When a full page's first read fails, the page says what failed and has "Try again", with no alert (`failsOnPage` on the read hooks). A screen reader says the heading. The routine editor sends you back to open it again. If the page already has data, it stays and an alert reports the failure. Leaderboards is the exception, see "Friends screen". A section inside a page always uses the alert.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
 ## Large text
@@ -462,6 +462,15 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - A workout finished more than three hours after its last logged set ends at that set. The finish sheet says so first: "It ends on 5 Dec at 11:05, when you logged your last set."
 - It ends when you tap Finish if a set's time can't be right, such as one later than now.
 - Workouts finished before this rule get the same end once, after the phone's next full sync (`repairFinishTimes` in `core`). Imported ones keep theirs.
+
+## All workouts
+
+- Each month starts with its name, how many workouts it had and what you lifted, then you doing the lift that went up most since the months before (`topOfMonth` in `src/history/trained.ts`). The month's other workouts are a line each: you with what you trained lit up, the name and day, and its best lift. Without a lift that went up, the month's best one leads.
+- A workout says how many reactions and comments it has, and has a lock when only you can see it. Without any it says nothing.
+- The names you train under most are a row at the top. A tap shows only the workouts with that name, also in the calendar.
+- The calendar button beside a month's name shows that month with you on each day you trained. Arrows or a swipe go to the next month you trained in, and months without a workout are skipped. Under it are the month's workouts. Tap a day to see only that day's, with every exercise, and tap it again to get the month back. The button then goes back to the list, at the month you were in.
+- The picture you tap grows into you on the workout's page (`src/stage/carry.tsx`). With reduced motion the page just opens.
+- The newest 24 show first and the rest a moment later, so the page doesn't wait for years of training.
 
 ## A finished workout
 

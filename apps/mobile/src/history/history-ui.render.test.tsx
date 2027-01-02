@@ -672,8 +672,8 @@ describe("home, history and progress", () => {
     seedHistory();
     net.server.workouts.push(finished("Empty", 0, []));
     await open("/history");
-    expect(await screen.findByRole("button", { name: /^Push, / })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /^Empty, / })).toBeNull();
+    expect(await screen.findByRole("button", { name: /Push, / })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Empty, / })).toBeNull();
     expect(screen.getByText("4 workouts")).toBeTruthy();
   });
 
@@ -714,7 +714,7 @@ describe("home, history and progress", () => {
     );
     await waitFor(() => expect(router.getPathname()).toBe("/history"));
     expect(
-      await screen.findByRole("button", { name: /^Old bench, / }),
+      await screen.findByRole("button", { name: /Old bench, / }),
     ).toBeTruthy();
     expect(screen.getByText("4 workouts")).toBeTruthy();
   });
@@ -734,63 +734,92 @@ describe("home, history and progress", () => {
       expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
-  it("pages through history 20 at a time", async () => {
-    for (let d = 1; d <= 26; d++)
+  it("has every workout, in months and as a calendar, and finds old ones by name", async () => {
+    for (let d = 1; d <= 60; d++)
       net.server.workouts.push(
-        finished(`Session ${d}`, d, [[BENCH, 60 + d, 5]]),
+        finished(d % 2 ? "Push" : "Pull", d, [
+          [d % 2 ? BENCH : ROW, 100 - d, 5],
+        ]),
       );
     await open("/history");
-
+    expect(await screen.findByRole("header", { name: "June" })).toBeTruthy();
+    // The lift that went up most, and the workout it's from.
     expect(
-      await screen.findByRole("button", { name: /^Session 1, / }),
+      await screen.findByRole("button", {
+        name: new RegExp(
+          `^${BENCH_NAME}, 99\\skg, 16\\skg up this month, Push, Tue 16`,
+        ),
+      }),
     ).toBeTruthy();
-    // The end line, whatever it counts.
-    const end = /^\d+ workouts?$/;
-    expect(screen.queryByText(end)).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Load more" }));
-    expect(await screen.findByText(end)).toHaveTextContent("26 workouts");
-    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(await screen.findByText("60 workouts")).toBeTruthy();
+
+    const [calendar] = screen.getAllByRole("button", { name: "Show calendar" });
+    if (calendar) await fireEvent.press(calendar);
+    const day = { name: /^16, Push, New best$/ };
+    await fireEvent.press(screen.getByRole("button", day));
+    expect(screen.getByRole("button", { ...day, selected: true })).toBeTruthy();
+    // That workout with its exercises, and no other.
+    expect(
+      await screen.findByRole("button", {
+        name: new RegExp(`^${BENCH_NAME}, 99\\skg, Heaviest yet`),
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Pull, Mon 15/ })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", day));
+    expect(screen.getByRole("button", { name: /^Pull, Mon 15/ })).toBeTruthy();
+
+    // Your own swipe turns the month, also right after it opens.
+    const { width } = Dimensions.get("window");
+    const scrollTo = (x: number) =>
+      fireEvent.scroll(screen.getByTestId("month-pager"), {
+        nativeEvent: { contentOffset: { x: x * width, y: 0 } },
+      });
+    await scrollTo(1);
+    expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
+    await scrollTo(0);
+    expect(screen.getByRole("header", { name: "June" })).toBeTruthy();
+
+    const later = () =>
+      screen.getByRole("button", { name: "Later month" }).props
+        .accessibilityState?.disabled;
+    expect(later()).toBe(true);
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Earlier month" }),
+    );
+    expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
+    expect(later()).not.toBe(true);
+    // The slide starts nearer the month you left, and doesn't go back to it.
+    for (const x of [0.1, 0.6, 1]) {
+      await scrollTo(x);
+      expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
+    }
+
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Show workouts" }),
+    );
+    await fireEvent.press(screen.getByRole("tab", { name: "Pull" }));
+    expect(await screen.findByText("30 workouts")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull();
+
+    // Without that name there's no button to leave it, so it's all of them again.
+    db().exec("UPDATE workouts SET title = 'Push' WHERE title = 'Pull'");
+    await act(() => expoRouter.push("/"));
+    await act(() => expoRouter.back());
+    expect(await screen.findByText("60 workouts")).toBeTruthy();
   });
 
-  it("says to come back only when that would re-read the history", async () => {
-    for (let d = 1; d <= 26; d++)
-      net.server.workouts.push(
-        finished(`Session ${d}`, d, [[BENCH, 60 + d, 5]]),
-      );
+  it("says on the page that the workouts didn't load, and tries again from there", async () => {
+    seedHistory();
     await open("/");
-    await screen.findByRole("button", { name: /^Session 1, / });
-    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    await screen.findByRole("button", { name: /^Push, / });
+    jest.spyOn(console, "warn").mockImplementation(() => {});
     db().exec("ALTER TABLE workouts RENAME TO workouts_away");
     await act(() => expoRouter.push("/history"));
-    await waitFor(() =>
-      expect(alertSpy).toHaveBeenLastCalledWith(
-        "Couldn't load history",
-        "Leave this screen and come back to try again.",
-      ),
-    );
+    const again = await screen.findByRole("button", { name: "Try again" });
+    expect(screen.getByText("Couldn't load history")).toBeTruthy();
     db().exec("ALTER TABLE workouts_away RENAME TO workouts");
-    await act(() => expoRouter.back());
-    await act(() => expoRouter.push("/history"));
-
-    const more = await screen.findByRole("button", { name: "Load more" });
-    db().exec("ALTER TABLE workouts RENAME TO workouts_away");
-    await fireEvent.press(more);
-    await waitFor(() =>
-      expect(alertSpy).toHaveBeenLastCalledWith(
-        "Couldn't load history",
-        undefined,
-      ),
-    );
-    expect(warn).toHaveBeenCalledWith(
-      "Couldn't load history",
-      expect.objectContaining({ message: expect.stringMatching(/workouts/) }),
-    );
-    db().exec("ALTER TABLE workouts_away RENAME TO workouts");
-    await act(async () => {});
-    await fireEvent.press(
-      await screen.findByRole("button", { name: "Load more" }),
-    );
-    expect(await screen.findByText("26 workouts")).toBeTruthy();
+    await fireEvent.press(again);
+    expect(await screen.findByText("4 workouts")).toBeTruthy();
   });
 
   it("says on the page that a workout didn't load, and tries again from there", async () => {
@@ -1189,7 +1218,7 @@ describe("home, history and progress", () => {
     const { push } = seedHistory();
     await open("/history");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Push, / }),
+      await screen.findByRole("button", { name: /Push, / }),
     );
     await openMenu();
     expect(screen.queryByText("Only you can see this")).toBeNull();
@@ -1208,14 +1237,14 @@ describe("home, history and progress", () => {
     await act(async () => expoRouter.back());
     expect(
       await screen.findByRole("button", {
-        name: /^Push, .*only you can see it$/,
+        name: /Push, .*only you can see it$/,
       }),
     ).toBeTruthy();
     expect(
-      screen.queryByRole("button", { name: /^Pull, .*only you can see it$/ }),
+      screen.queryByRole("button", { name: /Pull, .*only you can see it$/ }),
     ).toBeNull();
 
-    await fireEvent.press(screen.getByRole("button", { name: /^Push, / }));
+    await fireEvent.press(screen.getByRole("button", { name: /Push, / }));
     await fireEvent.press(
       await screen.findByRole("button", { name: "Share with friends" }),
     );
@@ -1244,7 +1273,7 @@ describe("home, history and progress", () => {
     await open("/history");
     await fireEvent.press(
       await screen.findByRole("button", {
-        name: /^Push, .*, 3 reactions, 2 comments/,
+        name: /Push, .*, 3 reactions, 2 comments/,
       }),
     );
     expect(
@@ -1298,7 +1327,7 @@ describe("home, history and progress", () => {
     const { push } = seedHistory();
     const router = await open("/history");
     await fireEvent.press(
-      await screen.findByRole("button", { name: /^Push, / }),
+      await screen.findByRole("button", { name: /Push, / }),
     );
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
@@ -1317,7 +1346,7 @@ describe("home, history and progress", () => {
       db().prepare("SELECT id FROM workouts WHERE id = ?").get(push.id),
     ).toBeUndefined();
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull(),
+      expect(screen.queryByRole("button", { name: /Push, / })).toBeNull(),
     );
     expect(screen.getByText("3 workouts")).toBeTruthy();
   });

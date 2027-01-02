@@ -38,6 +38,7 @@ import { PrMark } from "@/workout/pr-mark";
 import { SetCell } from "@/workout/set-cell";
 import { SetValue } from "@/workout/set-value";
 import { type Lift, recordLine } from "./finished-lifts";
+import { LiftLine } from "./lift-line";
 import { longDateLabel } from "./logic";
 import { You } from "./you";
 
@@ -375,7 +376,6 @@ function OneLift({ w, lift }: { w: Finished; lift: Lift }) {
 /** Every lift in one line, then what others said and how it compares. */
 function Whole({ w, go }: { w: Finished; go: (i: number) => void }) {
   const styles = useStyles();
-  const large = useLargeText();
   return (
     <View style={styles.whole}>
       {/* What's lit up, in words. Without a volume they're beside the sets. */}
@@ -386,36 +386,14 @@ function Whole({ w, go }: { w: Finished; go: (i: number) => void }) {
       )}
       {w.cheers}
       <View>
-        {w.lifts.map((l, i) => {
-          const weight = l.view && weightText(l.view, w.unit);
-          const top = l.records[0];
-          const beat =
-            top && (top.was ? `${top.label}, was ${top.was}` : top.label);
-          const value = tie(top?.now ?? weight ?? l.view?.sets ?? "Not done");
-          return (
-            <Pressable
-              key={l.entry.id}
-              feedback="dim"
-              style={[styles.line, large && styles.lineLarge]}
-              onPress={() => go(i + 1)}
-              accessibilityRole="button"
-              accessibilityLabel={[l.name, value, beat]
-                .filter(Boolean)
-                .join(", ")}
-            >
-              <View style={!large && styles.lineName}>
-                <Text style={styles.strong}>{l.name}</Text>
-                {beat && <Text role="small">{beat}</Text>}
-              </View>
-              <View style={styles.lineValue}>
-                {top && <PrMark />}
-                <Text role={top ? "date" : "body"} style={!top && styles.quiet}>
-                  {value}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
+        {w.lifts.map((l, i) => (
+          <LiftLine
+            key={l.entry.id}
+            lift={l}
+            unit={w.unit}
+            onPress={() => go(i + 1)}
+          />
+        ))}
       </View>
       {w.lastTime}
       {w.news}
@@ -499,21 +477,6 @@ const useStyles = themedStyles((c) => ({
   body: { paddingHorizontal: 16, paddingTop: 8, gap: 16 },
   recordRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   whole: { paddingTop: 8, gap: 24 },
-  line: {
-    flexDirection: "row",
-    alignItems: "center",
-    columnGap: 12,
-    minHeight: 56,
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-  },
-  lineLarge: {
-    flexDirection: "column",
-    alignItems: "flex-start",
-    justifyContent: "center",
-  },
-  lineName: { flexGrow: 1, flexShrink: 1, flexBasis: 120 },
-  lineValue: { flexDirection: "row", alignItems: "center", gap: 8 },
   sets: { gap: 6 },
   setRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   setBody: {
