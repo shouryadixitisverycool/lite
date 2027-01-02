@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Alert, AppState, ScrollView, View } from "react-native";
+import { Alert, AppState, ScrollView } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type Session, setPushToken } from "@/account/client";
 import {
@@ -45,12 +45,9 @@ import { usePushRegistration } from "@/push/use-registration";
 import { accountApi } from "@/settings/account-api";
 import { phoneNetwork } from "@/sync/network";
 import { cycleChangedRows, type SyncLoop, startSync } from "@/sync/sync-loop";
-import { useAppearance } from "@/ui/appearance";
 import { ConfirmHost } from "@/ui/confirm-sheet";
-import { NavigationBar } from "@/ui/navigation-bar";
 import { hideRestNotifications } from "@/ui/rest-notification";
-import { tabForPath } from "@/ui/tab-paths";
-import { Text, themedStyles, useColors } from "@/ui/theme";
+import { Text, themedStyles } from "@/ui/theme";
 import { forgetExerciseRests } from "@/workout/rest-settings";
 import { NO_RESTS, saveLastLog, saveRests } from "@/workout/saved-rest";
 import { saveStopwatch } from "@/workout/saved-stopwatch";
@@ -429,7 +426,7 @@ function OpenFailed() {
   );
 }
 
-const useStyles = themedStyles((c) => ({
+const useStyles = themedStyles(() => ({
   failed: {
     flexGrow: 1,
     justifyContent: "center",

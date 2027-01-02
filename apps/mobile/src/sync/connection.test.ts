@@ -264,6 +264,12 @@ describe("a server that doesn't answer", () => {
     expect(now()).toBe("full");
     fail({ kind: "local", storage: "broken" });
     expect(now()).toBe("unsaved");
+    // Sets may be lost until it saves again, whatever the server wants.
+    tracker.onSyncEvent({
+      type: "blocked",
+      block: { kind: "protocol_too_old" },
+    });
+    expect(now()).toBe("unsaved");
   });
 });
 

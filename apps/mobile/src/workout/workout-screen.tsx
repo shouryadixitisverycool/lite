@@ -73,7 +73,6 @@ import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { DoneAsRow, useDoneAs } from "@/routines/done-as-sheet";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
-import { plural } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
@@ -114,7 +113,6 @@ import {
 } from "./entry-drawers";
 import { ExerciseMenu } from "./exercise-menu";
 import { ABOVE, BELOW } from "./floating-bar";
-import { HeaderStatus } from "./header-status";
 import { isAssisted, MAX_HELP_G, signed, sizeAs, spokenSize } from "./help";
 import { HelpPill } from "./help-pill";
 import { type Lift, LiftStage, type StageHandle } from "./lift-stage";

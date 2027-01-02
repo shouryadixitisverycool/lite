@@ -46,7 +46,7 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
     const { width } = e.nativeEvent.layout;
     setWidths((w) => (w[part] === width ? w : { ...w, [part]: width }));
   };
-  const text = said && drawn?.text;
+  const text = said && room > 0 && widths.all > 0 ? drawn?.text : undefined;
   const whole = drawn?.fresh === true && !large && widths.title <= room;
   const words = !text
     ? null

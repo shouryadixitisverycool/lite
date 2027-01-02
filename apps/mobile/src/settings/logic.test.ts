@@ -156,8 +156,6 @@ describe("sortDevices", () => {
 });
 
 describe("Settings' lines", () => {
-  const summary = { title: "Synced", detail: null, tone: "ok" as const };
-
   it("sums up the Friends page, without the alerts while they're unknown", () => {
     const about = { onlyMe: false, blocked: false };
     expect(friendsSummary({ ...about, alerts: null })).toBe(

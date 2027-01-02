@@ -161,9 +161,9 @@ export function trackConnection(options: {
     };
     const was = shown?.id ?? null;
     const pick = (): ConnectionId | null => {
-      if (block) return BLOCKS[block.kind];
-      // It wrote nothing, so what someone logs now may be lost. That can't wait.
+      // It wrote nothing, so what someone logs now may be lost. Nothing matters more.
       if (storage) return storage === "full" ? "full" : "unsaved";
+      if (block) return BLOCKS[block.kind];
       if (networkLostAt !== null && past(networkLostAt, T.offline))
         return "offline";
       if (localSince !== null && past(localSince, T.trouble)) return "local";
