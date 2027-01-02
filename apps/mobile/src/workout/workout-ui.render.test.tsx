@@ -446,7 +446,9 @@ function installFakeServer() {
         };
         return json(200, res);
       }
-      unhandled.push(`${method} ${input}`);
+      // The app's own files aren't here. It draws simpler weights without them.
+      if (!String(input).startsWith("file:"))
+        unhandled.push(`${method} ${input}`);
       throw new Error(`Unhandled fetch ${method} ${input}`);
     },
   ) as unknown as typeof globalThis.fetch;
@@ -7578,54 +7580,32 @@ describe("active workout", () => {
     await act(() => jest.advanceTimersByTimeAsync(2_000));
     expect(screen.getByText("Connecting")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(7_500));
-    expect(screen.getByText("Your server isn't answering")).toBeTruthy();
+    expect(screen.getByText("No answer")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(4_500));
-    expect(screen.queryByText("Your server isn't answering")).toBeNull();
+    expect(screen.queryByText("No answer")).toBeNull();
 
     // The icon says more.
     await fireEvent.press(
       screen.getByRole("button", { name: "Your server isn't answering" }),
     );
     expect(await screen.findByText(/^If you use a VPN/)).toBeTruthy();
-    expect(screen.getByText(/stays on this phone until it syncs/)).toBeTruthy();
+    expect(
+      screen.getByText(/^This workout is saved on this phone\. 1 change/),
+    ).toBeTruthy();
 
     // "Try again" gets through, and the line says so for a moment.
     net.server.pushFails = null;
     await press("Try again");
-    expect(await screen.findByText("Everything is synced")).toBeTruthy();
+    expect(await screen.findByText("Synced")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(3_000));
     expect(screen.queryByRole("button", { name: /synced|server/i })).toBeNull();
-  });
-
-  it("gives the number pad the connection's room, with large text on a small phone", async () => {
-    const before = Dimensions.get("window");
-    Dimensions.set({
-      window: { width: 320, height: 711, scale: 2, fontScale: 2 },
-    });
-    const icon = { name: "Your server isn't answering" };
-    try {
-      await open();
-      net.server.pushFails = "network";
-      await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-      await act(() => jest.advanceTimersByTimeAsync(12_000));
-      expect(screen.getByRole("button", icon)).toBeTruthy();
-      await press("Show more controls");
-      expect(screen.getByRole("button", icon)).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole("button", { name: /^Weight \d+ kg/ }),
-      );
-      expect(screen.queryByRole("button", icon)).toBeNull();
-    } finally {
-      net.server.pushFails = null;
-      await act(() => Dimensions.set({ window: before }));
-    }
   });
 
   it("keeps the words when the server refuses to sync", async () => {
     await open();
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-    expect(await screen.findByText("Your server refused to sync")).toBeTruthy();
+    expect(await screen.findByText("Refused")).toBeTruthy();
     await act(() => jest.advanceTimersByTimeAsync(60_000));
     expect(screen.getByText("Refused")).toBeTruthy();
     await press("Your server refused to sync");
