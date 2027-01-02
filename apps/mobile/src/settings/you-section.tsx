@@ -15,7 +15,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { TextInput, useWindowDimensions, View } from "react-native";
+import {
+  TextInput,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { heatOfWork } from "@/friends/figure";
 import { MONTHS_SHORT } from "@/history/logic";
@@ -28,6 +33,7 @@ import { PersonPanel, wordsPart } from "@/stage/person-panel";
 import { Button } from "@/ui/button";
 import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
+import { focusScreenReader } from "@/ui/screen-reader";
 import { fonts, Text, themedStyles, useColors } from "@/ui/theme";
 import { notify } from "./confirm";
 import { useMounted } from "./hooks";
@@ -203,8 +209,13 @@ function Name({
     told.current = onTyping;
   });
   const editing = edit !== null;
+  const button = useRef<ViewInstance>(null);
+  const wasEditing = useRef(editing);
   useEffect(() => {
     if (!editing) told.current(false);
+    // The field and its buttons are gone, and a screen reader was on them.
+    if (!editing && wasEditing.current) focusScreenReader(button.current);
+    wasEditing.current = editing;
   }, [editing]);
 
   const draft = edit?.typed ?? null;
@@ -252,6 +263,7 @@ function Name({
     return (
       <View style={{ width }}>
         <Pressable
+          ref={button}
           feedback="dim"
           onPress={() => {
             setEdit({ typed: null });

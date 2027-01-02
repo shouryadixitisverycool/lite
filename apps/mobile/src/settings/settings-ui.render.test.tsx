@@ -991,6 +991,36 @@ describe("settings and Hevy import", () => {
       expect(follow).toHaveBeenCalledWith(expect.anything(), "focus");
     });
 
+    it("tells a screen reader about changes refused while you were away", async () => {
+      const said = jest
+        .spyOn(AccessibilityInfo, "announceForAccessibility")
+        .mockClear();
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await open("/settings/account");
+      await screen.findByText("Synced");
+      await act(async () => router.push("/settings/appearance"));
+      mockSqliteDb?.exec(
+        `INSERT INTO sync_errors (id, op_id, entity, row_id, code, message, created_at) VALUES ('0193c8a1-0000-7000-8000-0000000000e7', '0193c8a1-0000-7000-8000-0000000000f7', 'set', '0193c8a1-0000-7000-8000-0000000000c7', 'invalid_field', 'reps must be between 0 and 1000', ${NOW})`,
+      );
+      expect(said).not.toHaveBeenCalled();
+      await act(async () => router.back());
+      await screen.findByText("The server refused 1 change");
+      expect(said.mock.calls).toEqual([
+        ["The server refused 1 change. Everything else is synced"],
+      ]);
+
+      // You dismissed it, so a screen reader goes along.
+      follow.mockClear();
+      await fireEvent.press(screen.getByRole("button", { name: /^Dismiss / }));
+      await screen.findByText("Synced");
+      await waitFor(() =>
+        expect(follow).toHaveBeenCalledWith(expect.anything(), "focus"),
+      );
+      expect(said).toHaveBeenCalledTimes(1);
+    });
+
     it("says why sync stopped over the phones when the app is too old", async () => {
       net.server.needsNewApp = true;
       await open("/settings/account");

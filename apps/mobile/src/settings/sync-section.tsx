@@ -4,6 +4,7 @@ import {
   type SyncDiagnostics,
   type SyncErrorItem,
 } from "@lite/core";
+import { useIsFocused } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, type TextInstance, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
@@ -45,23 +46,34 @@ export function useSyncStatus({ diag, refresh }: Props) {
   const trouble = summary.tone === "error" || diag.totalErrorCount > 0;
 
   // Sync moves to another card then, and a screen reader would lose its place.
-  const title = useRef<TextInstance>(null);
-  const asked = useRef(false);
+  const titleRef = useRef<TextInstance>(null);
+  // What you tapped that can move it.
+  const tapped = useRef<"sync" | "list" | null>(null);
+  const focused = useIsFocused();
   const was = useRef(trouble);
-  const words = [summary.title, summary.detail].filter(Boolean).join(". ");
+  const refused = diag.totalErrorCount;
+  // "Synced" over changes that weren't would be untrue.
+  const title =
+    refused > 0 && summary.tone === "ok"
+      ? "Everything else is synced"
+      : summary.title;
+  const words = [refused > 0 && refusedTitle(refused), title, summary.detail]
+    .filter(Boolean)
+    .join(". ");
   useEffect(() => {
     if (syncing) return;
     if (was.current !== trouble) {
       was.current = trouble;
-      if (asked.current) focusScreenReader(title.current);
+      if (!focused) return;
+      if (tapped.current) focusScreenReader(titleRef.current);
       else AccessibilityInfo.announceForAccessibility(words);
-    }
-    asked.current = false;
+      tapped.current = null;
+    } else if (tapped.current === "sync") tapped.current = null;
   });
 
   const syncNow = () => {
     if (syncing) return;
-    asked.current = true;
+    tapped.current = "sync";
     setManual(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -78,6 +90,11 @@ export function useSyncStatus({ diag, refresh }: Props) {
     /** Sync stopped, or the server refused something. */
     trouble,
     title,
+    titleRef,
+    /** Call it before the last refused change goes, which moves it too. */
+    emptying: () => {
+      tapped.current = "list";
+    },
   };
 }
 
@@ -85,20 +102,14 @@ export function useSyncStatus({ diag, refresh }: Props) {
 export function SyncSection({
   diag,
   refresh,
-  status: { summary, syncing, syncNow, title: titleRef },
+  status: { summary, syncing, syncNow, title, titleRef, emptying },
 }: Props & { status: ReturnType<typeof useSyncStatus> }) {
   const styles = useStyles();
   const refused = diag.totalErrorCount > 0;
-  const title = syncing
-    ? "Syncing"
-    : // "Synced" over changes that weren't would be untrue.
-      refused && summary.tone === "ok"
-      ? "Everything else is synced"
-      : summary.title;
   return (
     <View style={styles.section}>
       <Line
-        title={title}
+        title={syncing ? "Syncing" : title}
         // The old reason may not hold any more, but its room stays.
         detail={summary.detail}
         detailGone={syncing && summary.tone === "error"}
@@ -113,7 +124,9 @@ export function SyncSection({
           onPress={syncNow}
         />
       </Line>
-      {refused && <SyncErrors diag={diag} refresh={refresh} />}
+      {refused && (
+        <SyncErrors diag={diag} refresh={refresh} emptying={emptying} />
+      )}
     </View>
   );
 }
@@ -121,10 +134,17 @@ export function SyncSection({
 /** How many refused changes show before "Show more", so the rest of the page stays in reach. */
 const FIRST = 5;
 
+const refusedTitle = (count: number) =>
+  `The server refused ${plural(count, "change")}`;
+
 /** The server's message, or its code if the message is blank. */
 const reason = (e: SyncErrorItem) => e.message.trim() || e.code;
 
-function SyncErrors({ diag, refresh }: Props) {
+function SyncErrors({
+  diag,
+  refresh,
+  emptying,
+}: Props & { emptying: () => void }) {
   const styles = useStyles();
   const app = useAppStore();
   const [all, setAll] = useState(false);
@@ -144,6 +164,7 @@ function SyncErrors({ diag, refresh }: Props) {
       if (mounted.current) notifyFailure("Couldn't update the list", e);
     }
     if (!mounted.current) return;
+    if (key === "all" || count === 1) emptying();
     await refresh();
     if (mounted.current) setBusy(null);
   };
@@ -167,9 +188,7 @@ function SyncErrors({ diag, refresh }: Props) {
   return (
     <View style={styles.refused}>
       <View>
-        <Text style={styles.wrong}>
-          The server refused {plural(count, "change")}
-        </Text>
+        <Text style={styles.wrong}>{refusedTitle(count)}</Text>
         <Text role="small">
           {count === 1 ? "It's" : "They're"} still on this phone.
         </Text>
