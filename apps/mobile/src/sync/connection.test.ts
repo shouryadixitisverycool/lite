@@ -191,6 +191,27 @@ describe("a server that doesn't answer", () => {
     expect(now()).toBe("silent");
   });
 
+  it("says so when the app fails after every page, though the server answers", async () => {
+    tracker.onSocketStatus("connected");
+    for (let i = 0; i < 11; i++) {
+      start();
+      page();
+      tracker.onSyncEvent({
+        type: "cycle_backoff",
+        attempt: 0,
+        delayMs: 1_000,
+        reason: "x",
+        failure: { kind: "local" },
+      });
+      await wait(1_000);
+    }
+    expect(now()).toBe("local");
+    expect(seen).toEqual(["local"]);
+    succeed();
+    await wait(1_000);
+    expect(now()).toBe("back");
+  });
+
   it("says when the phone itself is at fault", async () => {
     tracker.onSocketStatus("connected");
     fail({ kind: "local" });
@@ -204,10 +225,11 @@ describe("a server that answers with errors", () => {
     connect();
     fail(ERROR);
     await wait(3_000);
-    // Something shows, and an error is certain.
     expect(now()).toBe("connecting");
     fail(ERROR);
-    await wait(1_000);
+    await wait(6_999);
+    expect(now()).toBe("connecting");
+    await wait(1);
     expect(now()).toBe("error");
   });
 
@@ -256,6 +278,20 @@ describe("offline", () => {
     expect(now()).toBe("back");
     await wait(600_000);
     expect(now()).toBeNull();
+  });
+
+  it("hides when a server answers with errors without a network", async () => {
+    connect();
+    tracker.onNetwork(false);
+    drop();
+    await wait(5_000);
+    expect(now()).toBe("offline");
+    fail(ERROR);
+    expect(now()).toBe("error");
+    await wait(60_000);
+    fail(ERROR);
+    await wait(60_000);
+    expect(now()).toBe("error");
   });
 
   it("comes back when that server stops answering too", async () => {
@@ -330,6 +366,43 @@ describe("offline next to other signs", () => {
     tracker.setForeground(true);
     await wait(50);
     tracker.onNetwork(true);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual([]);
+  });
+
+  it("doesn't blame the server when Wi-Fi comes back while you're in the phone's settings", async () => {
+    connect();
+    tracker.onNetwork(false);
+    drop();
+    fail();
+    await wait(5_000);
+    expect(now()).toBe("offline");
+    tracker.setForeground(false);
+    await wait(3_000);
+    tracker.onNetwork(true);
+    await wait(12_000);
+    tracker.setForeground(true);
+    await wait(1_500);
+    connect();
+    await wait(60_000);
+    expect(seen).toEqual(["offline", "back", null]);
+  });
+
+  it("gives a new network its own time when a request still hangs on the old one", async () => {
+    connect();
+    start();
+    await wait(5_000);
+    tracker.onNetwork(true);
+    await wait(55_000);
+    tracker.onSyncEvent({
+      type: "cycle_backoff",
+      attempt: 0,
+      delayMs: 1_000,
+      reason: "x",
+      failure: { kind: "unreachable", timedOut: true },
+    });
+    await wait(1_000);
     connect();
     await wait(60_000);
     expect(seen).toEqual([]);

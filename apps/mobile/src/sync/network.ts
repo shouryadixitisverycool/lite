@@ -3,7 +3,7 @@ import { type NativeModule, requireOptionalNativeModule } from "expo";
 declare class NetworkModule extends NativeModule<{
   onChange(e: { connected: boolean | null }): void;
 }> {
-  isConnected(): boolean;
+  isConnected(): boolean | null;
   resolves(host: string): Promise<boolean | null>;
 }
 
@@ -25,14 +25,15 @@ const native = requireOptionalNativeModule<NetworkModule>("LiteNetwork");
 export const phoneNetwork: Network = {
   watch(onChange) {
     if (!native) return () => {};
+    const sub = native.addListener("onChange", (e) => onChange(e.connected));
+    const stop = () => sub.remove();
     try {
-      const sub = native.addListener("onChange", (e) => onChange(e.connected));
       onChange(native.isConnected());
-      return () => sub.remove();
+      return stop;
     } catch {
       // It only decides words, so it mustn't keep the app from opening.
       onChange(null);
-      return () => {};
+      return stop;
     }
   },
   lookUp: (host) => native?.resolves(host) ?? Promise.resolve(null),
