@@ -220,7 +220,7 @@ describe("a server that doesn't answer", () => {
   });
 
   it("doesn't blame the server when the live socket connects after the app failed", async () => {
-    fail({ kind: "local" });
+    fail({ kind: "local", storage: null });
     await wait(200);
     tracker.onSocketStatus("connected");
     await wait(12_000);
