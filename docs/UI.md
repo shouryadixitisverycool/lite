@@ -457,6 +457,12 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - While a private workout runs, the header has a lock after the sets, which a screen reader calls "private". A finished one says "Only you can see this" with what that means and a Share button. In History and Home's Earlier it has a lock.
 - [sync/social.md](sync/social.md#private-workouts) has the rules.
 
+## A workout left running
+
+- A workout finished more than three hours after its last logged set ends at that set. The finish sheet says so first: "It ends on 5 Dec at 11:05, when you logged your last set."
+- It ends when you tap Finish if a set's time can't be right, such as one later than now.
+- Workouts finished before this rule get the same end once, after the phone's next full sync (`repairFinishTimes` in `core`). Imported ones keep theirs.
+
 ## A finished workout
 
 - You stand under the numbers with the muscles you trained lit up, and their names beside you. Helping muscles stay dark. Drag sideways to turn yourself. Without 3D only the names are there.
