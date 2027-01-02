@@ -21,9 +21,8 @@ import {
   restLabel,
   roundOneRm,
   shortDateLabel,
-  signed,
   spaceUnit,
-  vsLastTimeItems,
+  vsLastTimeWords,
   weekStrip,
 } from "./logic";
 
@@ -133,39 +132,27 @@ describe("groupByMonth", () => {
   });
 });
 
-describe("vs last time", () => {
-  it("signs every delta and adds the percent change", () => {
-    expect(signed(3)).toBe("+3");
-    expect(signed(-2)).toBe("−2");
-    expect(signed(0)).toBe("0");
-    const items = vsLastTimeItems(
-      {
-        setsDelta: 2,
-        repsDelta: -4,
-        volumeDeltaG: 350_000,
-        volumePercentChange: 8.4,
-      },
-      "kg",
-    );
-    expect(items).toEqual([
-      { label: "Sets", value: "+2", trend: 1 },
-      { label: "Reps", value: "−4", trend: -1 },
-      { label: "Volume", value: "+350 kg", trend: 1 },
-      { label: "Change", value: "+8%", trend: 1 },
-    ]);
+describe("against last time", () => {
+  const last = { previousStartedAt: "2026-06-08T18:00:00.000Z" };
+  const now = Date.parse("2026-06-15T18:00:00.000Z");
+  const words = (volumeDeltaG: number, repsDelta: number, setsDelta: number) =>
+    vsLastTimeWords({ ...last, volumeDeltaG, repsDelta, setsDelta }, "kg", now);
+
+  it("leads with the volume, then the reps and sets that changed", () => {
+    expect(words(350_000, -1, 2)).toEqual({
+      title: "350\u00a0kg more than last time",
+      details: "8 Jun, 1 fewer rep, 2 more sets",
+    });
+    expect(words(-350_000, 0, 0).title).toBe("350\u00a0kg less than last time");
   });
 
-  it("leaves out the percent when last time had no volume", () => {
-    const items = vsLastTimeItems(
-      {
-        setsDelta: 0,
-        repsDelta: 0,
-        volumeDeltaG: 0,
-        volumePercentChange: null,
-      },
-      "kg",
-    );
-    expect(items.map((i) => i.value)).toEqual(["0", "0", "0 kg"]);
+  it("leads with what changed when the volume didn't", () => {
+    expect(words(0, 4, 1).title).toBe("4 more reps than last time");
+    expect(words(0, 0, -1).title).toBe("1 fewer set than last time");
+    expect(words(0, 0, 0)).toEqual({
+      title: "Same as last time",
+      details: "8 Jun",
+    });
   });
 });
 

@@ -34,13 +34,7 @@ export function timeRange(startMs: number, endMs: number): string {
 export const minutesBetween = (startMs: number, endMs: number) =>
   Math.max(0, Math.round((endMs - startMs) / 60_000));
 
-/** How many ticks each ring of the hour dial lights: the first hour outside, the second inside (spec call 17). */
-export const dialLaps = (minutes: number): [number, number] => [
-  Math.min(60, minutes),
-  Math.min(60, Math.max(0, minutes - 60)),
-];
-
-/** The number in the dial's middle and the word under it: "41" and "min", or "1:13" and "hours" from an hour up. */
+/** How long it took, as a number and its word: "41" and "min", or "1:13" and "hours" from an hour up. */
 export function dialCentre(minutes: number): { value: string; unit: string } {
   if (minutes < 60) return { value: String(minutes), unit: "min" };
   const m = String(minutes % 60).padStart(2, "0");
