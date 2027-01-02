@@ -146,7 +146,7 @@ The page then says "You picked A before this changed", and the user picks again.
 
 `pnpm lab links` prints them all. `pnpm lab down` stops this checkout's lab and keeps its notes. Run it before you delete a worktree.
 
-To restart a lab, run `pnpm lab up` again.
+To restart a lab, run `pnpm lab up` again. That builds the whole app, so the phones say "Starting the app..." until it's done, up to two minutes on a busy machine, and then load by themselves. You don't need it after a change to a design. Merge and test in another worktree, or the user sees every step of it.
 
 ## Why it can't ship
 
