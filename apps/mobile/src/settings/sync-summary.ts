@@ -10,7 +10,7 @@ import type { IconName } from "../ui/icon-glyphs";
 import { plural, refusedTitle } from "./logic";
 
 /** `trouble` fixes itself, and `error` needs someone. */
-export type SyncTone = "ok" | "busy" | "waiting" | "trouble" | "error";
+export type SyncTone = "ok" | "waiting" | "trouble" | "error";
 
 export interface SyncSummary {
   title: string;
@@ -23,7 +23,6 @@ export interface SyncSummary {
 /** These go on beside sync as usual, or are over. */
 const NO_TROUBLE: ReadonlySet<ConnectionId> = new Set([
   "back",
-  "connecting",
   "rejected",
   "waiting",
 ]);
@@ -41,12 +40,15 @@ export function syncSummary(
   connection: ConnectionState | null,
   nowMs: number,
 ): SyncSummary {
-  const busy = engine.status === "syncing";
   const pending =
     diag.pendingOutboxCount > 0
       ? `${plural(diag.pendingOutboxCount, "change")} waiting.`
       : null;
-  if (connection && !NO_TROUBLE.has(connection.id)) {
+  if (
+    connection &&
+    connection.id !== "connecting" &&
+    !NO_TROUBLE.has(connection.id)
+  ) {
     const { kind, icon, title, detail } = connectionText(connection);
     return {
       title,
@@ -57,37 +59,43 @@ export function syncSummary(
       icon,
     };
   }
+  // It isn't trouble yet, but "Synced" would claim too much.
+  if (connection?.id === "connecting")
+    return {
+      title: connectionText(connection).title,
+      detail: [connectionText(connection).detail, pending]
+        .filter(Boolean)
+        .join(" "),
+      tone: "waiting",
+      icon: null,
+    };
   if (!diag.firstSyncDone)
     return {
       title: "Waiting for first sync",
-      detail: busy
-        ? SYNCING
-        : "Your workouts from the server download on the first sync. Logging works in the meantime.",
-      tone: busy ? "busy" : "waiting",
+      detail:
+        "Your workouts from the server download on the first sync. Logging works in the meantime.",
+      tone: "waiting",
       icon: null,
     };
   if (diag.pendingOutboxCount > 0)
     return {
       title: plural(diag.pendingOutboxCount, "pending change"),
-      detail: busy
-        ? SYNCING
-        : diag.heldOutboxCount === 0
+      detail:
+        diag.heldOutboxCount === 0
           ? "They upload on the next sync."
           : diag.heldOutboxCount === diag.pendingOutboxCount
             ? "Waiting for a server update."
             : `${groupDigits(diag.heldOutboxCount)} waiting for a server update.`,
-      tone: busy ? "busy" : "waiting",
+      tone: "waiting",
       icon: null,
     };
   return {
     title: "Synced",
-    detail: busy ? SYNCING : null,
+    detail: null,
     tone: "ok",
     icon: null,
   };
 }
-
-const SYNCING = "Syncing now…";
 
 /** The line under your name in Settings. Refused changes come first, because only you can clear them. */
 export const accountStatus = (
@@ -106,6 +114,8 @@ function retry(
   engine: Pick<SyncEngineState, "status" | "nextRetryAtMs">,
   nowMs: number,
 ): string | null {
+  // In the place of the countdown, because a server that never answers takes a minute.
+  if (engine.status === "syncing") return "Retrying now.";
   if (engine.status !== "backoff") return null;
   if (engine.nextRetryAtMs === null || engine.nextRetryAtMs <= nowMs)
     return "Retrying soon.";

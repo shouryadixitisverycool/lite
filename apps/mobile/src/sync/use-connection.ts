@@ -11,6 +11,14 @@ export const SAY_MS = 4_000;
 /** What a screen reader heard last, so the next screen doesn't say it again. */
 let spoken: string | null = null;
 
+const newsOf = (state: ConnectionState | null) =>
+  state && `${state.id} ${state.since}`;
+
+/** For a screen that says it in its own way. */
+export const connectionHeard = (state: ConnectionState | null) => {
+  spoken = newsOf(state);
+};
+
 /** Only what this screen has a place for. `act` is what needs someone, and `asked` is the reason a pull to refresh failed. */
 export type Shows = "all" | "act" | "asked";
 
@@ -39,7 +47,7 @@ export function useConnection(shows: Shows = "all"): Said | null {
     shows !== "all" &&
     !asked &&
     (shows === "asked" || text?.kind !== "act");
-  const news = state && `${state.id} ${state.since}`;
+  const news = newsOf(state);
   const [old, setOld] = useState<string | null>(null);
   useEffect(() => {
     if (!news || !focused || hidden) return;

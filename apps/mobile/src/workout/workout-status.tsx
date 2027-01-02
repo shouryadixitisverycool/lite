@@ -31,12 +31,18 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
     icon: 0,
     title: 0,
   });
+  /** The sentence that `widths.title` is for. */
+  const [measured, setMeasured] = useState("");
   const measure = (part: keyof typeof widths) => (e: LayoutChangeEvent) => {
     const { width } = e.nativeEvent.layout;
     setWidths((w) => (w[part] === width ? w : { ...w, [part]: width }));
   };
   const text = said?.text;
-  const whole = said?.fresh === true && !large && widths.title <= room;
+  const whole =
+    said?.fresh === true &&
+    !large &&
+    measured === said.text.title &&
+    widths.title <= room;
   const words = !text
     ? null
     : whole
@@ -73,7 +79,14 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
           <View style={styles.own} onLayout={measure("icon")}>
             {status(null)}
           </View>
-          <View style={styles.own} onLayout={measure("title")}>
+          <View
+            style={styles.own}
+            key={text.title}
+            onLayout={(e) => {
+              measure("title")(e);
+              setMeasured(text.title);
+            }}
+          >
             {status(text.title)}
           </View>
         </Unseen>
@@ -92,9 +105,11 @@ export function WorkoutStatus(times: ComponentProps<typeof HeaderStatus>) {
       )}
       <View style={[styles.line, text && styles.over]}>
         {keep !== "none" && <HeaderStatus {...times} brief={keep === "time"} />}
-        <View style={ready ? styles.said : styles.unready}>
-          {status(words)}
-        </View>
+        {text && (
+          <View style={ready ? styles.said : styles.unready}>
+            {status(words)}
+          </View>
+        )}
       </View>
       {sheet}
     </View>

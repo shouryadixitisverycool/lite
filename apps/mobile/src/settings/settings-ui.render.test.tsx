@@ -217,6 +217,8 @@ function liteWorkout(): PullWorkout {
 // One class for the whole file: app-store.tsx reads globalThis.WebSocket once,
 // when the first test imports it.
 const sockets: FakeWebSocket[] = [];
+/** New sockets stay unopened while set, like with a server that never answers. */
+let silent = false;
 class FakeWebSocket {
   closed = false;
   onopen: (() => void) | null = null;
@@ -227,7 +229,7 @@ class FakeWebSocket {
     sockets.push(this);
     // Opens like a reachable server, so the connect timeout doesn't close it.
     queueMicrotask(() => {
-      if (!this.closed) this.onopen?.();
+      if (!this.closed && !silent) this.onopen?.();
     });
   }
   close(code = 1000, reason = "") {
@@ -239,6 +241,7 @@ class FakeWebSocket {
 
 function installFakeServer() {
   sockets.length = 0;
+  silent = false;
   let rev = 0;
   const server = {
     workouts: [liteWorkout()],
@@ -1033,6 +1036,38 @@ describe("settings and Hevy import", () => {
       await waitFor(() =>
         expect(follow).toHaveBeenCalledWith(expect.anything(), "focus"),
       );
+    });
+
+    it("says a server isn't answering while a sync still waits for it, and only once", async () => {
+      await open("/settings/account");
+      await screen.findByText("Synced");
+      const said = jest
+        .spyOn(AccessibilityInfo, "announceForAccessibility")
+        .mockClear();
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      const release = holdServer();
+      // The fake clock holds the socket's first microtask.
+      await act(() => jest.advanceTimersByTimeAsync(1));
+      await act(() => {
+        silent = true;
+        for (const socket of sockets) socket.close(1006);
+      });
+      await fireEvent.press(screen.getByRole("button", { name: "Sync now" }));
+      expect(screen.getByText("Syncing")).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(13_000));
+      for (let s = 0; s < 30; s += 10) {
+        expect(screen.getByText("Your server isn't answering")).toBeTruthy();
+        expect(screen.getByText(/Retrying now\./)).toBeTruthy();
+        expect(screen.queryByText("Syncing")).toBeNull();
+        await act(() => jest.advanceTimersByTimeAsync(10_000));
+      }
+      // Your tap moved it, and Settings has nothing new to say.
+      expect(follow).toHaveBeenCalledWith(expect.anything(), "focus");
+      await act(async () => router.back());
+      expect(said).not.toHaveBeenCalled();
+      await release();
     });
 
     it("tells a screen reader about changes refused while you were away", async () => {

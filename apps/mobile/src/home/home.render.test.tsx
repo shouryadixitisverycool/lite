@@ -261,7 +261,7 @@ describe("Home", () => {
       waiting: 0,
       refused: 0,
       since: 0,
-      asked: false,
+      askedAt: null,
     };
     await t.routine("Push", [3], [[BENCH, [{ weightG: 100_000, reps: 5 }]]]);
     await open();

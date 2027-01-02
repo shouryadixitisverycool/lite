@@ -9,6 +9,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, type TextInstance, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { groupDigits } from "@/friends/stats";
+import { CONNECTION_MS } from "@/sync/connection";
+import { connectionHeard } from "@/sync/use-connection";
 import { useConnectionAction } from "@/sync/use-connection-action";
 import { Button } from "@/ui/button";
 import { focusScreenReader } from "@/ui/screen-reader";
@@ -22,22 +24,21 @@ import { syncSummary } from "./sync-summary";
 
 type Props = { diag: SyncDiagnostics; refresh: () => Promise<void> };
 
+/** What the connection shows can be this much later than the sync that changed it. */
+const ANSWER_MS = 4_000;
+
 /** How sync is going, for the whole page, since it decides where the section goes. */
 export function useSyncStatus({ diag, refresh }: Props) {
   const app = useAppStore();
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
   const [manual, setManual] = useState(false);
-  const syncing = manual || state.status === "syncing";
   const { connection } = app.sync;
   const shown = useSyncExternalStore(connection.subscribe, connection.get);
-  const now = syncSummary(
-    diag,
-    state.status === "syncing" ? { ...state, status: "idle" } : state,
-    shown,
-    nowMs,
-  );
-  // A retry doesn't say yet whether it works, so nothing moves until it's over.
+  const now = syncSummary(diag, state, shown, nowMs);
+  // With a server that never answers, a sync runs nearly all the time. The reason stays then.
+  const syncing = manual || (state.status === "syncing" && now.icon === null);
+  // A sync doesn't say yet whether it works, so nothing moves until it's over.
   const [before, setBefore] = useState(now);
   if (
     !syncing &&
@@ -51,7 +52,8 @@ export function useSyncStatus({ diag, refresh }: Props) {
 
   // Sync moves to another card then, and a screen reader would lose its place.
   const titleRef = useRef<TextInstance>(null);
-  const asked = useRef(false);
+  /** Until when a move is the answer to your tap. */
+  const yoursUntil = useRef(0);
   const focused = useIsFocused();
   const refused = diag.totalErrorCount;
   // "Synced" over changes that weren't would be untrue.
@@ -70,24 +72,36 @@ export function useSyncStatus({ diag, refresh }: Props) {
     if (syncing && !cleared) return;
     const moved = was.current.trouble !== trouble;
     was.current.trouble = trouble;
-    const yours = asked.current || cleared;
+    const yours = performance.now() < yoursUntil.current || cleared;
     // The sync that's still running may move it again, away from where you are.
-    asked.current = syncing;
+    if (syncing) yoursUntil.current = Number.POSITIVE_INFINITY;
+    else if (moved) yoursUntil.current = 0;
+    else
+      yoursUntil.current = Math.min(
+        yoursUntil.current,
+        performance.now() + ANSWER_MS,
+      );
     if (!focused || !(moved || cleared)) return;
+    if (trouble) connectionHeard(shown);
     if (yours) focusScreenReader(titleRef);
     else AccessibilityInfo.announceForAccessibility(words);
   });
 
   const syncNow = () => {
     if (syncing) return;
-    asked.current = true;
+    yoursUntil.current = Number.POSITIVE_INFINITY;
     setManual(true);
+    // Without an answer the sync goes on for a minute, and what's wrong is known sooner.
+    const enough = setTimeout(() => {
+      if (mounted.current) setManual(false);
+    }, CONNECTION_MS.trouble);
     // When it fails, this says why at once.
     void app.sync
       .refresh()
       .catch(() => {})
       .then(() => (mounted.current ? refresh() : undefined))
       .finally(() => {
+        clearTimeout(enough);
         if (mounted.current) setManual(false);
       });
   };

@@ -48,7 +48,7 @@ describe("syncSummary", () => {
       block: null,
       nextRetryAtMs: NOW + 8_200,
     };
-    for (const id of [null, "connecting", "waiting", "back"] as const)
+    for (const id of [null, "waiting", "back"] as const)
       expect(syncSummary(diag(2), retrying, id && shows(id), NOW).title).toBe(
         "2 pending changes",
       );
@@ -61,6 +61,24 @@ describe("syncSummary", () => {
         "If you use a VPN to reach your server, check that it's on. Retrying in 9s. 2 changes waiting.",
       tone: "trouble",
       icon: "cloud_off",
+    });
+  });
+
+  it("doesn't say synced while it's connecting, and keeps the reason while it tries again", () => {
+    for (const done of [true, false])
+      expect(
+        syncSummary(diag(0, 0, done), idle, shows("connecting"), NOW),
+      ).toMatchObject({ title: "Connecting", tone: "waiting", icon: null });
+    expect(
+      syncSummary(
+        diag(3),
+        { ...idle, status: "syncing" },
+        shows("silent"),
+        NOW,
+      ),
+    ).toMatchObject({
+      title: "Your server isn't answering",
+      detail: expect.stringContaining("Retrying now. 3 changes waiting."),
     });
   });
 

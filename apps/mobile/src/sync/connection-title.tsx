@@ -72,13 +72,17 @@ export function ConnectionTitle({
     ),
     [styles, icon, text, open, headerRight],
   );
+  // Undefined takes the last one away, though the option's type has no place for it.
+  const right = (
+    icon || headerRight ? renderRight : undefined
+  ) as typeof renderRight;
   return (
     <>
       <ScreenTitle
         title={title}
         beside={beside + (icon ? ICON * Math.max(1, fontScale) : 0)}
         headerTitle={inTitle ? renderTitle : title}
-        headerRight={renderRight}
+        headerRight={right}
       />
       {sheet}
     </>

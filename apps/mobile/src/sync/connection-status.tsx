@@ -58,7 +58,8 @@ export function ConnectionStatus({
   const color =
     text.kind === "act" ? "error" : role === "small" ? "muted" : "text";
   return (
-    <Fade id={words ? text.title : `${text.title}, icon`}>
+    // Not by the words, because a count in them may change every second.
+    <Fade id={`${text.icon} ${words === null}`}>
       <Pressable
         feedback="dim"
         onPress={onPress}
@@ -105,24 +106,25 @@ export function FitStatus({
 }) {
   const styles = useStyles();
   const [room, setRoom] = useState(0);
-  const [need, setNeed] = useState<Record<string, number>>({});
-  const keyOf = (t: { words: string; role: string }) => `${t.role} ${t.words}`;
-  const measured = room > 0 && tries.every((t) => need[keyOf(t)] !== undefined);
+  const [need, setNeed] = useState<Record<number, number>>({});
+  const measured = room > 0 && tries.every((_, i) => need[i] !== undefined);
   const fits = measured
-    ? (tries.find((t) => (need[keyOf(t)] ?? 0) <= room) ??
+    ? (tries.find((_, i) => (need[i] ?? 0) <= room) ??
       // With words in it, the line may also get more room.
       (text.kind === "act" ? tries.at(-1) : undefined))
     : tries[0];
   return (
     <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)}>
       <Unseen>
-        {tries.map((t) => (
+        {tries.map((t, i) => (
           <View
-            key={keyOf(t)}
+            // A count that changes keeps its last width until the new one is in.
+            // biome-ignore lint/suspicious/noArrayIndexKey: the place in the list is what it is
+            key={i}
             style={styles.own}
             onLayout={(e) => {
               const { width } = e.nativeEvent.layout;
-              setNeed((n) => ({ ...n, [keyOf(t)]: width }));
+              setNeed((n) => ({ ...n, [i]: width }));
             }}
           >
             <ConnectionStatus text={text} onPress={onPress} {...t} />
