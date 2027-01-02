@@ -241,7 +241,13 @@ const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   // The bell's picture ends at the edge, not its touch target.
   top: { flexDirection: "row", paddingLeft: 16, paddingRight: 4, gap: 8 },
-  connection: { minHeight: 48, justifyContent: "center", paddingLeft: 4 },
+  connection: {
+    // Level with the bell where the head has two lines.
+    alignSelf: "flex-start",
+    minHeight: 48,
+    justifyContent: "center",
+    paddingLeft: 4,
+  },
   section: { paddingHorizontal: 16, marginTop: 24 },
   plate: { paddingHorizontal: 16, marginTop: 16 },
   steps: { paddingHorizontal: 16, gap: 8 },

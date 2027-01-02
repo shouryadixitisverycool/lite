@@ -5,7 +5,6 @@ import type {
   HevyMaybeHelp,
   SyncBlockState,
   SyncDiagnostics,
-  SyncEngineState,
   SyncEngineStatus,
 } from "@lite/core";
 import type { AccountDevice } from "@/account/client";

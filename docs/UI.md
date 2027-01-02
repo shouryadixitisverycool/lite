@@ -73,6 +73,18 @@ The button at the header's right end opens it as a popover, from the top:
 - A friend or a workout opened from an alert or a link may not be on the phone yet. The page says it's loading, and calls it gone only after a sync has worked. If sync can't bring it, the page says why, with "Try again" where that helps, and opens it as soon as lite syncs.
 - If the database can't be opened, one screen says to restart, update and check free space. It warns that clearing lite's data or uninstalling deletes workouts that haven't synced.
 
+## The connection
+
+When sync has trouble, the app says what's wrong in the same words and with the same icon everywhere. `connection-text.ts` in `apps/mobile/src/sync/` has the words, and "What the app says" in [sync-protocol.md](sync-protocol.md#what-the-app-says) has the delays.
+
+- What fixes itself is grey. It says so for 4 s and then leaves its icon. What needs you is red and keeps its words. "Everything is synced" shows for 2 s once the trouble is over.
+- A tap opens a sheet with what's happening, what's safe on this phone and one button, where pressing it helps. The sheet follows the connection while it's open.
+- On Friends, Routines and Home the words take the title's place, and the icon is on the right. Routines only shows what needs you, because nothing else there depends on the server.
+- On Settings the line under your name says it, and the icon stays on your picture. Then the line says when sync last worked. Large text wraps there.
+- In a workout the whole sentence has the line under the workout's name to itself for 4 s. After that the time and the sets are back. When two words don't fit beside them, the count of sets goes first, then the time. The line is always one line high, so the sets never move.
+- Pull to refresh says why it failed at once. Leaderboards and a friend's pages only speak up then.
+- A screen reader hears each change once, whatever screen you're on, and again after a failed pull to refresh.
+
 ## Large text
 
 Every screen has to work at Android's 1.3x and 2x text, on a phone 320 wide too:

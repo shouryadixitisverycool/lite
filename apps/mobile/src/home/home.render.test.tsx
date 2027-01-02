@@ -30,6 +30,7 @@ import { fakeExpoDatabase } from "@/data/fake-expo-database";
 import { seedBodyBinary } from "@/stage/body/body-binary";
 import { forgetGlFailure, glFailed } from "@/stage/gl-support";
 import { forgetStills } from "@/stage/stills";
+import type { ConnectionState } from "@/sync/connection";
 import { changeAppearance } from "@/ui/appearance";
 import { Haptic } from "@/ui/haptic";
 import { glyphs } from "@/ui/icon-glyphs";
@@ -67,6 +68,7 @@ jest.mock("expo-sqlite/kv-store", () => ({
   default: { getItemSync: () => null, setItemSync: () => {} },
 }));
 let mockApp: unknown;
+let mockConnection: ConnectionState | null = null;
 jest.mock("@/data/app-store", () => ({ useAppStore: () => mockApp }));
 // The start button has its own test.
 jest.mock("@/workout/start-button", () => ({
@@ -142,12 +144,20 @@ beforeEach(async () => {
     store: t.store,
     ownerId: ME,
     weightUnit: "kg",
-    sync: { engine: { subscribe: () => () => {} } },
+    sync: {
+      engine: { subscribe: () => () => {} },
+      connection: {
+        get: () => mockConnection,
+        subscribe: () => () => {},
+        syncedAt: () => null,
+      },
+    },
   };
 });
 
 afterEach(async () => {
   await cleanup();
+  mockConnection = null;
   changeAppearance(DEFAULT_APPEARANCE);
   Dimensions.set({ window: WINDOW });
   forgetGlFailure();
@@ -242,6 +252,23 @@ describe("Home", () => {
     changeAppearance({ ...DEFAULT_APPEARANCE, nav: "one-ui" });
     await open();
     expect(screen.queryByRole("button", { name: /^Start/ })).toBeNull();
+  });
+
+  it("has the connection in its head, and a tap says more", async () => {
+    mockConnection = {
+      id: "offline",
+      network: false,
+      waiting: 0,
+      refused: 0,
+      since: 0,
+      asked: false,
+    };
+    await t.routine("Push", [3], [[BENCH, [{ weightG: 100_000, reps: 5 }]]]);
+    await open();
+    expect(screen.getByText("Offline")).toBeTruthy();
+    await fireEvent.press(button("You're offline"));
+    expect(screen.getByText(/^This phone has no connection/)).toBeTruthy();
+    expect(screen.getByText(/stays on this phone until it syncs/)).toBeTruthy();
   });
 
   it("shows pounds when that's your unit", async () => {

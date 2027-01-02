@@ -766,7 +766,7 @@ describe("settings and Hevy import", () => {
       await act(async () => router.push("/settings"));
       expect(
         await screen.findByRole("button", {
-          name: "Account, alex. 2 changes didn't sync",
+          name: "Your server refused 2 changes",
         }),
       ).toBeTruthy();
       expect(

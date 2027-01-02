@@ -10,8 +10,9 @@ import {
 } from "@/sync/connection-sheet";
 import { FitStatus } from "@/sync/connection-status";
 import { Icon } from "@/ui/icon";
+import { useLargeText } from "@/ui/large-text";
 import { Pressable } from "@/ui/pressable";
-import { Text, themedStyles } from "@/ui/theme";
+import { Text, themedStyles, useColors } from "@/ui/theme";
 import { useEngineState } from "./hooks";
 import { accountStatus, syncSummary } from "./logic";
 
@@ -28,6 +29,7 @@ export function AccountRow({
   diag: SyncDiagnostics | undefined;
 }) {
   const styles = useStyles();
+  const c = useColors();
   const router = useRouter();
   const app = useAppStore();
   const { state, nowMs } = useEngineState();
@@ -43,6 +45,7 @@ export function AccountRow({
       ? `@${app.session.user.username}`
       : accountStatus(diag, syncSummary(diag, engine, nowMs)).text;
   const text = said?.text;
+  const large = useLargeText();
   const quiet =
     !text || text.kind === "good"
       ? healthy
@@ -77,7 +80,7 @@ export function AccountRow({
         <View pointerEvents="none">
           <Text role="title">{name}</Text>
         </View>
-        {text && said?.words ? (
+        {text && said?.words && !large ? (
           <FitStatus
             text={text}
             tries={[
@@ -93,11 +96,19 @@ export function AccountRow({
             hitSlop={SLOP}
             accessibilityRole="button"
             accessibilityLabel={
-              quiet === text.title ? text.title : `${text.title}. ${quiet}`
+              said?.words || quiet === text.title
+                ? text.title
+                : `${text.title}. ${quiet}`
             }
             accessibilityHint="Says more"
           >
-            <Text role="small">{quiet}</Text>
+            {/* Large text wraps. The icon is on the picture. */}
+            <Text
+              role="small"
+              style={said?.words && text.kind === "act" && { color: c.error }}
+            >
+              {said?.words ? text.title : quiet}
+            </Text>
           </Pressable>
         ) : (
           healthy && (
