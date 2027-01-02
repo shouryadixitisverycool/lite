@@ -111,14 +111,16 @@ export function tryMix(owner: Uuid, choices: Choices): () => void {
 /**
  * Remembers what the server had when you opened the choices. New kinds start on,
  * so a level can look like a mix after an update. That one mustn't replace yours.
+ * A new one that's off was somebody's choice.
  */
 export function foundMix(owner: Uuid, choices: Choices): void {
+  const isNew = (k: PushCategory) => mix !== null && !(k in mix);
+  const known = knownTo(choices);
   const before = Object.fromEntries(
-    knownTo(choices)
-      .filter((k) => !mix || k in mix)
-      .map((k) => [k, choices[k]]),
+    known.filter((k) => !isNew(k)).map((k) => [k, choices[k]]),
   );
-  if (levelOf(before) === "mix") keepMix(owner, choices);
+  if (levelOf(before) === "mix" || known.some((k) => isNew(k) && !choices[k]))
+    keepMix(owner, choices);
 }
 
 /** Remembers what the server has after your change, if it's a mix. */

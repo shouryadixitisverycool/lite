@@ -230,10 +230,13 @@ function LevelRow({
       accessibilityState={
         busy ? { busy, disabled } : { checked: chosen, disabled }
       }
-      style={[styles.level, disabled && !busy && styles.off]}
+      style={styles.level}
     >
       <View style={styles.grow}>
-        <Text role="date" style={!chosen && styles.quiet}>
+        <Text
+          role="date"
+          style={[!chosen && styles.quiet, disabled && !busy && styles.off]}
+        >
           {title}
         </Text>
         {subtitle && <Text role="small">{subtitle}</Text>}

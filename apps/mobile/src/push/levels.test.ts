@@ -4,6 +4,7 @@ import {
   ABOUT_YOU,
   choicesFor,
   FRIENDS_TRAINING,
+  foundMix,
   keepMix,
   levelOf,
   loadMix,
@@ -71,6 +72,18 @@ it("keeps your last mix, and not a level", async () => {
   keepMix("me", mix);
   keepMix("me", all);
   expect(await saved()).toEqual({ ownerId: "me", mix });
+});
+
+it("takes a mix from another phone after an update, and not the new kinds alone", async () => {
+  const { answer: _, joined: __, ...older } = { ...all, comment: false };
+  keepMix("me", older);
+  foundMix("me", all);
+  foundMix("me", { ...choicesFor("nothing", older, null), answer: true });
+  expect(await saved()).toEqual({ ownerId: "me", mix: older });
+  // Everything but a new one, which starts on, so someone turned it off.
+  const theirs = { ...all, joined: false };
+  foundMix("me", theirs);
+  expect(await saved()).toEqual({ ownerId: "me", mix: theirs });
 });
 
 it("doesn't show another account's mix", async () => {
