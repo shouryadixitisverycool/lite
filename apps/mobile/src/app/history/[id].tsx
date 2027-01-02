@@ -1,8 +1,4 @@
 import {
-  type ExercisePrBests,
-  readCustomExercises,
-  readPriorExercisePrBests,
-  readSelfWorkoutDetail,
   readWorkoutSocial,
   type Sides,
   type SqlDatabase,
@@ -36,6 +32,7 @@ import { useUnposted } from "@/friends/unposted";
 import { liftsOf } from "@/history/finished-lifts";
 import { type Finished, LiftPages, useLiftPager } from "@/history/lift-pages";
 import { vsLastTimeWords } from "@/history/logic";
+import { readFinished } from "@/history/read-finished";
 import { useSaveAsRoutine } from "@/history/save-routine";
 import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
@@ -82,22 +79,8 @@ export default function SelfWorkoutScreen() {
   const afterFinish = done === "1";
   const read = useCallback(
     async (db: SqlDatabase) => {
-      const detail = await readSelfWorkoutDetail(db, {
-        ownerId: app.ownerId,
-        workoutId: id,
-      });
+      const detail = await readFinished(db, app.ownerId, id);
       if (!detail) return null;
-      // The old bests for each exercise that set a record, to say what it beat.
-      const before: Record<Uuid, ExercisePrBests> = {};
-      for (const e of detail.entries) {
-        if (!e.sets.some((s) => s.prKinds.length > 0)) continue;
-        before[e.id] = await readPriorExercisePrBests(db, {
-          ownerId: app.ownerId,
-          exerciseId: e.exerciseId,
-          beforeStartedAt: detail.workout.startedAt,
-          excludeWorkoutId: detail.workout.id,
-        });
-      }
       const social = await readWorkoutSocial(db, {
         workoutId: id,
         viewerId: app.ownerId,
@@ -108,16 +91,11 @@ export default function SelfWorkoutScreen() {
         "SELECT server_clock_offset_ms FROM sync_meta WHERE id = 1",
       );
       const serverClockOffsetMs = Number(clock?.server_clock_offset_ms ?? 0);
-      const custom = await readCustomExercises(db, app.ownerId, {
-        includeArchived: true,
-      });
       return {
         ...detail,
-        before,
         reactions,
         social,
         serverClockOffsetMs,
-        custom,
       };
     },
     [app.ownerId, id],

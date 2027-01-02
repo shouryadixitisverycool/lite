@@ -463,6 +463,15 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 - It ends when you tap Finish if a set's time can't be right, such as one later than now.
 - Workouts finished before this rule get the same end once, after the phone's next full sync (`repairFinishTimes` in `core`). Imported ones keep theirs.
 
+## All workouts
+
+- Each month starts with its name, how many workouts it had and what you lifted, then you doing the lift that went up most since the months before (`topOfMonth` in `src/history/trained.ts`). The month's other workouts are a line each: you with what you trained lit up, the name and day, and its best lift. Without a lift that went up, the month's best one leads.
+- A workout says how many reactions and comments it has, and has a lock when only you can see it. Without any it says nothing.
+- The names you train under most are a row at the top. A tap shows only the workouts with that name, also in the calendar.
+- The calendar button beside a month's name shows that month with you on each day you trained. Arrows or a swipe go to the next month you trained in, and months without a workout are skipped. Under it are the month's workouts. Tap a day to see only that day's, with every exercise, and tap it again to get the month back. The button then goes back to the list, at the month you were in.
+- The picture you tap grows into you on the workout's page (`src/stage/carry.tsx`). With reduced motion the page just opens.
+- The newest 24 show first and the rest a moment later, so the page doesn't wait for years of training.
+
 ## A finished workout
 
 - It's you and one page at a time, as on Home (`src/history/lift-pages.tsx`). The first page is the whole workout: its volume, its sets and time, and you standing with the muscles you trained lit up. Then each exercise has a page, where you do its best set with that weight. Swipe, tap the next one's name, or tap a tick. The ticks of exercises with a new best are in the accent colour. Under the ticks are the muscles' names, also without 3D. Then you're not there, and the pages stay.

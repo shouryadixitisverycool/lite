@@ -1,7 +1,8 @@
 // You on the workout's page: standing with what you trained lit up, or doing one of its sets with its weight.
 import type { WeightUnit } from "@lite/core";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { type StyleProp, View, type ViewStyle } from "react-native";
+import { arriving, Landing } from "@/stage/carry";
 import { people, type Scene } from "@/stage/engine";
 import { heatForExercise } from "@/stage/heat";
 import { isLow, moveOf } from "@/stage/moves";
@@ -31,10 +32,18 @@ export function You({
 }) {
   const room = useRoom();
   const key = muscles.join();
-  const setId = lift?.top?.id ?? "";
+  // From a picture of you lifting, you put the weight down first.
+  const [came, setCame] = useState(arriving);
+  useEffect(() => {
+    if (!came) return;
+    const t = setTimeout(() => setCame(null), 1100);
+    return () => clearTimeout(t);
+  }, [came]);
+  const first = lift ? null : came;
+  const setId = (lift ? lift.top?.id : first?.id) ?? "";
   // The weight the page says, also when another set has the record.
-  const grams = lift?.view?.weightG ?? null;
-  const item = lift?.item ?? null;
+  const grams = (lift ? lift.view?.weightG : first?.weightG) ?? null;
+  const item = (lift ?? first)?.item ?? null;
   const scene = useMemo((): Scene => {
     const person = me();
     const figure = item
@@ -73,6 +82,7 @@ export function You({
         scene={scene}
         style={FILL}
       />
+      <Landing inset={{ bottom: covered }} />
     </View>
   );
 }
