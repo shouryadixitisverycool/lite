@@ -145,6 +145,21 @@ export async function readSyncDiagnostics(
   };
 }
 
+/** How many changes wait to be sent, without those held for a server update, and how many the server refused. */
+export async function readSyncCounts(
+  db: SqlDatabase,
+): Promise<{ waiting: number; refused: number }> {
+  const [outbox, held, errors] = await Promise.all([
+    db.get<CountRow>(SELECT_OUTBOX_COUNT_SQL),
+    db.get<CountRow>(SELECT_HELD_COUNT_SQL),
+    db.get<CountRow>(SELECT_SYNC_ERROR_COUNT_SQL),
+  ]);
+  return {
+    waiting: Number(outbox?.count ?? 0) - Number(held?.count ?? 0),
+    refused: Number(errors?.count ?? 0),
+  };
+}
+
 /**
  * Removes a single diagnostic log row from `sync_errors` by its error `id`.
  *

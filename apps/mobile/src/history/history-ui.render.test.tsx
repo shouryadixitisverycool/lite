@@ -235,6 +235,8 @@ function installFakeServer() {
   ];
   const server = {
     workouts: [] as PullWorkout[],
+    /** Pulls don't get through while set. */
+    unreachable: false,
   };
   const unhandled: string[] = [];
   const originalFetch = globalThis.fetch;
@@ -265,6 +267,7 @@ function installFakeServer() {
         return json(200, res);
       }
       if (url.pathname === "/v1/sync/pull") {
+        if (server.unreachable) throw new Error("Network request failed");
         // The first pull brings everything; later pulls bring nothing new.
         const first = url.searchParams.get("cursor") === null;
         const res: PullResponse = {
@@ -1258,6 +1261,19 @@ describe("home, history and progress", () => {
     await act(async () => {
       expoRouter.back();
     });
+    expect(await screen.findByText("This workout is gone")).toBeTruthy();
+  });
+
+  it("doesn't call a workout gone while it can't sync", async () => {
+    net.server.unreachable = true;
+    await open("/history/0193c8a1-0000-7000-8000-0000000000ff");
+    expect(await screen.findByText("Loading workout…")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(15_000));
+    expect(screen.queryByText("This workout is gone")).toBeNull();
+    expect(screen.getByText("Your server isn't answering")).toBeTruthy();
+    // Now it's known.
+    net.server.unreachable = false;
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("This workout is gone")).toBeTruthy();
   });
 

@@ -5757,7 +5757,7 @@ describe("active workout", () => {
       mockRestNotification.hide.mockClear();
       net.server.pushFails = 401;
       await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(await screen.findByText(/This phone is signed out/)).toBeTruthy();
       expect(mockRestNotification.hide).toHaveBeenCalled();
       await waitFor(() => expect(mockKvStore.has("rest")).toBe(false));
     });
@@ -7254,7 +7254,7 @@ describe("active workout", () => {
         "Core",
       );
       await fireEvent(screen.getByLabelText("Workout title"), "blur");
-      expect(await screen.findByText(/sign-in expired/)).toBeTruthy();
+      expect(await screen.findByText(/This phone is signed out/)).toBeTruthy();
       await waitFor(() => expect(mockKvStore.has("stopwatch")).toBe(false));
     });
 

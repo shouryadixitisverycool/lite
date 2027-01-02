@@ -54,8 +54,7 @@ export function friendsSummary(o: {
 
 /**
  * Why sync is stuck, for the workout header. Every backoff reads as
- * unreachable: the engine doesn't say whether a response came back, and a
- * tunnel in front of a stopped server answers 502 anyway.
+ * unreachable for now. `connectionText` has the words that tell them apart.
  */
 export type SyncTrouble = "unreachable" | "rejected" | "stopped";
 
@@ -160,7 +159,7 @@ function engineDetail(
   if (engine.status === "blocked" && engine.block) {
     switch (engine.block.kind) {
       case "unauthorized":
-        return "Your sign-in expired. Sign in again to sync.";
+        return "This phone is signed out. Sign in again to sync.";
       case "protocol_too_old":
         return "Update lite to keep syncing.";
       case "protocol_too_new":

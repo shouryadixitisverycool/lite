@@ -92,6 +92,17 @@ export type SyncBlockState =
       message: string | null;
     };
 
+/** Why the last cycle failed, as far as this app can tell. */
+export type SyncFailure =
+  /** No answer: no network, a wrong address, a server that's off, or silence. */
+  | { kind: "unreachable"; timedOut: boolean }
+  /** Something else answered, like a Wi-Fi sign-in page. */
+  | { kind: "not_lite" }
+  /** The server answered with an error, or with something this app can't read. */
+  | { kind: "server_error"; status: number | null }
+  /** This app failed, not the network or the server. */
+  | { kind: "local" };
+
 export interface SyncPullProgress {
   pagesApplied: number;
   rowsApplied: number;
@@ -125,6 +136,7 @@ export type SyncEngineEvent =
       attempt: number;
       delayMs: number;
       reason: string;
+      failure: SyncFailure;
     }
   | { type: "blocked"; block: SyncBlockState }
   /** The block is gone and sync runs again. */
@@ -142,6 +154,8 @@ export interface SyncEngineState {
   nextRetryAtMs: number | null;
   retryAfterUntilMs: number | null;
   block: SyncBlockState | null;
+  /** Kept through the retries, until a cycle succeeds or sync is blocked. */
+  failure: SyncFailure | null;
   lastMeta: MetaResponse | null;
   lastMetaCheckAtMs: number | null;
   /** The version spoken with this server. Null until the first meta check. */
@@ -225,8 +239,7 @@ type FailureClassification =
       kind: "retry";
       retryAfterMs: number | null;
       reason: string;
-      /** True when no HTTP response came back (refused, reset, timed out). */
-      network?: boolean;
+      failure: SyncFailure;
     }
   | { kind: "blocked"; block: SyncBlockState };
 
@@ -238,11 +251,14 @@ function classifyHttpFailure(
       kind: "retry",
       retryAfterMs: null,
       reason: result.message,
-      network: true,
+      failure: { kind: "unreachable", timedOut: result.timeout !== undefined },
     };
   }
 
   const { status, errorBody, retryAfterMs } = result;
+  const failure: SyncFailure = result.notJson
+    ? { kind: "not_lite" }
+    : { kind: "server_error", status };
   if (status === 401) {
     return { kind: "blocked", block: { kind: "unauthorized" } };
   }
@@ -275,6 +291,7 @@ function classifyHttpFailure(
       kind: "retry",
       retryAfterMs,
       reason: errorBody?.message ?? "HTTP 429 rate limited",
+      failure,
     };
   }
   if (status === 500 || status === 502 || status === 503 || status === 504) {
@@ -282,6 +299,7 @@ function classifyHttpFailure(
       kind: "retry",
       retryAfterMs,
       reason: errorBody?.message ?? `HTTP ${status}`,
+      failure,
     };
   }
   if (status >= 400 && status < 500) {
@@ -300,6 +318,7 @@ function classifyHttpFailure(
     kind: "retry",
     retryAfterMs: null,
     reason: errorBody?.message ?? `HTTP ${status}`,
+    failure,
   };
 }
 
@@ -643,6 +662,7 @@ export class SyncEngine {
   private pendingHelloSignal = false;
   private pendingReachableSignal = false;
   private block: SyncBlockState | null = null;
+  private failure: SyncFailure | null = null;
   private lastMeta: MetaResponse | null = null;
   private lastMetaCheckAtMs: number | null = null;
   /** min(this app, the server). Null until the first meta check. */
@@ -719,6 +739,7 @@ export class SyncEngine {
       nextRetryAtMs: this.nextRetryAtMs,
       retryAfterUntilMs: this.retryAfterUntilMs,
       block: this.block,
+      failure: this.failure,
       lastMeta: this.lastMeta,
       lastMetaCheckAtMs: this.lastMetaCheckAtMs,
       negotiatedVersion: this.negotiated,
@@ -821,12 +842,7 @@ export class SyncEngine {
    */
   resumeAfterAuth(): void {
     if (this.block?.kind === "unauthorized") {
-      this.block = null;
-      this.status = "idle";
-      this.resetBackoffStreak();
-      this.retryAfterUntilMs = null;
-      this.sessionGeneration += 1;
-      this.emit({ type: "unblocked" });
+      this.unblock();
     }
     this.stopped = false;
     this.started = true;
@@ -871,6 +887,15 @@ export class SyncEngine {
     return this.requestCycle("live_hello");
   }
 
+  private unblock(): void {
+    this.block = null;
+    this.status = "idle";
+    this.resetBackoffStreak();
+    this.retryAfterUntilMs = null;
+    this.sessionGeneration += 1;
+    this.emit({ type: "unblocked" });
+  }
+
   /** Looks at meta again during a protocol block, and unblocks if it's fine. */
   private async recheckProtocolBlock(): Promise<void> {
     const block = this.block;
@@ -893,12 +918,7 @@ export class SyncEngine {
         }
         return;
       }
-      this.block = null;
-      this.status = "idle";
-      this.resetBackoffStreak();
-      this.retryAfterUntilMs = null;
-      this.sessionGeneration += 1;
-      this.emit({ type: "unblocked" });
+      this.unblock();
       this.trigger("foreground");
     } catch {
       // The block stays. The next foreground tries again.
@@ -1048,6 +1068,14 @@ export class SyncEngine {
     reason: SyncTriggerReason,
     waiter: (() => void) | null,
   ): void {
+    if (
+      !this.stopped &&
+      reason === "manual_refresh" &&
+      this.block?.kind === "client_error"
+    ) {
+      // The app may ask the same thing again only because a person wants it to.
+      this.unblock();
+    }
     if (this.stopped || this.block !== null) {
       if (!this.stopped && isImmediateBypassTrigger(reason)) {
         void this.recheckProtocolBlock();
@@ -1190,6 +1218,7 @@ export class SyncEngine {
             kind: "retry",
             retryAfterMs: null,
             reason: "Invalid /v1/meta response",
+            failure: { kind: "not_lite" },
           },
         };
       }
@@ -1481,6 +1510,7 @@ export class SyncEngine {
     this.drainDirtyAutomatically = false;
     this.clearPendingSignals();
     this.block = block;
+    this.failure = null;
     this.status = "blocked";
     this.releaseWaiters();
     const queued = this.manualQueue.splice(0);
@@ -1495,10 +1525,11 @@ export class SyncEngine {
     reason: string,
     retryAfterMs: number | null,
     scheduleTimer: boolean,
-    networkError = false,
+    failure: SyncFailure,
   ): SyncCycleResult {
     const nowMs = this.now();
-    this.backoffAfterNetworkError = networkError;
+    this.failure = failure;
+    this.backoffAfterNetworkError = failure.kind === "unreachable";
     if (retryAfterMs !== null) {
       const candidateUntil = nowMs + retryAfterMs;
       this.retryAfterUntilMs =
@@ -1525,6 +1556,7 @@ export class SyncEngine {
       attempt: currentAttempt,
       delayMs,
       reason,
+      failure,
     });
 
     if (scheduleTimer && !this.stopped && this.block === null) {
@@ -1550,7 +1582,7 @@ export class SyncEngine {
       classification.reason,
       classification.retryAfterMs,
       scheduleTimer,
-      classification.network === true,
+      classification.failure,
     );
   }
 
@@ -1597,6 +1629,10 @@ export class SyncEngine {
       `Server refused protocol version ${sentVersion}`,
       null,
       scheduleTimer,
+      {
+        kind: "server_error",
+        status: result.kind === "http" ? result.status : null,
+      },
     );
   }
 
@@ -1839,6 +1875,7 @@ export class SyncEngine {
                 "Invalid push response payload from server",
                 null,
                 scheduleBackoffTimer,
+                { kind: "server_error", status: pushRes.status },
               );
             }
 
@@ -1915,6 +1952,7 @@ export class SyncEngine {
             "Invalid pull response payload from server",
             null,
             scheduleBackoffTimer,
+            { kind: "server_error", status: pullRes.status },
           );
         }
 
@@ -2006,6 +2044,7 @@ export class SyncEngine {
       }
 
       this.status = "idle";
+      this.failure = null;
       this.emit({
         type: "cycle_succeeded",
         pushedOps: totals.pushedOps,
@@ -2026,7 +2065,9 @@ export class SyncEngine {
       }
       const message =
         error instanceof Error ? error.message : "Unexpected sync error";
-      return this.enterBackoff(message, null, scheduleBackoffTimer);
+      return this.enterBackoff(message, null, scheduleBackoffTimer, {
+        kind: "local",
+      });
     }
   }
 }

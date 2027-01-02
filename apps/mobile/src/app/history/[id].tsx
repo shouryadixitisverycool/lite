@@ -62,6 +62,7 @@ import { heatForExercise } from "@/stage/heat";
 import { me } from "@/stage/people";
 import { standing } from "@/stage/person-figure";
 import { PersonPanel } from "@/stage/person-panel";
+import { NotHereYet } from "@/sync/not-here-yet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -250,6 +251,17 @@ export default function SelfWorkoutScreen() {
       </>
     );
 
+  if (awaiting && awaiting !== "loading")
+    return (
+      <>
+        {header}
+        <NotHereYet
+          what="workout"
+          trouble={awaiting}
+          back={{ label: "Back", onPress: goBack }}
+        />
+      </>
+    );
   if (awaiting)
     return (
       <View style={styles.message}>

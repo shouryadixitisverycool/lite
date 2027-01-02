@@ -229,7 +229,7 @@ The server's 10 s request deadline is longer than the initial 6 s response-start
 | `401` | Stop. Ask the user to sign in. |
 | `400 protocol_too_new`, or `426` while speaking less than the app's own version | Check `/v1/meta` and repeat the cycle once with [the version both know](#a-server-older-than-the-app). If there is none, stop and show the banner. |
 | `426` on the app's own version | Stop. Show the banner. Check `/v1/meta` again on launch, on foreground and when the network returns. |
-| Other `4xx` | Log it, stop the sync loop for this session, and show "Sync error" in settings. It's a bug in the client or server. |
+| Other `4xx` | Log it and stop the sync loop. It's a bug in the client or server. Only a person asking for a sync (pull to refresh, "Sync now", "Try again") or a new launch tries again. |
 | `200` with rejected operations | Not an error. See [rejected operations](sync/push-pull.md#rejected-operations). |
 
 Backoff is exponential with full jitter: wait a random time between 0 and `min(300 s, 1 s × 2^attempt)`. Reset `attempt` only after a sync request succeeds (and a push never resets a pull failure streak, nor does `GET /v1/meta`).
@@ -247,6 +247,16 @@ The live socket's own reconnect backoff works the same way the other way round: 
 These rules never start a second cycle. A cycle already running finishes first, and the event becomes the one follow-up described in [the sync loop](sync/push-pull.md#the-sync-loop), even if that running cycle fails into backoff.
 
 Retrying a push is always safe. Every operation has an ID, and the server answers `duplicate` for one it already applied.
+
+### What the app says
+
+The engine gives each failed cycle a cause, `SyncFailure` in `packages/core/src/sync/engine.ts`: no answer, an answer that isn't from lite, an error from the server, or a fault in the app itself. `apps/mobile/src/sync/connection.ts` turns that, the live socket and the phone's network into the one state to show, and `connection-text.ts` has its words. The rules:
+
+- It never names a cause the app can't know. Silence can be a VPN that's off, a server that's off or a wrong route, so the VPN is only a hint. "Can't find your server" needs Android to say that the address doesn't exist.
+- Short drops show nothing. "Offline" waits 2 s, "Connecting" 3 s, and a reason 10 s, counted from when the connection broke. What shows stays at least 1 s. A block shows at once, because it needs someone.
+- "Everything is synced" shows for 2 s after trouble that showed, once nothing waits.
+- The network only decides words. Without one the app still syncs as usual, and an answer from the server hides "You're offline", because a server at home can be reached on Wi-Fi without internet. Only Android reports its network. Elsewhere the app never says offline.
+- "This phone is signed out" covers a sign-out, a removal from the device list and an account the server no longer has. The server answers `401` to all three, and sign-ins don't expire.
 
 ## Routes
 

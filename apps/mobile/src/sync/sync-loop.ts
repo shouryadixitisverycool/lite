@@ -13,7 +13,13 @@ import {
   type Uuid,
 } from "@lite/core";
 import type { Session } from "@/account/client";
+import {
+  type Connection,
+  type ConnectionCounts,
+  trackConnection,
+} from "./connection";
 import { type LiveData, trackLiveData } from "./live-data";
+import type { Network } from "./network";
 
 /**
  * Whether a cycle changed local rows: a pull brought some, the server
@@ -41,6 +47,8 @@ export interface SyncLoop {
   engine: SyncEngine;
   /** Whether friends' rows are current, for "Training now". */
   liveData: LiveData;
+  /** What to tell the person about sync, if anything. */
+  connection: Connection;
   /** Marks the loop dirty (docs/sync/push-pull.md, "The sync loop"). */
   trigger(reason: SyncTriggerReason): void;
   /**
@@ -51,6 +59,13 @@ export interface SyncLoop {
   stop(): void;
 }
 
+/** "https://lite.example.com:8080" is "lite.example.com". A regex, because React Native's URL lacks most getters. */
+const hostOf = (serverUrl: string) =>
+  /^\w+:\/\/(?:\[([^\]]+)\]|([^:/]+))/
+    .exec(serverUrl)
+    ?.slice(1)
+    .find(Boolean) ?? serverUrl;
+
 /** Starts push-then-pull for a signed-in session and opens /v1/live. Call stop() on sign-out. */
 export function startSync(options: {
   session: Session;
@@ -60,6 +75,10 @@ export function startSync(options: {
   generateId: () => Uuid;
   /** The server refused a comment of yours and core dropped it. The text is only here. */
   onCommentNotPosted: (comment: { workoutId: Uuid; text: string }) => void;
+  /** Without it the app never says it's offline or that the address is wrong. */
+  network?: Network;
+  /** How many changes wait, and how many the server refused. */
+  readCounts?: () => Promise<ConnectionCounts>;
   fetch?: FetchLike;
 }): SyncLoop {
   const { session, store } = options;
@@ -86,6 +105,11 @@ export function startSync(options: {
     },
   });
   const tracker = trackLiveData();
+  const host = hostOf(session.serverUrl);
+  const connection = trackConnection({
+    probe: () => engine.trigger("online"),
+    lookUp: () => options.network?.lookUp(host) ?? Promise.resolve(null),
+  });
   const live = new LiveClient({
     baseUrl: session.serverUrl,
     getToken,
@@ -97,14 +121,35 @@ export function startSync(options: {
     onNudge: (e) => engine.requestCycle(e.reason),
     // A ping proves the server is up, so a retry waiting out an offline backoff runs now.
     onAlive: () => engine.noteServerReachable(),
-    onStatusChange: tracker.onSocketStatus,
+    onStatusChange: (status) => {
+      tracker.onSocketStatus(status);
+      connection.onSocketStatus(status);
+    },
     onTerminalClose: (_reason, code) => engine.handleLiveCloseCode(code),
   });
   let stopped = false;
   let foreground = true;
+  let counting = 0;
+  const count = () => {
+    const mine = ++counting;
+    options.readCounts?.().then(
+      (counts) => {
+        if (!stopped && mine === counting) connection.onCounts(counts);
+      },
+      // The next cycle reads them again.
+      () => {},
+    );
+  };
   // First to subscribe, so a screen that reads after a cycle already sees the new state.
   const unsubscribe = engine.subscribe((e) => {
     tracker.onSyncEvent(e);
+    connection.onSyncEvent(e);
+    if (
+      e.type === "cycle_succeeded" ||
+      e.type === "cycle_backoff" ||
+      e.type === "blocked"
+    )
+      count();
     // A successful cycle proves the server is up, so a socket waiting out its reconnect backoff retries now.
     if (e.type === "cycle_succeeded") live.noteServerReachable();
     // Nothing can act on a nudge while sync is blocked.
@@ -112,15 +157,30 @@ export function startSync(options: {
     if (e.type === "unblocked" && foreground && !stopped) live.connect();
     if (e.type === "commentNotPosted") options.onCommentNotPosted(e);
   });
+  // The phone's word only starts a sync. It never holds one back: a server at
+  // home can answer on a network that Android calls useless.
+  let hadNetwork: boolean | null = null;
+  const unwatch = options.network?.watch((has) => {
+    connection.onNetwork(has);
+    if (has && hadNetwork === false && foreground) engine.trigger("online");
+    hadNetwork = has;
+  });
+  connection.start();
+  count();
   engine.start();
   live.connect();
   return {
     engine,
     liveData: tracker.data,
-    trigger: (reason) => engine.trigger(reason),
+    connection: connection.connection,
+    trigger(reason) {
+      engine.trigger(reason);
+      if (reason === "local_write") count();
+    },
     setForeground(active) {
       if (stopped) return;
       foreground = active;
+      connection.setForeground(active);
       if (!active) return live.disconnect();
       tracker.recheck();
       if (engine.getState().block === null) live.connect();
@@ -129,6 +189,8 @@ export function startSync(options: {
     stop() {
       stopped = true;
       unsubscribe();
+      unwatch?.();
+      connection.stop();
       live.disconnect();
       tracker.stop();
       engine.stop();

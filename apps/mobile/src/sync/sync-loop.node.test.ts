@@ -7,10 +7,11 @@ import {
   SqliteSyncStore,
   type Uuid,
 } from "@lite/core";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { LIVE_GRACE_MS } from "./live-data";
+import type { Network } from "./network";
 import { cycleChangedRows, startSync, updateBanner } from "./sync-loop";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -54,7 +55,10 @@ const emptyPull = () => ({
   reset: false,
 });
 
-async function setup(server: FetchLike = offline) {
+async function setup(
+  server: FetchLike = offline,
+  more: Partial<Parameters<typeof startSync>[0]> = {},
+) {
   const store = await SqliteSyncStore.open(
     expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:"))),
   );
@@ -75,6 +79,7 @@ async function setup(server: FetchLike = offline) {
     fetch,
     generateId: newId,
     onCommentNotPosted: () => {},
+    ...more,
     createSocket: ({ url }) => {
       const s = {
         url,
@@ -436,4 +441,70 @@ it("friends' rows count as live from the first sync with the socket open until t
   expect(sync.liveData.era()).toBeNull();
   clock.mockRestore();
   sync.stop();
+});
+
+describe("what the app says about the connection", () => {
+  const answering: FetchLike = async (url) =>
+    json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull());
+
+  const fakeNetwork = () => {
+    let tell: (has: boolean | null) => void = () => {};
+    const hosts: string[] = [];
+    const network: Network = {
+      watch(onChange) {
+        tell = onChange;
+        onChange(true);
+        return () => {
+          tell = () => {};
+        };
+      },
+      async lookUp(host) {
+        hosts.push(host);
+        return false;
+      },
+    };
+    return { network, hosts, tell: (has: boolean) => tell(has) };
+  };
+
+  it("looks up the server's host after a failed sync", async () => {
+    const { network, hosts } = fakeNetwork();
+    const { sync } = await setup(offline, { network });
+    expect(hosts).toEqual(["lite.test"]);
+    sync.stop();
+  });
+
+  it("syncs as soon as the network is back, and also while there is none", async () => {
+    const { network, tell } = fakeNetwork();
+    const { sync, requests } = await setup(answering, { network });
+    tell(false);
+    const before = requests.length;
+    sync.trigger("local_write");
+    await flush();
+    expect(requests.length).toBeGreaterThan(before);
+
+    const without = requests.length;
+    tell(true);
+    await flush();
+    expect(requests.length).toBeGreaterThan(without);
+
+    sync.stop();
+    const stopped = requests.length;
+    tell(false);
+    tell(true);
+    await flush();
+    expect(requests.length).toBe(stopped);
+  });
+
+  it("counts again after each sync", async () => {
+    let refused = 0;
+    const { sync } = await setup(answering, {
+      readCounts: async () => ({ waiting: 0, refused }),
+    });
+    expect(sync.connection.get()).toBeNull();
+    refused = 2;
+    await sync.engine.requestCycle("manual_refresh");
+    await flush();
+    expect(sync.connection.get()).toMatchObject({ id: "rejected", refused: 2 });
+    sync.stop();
+  });
 });
