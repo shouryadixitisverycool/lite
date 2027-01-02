@@ -5,6 +5,7 @@ import {
   LiveClient,
   type LiveSocketFactory,
   recomputeAllPrs,
+  repairFinishTimes,
   type SyncBlockState,
   SyncEngine,
   type SyncEngineEvent,
@@ -17,12 +18,14 @@ import { type LiveData, trackLiveData } from "./live-data";
 
 /**
  * Whether a cycle changed local rows: a pull brought some, the server
- * rejected a push and its row reverted, or a first-sync PR recompute updated
- * local `prKinds` (even on a 0-row recovery page). Push-only cycles, one per
- * logged set, change nothing on screen, so readers skip them.
+ * rejected a push and its row reverted, a first-sync PR recompute updated
+ * local `prKinds` (even on a 0-row recovery page), or a repair changed some.
+ * Push-only cycles, one per logged set, change nothing on screen, so readers
+ * skip them.
  */
 export const cycleChangedRows = (e: SyncEngineEvent) =>
   e.type === "pr_recomputed" ||
+  e.type === "rows_repaired" ||
   (e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0));
 
 /**
@@ -84,6 +87,7 @@ export function startSync(options: {
     recomputePrs: async (tx) => {
       await recomputeAllPrs(tx, writer, session.user.id);
     },
+    repairRows: (tx) => repairFinishTimes(tx, writer, session.user.id),
   });
   const tracker = trackLiveData();
   const live = new LiveClient({

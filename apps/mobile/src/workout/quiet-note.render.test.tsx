@@ -1,16 +1,25 @@
-import { expect, it, jest } from "@jest/globals";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { DeviceEventEmitter, TextInput } from "react-native";
-import { ExerciseNote } from "./exercise-note";
+import { QuietNote } from "./quiet-note";
 
 const onCommit = jest.fn((_: string) => {});
 
 function Page({ start = "", saves = true }) {
   const [note, setNote] = useState(start);
   return (
-    <ExerciseNote
-      name="Row"
+    <QuietNote
+      addLabel="Add a note for Row"
+      label="Row note"
+      placeholder="Note"
       value={note}
       onCommit={async (text) => {
         onCommit(text);
@@ -70,7 +79,13 @@ it("doesn't open the keyboard for a note you have, or one that comes in", async 
   expect(field()?.props.autoFocus).toBe(false);
   await screen.unmount();
   const note = (value: string) => (
-    <ExerciseNote name="Row" value={value} onCommit={async () => true} />
+    <QuietNote
+      addLabel="Add a note for Row"
+      label="Row note"
+      placeholder="Note"
+      value={value}
+      onCommit={async () => true}
+    />
   );
   await render(note(""));
   await screen.rerender(note("Seat at 4"));
@@ -80,14 +95,35 @@ it("doesn't open the keyboard for a note you have, or one that comes in", async 
   expect(add()).toBeTruthy();
 });
 
-it("leaves the field when Android's back hides the keyboard", async () => {
-  await render(<Page />);
-  await fireEvent.press(add() as never);
-  await fireEvent(field() as never, "focus");
-  const blur = jest.fn();
-  jest
-    .spyOn(TextInput.State, "currentlyFocusedInput")
-    .mockReturnValue({ blur } as never);
-  await act(async () => void DeviceEventEmitter.emit("keyboardDidHide"));
-  expect(blur).toHaveBeenCalledTimes(1);
+describe("when the keyboard goes", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+  const emit = (event: string) =>
+    act(async () => void DeviceEventEmitter.emit(event));
+  const wait = () => act(async () => jest.advanceTimersByTime(1000));
+  const open = async () => {
+    await render(<Page />);
+    await fireEvent.press(add() as never);
+    await fireEvent(field() as never, "focus");
+    return jest.mocked(TextInput.prototype.blur).mockClear();
+  };
+
+  it("leaves the field, as after Android's back", async () => {
+    const blur = await open();
+    await emit("keyboardDidHide");
+    await wait();
+    expect(blur).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays in the field when the keyboard comes straight back", async () => {
+    const blur = await open();
+    await emit("keyboardDidHide");
+    await emit("keyboardDidShow");
+    await wait();
+    expect(blur).not.toHaveBeenCalled();
+  });
 });

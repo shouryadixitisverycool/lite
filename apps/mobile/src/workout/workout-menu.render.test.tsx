@@ -26,3 +26,24 @@ it("saves a tap on the choice it already shows, which can be behind the last tap
   await fireEvent.press(screen.getByRole("tab", { name: "Only me" }));
   expect(onPrivate.mock.calls).toEqual([[false], [true]]);
 });
+
+it("is a small button without a note, and again once you leave the field blank", async () => {
+  await render(
+    <WorkoutMenu
+      spot={{ top: 60, right: 8 }}
+      notes={null}
+      noteField={{ onCommit: async () => true }}
+      isPrivate
+      onPrivate={() => {}}
+      onAddExercise={null}
+      onDiscard={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  await fireEvent.press(screen.getByRole("button", { name: "Add note" }));
+  const field = screen.getByLabelText("Workout notes");
+  await fireEvent(field, "focus");
+  await fireEvent(field, "blur");
+  expect(screen.queryByLabelText("Workout notes")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add note" })).toBeTruthy();
+});

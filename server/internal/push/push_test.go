@@ -268,6 +268,20 @@ func TestNotWorthAnAlert(t *testing.T) {
 	w.do(w.alice, op("set", set, fields{"prKinds": []string{"weight"}}))
 	w.do(w.alice, x.set(uuid.New(), w.ago(0), "weight"))
 	w.want("edits to an old workout", w.after(10*time.Minute))
+
+	// The app moves the end of a workout left running back to its last set.
+	// One finished two days ago, and one whose finish just went out.
+	for finished, want := range map[time.Duration][]string{
+		48 * time.Hour: nil,
+		0:              {"bob friendFinished", "carol friendFinished"},
+	} {
+		lastSet := w.ago(finished + 4*time.Hour)
+		x, ops = w.start(fields{"startedAt": w.ago(finished + 5*time.Hour)})
+		w.do(w.alice, append(ops, x.set(uuid.New(), lastSet), op("workout", x.id, fields{"finishedAt": w.ago(finished)}))...)
+		w.want("left running", w.after(0), want...)
+		w.do(w.alice, op("workout", x.id, fields{"finishedAt": lastSet}))
+		w.want("its end moved back", w.after(10*time.Minute))
+	}
 }
 
 func TestPRs(t *testing.T) {
