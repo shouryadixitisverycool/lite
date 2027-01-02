@@ -76,6 +76,9 @@ type EarnedSet = Parameters<typeof setPrMetrics>[0] & {
   prKinds: readonly string[];
 };
 
+/** An assisted exercise done with none. */
+export const NO_HELP = "no help";
+
 /**
  * The reps record that `own`, one entry of an assisted exercise, earned with the least help. The
  * set it beat can be from the same workout, so this goes through `sets`, the exercise's logged
@@ -140,7 +143,7 @@ export function recordRows(
   };
   /** A weight of help beside one without: "20 kg help" and "no help". */
   const helped = (g: number | null): string | null =>
-    g === null ? null : g === 0 ? "no help" : formatWeight(g, unit);
+    g === null ? null : g === 0 ? NO_HELP : formatWeight(g, unit);
   const helpRow = (kind: PrKind): RecordRow | null => {
     if (kind === "weight") {
       const [was, now] = [before.weight, after.weight];

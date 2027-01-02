@@ -20,6 +20,7 @@ import { tie } from "../ui/tie";
 import {
   bestsOf,
   earnedReps,
+  NO_HELP,
   type RecordRow,
   recordRows,
 } from "../workout/summary-logic";
@@ -68,11 +69,13 @@ export const ranked = (rows: readonly RecordRow[]): RecordWords[] =>
       now: withUnit(r.after, r.unit),
       // Less help has words of its own.
       label:
-        r.label.startsWith("Help") || r.label.startsWith("Reps,")
-          ? r.label
-              .replace("Help", "Least help yet")
-              .replace("Reps,", "Most reps with")
-          : (WORDS[r.kind] ?? r.label),
+        r.after === NO_HELP
+          ? "First time without help"
+          : r.label.startsWith("Help") || r.label.startsWith("Reps,")
+            ? r.label
+                .replace("Help", "Least help yet")
+                .replace("Reps,", "Most reps with")
+            : (WORDS[r.kind] ?? r.label),
       was: r.before === null ? null : withUnit(r.before, oldUnit(r)),
     }));
 
@@ -176,4 +179,5 @@ export function liftsOf(
 
 /** "Estimated max 104 kg, was 101 kg", or "Most reps, 8 reps, was 7 reps". */
 export const recordLine = (r: RecordWords) =>
-  `${r.label}${r.kind === "reps" ? "," : ""} ${r.now}${r.was ? `, was ${r.was}` : ""}`;
+  // "First time without help" says what you lifted too.
+  `${r.label}${r.now === tie(NO_HELP) ? "" : `${r.kind === "reps" ? "," : ""} ${r.now}`}${r.was ? `, was ${r.was}` : ""}`;

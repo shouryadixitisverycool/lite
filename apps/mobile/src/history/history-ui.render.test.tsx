@@ -578,6 +578,14 @@ describe("home, history and progress", () => {
     expect(shown()).toBe(1);
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
 
+    // A finger that takes over on the way decides where it stops.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Show the whole workout/ }),
+    );
+    await fireEvent(screen.getByTestId("lift-pager"), "scrollBeginDrag");
+    await scrollTo(width);
+    expect(shown()).toBe(1);
+
     // Comments are on the first page, so posting one turns back to it.
     await fireEvent.changeText(
       screen.getByLabelText("Add a comment"),
@@ -1045,7 +1053,9 @@ describe("home, history and progress", () => {
     // Bench beat the old 90 kg session, so its line says so and its set holds the record.
     expect(
       screen.getByRole("button", {
-        name: new RegExp(`^${BENCH_NAME}, 100\\skg, Heaviest yet$`),
+        name: new RegExp(
+          `^${BENCH_NAME}, 100\\skg, Heaviest yet, was 90\\skg$`,
+        ),
       }),
     ).toBeTruthy();
     await turnTo(BENCH_NAME);

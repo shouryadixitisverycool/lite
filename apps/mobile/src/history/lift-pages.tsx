@@ -374,6 +374,8 @@ function Whole({ w, go }: { w: Finished; go: (i: number) => void }) {
         {w.lifts.map((l, i) => {
           const weight = l.view && weightText(l.view, w.unit);
           const top = l.records[0];
+          const beat =
+            top && (top.was ? `${top.label}, was ${top.was}` : top.label);
           const value = tie(top?.now ?? weight ?? l.view?.sets ?? "Not done");
           return (
             <Pressable
@@ -382,17 +384,13 @@ function Whole({ w, go }: { w: Finished; go: (i: number) => void }) {
               style={[styles.line, large && styles.lineLarge]}
               onPress={() => go(i + 1)}
               accessibilityRole="button"
-              accessibilityLabel={[l.name, value, top?.label]
+              accessibilityLabel={[l.name, value, beat]
                 .filter(Boolean)
                 .join(", ")}
             >
               <View style={!large && styles.lineName}>
                 <Text style={styles.strong}>{l.name}</Text>
-                {top && (
-                  <Text role="small">
-                    {top.was ? `${top.label}, was ${top.was}` : top.label}
-                  </Text>
-                )}
+                {beat && <Text role="small">{beat}</Text>}
               </View>
               <View style={styles.lineValue}>
                 {top && <PrMark />}

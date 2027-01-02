@@ -52,7 +52,7 @@ describe("an exercise's records", () => {
       "Heaviest yet 5 kg, was 20 kg help",
     ]);
     expect(line("weight", -20_000, 0)).toEqual([
-      "Least help yet no help, was 20 kg help",
+      "First time without help, was 20 kg help",
     ]);
     expect(line("weight", -20_000, -15_000)).toEqual([
       "Least help yet 15 kg help, was 20 kg help",
