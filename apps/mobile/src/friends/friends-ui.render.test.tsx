@@ -3611,34 +3611,94 @@ describe("friends and live follow-along", () => {
         await screen.findByRole("button", { name: "June" }),
       );
       await waitFor(() => expect(router.getPathname()).toBe("/recap"));
-      expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
-      expect(screen.getByText("Compared with 1 to 15 May")).toBeTruthy();
+      expect(
+        await screen.findByRole("header", { name: "June so far" }),
+      ).toBeTruthy();
+      // Two workouts say nothing against the month before.
+      expect(screen.getByLabelText("2 workouts")).toBeTruthy();
       expect(screen.getByLabelText("Trained on 2 days: 10, 12")).toBeTruthy();
       expect(
-        screen.getByLabelText("Incline Dumbbell Press: 60 kg × 5"),
+        screen.getByRole("button", {
+          name: "Incline Dumbbell Press, 60 kg for 5",
+        }),
       ).toBeTruthy();
       expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
 
       await fireEvent.press(
         screen.getByRole("button", { name: "Previous month" }),
       );
-      expect(await screen.findByLabelText("1 workout")).toBeTruthy();
-      expect(screen.getByText("Your first month")).toBeTruthy();
+      expect(
+        await screen.findByLabelText("1 workout, Your first month"),
+      ).toBeTruthy();
       expect(
         screen.getByRole("button", { name: "Previous month" }),
       ).toBeDisabled();
 
+      await fireEvent.press(screen.getByRole("tab", { name: "Year" }));
+      expect(
+        await screen.findByLabelText("3 workouts, Your first year"),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("button", { name: "January, 0 workouts" }),
+      ).toBeDisabled();
+      // A month shows on the year's page first, and opens from there.
       await fireEvent.press(
-        screen.getByRole("button", { name: "2026 so far" }),
+        screen.getByRole("button", { name: "June, 2 workouts" }),
       );
-      expect(await screen.findByLabelText("3 workouts")).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole("button", { name: "June, 2 days trained" }),
-      );
-      expect(await screen.findByLabelText("2 workouts, 1 more")).toBeTruthy();
+      expect(screen.getByLabelText("2 workouts")).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Open June" }));
+      expect(
+        await screen.findByRole("header", { name: "June so far" }),
+      ).toBeTruthy();
+      // All of it was one page, so Back leaves it.
+      await act(async () => appRouter.back());
+      await waitFor(() => expect(router.getPathname()).toBe("/"));
     });
 
-    it("shows the group's month with names and leaves private workouts out, also your own", async () => {
+    it("shows what a muscle looks like on you, and lets go of it in another month", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(
+        finished(USER_ID, "Push", 3, [[bench, 60, 5]]),
+        finished(USER_ID, "Push", 40, [[bench, 40, 5]]),
+      );
+      await open("/recap");
+      const chest = () => screen.getByRole("button", { name: "Chest, 1 set" });
+      await screen.findByRole("button", { name: "Chest, 1 set" });
+      await fireEvent.press(chest());
+      expect(chest()).toBeSelected();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Previous month" }),
+      );
+      await screen.findByRole("header", { name: "May" });
+      expect(chest()).not.toBeSelected();
+    });
+
+    it("keeps every number and month without 3D", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(finished(USER_ID, "Push", 3, [[bench, 60, 5]]));
+      jest.spyOn(console, "warn").mockImplementation(() => {});
+      await open("/recap");
+      await screen.findByTestId("recap-stage");
+      await act(async () => glFailed(new Error("no GL")));
+      try {
+        expect(screen.queryByTestId("recap-stage")).toBeNull();
+        expect(
+          screen.getByLabelText("1 workout, Your first month"),
+        ).toBeTruthy();
+        expect(
+          screen.getByRole("button", { name: "Chest, 1 set" }),
+        ).toBeDisabled();
+        await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
+        await fireEvent.press(
+          await screen.findByRole("button", { name: /^Show You, / }),
+        );
+        expect(screen.getByText("You")).toBeTruthy();
+      } finally {
+        await act(async () => forgetGlFailure());
+      }
+    });
+
+    it("shows the month with friends by name and leaves private workouts out, also your own", async () => {
       const bench = exerciseId("Incline Dumbbell Press");
       const long = "Maximiliana Featherstonehaugh";
       net.server.owners = net.server.owners.map((o) =>
@@ -3650,33 +3710,41 @@ describe("friends and live follow-along", () => {
         finished(MIRA, "Push", 3, [[bench, 30, 5]]),
       );
       await open("/recap?year=2026&month=6");
-      expect(await screen.findByLabelText("2 workouts")).toBeTruthy();
-      await fireEvent.press(
-        screen.getByRole("button", { name: "June, all of you" }),
-      );
+      expect(await screen.findByLabelText(/^2 workouts/)).toBeTruthy();
+      await fireEvent.press(screen.getByRole("tab", { name: "Friends" }));
       // Mira's other workout is still running, so it isn't counted.
+      expect(await screen.findByText("3 workouts")).toBeTruthy();
       expect(
-        await screen.findByLabelText(
-          "3 workouts between the three of you, on 2 days",
-        ),
+        screen.getByText("Together, on 2 days, two or more of you on 1"),
       ).toBeTruthy();
-      expect(screen.getByLabelText("You: 1 workout")).toBeTruthy();
-      expect(screen.getByLabelText(`${long}: 1 workout`)).toBeTruthy();
-      // Only your bar is accent. Friends' are the grey Compare uses.
-      const barColor = (label: string) =>
-        StyleSheet.flatten(
-          within(screen.getByLabelText(label)).getByTestId("person-bar").props
-            .style,
-        ).backgroundColor;
-      const { accent, muted } = PALETTES.lite.light;
-      expect(barColor("You: 1 workout")).toBe(accent);
-      expect(barColor("Jun: 1 workout")).toBe(muted);
-      expect(barColor(`${long}: 1 workout`)).toBe(muted);
-      // With the private one you would have 2,600 kg.
+      expect(screen.getByLabelText("Trained on 1 day: 12")).toBeTruthy();
+      await fireEvent.press(
+        screen.getByRole("button", { name: `${long}, 1 workout` }),
+      );
+      expect(screen.getByText(long)).toBeTruthy();
+      // With the private one you would have lifted 2,600 kg.
+      await fireEvent.press(
+        screen.getByRole("button", { name: "You, 1 workout" }),
+      );
+      expect(screen.getByLabelText("600 kg lifted")).toBeTruthy();
+    });
+
+    it("waits for the next sync after you remove a friend", async () => {
+      await removeNoaWhilePullsFail();
+      await act(async () => appRouter.push("/recap/group"));
+      expect(await screen.findByText("Updating your friends")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Noa,/ })).toBeNull();
+      net.server.failPulls = false;
+      net.server.owners = net.server.owners.filter(
+        (o) => o.displayName !== "Noa",
+      );
+      await net.changed(MIRA);
+      await waitFor(() =>
+        expect(screen.queryByText("Updating your friends")).toBeNull(),
+      );
       expect(
-        screen.getByLabelText("Weight lifted: Jun, 2,400 kg"),
+        screen.getByRole("button", { name: /^Jun, \d+ workout/ }),
       ).toBeTruthy();
-      expect(screen.getByLabelText("Days two or more trained: 1")).toBeTruthy();
     });
 
     it("opens the group's month from Friends, which says so when nobody trained", async () => {
@@ -3687,7 +3755,7 @@ describe("friends and live follow-along", () => {
       );
       await waitFor(() => expect(router.getPathname()).toBe("/recap/group"));
       expect(router.getSearchParams()).toEqual({ year: "2026", month: "6" });
-      expect(await screen.findByText("No workouts in June yet")).toBeTruthy();
+      expect(await screen.findByText("No workouts yet")).toBeTruthy();
     });
 
     it("asks for a friend when there's no group, and says when a month is empty", async () => {
@@ -3695,18 +3763,13 @@ describe("friends and live follow-along", () => {
       await open("/recap/group");
       expect(await screen.findByText("Only you so far")).toBeTruthy();
       await act(async () => appRouter.push("/recap"));
-      expect(await screen.findByText("No workouts in June yet")).toBeTruthy();
-      expect(
-        screen.queryByRole("button", { name: "June, all of you" }),
-      ).toBeNull();
+      expect(await screen.findByText("No workouts yet")).toBeTruthy();
+      expect(screen.queryByRole("tab", { name: "Friends" })).toBeNull();
     });
 
-    it.each([
-      ["/recap", "June so far"],
-      ["/recap/group", "June, all of you"],
-    ])(
-      "names no month in the header of %s until it's read",
-      async (path, title) => {
+    it.each(["/recap", "/recap/group"])(
+      "names no month on %s until it's read",
+      async (path) => {
         let release = () => {};
         mockRecapGate = new Promise<void>((resolve) => {
           release = resolve;
@@ -3717,12 +3780,12 @@ describe("friends and live follow-along", () => {
             .map((n) => n.props.title);
         await open(path);
         await act(() => jest.advanceTimersByTimeAsync(1_000));
-        const [before] = titles().slice(-1);
-        expect(before.trim()).toBe("");
-        // An empty one would leave Android's later titles 12 dp too far left.
-        expect(before).not.toBe("");
+        expect(titles().at(-1)).toBe("Recap");
+        expect(screen.queryByText("June")).toBeNull();
         await act(async () => release());
-        await waitFor(() => expect(titles()).toContain(title));
+        expect(
+          await screen.findByRole("header", { name: "June so far" }),
+        ).toBeTruthy();
       },
     );
 
@@ -3753,23 +3816,32 @@ describe("friends and live follow-along", () => {
       await fireEvent.press(
         await screen.findByRole("button", { name: "January" }),
       );
-      await fireEvent.press(
-        await screen.findByRole("button", { name: "2027 so far" }),
-      );
-      expect(await screen.findByText("No workouts in 2027 yet")).toBeTruthy();
+      expect(
+        await screen.findByRole("header", { name: "January so far" }),
+      ).toBeTruthy();
+      await fireEvent.press(screen.getByRole("tab", { name: "Year" }));
+      expect(
+        await screen.findByRole("header", { name: "2027 so far" }),
+      ).toBeTruthy();
+      // And back to the server's month, not the phone's.
+      await fireEvent.press(screen.getByRole("tab", { name: "Month" }));
+      expect(
+        await screen.findByRole("header", { name: "January so far" }),
+      ).toBeTruthy();
+      expect(await screen.findByText("No workouts yet")).toBeTruthy();
 
       for (const path of ["/recap", "/recap/group"] as const) {
         await act(async () =>
           appRouter.push({ pathname: path, params: { year: 2027, month: 2 } }),
         );
         expect(
-          await screen.findByText("No workouts in February yet"),
+          await screen.findByRole("header", { name: "February" }),
         ).toBeTruthy();
         await fireEvent.press(
           screen.getByRole("button", { name: "Previous month" }),
         );
         expect(
-          await screen.findByText("No workouts in January yet"),
+          await screen.findByRole("header", { name: "January so far" }),
         ).toBeTruthy();
       }
     });

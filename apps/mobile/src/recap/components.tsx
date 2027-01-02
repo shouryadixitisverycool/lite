@@ -1,23 +1,34 @@
-import type { RecapPeriod } from "@lite/core";
-import type { ReactNode } from "react";
-import { View } from "react-native";
+// What the recap pages share.
+import type { Recap, RecapPeriod, WeightUnit } from "@lite/core";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  Animated,
+  type StyleProp,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { MONTHS_SHORT, spaceUnit } from "@/history/logic";
+import { usePan } from "@/iron/use-pan";
+import { nameSize } from "@/routines/page";
+import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
-import { useLargeText } from "@/ui/large-text";
-import { Pressable } from "@/ui/pressable";
+import { useReduceMotion } from "@/ui/reduce-motion";
 import { Text, themedStyles } from "@/ui/theme";
-import { daysPerMonth, type MonthDay, monthWeeks, shiftPeriod } from "./logic";
+import { monthWeeks, periodName, recapTitle, totalsOf } from "./logic";
+import type { RecapData } from "./use-recaps";
 
 /** The header's two arrows: the period before and the one after. */
 export function PeriodArrows({
   period,
   canGoBack,
   canGoForward,
-  onChange,
+  onStep,
 }: {
   period: RecapPeriod;
   canGoBack: boolean;
   canGoForward: boolean;
-  onChange: (period: RecapPeriod) => void;
+  onStep: (by: 1 | -1) => void;
 }) {
   const styles = useStyles();
   return (
@@ -28,7 +39,7 @@ export function PeriodArrows({
         icon="chevron_left"
         label={`Previous ${period.kind}`}
         disabled={!canGoBack}
-        onPress={() => onChange(shiftPeriod(period, -1))}
+        onPress={() => onStep(-1)}
       />
       <IconButton
         small
@@ -36,162 +47,235 @@ export function PeriodArrows({
         icon="chevron_right"
         label={`Next ${period.kind}`}
         disabled={!canGoForward}
-        onPress={() => onChange(shiftPeriod(period, 1))}
+        onPress={() => onStep(1)}
       />
     </View>
   );
 }
 
-/** A part of a recap, with a line above it unless it's the first. */
-export function Block({
-  title,
-  first = false,
+/** A name or a number, as wide as its box. */
+export function Huge({
   children,
+  width,
+  most = 112,
+  height = 130,
 }: {
-  title?: string;
-  first?: boolean;
-  children: ReactNode;
+  children: string;
+  width: number;
+  most?: number;
+  height?: number;
+}) {
+  const size = nameSize(children, { width, height }, [30, most]);
+  return (
+    <Text
+      role="readout"
+      // Fitted to the width, so the phone's text size can't make it bigger.
+      allowFontScaling={false}
+      style={{ fontSize: size, lineHeight: size * 1.1, letterSpacing: -0.5 }}
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** The month or year, and how far it is while it lasts. */
+export function PeriodName({
+  data: { recap, nowMs },
+  width,
+}: {
+  data: RecapData;
+  width: number;
 }) {
   const styles = useStyles();
+  const { period, status } = recap;
+  const [name = "", year] = periodName(period, nowMs).split(" ");
+  const day = new Date(nowMs);
   return (
-    <View style={[styles.block, !first && styles.divider]}>
-      {title && (
-        <Text role="heading" accessibilityRole="header">
-          {title}
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={recapTitle(recap, nowMs)}
+    >
+      <Huge width={width}>{name}</Huge>
+      {(status === "partial" || year) && (
+        <Text style={styles.quiet}>
+          {year ??
+            `So far, to ${day.getDate()} ${MONTHS_SHORT[day.getMonth()]}`}
         </Text>
       )}
-      {children}
     </View>
   );
 }
 
-/** A name on the left and what it scored on the right. Long names wrap. */
-export function FactRow({
-  label,
-  value,
-  detail,
+const FAR = 70;
+const FAST = 0.4;
+/** How long the next one may take before this one slides back, for a read that fails. */
+const LATE = 1000;
+
+/** A sideways swipe goes to the next month, year or person. */
+export function Swipe({
+  at,
+  can,
+  onStep,
+  style,
+  children,
 }: {
-  label: string;
-  value: string;
-  detail?: string;
+  /** Changes once the new one is there. */
+  at: string;
+  can: (by: 1 | -1) => boolean;
+  onStep: (by: 1 | -1) => void;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
 }) {
-  const styles = useStyles();
+  const { width } = useWindowDimensions();
+  const still = useReduceMotion() !== false;
+  const slide = useRef(new Animated.Value(0)).current;
+  const way = useRef(0);
+  const late = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(late.current), []);
+  const home = () => {
+    if (still) return slide.setValue(0);
+    Animated.spring(slide, {
+      toValue: 0,
+      stiffness: 260,
+      damping: 28,
+      mass: 1,
+      useNativeDriver: true,
+    }).start();
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the next one arrives
+  useLayoutEffect(() => {
+    clearTimeout(late.current);
+    if (way.current === 0) return;
+    slide.setValue(still ? 0 : way.current * width * 0.5);
+    way.current = 0;
+    home();
+  }, [at]);
+  const pan = usePan({
+    origin: useRef({ x: 0, y: 0 }),
+    axis: "x",
+    onMove: ({ dx }) => slide.setValue(can(dx < 0 ? 1 : -1) ? dx : dx * 0.25),
+    onEnd: ({ dx, vx, lead }, cancelled) => {
+      const gone = dx + lead;
+      const flicked = Math.abs(vx) >= FAST;
+      const by = (flicked ? vx : gone) < 0 ? 1 : -1;
+      const goes =
+        !cancelled &&
+        (flicked ? vx * gone > 0 : Math.abs(gone) >= FAR) &&
+        can(by);
+      if (!goes) return home();
+      Haptic.tick();
+      way.current = by;
+      clearTimeout(late.current);
+      late.current = setTimeout(() => {
+        way.current = 0;
+        home();
+      }, LATE);
+      onStep(by);
+    },
+  });
   return (
-    <View
-      style={styles.fact}
-      accessible
-      accessibilityLabel={[`${label}: ${value}`, detail]
-        .filter(Boolean)
-        .join(", ")}
-    >
-      <Text style={styles.factLabel}>{label}</Text>
-      <Text style={styles.factValue}>
-        {value}
-        {detail ? <Text role="small">{`  ${detail}`}</Text> : null}
-      </Text>
+    <View {...pan} style={style}>
+      <Animated.View style={{ transform: [{ translateX: slide }] }}>
+        {children}
+      </Animated.View>
     </View>
   );
 }
 
-/** One person's workouts, with a bar against whoever did the most. Yours is accent and a friend's is grey, as in Compare. */
-export function PersonBar({
-  name,
-  self,
-  count,
-  max,
+/** Time, weight and records, each as wide as it needs. */
+export function Totals({
+  of,
+  unit,
 }: {
-  name: string;
-  self: boolean;
-  count: number;
-  max: number;
+  of: { totals: Recap["totals"] };
+  unit: WeightUnit;
 }) {
   const styles = useStyles();
-  const large = useLargeText();
+  const all = totalsOf(of, unit);
+  if (all.length === 0) return null;
   return (
-    <View
-      accessible
-      accessibilityLabel={`${name}: ${count} ${count === 1 ? "workout" : "workouts"}`}
-    >
-      <View style={styles.person}>
-        <Text
-          style={[styles.flex, styles.strong]}
-          numberOfLines={large ? undefined : 1}
-        >
-          {name}
-        </Text>
-        <Text role="date" style={styles.count}>
-          {count}
-        </Text>
-      </View>
-      <View style={styles.track}>
+    <View style={styles.totals}>
+      {all.map((t) => (
         <View
-          testID="person-bar"
-          style={[
-            styles.fill,
-            self ? styles.selfFill : styles.friendFill,
-            { width: `${max > 0 ? (count / max) * 100 : 0}%` },
-          ]}
-        />
-      </View>
+          key={t.label}
+          accessible
+          accessibilityLabel={`${t.value} ${t.label}`}
+        >
+          <Text role="date">{spaceUnit(t.value)}</Text>
+          <Text role="small">{t.label}</Text>
+        </View>
+      ))}
     </View>
   );
 }
 
 const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
-/** The month as a calendar, Monday first. Days you trained are accent. */
-export function MonthCalendar({
+/** The days of the month. A day you trained is a full circle, and the rest are only numbers. */
+export function Days({
   year,
   month,
   trainedDays,
+  today,
 }: {
   year: number;
   month: number;
   trainedDays: readonly string[];
+  /** The day it is, in the month that lasts. */
+  today: number | null;
 }) {
   const styles = useStyles();
+  const { width, fontScale } = useWindowDimensions();
+  const size = Math.min(38 * Math.min(1.4, fontScale), (width - 32) / 7 - 2);
   const weeks = monthWeeks(year, month, trainedDays);
-  const trained = weeks
-    .flat()
-    .filter((d): d is MonthDay => d?.trained === true)
-    .map((d) => d.day);
+  const trained = weeks.flat().flatMap((d) => (d?.trained ? [d.day] : []));
   return (
     <View
-      style={styles.grid}
       accessible
       accessibilityLabel={`Trained on ${trained.length} ${trained.length === 1 ? "day" : "days"}: ${trained.join(", ")}`}
     >
-      <View style={styles.gridRow}>
+      <View style={styles.week}>
         {LETTERS.map((l, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: weekdays are positional
-          <Text key={i} role="minimum" style={styles.letter}>
+          <Text
+            // biome-ignore lint/suspicious/noArrayIndexKey: weekdays are positional
+            key={i}
+            role="minimum"
+            maxFontSizeMultiplier={1.4}
+            style={styles.letter}
+          >
             {l}
           </Text>
         ))}
       </View>
       {weeks.map((week, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: weeks are positional
-        <View key={i} style={styles.gridRow}>
+        <View key={i} style={styles.week}>
           {week.map((d, j) => (
-            <View
-              // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
-              key={j}
-              // So a day that fills in later keeps its radius on Android (see AppTabBar).
-              collapsable={false}
-              style={[
-                styles.day,
-                d && styles.cell,
-                d?.trained && styles.cellOn,
-              ]}
-            >
-              {d && (
-                <Text
-                  role="minimum"
-                  style={d.trained && [styles.strong, styles.onText]}
-                >
-                  {d.day}
-                </Text>
-              )}
+            // biome-ignore lint/suspicious/noArrayIndexKey: days are positional
+            <View key={j} style={styles.cell}>
+              <View
+                // So a day that fills in later keeps its radius on Android (see AppTabBar).
+                collapsable={false}
+                style={[
+                  { width: size, height: size, borderRadius: size / 2 },
+                  styles.day,
+                  d?.trained && styles.trained,
+                ]}
+              >
+                {d && (
+                  <Text
+                    role="small"
+                    maxFontSizeMultiplier={1.4}
+                    style={[
+                      d.trained && styles.onTrained,
+                      today !== null && d.day > today && styles.later,
+                    ]}
+                  >
+                    {d.day}
+                  </Text>
+                )}
+              </View>
             </View>
           ))}
         </View>
@@ -200,100 +284,21 @@ export function MonthCalendar({
   );
 }
 
-/** The year as twelve months with their trained days. A month you trained in is accent and opens. */
-export function YearMonths({
-  trainedDays,
-  names,
-  onOpen,
-}: {
-  trainedDays: readonly string[];
-  names: { short: readonly string[]; long: readonly string[] };
-  onOpen: (month: number) => void;
-}) {
-  const styles = useStyles();
-  const counts = daysPerMonth(trainedDays);
-  return (
-    <View style={styles.grid}>
-      {[0, 4, 8].map((from) => (
-        <View key={from} style={styles.gridRow}>
-          {counts.slice(from, from + 4).map((count, i) => {
-            const month = from + i;
-            const on = count > 0;
-            return (
-              <Pressable
-                key={names.short[month]}
-                disabled={!on}
-                onPress={() => onOpen(month + 1)}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !on }}
-                accessibilityLabel={`${names.long[month]}, ${count} ${count === 1 ? "day" : "days"} trained`}
-                style={[styles.month, styles.cell, on && styles.cellOn]}
-              >
-                <Text role="minimum" style={on && styles.onText}>
-                  {names.short[month]}
-                </Text>
-                <Text
-                  role="date"
-                  style={[styles.count, on ? styles.onText : styles.none]}
-                >
-                  {count}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-      ))}
-    </View>
-  );
-}
-
-// Every use of the accent on the recaps is here.
 const useStyles = themedStyles((c) => ({
-  flex: { flex: 1, minWidth: 0 },
-  strong: { fontWeight: "600" },
   arrows: { flexDirection: "row", gap: 12 },
-  block: { paddingHorizontal: 16, paddingVertical: 16, gap: 8 },
-  divider: { borderTopWidth: 1, borderColor: c.line },
-  fact: {
+  quiet: { color: c.muted },
+  totals: {
     flexDirection: "row",
-    alignItems: "baseline",
-    gap: 12,
-    paddingVertical: 6,
+    flexWrap: "wrap",
+    columnGap: 28,
+    rowGap: 12,
+    paddingHorizontal: 16,
   },
-  // Both shrink from their full width, so a long name can't push the label out.
-  factLabel: { flexGrow: 1, flexShrink: 1 },
-  factValue: { flexShrink: 1, fontWeight: "600", textAlign: "right" },
-  person: { flexDirection: "row", alignItems: "baseline", gap: 12 },
-  count: { lineHeight: 32 },
-  track: {
-    height: 6,
-    borderRadius: 3,
-    marginTop: 4,
-    overflow: "hidden",
-    backgroundColor: c.secondary,
-  },
-  fill: { height: 6, borderRadius: 3 },
-  selfFill: { backgroundColor: c.accent },
-  friendFill: { backgroundColor: c.muted },
-  grid: { gap: 6 },
-  gridRow: { flexDirection: "row", gap: 6 },
+  week: { flexDirection: "row" },
   letter: { flex: 1, textAlign: "center" },
-  day: {
-    flex: 1,
-    minHeight: 32,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  month: {
-    flex: 1,
-    minHeight: 64,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cell: { backgroundColor: c.secondary },
-  cellOn: { backgroundColor: c.accent },
-  onText: { color: c.onAccent },
-  none: { color: c.muted },
+  cell: { flex: 1, alignItems: "center", paddingVertical: 1 },
+  day: { alignItems: "center", justifyContent: "center" },
+  trained: { backgroundColor: c.accent },
+  onTrained: { color: c.onAccent, fontWeight: "600" },
+  later: { color: c.faint },
 }));

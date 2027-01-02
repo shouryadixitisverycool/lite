@@ -3,21 +3,17 @@ import {
   formatWeight,
   type GroupRecap,
   gramsToUnit,
+  MUSCLES,
+  muscleLabel,
   type Recap,
   type RecapPeriod,
   type SqlDatabase,
+  type Uuid,
   type WeightUnit,
 } from "@lite/core";
-import { durationLabel, namesLabel } from "../friends/logic";
-import { groupDigits, localDateKey } from "../friends/stats";
+import { durationLabel } from "../friends/logic";
+import { countLabel, groupDigits, localDateKey } from "../friends/stats";
 import { compactVolume, MONTHS_LONG, MONTHS_SHORT } from "../history/logic";
-
-/**
- * The header's title until the read says which month it is. Not "": once
- * Android's header has had an empty title, it puts every later one 12 dp too
- * far left (`isTitleEmpty` in react-native-screens never goes back to false).
- */
-export const BLANK_TITLE = "\u00a0";
 
 /** The server's clock, which core uses for recaps, so a label names the same month and year. */
 export async function serverNow(
@@ -30,7 +26,7 @@ export async function serverNow(
   return nowMs + (meta?.ms ?? 0);
 }
 
-type MonthPeriod = Extract<RecapPeriod, { kind: "month" }>;
+export type MonthPeriod = Extract<RecapPeriod, { kind: "month" }>;
 
 export const currentMonth = (nowMs: number): MonthPeriod => {
   const d = new Date(nowMs);
@@ -57,6 +53,15 @@ export function periodFromParams(
   return { kind: "month", year, month };
 }
 
+/** The month to show for a period. For a year that's this month, or its December. */
+export function monthIn(period: RecapPeriod, nowMs: number): MonthPeriod {
+  if (period.kind === "month") return period;
+  const now = currentMonth(nowMs);
+  return period.year === now.year
+    ? now
+    : { kind: "month", year: period.year, month: 12 };
+}
+
 /** The period `by` steps away: the month after December is January of the next year. */
 export function shiftPeriod(period: RecapPeriod, by: number): RecapPeriod {
   if (period.kind === "year") return { kind: "year", year: period.year + by };
@@ -64,12 +69,24 @@ export function shiftPeriod(period: RecapPeriod, by: number): RecapPeriod {
   return { kind: "month", year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
+/** Tells one month or year from another. */
+export const periodKey = (period: RecapPeriod): string =>
+  period.kind === "year" ? `${period.year}` : `${period.year}-${period.month}`;
+
 /** Core has nothing to compare with before your first workout, or in a month that hasn't started. */
 export const hasEarlier = ({
   previous,
   status,
 }: Pick<Recap, "previous" | "status">): boolean =>
   previous !== null || status === "upcoming";
+
+/** Whether there's a month or year on that side. With friends, as far back as anyone's first workout. */
+export function canStep(recap: Recap | GroupRecap, by: 1 | -1): boolean {
+  if (by === 1) return recap.status === "complete";
+  return "members" in recap
+    ? recap.members.some((m) => hasEarlier(m.recap))
+    : hasEarlier(recap);
+}
 
 /** "December", "December 2025" for another year, or "2026". */
 export function periodName(
@@ -107,80 +124,6 @@ export function recapTime(ms: number): string {
     : (durationLabel(ms) ?? "0 min");
 }
 
-const moreOrFewer = (delta: number): string =>
-  delta === 0
-    ? "same"
-    : `${groupDigits(Math.abs(delta))} ${delta > 0 ? "more" : "fewer"}`;
-
-export interface RecapStat {
-  value: string;
-  label: string;
-}
-
-/** The four numbers of a recap, each with its change when there is something to compare with. */
-export function recapStats(
-  { totals, previous }: Pick<Recap, "totals" | "previous">,
-  unit: WeightUnit,
-): RecapStat[] {
-  const change = previous?.change;
-  const more = (delta: number) => (delta > 0 ? "more" : "less");
-  const count = (n: number, one: string, delta: number | undefined) => ({
-    value: groupDigits(n),
-    label: [
-      n === 1 ? one : `${one}s`,
-      delta !== undefined && moreOrFewer(delta),
-    ]
-      .filter(Boolean)
-      .join(", "),
-  });
-
-  let time = "trained";
-  if (change) {
-    const { delta } = change.durationMs;
-    time =
-      Math.abs(delta) < 60_000
-        ? "about the same time"
-        : `${recapTime(Math.abs(delta))} ${more(delta)}`;
-  }
-  let volume = "lifted";
-  if (change) {
-    const { delta, percent } = change.volumeG;
-    const shown = percent === null ? null : Math.round(Math.abs(percent));
-    if (delta === 0 || shown === 0) volume = "about the same weight";
-    // From nothing, or next to nothing, a percentage doesn't say much.
-    else if (shown === null || shown >= 1000)
-      volume = `${compactVolume(Math.abs(delta), unit)} ${more(delta)}`;
-    else volume = `${shown}% ${more(delta)}`;
-  }
-  return [
-    count(totals.workouts, "workout", change?.workouts.delta),
-    { value: recapTime(totals.durationMs), label: time },
-    { value: compactVolume(totals.volumeG, unit), label: volume },
-    count(totals.records, "record", change?.records.delta),
-  ];
-}
-
-/** "Compared with 1 to 23 November", or just "November" once the period is over. */
-export function comparedWith(
-  { previous, status }: Pick<Recap, "previous" | "status">,
-  nowMs: number,
-): string | null {
-  if (!previous) return null;
-  const { period } = previous;
-  if (status === "complete")
-    return `Compared with ${periodName(period, nowMs)}`;
-  // `endMs` is where it was cut, so midnight belongs to the day before, except on the first day.
-  const { startMs, endMs } = previous;
-  const last = new Date(endMs === startMs ? startMs : endMs - 1);
-  const month = MONTHS_LONG[last.getMonth()] ?? "";
-  if (period.kind === "year") {
-    const first = last.getMonth() === 0 && last.getDate() === 1;
-    return `Compared with 1 January${first ? "" : ` to ${last.getDate()} ${month}`} ${period.year}`;
-  }
-  const days = last.getDate() === 1 ? "1" : `1 to ${last.getDate()}`;
-  return `Compared with ${days} ${periodName(period, nowMs)}`;
-}
-
 export interface MonthDay {
   day: number;
   trained: boolean;
@@ -209,81 +152,233 @@ export function monthWeeks(
   return weeks;
 }
 
-/** How many days were trained in each month, January first. */
-export function daysPerMonth(trainedDays: readonly string[]): number[] {
-  const counts = Array.from({ length: 12 }, () => 0);
-  for (const date of trainedDays) {
-    const i = Number(date.slice(5, 7)) - 1;
-    counts[i] = (counts[i] ?? 0) + 1;
-  }
-  return counts;
-}
+/** A period with nothing in it. "Yet" only while it can still change. */
+export const nothingIn = ({ status }: Pick<Recap, "status">): string =>
+  status === "complete" ? "No workouts" : "No workouts yet";
 
-/** "120 kg × 5". */
-export const liftLabel = (
-  { weightG, reps }: { weightG: number; reps: number },
-  unit: WeightUnit,
-): string => `${formatWeight(weightG, unit)} × ${reps}`;
-
-const COUNT_WORDS = [
-  "two",
-  "three",
-  "four",
-  "five",
-  "six",
-  "seven",
-  "eight",
-  "nine",
-  "ten",
-];
-
-/** "workouts between the four of you, on 19 days". */
-export function groupSummary(recap: GroupRecap): string {
-  const people = recap.members.length;
-  const days = new Set(recap.members.flatMap((m) => m.recap.trainedDays)).size;
-  return `${recap.totals.workouts === 1 ? "workout" : "workouts"} between the ${
-    COUNT_WORDS[people - 2] ?? people
-  } of you, on ${days} ${days === 1 ? "day" : "days"}`;
-}
-
-const MOST_OF = [
-  ["volumeG", "Weight lifted"],
-  ["durationMs", "Time"],
-  ["records", "Records"],
-  ["exerciseCount", "Different exercises"],
-] as const;
-
-/** Who had the most of each thing. Ones nobody scored on are left out. */
-export function mostOf(
-  recap: GroupRecap,
-  selfId: string,
-  unit: WeightUnit,
-): { label: string; who: string; value: string }[] {
-  const names = new Map(
-    recap.members.map(({ owner }) => [
-      owner.userId,
-      owner.userId === selfId ? "You" : owner.displayName,
-    ]),
-  );
-  return MOST_OF.flatMap(([kind, label]) => {
-    const top = recap.highlights.find((h) => h.kind === kind);
-    // Volume can round to nothing.
-    if (!top || (kind === "volumeG" && gramsToUnit(top.value, unit) < 1))
-      return [];
-    return [
-      {
-        label,
-        who:
-          top.ownerIds.length > 2
-            ? `${top.ownerIds.length} of you`
-            : namesLabel(top.ownerIds.map((id) => names.get(id) ?? "Someone")),
-        value:
-          kind === "volumeG"
-            ? compactVolume(top.value, unit)
-            : kind === "durationMs"
-              ? recapTime(top.value)
-              : groupDigits(top.value),
-      },
-    ];
+/** Each muscle against the one worked most, so the body shows where the sets went. */
+export function heatOfRecap(recap: Pick<Recap, "muscles">): number[] {
+  const sets = new Map(recap.muscles.map((m) => [m.muscle, m.sets]));
+  const most = Math.max(1, ...sets.values());
+  return MUSCLES.map((m) => {
+    const n = sets.get(m) ?? 0;
+    return n === 0 ? 0 : 0.12 + 0.8 * (n / most) ** 2;
   });
+}
+
+/** One muscle lit, and the rest not. */
+export const onlyMuscle = (muscle: string): number[] =>
+  MUSCLES.map((m) => (m === muscle ? 0.95 : 0));
+
+const DAY = 86_400_000;
+
+/**
+ * One line against the period before, and only when that says something: ten days
+ * in, or a quarter of the year, with a few workouts on both sides.
+ */
+export function compareLine(recap: Recap, nowMs: number): string | null {
+  const { previous, status, totals, period } = recap;
+  if (recap.isFirst)
+    return period.kind === "year" ? "Your first year" : "Your first month";
+  const days = (Math.min(nowMs, recap.endMs) - recap.startMs) / DAY;
+  if (
+    !previous ||
+    days < (period.kind === "year" ? 90 : 10) ||
+    totals.workouts < 3 ||
+    previous.totals.workouts < 3
+  )
+    return null;
+  const name =
+    previous.period.kind === "year"
+      ? String(previous.period.year)
+      : (MONTHS_LONG[previous.period.month - 1] ?? "");
+  // Until it's over, it faces the same days of the one before.
+  const last = new Date(previous.endMs - 1);
+  const before =
+    status === "complete"
+      ? `in ${name}`
+      : previous.period.kind === "year"
+        ? `by ${last.getDate()} ${MONTHS_LONG[last.getMonth()]} ${name}`
+        : `by ${last.getDate()} ${name}`;
+  const { delta } = previous.change.workouts;
+  if (delta === 0) return `As many as ${before}`;
+  return `${groupDigits(Math.abs(delta))} ${delta > 0 ? "more" : "fewer"} than ${before}`;
+}
+
+export const volumeWords = (g: number, unit: WeightUnit) =>
+  gramsToUnit(g, unit) < 1 ? null : compactVolume(g, unit);
+
+/** What goes beside the workouts. What's 0 isn't there. */
+export function totalsOf(
+  recap: { totals: Recap["totals"] },
+  unit: WeightUnit,
+): { value: string; label: string }[] {
+  const { durationMs, volumeG, records } = recap.totals;
+  const volume = volumeWords(volumeG, unit);
+  return [
+    ...(durationMs >= 60_000
+      ? [{ value: recapTime(durationMs), label: "trained" }]
+      : []),
+    ...(volume ? [{ value: volume, label: "lifted" }] : []),
+    ...(records > 0
+      ? [
+          {
+            value: groupDigits(records),
+            label: records === 1 ? "record" : "records",
+          },
+        ]
+      : []),
+  ];
+}
+
+export interface Best {
+  /** "Most into chest". */
+  title: string;
+  /** "42% of their sets". */
+  detail: string;
+  /** What to light on them, when it's about a muscle. */
+  muscle: string | null;
+}
+
+/**
+ * One good thing for everyone, and not the same one twice. What you have the
+ * most of comes first. Whoever leads in nothing gets what they spent more of
+ * their sets on than the others did, so a short month has one too.
+ */
+export function bestThings(
+  group: GroupRecap,
+  unit: WeightUnit,
+): Map<Uuid, Best> {
+  const out = new Map<Uuid, Best>();
+  const people = group.members.filter((m) => m.recap.totals.workouts > 0);
+  const two = people.length === 2;
+  const shared = new Set(group.sharedDays);
+  const most = two ? "More" : "Most";
+  const kinds: {
+    of: (r: Recap) => number;
+    title: string;
+    detail: (n: number, r: Recap) => string;
+  }[] = [
+    {
+      of: (r) => r.bestLifts[0]?.weightG ?? 0,
+      title: two ? "Heavier lift" : "Heaviest lift",
+      detail: (_n, r) =>
+        `${formatWeight(r.bestLifts[0]?.weightG ?? 0, unit)}, ${r.bestLifts[0]?.exerciseName ?? ""}`,
+    },
+    {
+      of: (r) => r.totals.workouts,
+      title: `${most} workouts`,
+      detail: (n) => countLabel(n, "workout"),
+    },
+    {
+      of: (r) => r.totals.durationMs / Math.max(1, r.totals.workouts),
+      title: two ? "Longer workouts" : "Longest workouts",
+      detail: (n) => `${recapTime(n)} each`,
+    },
+    {
+      of: (r) => r.totals.volumeG,
+      title: `${most} weight lifted`,
+      detail: (n) => compactVolume(n, unit),
+    },
+    {
+      of: (r) => r.totals.records,
+      title: `${most} records`,
+      detail: (n) => countLabel(n, "record"),
+    },
+    {
+      of: (r) => r.exerciseCount,
+      title: two ? "More kinds of lifts" : "Most kinds of lifts",
+      detail: (n) => countLabel(n, "exercise"),
+    },
+  ];
+  const left = new Set(kinds);
+  const wins = (who: Recap) =>
+    [...left].filter((k) => {
+      const n = k.of(who);
+      return n > 0 && people.every((m) => m.recap === who || k.of(m.recap) < n);
+    });
+  // Whoever can choose from the least goes first.
+  const order = [...people].sort(
+    (a, b) => wins(a.recap).length - wins(b.recap).length,
+  );
+  for (const { owner, recap } of order) {
+    const kind = wins(recap)[0];
+    if (kind) {
+      left.delete(kind);
+      out.set(owner.userId, {
+        title: kind.title,
+        detail: kind.detail(kind.of(recap), recap),
+        muscle: null,
+      });
+    }
+  }
+  const taken = new Set<string>();
+  let company = false;
+  for (const { owner, recap } of order) {
+    if (out.has(owner.userId)) continue;
+    const share = (r: Recap, muscle: string) =>
+      r.muscles.find((m) => m.muscle === muscle)?.share ?? 0;
+    const into = recap.muscles
+      .filter((m) => !taken.has(m.muscle))
+      .map((m) => ({
+        ...m,
+        over:
+          m.share -
+          Math.max(
+            0,
+            ...people
+              .filter((p) => p.recap !== recap)
+              .map((p) => share(p.recap, m.muscle)),
+          ),
+      }))
+      .sort((a, b) => b.over - a.over)[0];
+    const days = recap.trainedDays.filter((d) => shared.has(d)).length;
+    if (into && into.over > 0) {
+      taken.add(into.muscle);
+      out.set(owner.userId, {
+        title: `${most} into ${muscleLabel(into.muscle).toLowerCase()}`,
+        detail: `${Math.round(into.share * 100)}% of their sets`,
+        muscle: into.muscle,
+      });
+    } else if (days > 0 && !company) {
+      company = true;
+      out.set(owner.userId, {
+        title: "In good company",
+        detail: `${countLabel(days, "day")} with someone else`,
+        muscle: null,
+      });
+    } else {
+      const lift = recap.bestLifts[0];
+      out.set(owner.userId, {
+        title: lift
+          ? "Best lift"
+          : countLabel(recap.totals.workouts, "workout"),
+        detail: lift
+          ? `${formatWeight(lift.weightG, unit)}, ${lift.exerciseName ?? ""}`
+          : `${recapTime(recap.totals.durationMs)} trained`,
+        muscle: null,
+      });
+    }
+  }
+  return out;
+}
+
+export const nameOf = (
+  { owner }: GroupRecap["members"][number],
+  selfId: Uuid,
+) => (owner.userId === selfId ? "You" : owner.displayName);
+
+export const daysOf = (group: GroupRecap) =>
+  new Set(group.members.flatMap((m) => m.recap.trainedDays)).size;
+
+/** "Together, on 24 days, two or more of you on 9". */
+export function togetherLine(group: GroupRecap): string {
+  const days = daysOf(group);
+  const both = group.sharedDays.length;
+  const on = `Together, on ${days} ${days === 1 ? "day" : "days"}`;
+  if (both === 0) return on;
+  if (days === 1) return "Together, on the same day";
+  return group.members.length === 2
+    ? `${on}, both of you on ${both}`
+    : `${on}, two or more of you on ${both}`;
 }
