@@ -5,7 +5,7 @@ import {
   listDevices,
   PUSH_CATEGORIES,
   revokeDevice,
-  setPushCategory,
+  setPushCategories,
   setPushToken,
   signIn,
   signOut,
@@ -621,7 +621,7 @@ describe("push notifications", () => {
     ).toMatchObject({ kind: "server_error" });
   });
 
-  it("sends the token and one category as JSON", async () => {
+  it("sends the token and the changed categories as JSON", async () => {
     const { fetch, calls } = fakeServer({
       "/v1/push/token": { status: 204 },
       "/v1/push/categories": { status: 200, body: {} },
@@ -631,7 +631,10 @@ describe("push notifications", () => {
       ok: true,
     });
     expect(
-      await setPushCategory({ ...auth, category: "friendPr", on: false }),
+      await setPushCategories({
+        ...auth,
+        changes: { friendPr: false, comment: true },
+      }),
     ).toEqual({ ok: true });
     expect(
       calls.map(({ method, body, headers }) => [
@@ -641,7 +644,7 @@ describe("push notifications", () => {
       ]),
     ).toEqual([
       ["PUT", { token: "abc", kinds: PUSH_CATEGORIES }, "application/json"],
-      ["PATCH", { friendPr: false }, "application/json"],
+      ["PATCH", { friendPr: false, comment: true }, "application/json"],
     ]);
   });
 });

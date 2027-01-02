@@ -12,6 +12,7 @@ export function Chip({
   trailingIcon,
   selected = false,
   disabled = false,
+  toggle = false,
   invalid = false,
   haptic = "tick",
   onPress,
@@ -25,6 +26,11 @@ export function Chip({
   trailingIcon?: IconName;
   selected?: boolean;
   disabled?: boolean;
+  /**
+   * It's an on or off of its own, so a screen reader hears a switch. Disabled, it
+   * has no state yet and isn't one, because Android reads that as off.
+   */
+  toggle?: boolean;
   /** Its value is what a refused save complained about. */
   invalid?: boolean;
   haptic?: PressHaptic;
@@ -40,10 +46,16 @@ export function Chip({
       onPress={onPress}
       disabled={disabled}
       hitSlop={6}
-      accessibilityRole="button"
+      accessibilityRole={toggle ? (disabled ? undefined : "switch") : "button"}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ selected, disabled }}
+      accessibilityState={
+        toggle
+          ? disabled
+            ? { busy: true, disabled }
+            : { checked: selected }
+          : { selected, disabled }
+      }
       style={[
         styles.chip,
         icon && styles.iconBefore,

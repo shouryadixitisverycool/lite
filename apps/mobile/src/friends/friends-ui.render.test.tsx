@@ -2562,12 +2562,10 @@ describe("friends and live follow-along", () => {
         await fireEvent.press(
           screen.getByRole("button", { name: "Choose your notifications" }),
         );
-        await fireEvent(
+        await fireEvent.press(
           await screen.findByRole("switch", {
             name: "Friends' PRs in the list",
           }),
-          "valueChange",
-          false,
         );
         await waitFor(() =>
           expect(screen.queryByRole("button", { name: pr })).toBeNull(),

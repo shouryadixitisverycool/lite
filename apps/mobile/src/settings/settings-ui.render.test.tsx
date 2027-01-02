@@ -1200,7 +1200,7 @@ describe("settings and Hevy import", () => {
 
     it("registers this phone and signs it out of push", async () => {
       await open("/settings/friends");
-      expect(await screen.findByText("Hits a PR")).toBeTruthy();
+      await screen.findByRole("switch", { name: "A friend hits a PR" });
       expect(mockPush.register).toHaveBeenCalledWith(
         "lite-demo",
         "1:1:android:a",
@@ -1229,50 +1229,100 @@ describe("settings and Hevy import", () => {
       expect(
         await screen.findByRole("switch", { name: "A friend comments on you" }),
       ).toBeTruthy();
-      expect(screen.queryByText("Answers you")).toBeNull();
-      expect(screen.queryByText("Accepts your invite")).toBeNull();
+      expect(screen.queryByText("Answers")).toBeNull();
+      expect(screen.queryByText("Accepted invites")).toBeNull();
     });
 
-    it("shows the rows while loading, with nothing to switch and no state", async () => {
-      const titles = [
-        "Starts training",
-        "Finishes a workout",
-        "Hits a PR",
-        "Reacts to you",
-        "Comments on you",
-        "Answers you",
-        "Accepts your invite",
+    it("shows the same things while loading, with nothing to choose and no state", async () => {
+      const chips = [
+        "A friend starts training",
+        "A friend finishes a workout",
+        "A friend hits a PR",
+        "A friend reacts to you",
+        "A friend comments on you",
+        "A friend answers you",
+        "A friend accepts your invite",
       ];
+      const levels = ["Everything", "Only about you", "Nothing", "Your mix"];
       net.server.push.categories.friendPr = false;
       const release = holdServer();
       await open("/settings/friends");
-      expect(await screen.findByText("Tell me when a friend")).toBeTruthy();
-      const haptic = jest.spyOn(Haptic, "toggle");
-      for (const title of titles) {
-        const row = screen.getByLabelText(
-          `A friend ${title[0]?.toLowerCase()}${title.slice(1)}`,
-        );
+      expect(await screen.findByText("What buzzes your phones")).toBeTruthy();
+      for (const name of [...levels, ...chips]) {
+        const it = screen.getByLabelText(name);
         // Android reads a switch without a state as off, so it isn't one yet.
-        expect(row.props.accessibilityRole).toBeUndefined();
-        expect(row.props.accessibilityState).toMatchObject({
-          busy: true,
-          disabled: true,
-        });
-        expect(row.props.accessibilityState.checked).toBeUndefined();
-        // The switch's track, without a thumb on either side.
-        const track = row.children.at(-1);
-        if (!track || typeof track === "string") throw new Error("no track");
-        expect(track.children).toHaveLength(0);
-        await fireEvent.press(screen.getByText(title));
+        if (chips.includes(name))
+          expect(it.props.accessibilityRole).toBeUndefined();
+        expect(it.props.accessibilityState).toMatchObject({ busy: true });
+        expect(it.props.accessibilityState.checked).toBeUndefined();
+        expect(it).toBeDisabled();
+        await fireEvent.press(it);
       }
-      expect(haptic).not.toHaveBeenCalled();
 
       await release();
       await waitFor(() =>
         expect(toggle("A friend starts training")).toBeChecked(),
       );
       expect(toggle("A friend hits a PR")).not.toBeChecked();
+      expect(screen.getByRole("radio", { name: "Your mix" })).toBeChecked();
       expect(net.calls).not.toContain("PATCH /v1/push/categories");
+    });
+
+    it("sets every kind with a level, in one request, and brings your mix back after a restart", async () => {
+      const level = (name: string) => screen.getByRole("radio", { name });
+      const saves = () =>
+        net.calls.filter((c) => c === "PATCH /v1/push/categories").length;
+      const on = () =>
+        Object.entries(net.server.push.categories)
+          // The app leaves a kind it doesn't know alone.
+          .filter(([k, v]) => v && k !== "fromTheFuture")
+          .map(([k]) => k)
+          .sort();
+      await open("/settings/friends");
+      await waitFor(() => expect(level("Everything")).toBeChecked());
+      // There's no mix to go back to yet.
+      expect(level("Your mix")).toBeDisabled();
+
+      await fireEvent.press(toggle("A friend starts training"));
+      expect(level("Your mix")).toBeChecked();
+      await waitFor(() => expect(saves()).toBe(1));
+      const mine = on();
+      expect(mine).not.toContain("friendStarted");
+
+      await fireEvent.press(level("Only about you"));
+      expect(level("Only about you")).toBeChecked();
+      await waitFor(() =>
+        expect(on()).toEqual(["answer", "comment", "joined", "reaction"]),
+      );
+      await fireEvent.press(level("Nothing"));
+      await waitFor(() => expect(on()).toEqual([]));
+      expect(saves()).toBe(3);
+      expect(net.server.push.categories).toHaveProperty("fromTheFuture", true);
+
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      await cleanup();
+      await open("/settings/friends");
+      await waitFor(() => expect(level("Nothing")).toBeChecked());
+      await fireEvent.press(level("Your mix"));
+      await waitFor(() => expect(on()).toEqual(mine));
+      expect(level("Your mix")).toBeChecked();
+    });
+
+    it("goes back to what the server has when it refuses a level", async () => {
+      await open("/settings/friends");
+      const you = await screen.findByRole("radio", { name: "Only about you" });
+      await waitFor(() => expect(you).toBeEnabled());
+      net.server.push.failPatch = true;
+      await fireEvent.press(you);
+      await waitFor(() =>
+        expect(alertSpy.mock.calls.at(-1)?.[0]).toBe(
+          "Couldn't change notifications",
+        ),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("radio", { name: "Everything" })).toBeChecked(),
+      );
+      expect(toggle("A friend starts training")).toBeChecked();
     });
 
     it("keeps the place of Turn on while loading", async () => {
@@ -1288,17 +1338,8 @@ describe("settings and Hevy import", () => {
     });
 
     it("flips a switch once from a tap on its text", async () => {
-      await open("/settings/friends");
+      await open("/settings/zen");
       const haptic = jest.spyOn(Haptic, "toggle");
-      await fireEvent.press(await screen.findByText("Hits a PR"));
-      await waitFor(() =>
-        expect(net.server.push.categories.friendPr).toBe(false),
-      );
-      expect(toggle("A friend hits a PR")).not.toBeChecked();
-      expect(haptic.mock.calls).toEqual([[false]]);
-
-      haptic.mockClear();
-      await act(async () => router.push("/settings/zen"));
       const name = "Open every workout in Zen";
       const was = (await screen.findByRole("switch", { name })).props
         .accessibilityState.checked;
@@ -1309,14 +1350,12 @@ describe("settings and Hevy import", () => {
 
     it("switches a category, and back when the server refuses", async () => {
       await open("/settings/friends");
-      expect(await screen.findByText("Hits a PR")).toBeTruthy();
-      const haptic = jest.spyOn(Haptic, "toggle");
+      await screen.findByRole("switch", { name: "A friend hits a PR" });
       await fireEvent.press(toggle("A friend hits a PR"));
       await waitFor(() =>
         expect(net.server.push.categories.friendPr).toBe(false),
       );
       expect(toggle("A friend hits a PR")).not.toBeChecked();
-      expect(haptic.mock.calls).toEqual([[false]]);
 
       net.server.push.failPatch = true;
       await fireEvent.press(toggle("A friend starts training"));
@@ -1330,7 +1369,7 @@ describe("settings and Hevy import", () => {
 
     it("switches comment alerts, and hides them on a server without them", async () => {
       await open("/settings/friends");
-      expect(await screen.findByText("Comments on you")).toBeTruthy();
+      await screen.findByRole("switch", { name: "A friend comments on you" });
       await fireEvent.press(toggle("A friend comments on you"));
       await waitFor(() =>
         expect(net.server.push.categories.comment).toBe(false),
@@ -1340,8 +1379,8 @@ describe("settings and Hevy import", () => {
 
       delete net.server.push.categories.comment;
       await open("/settings/friends");
-      expect(await screen.findByText("Reacts to you")).toBeTruthy();
-      expect(screen.queryByText("Comments on you")).toBeNull();
+      await screen.findByRole("switch", { name: "A friend reacts to you" });
+      expect(screen.queryByText("Comments")).toBeNull();
     });
 
     it("says a switch or a revoke failed, also after you leave its page", async () => {

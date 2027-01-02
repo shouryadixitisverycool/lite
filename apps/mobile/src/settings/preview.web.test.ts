@@ -38,7 +38,7 @@ describe("previewAccountApi", () => {
     const before = await names();
     expect(await reactions()).toBe(false);
     await api().revokeDevice("00000000-0000-7000-8000-00000000d002");
-    await api().setPushCategory("reaction", true);
+    await api().setPushCategories({ reaction: true });
     expect(await names()).toEqual(before.filter((n) => n !== "iPad Air"));
     expect(await reactions()).toBe(true);
   });

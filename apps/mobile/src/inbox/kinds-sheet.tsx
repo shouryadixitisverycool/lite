@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { SwitchRow } from "@/settings/components";
-import { PushSwitches } from "@/settings/notifications-section";
-import { Field, Rows } from "@/settings/page";
+import { Chips, PushChoices } from "@/settings/notifications-section";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
+import { Chip } from "@/ui/chip";
 import { IconButton } from "@/ui/icon-button";
 import { themedStyles } from "@/ui/theme";
 import {
@@ -18,7 +17,7 @@ const LABELS: Record<OptionalKind, string> = {
   month: "Your month",
 };
 
-/** What the list has besides what others do for you, and what buzzes your phones. */
+/** What buzzes your phones, and what the list has besides what others do for you. */
 export function KindsButton() {
   const styles = useStyles();
   const [open, setOpen] = useState(false);
@@ -36,21 +35,19 @@ export function KindsButton() {
         style={styles.sheet}
       >
         <SheetScroll contentContainerStyle={styles.groups}>
-          <Field name="Keep in the list">
-            <Rows>
-              {OPTIONAL_KINDS.map((kind) => (
-                <SwitchRow
-                  key={kind}
-                  title={LABELS[kind]}
-                  accessibilityLabel={`${LABELS[kind]} in the list`}
-                  value={!leftOut.has(kind)}
-                  onValueChange={(on) => setListed(kind, on)}
-                />
-              ))}
-            </Rows>
-          </Field>
-          {/* Last, since it can change height when the server answers. */}
-          <PushSwitches />
+          <PushChoices />
+          <Chips title="Also in the list on this phone">
+            {OPTIONAL_KINDS.map((kind) => (
+              <Chip
+                key={kind}
+                toggle
+                label={LABELS[kind]}
+                accessibilityLabel={`${LABELS[kind]} in the list`}
+                selected={!leftOut.has(kind)}
+                onPress={() => setListed(kind, leftOut.has(kind))}
+              />
+            ))}
+          </Chips>
         </SheetScroll>
       </BottomSheet>
     </>
@@ -58,6 +55,6 @@ export function KindsButton() {
 }
 
 const useStyles = themedStyles(() => ({
-  sheet: { maxHeight: "85%" },
-  groups: { gap: 24 },
+  sheet: { maxHeight: "88%" },
+  groups: { gap: 20 },
 }));

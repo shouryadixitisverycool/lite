@@ -229,13 +229,18 @@ export async function getPushSettings(
   return mapAuthenticatedError(res.reply, { notFoundMessage: NO_PUSH });
 }
 
-/** Turns one category on or off for all the user's devices (`PATCH /v1/push/categories`). */
-export async function setPushCategory(
-  params: AuthenticatedAccountParams & { category: PushCategory; on: boolean },
+/** Turns categories on or off for all the user's devices, all of them or none (`PATCH /v1/push/categories`). */
+export async function setPushCategories(
+  params: AuthenticatedAccountParams & {
+    changes: PushSettings["categories"];
+  },
 ): Promise<AccountApiResult> {
-  const res = await sendAuthenticated(params, "PATCH", "/v1/push/categories", {
-    [params.category]: params.on,
-  });
+  const res = await sendAuthenticated(
+    params,
+    "PATCH",
+    "/v1/push/categories",
+    params.changes,
+  );
   if (!res.ok) return res;
   if (res.reply.status >= 200 && res.reply.status < 300) return { ok: true };
   return mapAuthenticatedError(res.reply);

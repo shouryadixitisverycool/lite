@@ -4,11 +4,10 @@ import {
   type AccountDevice,
   getPushSettings,
   listDevices,
-  type PushCategory,
   type PushSettings,
   revokeDevice,
   type Session,
-  setPushCategory,
+  setPushCategories,
   signOut,
 } from "@/account/client";
 import { previewAccountApi } from "./preview";
@@ -18,9 +17,8 @@ export interface AccountApi {
   listDevices(): Promise<AccountApiResult<{ devices: AccountDevice[] }>>;
   revokeDevice(deviceId: Uuid): Promise<AccountApiResult>;
   getPushSettings(): Promise<AccountApiResult<{ settings: PushSettings }>>;
-  setPushCategory(
-    category: PushCategory,
-    on: boolean,
+  setPushCategories(
+    changes: PushSettings["categories"],
   ): Promise<AccountApiResult>;
   signOut(): Promise<AccountApiResult>;
 }
@@ -33,8 +31,7 @@ export function accountApi(session: Session): AccountApi {
     listDevices: () => listDevices(auth),
     revokeDevice: (deviceId) => revokeDevice({ ...auth, deviceId }),
     getPushSettings: () => getPushSettings(auth),
-    setPushCategory: (category, on) =>
-      setPushCategory({ ...auth, category, on }),
+    setPushCategories: (changes) => setPushCategories({ ...auth, changes }),
     signOut: () => signOut(auth),
   };
 }

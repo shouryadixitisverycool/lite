@@ -35,6 +35,7 @@ import { loadLeftOut } from "@/inbox/listed";
 import { forgetBars, loadGym } from "@/iron/gym";
 import { Onboarding } from "@/onboarding/onboarding";
 import { useOpenedInvite } from "@/onboarding/opened-invite";
+import { loadMix } from "@/push/levels";
 import { PushNative } from "@/push/native";
 import {
   createPushRegistration,
@@ -132,6 +133,7 @@ async function openAppStore(
   await loadGym();
   await loadZen();
   await loadLeftOut();
+  await loadMix(ownerId);
   const sync = createPreviewSync
     ? createPreviewSync()
     : startSync({

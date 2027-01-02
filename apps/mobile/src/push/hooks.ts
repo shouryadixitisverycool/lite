@@ -1,11 +1,12 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
-import type { PushCategory, PushSettings } from "@/account/client";
+import type { PushSettings } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
 import { accountApi } from "@/settings/account-api";
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
+import { keepMix } from "./levels";
 import { PushNative } from "./native";
 
 // Marks the screen in front. A screen opened on top mounts before the one below
@@ -131,6 +132,8 @@ export function usePushSettings() {
       : { kind: "unavailable", reason: "platform" },
   );
 
+  // What the server has, without the taps it hasn't answered yet.
+  const confirmed = useRef<PushSettings["categories"]>({});
   const lastLoad = useRef(0);
   const load = useCallback(() => {
     if (!PushNative.supported) return;
@@ -147,6 +150,10 @@ export function usePushSettings() {
               : { kind: "error", message: r.message },
           );
         }
+        if (r.settings.enabled) {
+          confirmed.current = r.settings.categories;
+          keepMix(app.ownerId, r.settings.categories);
+        }
         setState(
           r.settings.enabled
             ? {
@@ -157,7 +164,7 @@ export function usePushSettings() {
             : { kind: "unavailable", reason: "server" },
         );
       });
-  }, [app.session, mounted]);
+  }, [app.session, app.ownerId, mounted]);
 
   // Coming back from Android's settings may have changed the permission.
   useEffect(() => {
@@ -181,16 +188,21 @@ export function usePushSettings() {
   };
 
   /** Switches at once, and shows what the server has if it refuses. */
-  const setCategory = (category: PushCategory, on: boolean) => {
+  const setCategories = (changes: PushSettings["categories"]) => {
     setState((p) =>
       p.kind === "ready"
-        ? { ...p, categories: { ...p.categories, [category]: on } }
+        ? { ...p, categories: { ...p.categories, ...changes } }
         : p,
     );
     // One at a time, so the last tap is also the last one saved.
     saving = saving.then(async () => {
-      const r = await accountApi(app.session).setPushCategory(category, on);
-      if (r.ok) return;
+      const r = await accountApi(app.session).setPushCategories(changes);
+      if (r.ok) {
+        // Only now, so a mix the server refused can't replace yours.
+        confirmed.current = { ...confirmed.current, ...changes };
+        keepMix(app.ownerId, confirmed.current);
+        return;
+      }
       // It waits for the saves after this one.
       if (mounted.current) load();
       // Also after you leave the page, or the switch would be back without a word.
@@ -201,5 +213,5 @@ export function usePushSettings() {
     return saving;
   };
 
-  return { state, reload: load, allow, setCategory };
+  return { state, reload: load, allow, setCategories };
 }

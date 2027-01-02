@@ -83,7 +83,7 @@ A new one needs:
 1. In `server/internal/sync/activity.go`, a new kind and a case in `add`. `joined` comes from an invite instead, so it has its own function.
 2. In `server/internal/push/push.go`, an entry in `rules`, `Categories`, `stillTrue` and `audience`, which says who gets it. A private workout alerts nobody unless you allow it there. If one workout can cause several, give it its own `subject_id`, as `comment` does.
 3. In the app's `modules/push-notifications`, an entry in `Kind` and its strings.
-4. In the app, the category in `PUSH_CATEGORIES` and a label in `notifications-section.tsx`. The app sends that list with its token.
+4. In the app, the category in `PUSH_CATEGORIES`, its group in `push/levels.ts` and its labels in `notifications-section.tsx`. The app sends that list with its token.
 
 Never add to `firstKinds`: those are for apps from before the list. A rule about who may see a workout belongs in `audience`, which every alert goes through.
 
