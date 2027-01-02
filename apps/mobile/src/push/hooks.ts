@@ -6,7 +6,7 @@ import { useAppStore } from "@/data/app-store";
 import { accountApi } from "@/settings/account-api";
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
-import { keepMix } from "./levels";
+import { foundMix, keepMix, tryMix } from "./levels";
 import { PushNative } from "./native";
 
 // Marks the screen in front. A screen opened on top mounts before the one below
@@ -132,50 +132,66 @@ export function usePushSettings() {
       : { kind: "unavailable", reason: "platform" },
   );
 
-  // What the server has, without the taps it hasn't answered yet.
-  const confirmed = useRef<PushSettings["categories"]>({});
+  // With the taps the server hasn't answered yet.
+  const shown = useRef<PushSettings["categories"]>({});
   const lastLoad = useRef(0);
-  const load = useCallback(() => {
-    if (!PushNative.supported) return;
-    const mine = ++lastLoad.current;
-    void saving
-      .then(() => accountApi(app.session).getPushSettings())
-      .then((r) => {
+  const loading = useRef(false);
+  const load = useCallback(
+    async (again = false) => {
+      if (!PushNative.supported) return;
+      const mine = ++lastLoad.current;
+      const stale = () => !mounted.current || mine !== lastLoad.current;
+      loading.current = true;
+      let before: Promise<void>;
+      let r: Awaited<
+        ReturnType<ReturnType<typeof accountApi>["getPushSettings"]>
+      >;
+      do {
+        before = saving;
+        await before;
+        r = await accountApi(app.session).getPushSettings();
         // A slow reply must not replace a newer one.
-        if (!mounted.current || mine !== lastLoad.current) return;
-        if (!r.ok) {
-          return setState(
-            r.kind === "not_found"
-              ? { kind: "unavailable", reason: "server" }
-              : { kind: "error", message: r.message },
-          );
-        }
-        if (r.settings.enabled) {
-          confirmed.current = r.settings.categories;
-          keepMix(app.ownerId, r.settings.categories);
-        }
-        setState(
-          r.settings.enabled
-            ? {
-                kind: "ready",
-                allowed: PushNative.isAllowed(),
-                categories: r.settings.categories,
-              }
-            : { kind: "unavailable", reason: "server" },
+        if (stale()) return;
+        // After a tap in the meantime, on any page, it may be the old answer.
+      } while (before !== saving);
+      loading.current = false;
+      if (!r.ok) {
+        if (again) return;
+        return setState(
+          r.kind === "not_found"
+            ? { kind: "unavailable", reason: "server" }
+            : { kind: "error", message: r.message },
         );
-      });
-  }, [app.session, app.ownerId, mounted]);
+      }
+      const { enabled, categories } = r.settings;
+      if (enabled) {
+        shown.current = categories;
+        foundMix(app.ownerId, categories);
+      }
+      setState(
+        enabled
+          ? { kind: "ready", allowed: PushNative.isAllowed(), categories }
+          : { kind: "unavailable", reason: "server" },
+      );
+    },
+    [app.session, app.ownerId, mounted],
+  );
 
-  // Coming back from Android's settings may have changed the permission.
+  // Settings loads again when this changes, so it must stay the same one.
+  const reload = useCallback(() => void load(), [load]);
+
+  // While you were away Android's settings may have changed the permission, and
+  // another phone the choices. If the server can't say, the ones here stay.
   useEffect(() => {
-    load();
+    void load();
     const sub = AppState.addEventListener("change", (s) => {
-      if (s === "active")
-        setState((p) =>
-          p.kind === "ready" || p.kind === "loading"
-            ? { ...p, allowed: PushNative.isAllowed() }
-            : p,
-        );
+      if (s !== "active") return;
+      setState((p) =>
+        p.kind === "ready" || p.kind === "loading"
+          ? { ...p, allowed: PushNative.isAllowed() }
+          : p,
+      );
+      if (!loading.current) void load(true);
     });
     return () => sub.remove();
   }, [load]);
@@ -189,29 +205,35 @@ export function usePushSettings() {
 
   /** Switches at once, and shows what the server has if it refuses. */
   const setCategories = (changes: PushSettings["categories"]) => {
-    setState((p) =>
-      p.kind === "ready"
-        ? { ...p, categories: { ...p.categories, ...changes } }
-        : p,
-    );
+    const show = (categories: PushSettings["categories"]) => {
+      shown.current = categories;
+      if (mounted.current)
+        setState((p) => (p.kind === "ready" ? { ...p, categories } : p));
+    };
+    show({ ...shown.current, ...changes });
+    const answered = tryMix(app.ownerId, shown.current);
     // One at a time, so the last tap is also the last one saved.
-    saving = saving.then(async () => {
+    const mine = saving.then(async () => {
       const r = await accountApi(app.session).setPushCategories(changes);
       if (r.ok) {
-        // Only now, so a mix the server refused can't replace yours.
-        confirmed.current = { ...confirmed.current, ...changes };
-        keepMix(app.ownerId, confirmed.current);
+        // What the server has, as another phone may have changed something too.
+        // And only now, so a mix it refused can't replace yours.
+        keepMix(app.ownerId, r.settings.categories);
+        answered();
+        if (saving === mine) show(r.settings.categories);
         return;
       }
+      answered();
       // It waits for the saves after this one.
-      if (mounted.current) load();
+      if (mounted.current) void load();
       // Also after you leave the page, or the switch would be back without a word.
       // Not after you sign out, when it's no longer about your account.
       if (mounted.current || r.kind !== "unauthorized")
         notify("Couldn't change notifications", r.message);
     });
-    return saving;
+    saving = mine;
+    return mine;
   };
 
-  return { state, reload: load, allow, setCategories };
+  return { state, reload, allow, setCategories };
 }

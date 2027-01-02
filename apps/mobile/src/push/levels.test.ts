@@ -73,6 +73,14 @@ it("keeps your last mix, and not a level", async () => {
   expect(await saved()).toEqual({ ownerId: "me", mix });
 });
 
+it("doesn't show another account's mix", async () => {
+  keepMix("me", mix);
+  await loadMix("someone else");
+  // Only a mix may replace one, so the first account's is still there.
+  keepMix("someone else", all);
+  expect(await saved()).toEqual({ ownerId: "me", mix });
+});
+
 it("keeps nothing from an account that has signed out", async () => {
   keepMix("someone else", mix);
   expect(await saved()).toBeNull();

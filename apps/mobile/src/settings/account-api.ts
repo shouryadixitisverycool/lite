@@ -19,7 +19,7 @@ export interface AccountApi {
   getPushSettings(): Promise<AccountApiResult<{ settings: PushSettings }>>;
   setPushCategories(
     changes: PushSettings["categories"],
-  ): Promise<AccountApiResult>;
+  ): Promise<AccountApiResult<{ settings: PushSettings }>>;
   signOut(): Promise<AccountApiResult>;
 }
 

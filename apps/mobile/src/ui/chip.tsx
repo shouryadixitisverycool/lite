@@ -28,7 +28,8 @@ export function Chip({
   disabled?: boolean;
   /**
    * It's an on or off of its own, so a screen reader hears a switch. Disabled, it
-   * has no state yet and isn't one, because Android reads that as off.
+   * has no state yet and isn't one, because Android reads that as off. Its label
+   * wraps when large text doesn't fit.
    */
   toggle?: boolean;
   /** Its value is what a refused save complained about. */
@@ -58,6 +59,7 @@ export function Chip({
       }
       style={[
         styles.chip,
+        toggle && styles.wraps,
         icon && styles.iconBefore,
         trailingIcon && styles.iconAfter,
         selected && styles.selected,
@@ -68,7 +70,7 @@ export function Chip({
       {icon && <Icon name={icon} size="small" color={tint} />}
       <Text
         style={[styles.text, selected && styles.selectedText]}
-        numberOfLines={1}
+        numberOfLines={toggle ? undefined : 1}
       >
         {label}
       </Text>
@@ -91,6 +93,7 @@ const useStyles = themedStyles((c, dark) => ({
     alignItems: "center",
     justifyContent: "center",
   },
+  wraps: { paddingVertical: 2 },
   // The icon's own margin makes up the rest of the padding.
   iconBefore: { paddingLeft: 8 },
   iconAfter: { paddingRight: 8 },

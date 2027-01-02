@@ -64,9 +64,10 @@ const KEY = "push-mix";
 
 let ownerId: Uuid | null = null;
 let mix: Choices | null = null;
+/** A mix from a tap the server hasn't answered yet. */
+let tried: Choices | null = null;
 const listeners = new Set<() => void>();
-const show = (next: Choices | null) => {
-  mix = next;
+const tell = () => {
   for (const listener of listeners) listener();
 };
 
@@ -89,15 +90,44 @@ function parse(json: string | null, owner: Uuid): Choices | null {
 export async function loadMix(owner: Uuid): Promise<void> {
   const json = await inOrder(() => Storage.getItem(KEY)).catch(() => null);
   ownerId = owner;
-  show(parse(json, owner));
+  mix = parse(json, owner);
+  tried = null;
+  tell();
 }
 
-/** Remembers what the server has, if it's a mix. */
+/** Has your mix ready from the tap on. Call what it returns once the server answered. */
+export function tryMix(owner: Uuid, choices: Choices): () => void {
+  if (owner !== ownerId || levelOf(choices) !== "mix") return () => {};
+  tried = choices;
+  tell();
+  return () => {
+    // A later tap may have made another one.
+    if (tried !== choices) return;
+    tried = null;
+    tell();
+  };
+}
+
+/**
+ * Remembers what the server had when you opened the choices. New kinds start on,
+ * so a level can look like a mix after an update. That one mustn't replace yours.
+ */
+export function foundMix(owner: Uuid, choices: Choices): void {
+  const before = Object.fromEntries(
+    knownTo(choices)
+      .filter((k) => !mix || k in mix)
+      .map((k) => [k, choices[k]]),
+  );
+  if (levelOf(before) === "mix") keepMix(owner, choices);
+}
+
+/** Remembers what the server has after your change, if it's a mix. */
 export function keepMix(owner: Uuid, choices: Choices): void {
   // A save can end after someone else signed in.
   if (owner !== ownerId || levelOf(choices) !== "mix") return;
-  show(choices);
-  const json = JSON.stringify({ ownerId, mix: choices });
+  mix = Object.fromEntries(knownTo(choices).map((k) => [k, choices[k]]));
+  tell();
+  const json = JSON.stringify({ ownerId, mix });
   void inOrder(() => Storage.setItem(KEY, json)).catch((e: unknown) =>
     console.warn("Couldn't save your mix", e),
   );
@@ -109,4 +139,4 @@ const subscribe = (onChange: () => void) => {
 };
 
 export const useMix = (): Choices | null =>
-  useSyncExternalStore(subscribe, () => mix);
+  useSyncExternalStore(subscribe, () => tried ?? mix);

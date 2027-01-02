@@ -207,43 +207,46 @@ export async function getPushSettings(
   params: AuthenticatedAccountParams,
 ): Promise<AccountApiResult<{ settings: PushSettings }>> {
   const res = await sendAuthenticated(params, "GET", "/v1/push");
-  if (!res.ok) return res;
-  if (res.reply.status >= 200 && res.reply.status < 300) {
-    const { json } = res.reply;
-    if (
-      isRecord(json) &&
-      typeof json.enabled === "boolean" &&
-      isRecord(json.categories) &&
-      (json.enabled ? isFirebaseConfig(json.firebase) : true)
-    )
-      return {
-        ok: true,
-        settings: {
-          enabled: json.enabled,
-          firebase: isFirebaseConfig(json.firebase) ? json.firebase : null,
-          categories: json.categories,
-        },
-      };
-    return { ok: false, kind: "server_error", message: SERVER_ERROR };
-  }
-  return mapAuthenticatedError(res.reply, { notFoundMessage: NO_PUSH });
+  return res.ok ? pushSettings(res.reply) : res;
 }
 
-/** Turns categories on or off for all the user's devices, all of them or none (`PATCH /v1/push/categories`). */
+/** What the push settings are, from a reply that says so. */
+function pushSettings(
+  reply: Reply,
+): AccountApiResult<{ settings: PushSettings }> {
+  if (reply.status < 200 || reply.status >= 300)
+    return mapAuthenticatedError(reply, { notFoundMessage: NO_PUSH });
+  const { json } = reply;
+  if (
+    isRecord(json) &&
+    typeof json.enabled === "boolean" &&
+    isRecord(json.categories) &&
+    (json.enabled ? isFirebaseConfig(json.firebase) : true)
+  )
+    return {
+      ok: true,
+      settings: {
+        enabled: json.enabled,
+        firebase: isFirebaseConfig(json.firebase) ? json.firebase : null,
+        categories: json.categories,
+      },
+    };
+  return { ok: false, kind: "server_error", message: SERVER_ERROR };
+}
+
+/** Turns categories on or off for all the user's devices, all of them or none, and says what the server has then (`PATCH /v1/push/categories`). */
 export async function setPushCategories(
   params: AuthenticatedAccountParams & {
     changes: PushSettings["categories"];
   },
-): Promise<AccountApiResult> {
+): Promise<AccountApiResult<{ settings: PushSettings }>> {
   const res = await sendAuthenticated(
     params,
     "PATCH",
     "/v1/push/categories",
     params.changes,
   );
-  if (!res.ok) return res;
-  if (res.reply.status >= 200 && res.reply.status < 300) return { ok: true };
-  return mapAuthenticatedError(res.reply);
+  return res.ok ? pushSettings(res.reply) : res;
 }
 
 /** Tells the server where to reach this device (`PUT /v1/push/token`). */

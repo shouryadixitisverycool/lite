@@ -56,5 +56,5 @@ export function KindsButton() {
 
 const useStyles = themedStyles(() => ({
   sheet: { maxHeight: "88%" },
-  groups: { gap: 20 },
+  groups: { gap: 24 },
 }));

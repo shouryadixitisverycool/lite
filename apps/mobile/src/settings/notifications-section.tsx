@@ -223,11 +223,14 @@ function LevelRow({
       haptic="tick"
       disabled={disabled}
       onPress={onPress}
-      accessibilityRole="radio"
+      // Without a state yet it isn't one, because Android reads that as off.
+      accessibilityRole={busy ? undefined : "radio"}
       accessibilityLabel={title}
       accessibilityHint={says}
-      accessibilityState={busy ? { busy } : { checked: chosen, disabled }}
-      style={styles.level}
+      accessibilityState={
+        busy ? { busy, disabled } : { checked: chosen, disabled }
+      }
+      style={[styles.level, disabled && !busy && styles.off]}
     >
       <View style={styles.grow}>
         <Text role="date" style={!chosen && styles.quiet}>
@@ -245,7 +248,7 @@ function LevelRow({
 }
 
 const useStyles = themedStyles((c) => ({
-  groups: { gap: 20 },
+  groups: { gap: 24 },
   failed: { gap: 12 },
   // Out to the sides of the sheet or the card, which both have 16.
   levels: { marginTop: 4, marginHorizontal: -16 },
@@ -257,6 +260,7 @@ const useStyles = themedStyles((c) => ({
     alignItems: "center",
     gap: 12,
   },
+  off: { opacity: 0.45 },
   grow: { flex: 1, minWidth: 0 },
   quiet: { color: c.muted },
   mark: {

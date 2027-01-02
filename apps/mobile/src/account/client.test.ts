@@ -622,9 +622,15 @@ describe("push notifications", () => {
   });
 
   it("sends the token and the changed categories as JSON", async () => {
+    const settings = {
+      enabled: false,
+      firebase: null,
+      // Another phone turned off reactions.
+      categories: { friendPr: false, comment: true, reaction: false },
+    };
     const { fetch, calls } = fakeServer({
       "/v1/push/token": { status: 204 },
-      "/v1/push/categories": { status: 200, body: {} },
+      "/v1/push/categories": { status: 200, body: settings },
     });
     const auth = { ...AUTH_BASE, fetch };
     expect(await setPushToken({ ...auth, pushToken: "abc" })).toEqual({
@@ -635,7 +641,7 @@ describe("push notifications", () => {
         ...auth,
         changes: { friendPr: false, comment: true },
       }),
-    ).toEqual({ ok: true });
+    ).toEqual({ ok: true, settings });
     expect(
       calls.map(({ method, body, headers }) => [
         method,

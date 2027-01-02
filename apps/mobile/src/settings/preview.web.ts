@@ -77,7 +77,7 @@ function createPreviewApi(session: Session): AccountApi {
     },
     async setPushCategories(changes) {
       push.categories = { ...push.categories, ...changes };
-      return { ok: true };
+      return { ok: true, settings: push };
     },
     async listDevices() {
       await wait(300);

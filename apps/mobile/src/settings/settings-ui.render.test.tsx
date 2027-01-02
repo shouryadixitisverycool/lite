@@ -292,6 +292,18 @@ function installFakeServer() {
   const unhandled: string[] = [];
   const calls: string[] = [];
   const pushedEntities: string[] = [];
+  const pushSettings = () => ({
+    enabled: server.push.enabled,
+    firebase: server.push.enabled
+      ? {
+          projectId: "lite-demo",
+          appId: "1:1:android:a",
+          apiKey: "key",
+          senderId: "1",
+        }
+      : null,
+    categories: { ...server.push.categories },
+  });
   const pushTokens: string[] = [];
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
@@ -388,18 +400,7 @@ function installFakeServer() {
         });
       if (url.pathname === "/v1/push" && method === "GET") {
         if (server.hold) await server.hold;
-        return json(server.push.status, {
-          enabled: server.push.enabled,
-          firebase: server.push.enabled
-            ? {
-                projectId: "lite-demo",
-                appId: "1:1:android:a",
-                apiKey: "key",
-                senderId: "1",
-              }
-            : null,
-          categories: server.push.categories,
-        });
+        return json(server.push.status, pushSettings());
       }
       if (url.pathname === "/v1/push/token" && method === "PUT") {
         pushTokens.push(JSON.parse(init?.body ?? "{}").token);
@@ -410,7 +411,7 @@ function installFakeServer() {
         if (server.push.signedOut) return json(401, { error: "unauthorized" });
         if (server.push.failPatch) return json(503, { error: "unavailable" });
         Object.assign(server.push.categories, JSON.parse(init?.body ?? "{}"));
-        return json(200, {});
+        return json(200, pushSettings());
       }
       if (url.pathname === "/v1/login" && method === "POST")
         return json(200, {
@@ -1250,9 +1251,8 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("What buzzes your phones")).toBeTruthy();
       for (const name of [...levels, ...chips]) {
         const it = screen.getByLabelText(name);
-        // Android reads a switch without a state as off, so it isn't one yet.
-        if (chips.includes(name))
-          expect(it.props.accessibilityRole).toBeUndefined();
+        // Android reads a switch or a radio without a state as off, so it isn't one yet.
+        expect(it.props.accessibilityRole).toBeUndefined();
         expect(it.props.accessibilityState).toMatchObject({ busy: true });
         expect(it.props.accessibilityState.checked).toBeUndefined();
         expect(it).toBeDisabled();
@@ -1306,6 +1306,122 @@ describe("settings and Hevy import", () => {
       await fireEvent.press(level("Your mix"));
       await waitFor(() => expect(on()).toEqual(mine));
       expect(level("Your mix")).toBeChecked();
+    });
+
+    describe("your mix", () => {
+      const level = (name: string) => screen.getByRole("radio", { name });
+      const server = () => net.server.push.categories;
+      const off = () =>
+        Object.keys(server())
+          .filter((k) => !server()[k])
+          .sort();
+      const opened = async () => {
+        await open("/settings/friends");
+        await waitFor(() => expect(level("Everything")).toBeEnabled());
+      };
+      const picked = async (name: string) => {
+        await fireEvent.press(level(name));
+        await waitFor(() => expect(level(name)).toBeChecked());
+        await act(() => jest.advanceTimersByTimeAsync(100));
+      };
+      const restart = async () => {
+        await act(() => jest.advanceTimersByTimeAsync(100));
+        await cleanup();
+        await opened();
+      };
+
+      it("has what another phone turned off, and shows it", async () => {
+        await opened();
+        server().friendStarted = false;
+        await fireEvent.press(toggle("A friend hits a PR"));
+        await waitFor(() =>
+          expect(toggle("A friend starts training")).not.toBeChecked(),
+        );
+        await picked("Nothing");
+        await picked("Your mix");
+        expect(off()).toEqual(["friendPr", "friendStarted"]);
+      });
+
+      it("is the newest one, also before the server has answered", async () => {
+        server().comment = false;
+        await opened();
+        const release = holdServer();
+        await fireEvent.press(toggle("A friend starts training"));
+        await fireEvent.press(level("Everything"));
+        await fireEvent.press(level("Your mix"));
+        expect(toggle("A friend starts training")).not.toBeChecked();
+        net.server.hold = null;
+        await release();
+        await waitFor(() =>
+          expect(off()).toEqual(["comment", "friendStarted"]),
+        );
+        await picked("Nothing");
+        await picked("Your mix");
+        expect(off()).toEqual(["comment", "friendStarted"]);
+      });
+
+      it("isn't one the server refused", async () => {
+        server().comment = false;
+        await opened();
+        net.server.push.failPatch = true;
+        await fireEvent.press(toggle("A friend starts training"));
+        await waitFor(() => expect(alertSpy).toHaveBeenCalled());
+        net.server.push.failPatch = false;
+        await waitFor(() =>
+          expect(toggle("A friend starts training")).toBeChecked(),
+        );
+        await picked("Nothing");
+        await picked("Your mix");
+        expect(off()).toEqual(["comment"]);
+      });
+
+      it("stays when the server learns new kinds, which start on", async () => {
+        delete server().answer;
+        delete server().joined;
+        server().comment = false;
+        await opened();
+        await picked("Nothing");
+        Object.assign(server(), { answer: true, joined: true });
+        await restart();
+        await restart();
+        // Nothing with the new kinds on isn't a level, and it isn't your mix either.
+        expect(level("Your mix")).toBeChecked();
+        await picked("Nothing");
+        await picked("Your mix");
+        // Nothing turned the new ones off, and your mix doesn't say.
+        expect(off()).toEqual(["answer", "comment", "joined"]);
+      });
+    });
+
+    it("reads the choices again when you come back, and keeps a tap from before the answer", async () => {
+      const listen = jest.spyOn(AppState, "addEventListener").mockClear();
+      const comeBack = () =>
+        act(async () => {
+          for (const [type, listener] of listen.mock.calls)
+            if (type === "change") listener("active");
+        });
+      await open("/settings/friends");
+      await screen.findByRole("switch", { name: "A friend hits a PR" });
+      net.server.push.categories.friendPr = false;
+      await comeBack();
+      await waitFor(() =>
+        expect(toggle("A friend hits a PR")).not.toBeChecked(),
+      );
+
+      const release = holdServer();
+      await comeBack();
+      await fireEvent.press(toggle("A friend starts training"));
+      net.server.hold = null;
+      await release();
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      expect(net.server.push.categories.friendStarted).toBe(false);
+      expect(toggle("A friend starts training")).not.toBeChecked();
+
+      // Without a connection the page stays as it is.
+      net.server.offline = true;
+      await comeBack();
+      await act(() => jest.advanceTimersByTimeAsync(100));
+      expect(toggle("A friend starts training")).not.toBeChecked();
     });
 
     it("goes back to what the server has when it refuses a level", async () => {
