@@ -3,6 +3,7 @@ import {
   assertSideOf,
   dropOpenSets,
   editSide,
+  finishTime,
   isAnySideLogged,
   isTimedExercise,
   type LoadExerciseWorkoutsFrom,
@@ -365,6 +366,11 @@ export function createSetActions(options: {
     async finishWorkout(tx, workoutId, finishedAt) {
       const workout = await tx.getWorkout(workoutId);
       if (!workout || workout.finishedAt) return; // a double tap finishes once
+      const endedAt = finishTime(
+        workout.startedAt,
+        await tx.listSetsByWorkout(workoutId),
+        finishedAt,
+      );
       // A drop logged without its set takes its place, or it would join the set above.
       const promoted: { drop: StoredWorkoutSet; type: SetType }[] = [];
       for (const entry of await tx.listEntriesByWorkout(workoutId)) {
@@ -382,7 +388,7 @@ export function createSetActions(options: {
           setId: drop.id,
           type,
         });
-      await writer.patchWorkout(tx, workoutId, { finishedAt });
+      await writer.patchWorkout(tx, workoutId, { finishedAt: endedAt });
     },
   };
 }

@@ -549,7 +549,9 @@ describe("home, history and progress", () => {
       screen
         .getAllByRole("button", { name: /^Show .*, \d of 3/ })
         .findIndex((b) => b.props.accessibilityState.selected);
-    expect(await screen.findByLabelText("Workout notes")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Add a note" }),
+    ).toBeTruthy();
     expect(shown()).toBe(0);
 
     // The line of an exercise opens its page, where its sets are.
@@ -560,7 +562,7 @@ describe("home, history and progress", () => {
     await fireEvent.press(line);
     expect(shown()).toBe(2);
     expect(screen.getByText("30 kg × 10")).toBeTruthy();
-    expect(screen.queryByLabelText("Workout notes")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
 
     const { width } = Dimensions.get("window");
     await fireEvent.scroll(screen.getByTestId("lift-pager"), {
@@ -579,8 +581,22 @@ describe("home, history and progress", () => {
     expect(shown()).toBe(0);
   });
 
-  it("draws an empty notes field as a box you can tap, in light and dark", async () => {
+  it("hides an empty note behind a small button, and goes back to it when you leave the field blank", async () => {
     const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    const add = { name: "Add a note" };
+    await fireEvent.press(await screen.findByRole("button", add));
+    const field = screen.getByLabelText("Workout notes");
+    expect(field.props.autoFocus).toBe(true);
+    await fireEvent(field, "focus");
+    await fireEvent(field, "blur");
+    expect(screen.queryByLabelText("Workout notes")).toBeNull();
+    expect(screen.getByRole("button", add)).toBeTruthy();
+  });
+
+  it("draws a notes field as a box you can tap, in light and dark", async () => {
+    const { push } = seedHistory();
+    push.notes = "Felt strong";
     await open(`/history/${push.id}`);
     await screen.findByLabelText("Workout notes");
     for (const mode of ["light", "dark"] as const) {
@@ -998,6 +1014,7 @@ describe("home, history and progress", () => {
       ).toEqual({ title: "Push day" }),
     );
 
+    await fireEvent.press(screen.getByRole("button", { name: "Add a note" }));
     const notes = screen.getByLabelText("Workout notes");
     await fireEvent.changeText(notes, "  Felt strong  ");
     await fireEvent(notes, "blur");

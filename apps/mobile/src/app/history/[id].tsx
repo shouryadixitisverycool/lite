@@ -58,8 +58,9 @@ import { useReduceMotion } from "@/ui/reduce-motion";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
+import { TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
+import { QuietNote } from "@/workout/quiet-note";
 import { SidesPill, SidesSheet } from "@/workout/sides";
 import { countsSides, exampleSet } from "@/workout/sides-logic";
 import { dialCentre, minutesBetween, timeRange } from "@/workout/summary-logic";
@@ -398,9 +399,10 @@ export default function SelfWorkoutScreen() {
       />
     ),
     notes: (
-      <NotesInput
+      <QuietNote
+        addLabel="Add a note"
         value={workout.notes ?? ""}
-        placeholder="Add notes about this workout"
+        placeholder="How did it go?"
         label="Workout notes"
         drafts={drafts}
         onCommit={(text) =>

@@ -18,7 +18,6 @@ import { useAppStore } from "@/data/app-store";
 import { writeLocal } from "@/data/write";
 import { alertWorkoutFinished } from "@/exercises/alerts";
 import { setCustomExerciseArchived } from "@/exercises/data";
-import { ExerciseNote } from "@/exercises/exercise-note";
 import { closeOldHelp, isOldHelpClosed } from "@/exercises/old-help-offer";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { ExerciseProgress } from "@/history/progress-section";
@@ -38,6 +37,7 @@ import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { cleanNotes } from "@/workout/edits";
 import { isAssisted } from "@/workout/help";
+import { QuietNote } from "@/workout/quiet-note";
 import { hasDoneAs } from "@/workout/sides-logic";
 import { revealSet } from "@/workout/use-reveal-added";
 
@@ -240,8 +240,11 @@ export default function ExerciseDetailsScreen() {
         </View>
 
         {note.data !== undefined && (
-          <ExerciseNote
-            name={exercise.name}
+          <QuietNote
+            addLabel={`Add a note for ${exercise.name}`}
+            addStyle={styles.addNote}
+            label={`${exercise.name} note`}
+            placeholder="Add a note, like seat height"
             value={note.data ?? ""}
             onCommit={saveNote}
           />
@@ -389,6 +392,8 @@ const useStyles = themedStyles((c, dark) => ({
   screen: { padding: 16, gap: 24, paddingBottom: 40 },
   bar: { paddingHorizontal: 16, paddingTop: 8 },
   head: { gap: 4 },
+  // The page's gaps already keep it apart, and it should look small.
+  addNote: { marginVertical: -16 },
   offer: {
     flexDirection: "row",
     alignItems: "center",

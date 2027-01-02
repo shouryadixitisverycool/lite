@@ -288,6 +288,8 @@ export interface SyncMetadata {
   activitySeenMs: number | null;
   /** The last page of a pull is still to come, so some friends' rows are older than others. */
   pullUnfinished: boolean;
+  /** `repairFinishTimes` has run on this install. Never synced. */
+  finishTimesRepaired: boolean;
 }
 
 export interface SyncErrorEntry {
@@ -328,6 +330,7 @@ export function createInitialSyncMetadata(): SyncMetadata {
     hevyDeletedSkippedIds: [],
     activitySeenMs: null,
     pullUnfinished: false,
+    finishTimesRepaired: false,
   };
 }
 

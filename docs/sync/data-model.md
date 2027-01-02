@@ -53,7 +53,7 @@ One per user. `id` is the user ID. The accounts PR creates it at sign-up, so cli
 | `title` | string, 1–100 chars | yes | |
 | `notes` | string, max 2,000, or null | | Friends see it (decision 1) |
 | `startedAt` | timestamp | yes | |
-| `finishedAt` | timestamp or null | | `null` means in progress. Setting it finishes the workout. Clearing it resumes. |
+| `finishedAt` | timestamp or null | | `null` means in progress. Setting it finishes the workout. Clearing it resumes. An app sends the last logged set's time for a workout finished more than three hours after it. |
 | `routineId` | UUID or null | | Routine it was started from. Not checked by the server, since the routine may be deleted. |
 | `source` | `"app"` or `"hevy"` | | Immutable. Default `"app"`. |
 | `private` | boolean | | Default `false`, or the owner's [`privateByDefault`](social.md#the-default) for a workout from the app. `true` hides the workout from everyone but its owner. See [private workouts](social.md#private-workouts). |

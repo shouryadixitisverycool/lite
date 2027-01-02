@@ -9738,6 +9738,37 @@ describe("active workout", () => {
     });
   });
 
+  it.each([
+    ["the next day", 24 * 60, /^It ends on 17 Jun at \d\d:\d\d, when/, true],
+    ["an hour later", 60, null, false],
+  ] as const)(
+    "ends a workout finished %s where the sheet says",
+    async (_when, minutes, line, atLastSet) => {
+      await open();
+      const last = row("SELECT completed_at FROM sets WHERE id = ?", SET_DONE);
+      const tapped = NOW + minutes * 60_000;
+      jest.setSystemTime(tapped);
+      await fireEvent.press(screen.getByRole("button", { name: "Finish" }));
+      const sheet = within(await screen.findByTestId("finish-sheet"));
+      if (line) expect(sheet.getByText(line)).toBeTruthy();
+      else expect(sheet.queryByText(/^It ends/)).toBeNull();
+      await fireEvent.press(sheet.getByRole("button", { name: "Finish" }));
+      const finishedAt = () =>
+        (
+          row("SELECT finished_at FROM workouts WHERE id = ?", ACTIVE) as {
+            finished_at: string | null;
+          }
+        ).finished_at;
+      await waitFor(() => expect(finishedAt()).not.toBeNull());
+      if (atLastSet)
+        expect(finishedAt()).toBe(
+          (last as { completed_at: string }).completed_at,
+        );
+      else
+        expect(Date.parse(finishedAt() ?? "")).toBeGreaterThanOrEqual(tapped);
+    },
+  );
+
   describe("achievements after Finish", () => {
     /** `record` logs the 90 kg set first, which is your first record. */
     async function finish({ record = true } = {}) {

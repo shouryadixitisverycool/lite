@@ -6,6 +6,7 @@ import type {
   SyncStoreTx,
 } from "../sync/store.ts";
 import { groupSets } from "./drops.ts";
+import { finishTime } from "./finish-time.ts";
 import { compareByPosition } from "./order.ts";
 import { recountAfterUnsplit } from "./recount.ts";
 import { closeOpenSide, isAnySideLogged, isSplit } from "./split-sets.ts";
@@ -14,9 +15,9 @@ import { setSetType } from "./workout-edits.ts";
 /**
  * Finishes a workout (decision 11): deletes every set with nothing logged,
  * drops the open side of a half-done one, keeps a drop whose set wasn't logged
- * as a set of its own, then writes `finishedAt`. Returns
- * false, and writes nothing, when it already was finished (a double tap, a
- * retry).
+ * as a set of its own, then writes `finishedAt`. That is the last logged set's
+ * time for a workout that was left running (`finishTime`). Returns false, and
+ * writes nothing, when it already was finished (a double tap, a retry).
  */
 export async function finishWorkout(
   tx: SyncStoreTx,
@@ -26,6 +27,13 @@ export async function finishWorkout(
 ): Promise<boolean> {
   const workout = await tx.getWorkout(workoutId);
   if (workout?.finishedAt) return false;
+  const endedAt = workout
+    ? finishTime(
+        workout.startedAt,
+        await tx.listSetsByWorkout(workoutId),
+        finishedAt,
+      )
+    : finishedAt;
   // A drop logged without its set takes its place, or it would join the set above.
   const promoted: { drop: StoredWorkoutSet; type: SetType }[] = [];
   for (const entry of await tx.listEntriesByWorkout(workoutId)) {
@@ -52,7 +60,7 @@ export async function finishWorkout(
       setId: drop.id,
       type,
     });
-  await writer.patchWorkout(tx, workoutId, { finishedAt });
+  await writer.patchWorkout(tx, workoutId, { finishedAt: endedAt });
   return true;
 }
 
