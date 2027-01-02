@@ -282,6 +282,23 @@ it("waits for the last page of a new sign-in", async () => {
   expect([first, second].map(p.finish)).toEqual([LAST_SET, LAST_SET]);
 });
 
+it("does nothing until the phone has every workout", async () => {
+  const left = workout();
+  const p = await phone(serverWith(left), { repairs: false });
+  await p.sync();
+  for (const unready of [{ firstSyncDone: false }, { pullUnfinished: true }]) {
+    await p.store.transaction((tx) => tx.setMetadata(unready));
+    expect(await p.repair()).toBe(false);
+    expect(p.finish(left)).toBe(TAPPED);
+    await p.store.transaction((tx) =>
+      tx.setMetadata({ firstSyncDone: true, pullUnfinished: false }),
+    );
+  }
+  // It didn't mark itself done, so it still runs.
+  expect(await p.repair()).toBe(true);
+  expect(p.finish(left)).toBe(LAST_SET);
+});
+
 it("starts over after an interruption, and a failing repair doesn't stop sync", async () => {
   const [first, second] = [workout(), workout()];
   const server = serverWith(first, second);

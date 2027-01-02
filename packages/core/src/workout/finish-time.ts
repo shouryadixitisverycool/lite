@@ -56,8 +56,9 @@ function loggedTimes(set: SplitFields): Timestamp[] {
  * only `finishedAt`, and never an imported workout. Returns whether it changed
  * anything.
  *
- * It must not run again later: deleting the last sets of a finished workout
- * would then move its end.
+ * Once is enough, and each run has a small risk: after someone deletes the last
+ * sets of a long finished workout, it would move that workout's end. A new
+ * install runs it again, because the mark stays on the phone.
  */
 export async function repairFinishTimes(
   tx: SyncStoreTx,
