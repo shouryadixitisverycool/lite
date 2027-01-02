@@ -22,11 +22,14 @@ export function HeaderStatus({
   done,
   total,
   isPrivate,
+  brief = false,
 }: {
   elapsedMs: number;
   done: number;
   total: number;
   isPrivate: boolean;
+  /** Without the sets, where something else needs the room. A screen reader still hears them. */
+  brief?: boolean;
 }) {
   const styles = useStyles();
   const scale = useTextScale();
@@ -60,7 +63,7 @@ export function HeaderStatus({
             : `${h} h ${String(minutes % 60).padStart(2, "0")}`}
         </Text>
       </View>
-      {total > 0 && (
+      {total > 0 && !brief && (
         <View style={[styles.part, styles.sets]}>
           <Ring part={done / total} scale={scale} />
           <Text role="small">

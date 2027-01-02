@@ -1086,7 +1086,5 @@ describe("readActiveWorkout", () => {
       60_000, 62_500, 70_000,
     ]);
     expect(view?.entries[1]?.ownWeightsG).toEqual([]);
-    // The logged bench set is a local write still waiting in the outbox.
-    expect(view?.unsynced).toBe(1);
   });
 });

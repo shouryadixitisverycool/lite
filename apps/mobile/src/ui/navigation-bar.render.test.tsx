@@ -46,22 +46,19 @@ it("fits the lowest bar on the screen, whichever came first", async () => {
   const { NavigationBar, RootNavigationBar } =
     require("./navigation-bar") as typeof import("./navigation-bar");
   const last = () => mockPaint.mock.calls.at(-1)?.[0];
-  const bars = (tabs: boolean, banner: boolean, top?: string) => (
+  const bars = (tabs: boolean, top?: string) => (
     <>
       <RootNavigationBar color="#000001" />
       {tabs && <NavigationBar color="#000004" layer="tab bar" />}
-      {banner && <NavigationBar color="#000003" layer="sync banner" />}
       <NavigationBar color="#000002" layer="workout bar" />
       {top && <NavigationBar color={top} />}
     </>
   );
-  const view = await render(bars(true, false));
+  const view = await render(bars(true));
   expect(last()).toBe("#000004");
-  await view.rerender(bars(true, true, "#000005"));
+  await view.rerender(bars(true, "#000005"));
   expect(last()).toBe("#000004");
-  await view.rerender(bars(false, true, "#000005"));
-  expect(last()).toBe("#000003");
-  await view.rerender(bars(false, false, "#000005"));
+  await view.rerender(bars(false, "#000005"));
   expect(last()).toBe("#000002");
 });
 

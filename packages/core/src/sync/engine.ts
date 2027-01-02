@@ -100,8 +100,24 @@ export type SyncFailure =
   | { kind: "not_lite" }
   /** The server answered with an error, or with something this app can't read. */
   | { kind: "server_error"; status: number | null }
-  /** This app failed, not the network or the server. */
-  | { kind: "local" };
+  /**
+   * This app failed, not the network or the server. With `storage`, the
+   * database can't be written, so what someone logs may not be kept: no space
+   * is left, or the file is damaged or locked away.
+   */
+  | { kind: "local"; storage: "full" | "broken" | null };
+
+/** What SQLite's words for a failed write mean. The drivers wrap them in their own. */
+export function storageFault(message: string): "full" | "broken" | null {
+  if (/database or disk is full/i.test(message)) return "full";
+  if (
+    /disk I\/O error|disk image is malformed|readonly database|not a database|unable to open database/i.test(
+      message,
+    )
+  )
+    return "broken";
+  return null;
+}
 
 export interface SyncPullProgress {
   pagesApplied: number;
@@ -2107,6 +2123,7 @@ export class SyncEngine {
         error instanceof Error ? error.message : "Unexpected sync error";
       return this.enterBackoff(message, null, scheduleBackoffTimer, {
         kind: "local",
+        storage: storageFault(message),
       });
     }
   }

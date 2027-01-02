@@ -32,6 +32,8 @@ export type ConnectionId =
   | "silent"
   | "error"
   | "local"
+  | "full"
+  | "unsaved"
   | "appold"
   | "serverold"
   | "refused"
@@ -47,18 +49,25 @@ export interface ConnectionState {
   waiting: number;
   /** Changes the server refused. */
   refused: number;
+  /** When this last became news, on `performance.now()`: it began, or someone pulled to refresh in vain. */
+  since: number;
+  /** Someone pulled to refresh in vain, and this is why. */
+  asked: boolean;
 }
 
 export interface Connection {
   /** Null while there is nothing to say. The same object until something changes. */
   get(): ConnectionState | null;
   subscribe(listener: () => void): () => void;
+  /** The phone's clock when sync last worked, or null if it hasn't since lite opened. */
+  syncedAt(): number | null;
 }
 
 /** Nothing to say, ever, like in the web preview. */
 export const alwaysConnected: Connection = {
   get: () => null,
   subscribe: () => () => {},
+  syncedAt: () => null,
 };
 
 export interface ConnectionCounts {
@@ -80,6 +89,8 @@ const AT_ONCE: ReadonlySet<ConnectionId> = new Set([
   "appold",
   "serverold",
   "refused",
+  "full",
+  "unsaved",
 ]);
 /** What a later success should be announced after. */
 const QUIET: ReadonlySet<ConnectionId> = new Set(["back", "rejected"]);
@@ -129,6 +140,9 @@ export function trackConnection(options: {
   /** Trouble showed since the last "Everything is synced". */
   let troubled = false;
   let synced = false;
+  let syncedAt: number | null = null;
+  /** Someone pulled to refresh in vain, and the next update says why. */
+  let asked = false;
 
   /** What to show now, and when to look again if nothing else happens. */
   const decide = (at: number): [ConnectionId | null, number] => {
@@ -142,6 +156,9 @@ export function trackConnection(options: {
     const was = shown?.id ?? null;
     const pick = (): ConnectionId | null => {
       if (block) return BLOCKS[block.kind];
+      // It wrote nothing, so what someone logs now may be lost. That can't wait.
+      if (failure?.kind === "local" && failure.storage)
+        return failure.storage === "full" ? "full" : "unsaved";
       if (networkLostAt !== null && past(networkLostAt, T.offline))
         return "offline";
       if (
@@ -211,14 +228,25 @@ export function trackConnection(options: {
     const done =
       (id === "waiting" && waiting === 0) ||
       (id === "rejected" && refused === 0);
+    const again = asked && id !== null;
+    asked = false;
     const same =
       id === was &&
+      !again &&
       (shown === null ||
         done ||
         (shown.network === network &&
           shown.waiting === waiting &&
           shown.refused === refused));
-    if (!same) shown = id && { id, network, waiting, refused };
+    if (!same)
+      shown = id && {
+        id,
+        network,
+        waiting,
+        refused,
+        since: again || id !== was ? at : (shown?.since ?? at),
+        asked: again || (id === was && shown?.asked === true),
+      };
     if (next !== Number.POSITIVE_INFINITY)
       timer = setTimeout(update, Math.max(0, next - at));
     if (!same) for (const listener of listeners) listener();
@@ -275,6 +303,7 @@ export function trackConnection(options: {
 
   const connection: Connection = {
     get: () => shown,
+    syncedAt: () => syncedAt,
     subscribe(listener) {
       listeners.add(listener);
       return () => {
@@ -294,6 +323,7 @@ export function trackConnection(options: {
       else if (e.type === "cycle_succeeded") {
         trust();
         synced = true;
+        syncedAt = Date.now();
         // The count of what's left comes right after.
         regainedAt = now();
       } else if (e.type === "cycle_backoff") {
@@ -339,6 +369,16 @@ export function trackConnection(options: {
       }
       update();
     },
+    /** Someone pulled to refresh and it failed, so they hear why now and not after the usual wait. */
+    onAsked() {
+      const at = now();
+      if (doubtSince !== null)
+        doubtSince = Math.min(doubtSince, at - T.trouble);
+      if (networkLostAt !== null)
+        networkLostAt = Math.min(networkLostAt, at - T.offline);
+      asked = true;
+      update();
+    },
     /** The live socket got something, so the server is there without a network too. */
     onAlive() {
       heard();
@@ -359,7 +399,7 @@ export function trackConnection(options: {
         // What failed without a network says nothing about the server.
         if (doubtSince !== null) {
           doubtSince = at;
-          forgetFailure();
+          if (failure?.kind !== "local") forgetFailure();
         }
       }
       network = has;
@@ -392,12 +432,13 @@ export function trackConnection(options: {
         doubtSince = at;
       if (gone < 0 || gone >= T.away) {
         doubtSince = null;
-        forgetFailure();
+        // What's wrong on the phone itself is still wrong.
+        if (failure?.kind !== "local") forgetFailure();
         regainedAt = lifted = null;
         if (networkLostAt !== null) networkLostAt = at;
         troubled = false;
         if (waitingSince !== null) waitingSince = at;
-        if (shown && !block) {
+        if (shown && !AT_ONCE.has(shown.id)) {
           shown = null;
           for (const listener of listeners) listener();
         }

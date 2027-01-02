@@ -52,20 +52,6 @@ export function friendsSummary(o: {
   return `${who}, ${o.alerts === 0 ? "no alerts" : plural(o.alerts, "alert")}`;
 }
 
-/**
- * Why sync is stuck, for the workout header. Every backoff reads as
- * unreachable for now. `connectionText` has the words that tell them apart.
- */
-export type SyncTrouble = "unreachable" | "rejected" | "stopped";
-
-export function syncTrouble(
-  engine: Pick<SyncEngineState, "status" | "block">,
-): SyncTrouble | null {
-  if (engine.status === "backoff") return "unreachable";
-  if (engine.status !== "blocked") return null;
-  return engine.block?.kind === "client_error" ? "rejected" : "stopped";
-}
-
 export type SyncTone = "ok" | "busy" | "waiting" | "error";
 
 export interface SyncSummary {

@@ -13,7 +13,7 @@ import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { LIVE_GRACE_MS } from "./live-data";
 import type { Network } from "./network";
-import { cycleChangedRows, startSync, updateBanner } from "./sync-loop";
+import { cycleChangedRows, startSync } from "./sync-loop";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -311,16 +311,6 @@ it("records a rejected op with the app's id generator, so it leaves the outbox",
   ]);
   expect(outbox).toEqual([]);
   sync.stop();
-});
-
-it("names the side to update when the protocol blocks sync", () => {
-  expect(
-    updateBanner({ kind: "protocol_too_old", minProtocolVersion: 3 }),
-  ).toBe("Update lite to keep syncing.");
-  expect(updateBanner({ kind: "protocol_too_new" })).toBe(
-    "Your lite server is older than this app. Ask whoever runs it to update.",
-  );
-  expect(updateBanner({ kind: "unauthorized" })).toBeNull();
 });
 
 it("treats pr_recomputed as a local row change even on a 0-row recovery pull", () => {

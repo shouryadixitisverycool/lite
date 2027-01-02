@@ -355,6 +355,7 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
     liveData: alwaysLive,
     connection: alwaysConnected,
     recount: () => {},
+    refresh: async () => {},
     trigger() {},
     setForeground() {},
     stop() {

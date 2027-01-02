@@ -11,7 +11,7 @@ const native = requireOptionalNativeModule<{
 }>("NavigationBar");
 
 /** What can be at the bottom of the window, from the highest to the lowest. */
-const LAYERS = ["screen", "workout bar", "sync banner", "tab bar"] as const;
+const LAYERS = ["screen", "workout bar", "tab bar"] as const;
 type Layer = (typeof LAYERS)[number];
 
 /** The mounted ones, oldest first. */

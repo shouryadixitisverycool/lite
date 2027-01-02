@@ -13,6 +13,13 @@ const AROUND = 104;
 /** A letter's width for each point of type, a little over the average. */
 const LETTER = 0.58;
 
+/** How wide the title can be, with `beside` on its right. */
+export const titleRoom = (width: number, beside: number) =>
+  width - AROUND - beside;
+/** About how wide `text` is at `size`. */
+export const titleWidth = (text: string, size: number) =>
+  text.length * LETTER * size;
+
 /**
  * A screen's native header title. It grows with the phone's text size as far as
  * it fits on its one line, which can't wrap, and never gets smaller than normal.
@@ -30,7 +37,7 @@ export function ScreenTitle({
   const size = headerTitleStyle.fontSize;
   const fits =
     size && fontScale > 1
-      ? (width - AROUND - beside) / (title.length * LETTER * size)
+      ? titleRoom(width, beside) / titleWidth(title, size)
       : fontScale;
   return (
     <Stack.Screen

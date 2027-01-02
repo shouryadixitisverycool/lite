@@ -3,7 +3,15 @@ import type { ConnectionId, ConnectionState } from "./connection";
 import { connectionText } from "./connection-text";
 
 const say = (id: ConnectionId, more: Partial<ConnectionState> = {}) =>
-  connectionText({ id, network: true, waiting: 0, refused: 0, ...more });
+  connectionText({
+    id,
+    network: true,
+    waiting: 0,
+    refused: 0,
+    since: 0,
+    asked: false,
+    ...more,
+  });
 
 it("says the phone has a connection only when it knows", () => {
   expect(say("silent").detail).toMatch(/^This phone has a connection\. If you/);

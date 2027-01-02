@@ -61,12 +61,13 @@ import { compactVolume } from "@/history/logic";
 import { useAwaitingSync } from "@/push/hooks";
 import { notifyFailure } from "@/settings/failure";
 import { useGlWorks } from "@/stage/gl-support";
+import { useFriendsSafe } from "@/sync/connection-sheet";
+import { ConnectionTitle } from "@/sync/connection-title";
 import { NotHereYet } from "@/sync/not-here-yet";
 import { Icon } from "@/ui/icon";
 import { useLargeText, useTextScale } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
-import { ScreenTitle } from "@/ui/screen-title";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { ActionSheet } from "@/workout/components";
@@ -216,7 +217,8 @@ export default function FriendProfileScreen() {
     ),
     [name],
   );
-  const header = <ScreenTitle title={name} />;
+  const safe = useFriendsSafe();
+  const header = <ConnectionTitle title={name} shows="asked" safe={safe} />;
   if (!hidden && data === undefined)
     return failure ? (
       <>
@@ -227,7 +229,13 @@ export default function FriendProfileScreen() {
       header
     );
   const menuHeader = (
-    <ScreenTitle title={name} beside={48} headerRight={headerRight} />
+    <ConnectionTitle
+      title={name}
+      beside={48}
+      headerRight={headerRight}
+      shows="asked"
+      safe={safe}
+    />
   );
   // They may have just accepted your invite, and an alert brought you here.
   if (awaiting && !hidden)

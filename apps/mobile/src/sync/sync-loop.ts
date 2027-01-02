@@ -6,7 +6,6 @@ import {
   type LiveSocketFactory,
   recomputeAllPrs,
   repairFinishTimes,
-  type SyncBlockState,
   SyncEngine,
   type SyncEngineEvent,
   type SyncStore,
@@ -34,18 +33,6 @@ export const cycleChangedRows = (e: SyncEngineEvent) =>
   e.type === "rows_repaired" ||
   (e.type === "cycle_succeeded" && (e.pulledRows > 0 || e.rejectedOps > 0));
 
-/**
- * The banner for a block that needs an update on one side
- * (docs/sync-protocol.md, "Protocol version"). Logging keeps working and the
- * outbox waits. Null for the other blocks.
- */
-export function updateBanner(block: SyncBlockState): string | null {
-  if (block.kind === "protocol_too_old") return "Update lite to keep syncing.";
-  if (block.kind === "protocol_too_new")
-    return "Your lite server is older than this app. Ask whoever runs it to update.";
-  return null;
-}
-
 export interface SyncLoop {
   engine: SyncEngine;
   /** Whether friends' rows are current, for "Training now". */
@@ -56,6 +43,8 @@ export interface SyncLoop {
   recount(): void;
   /** Marks the loop dirty (docs/sync/push-pull.md, "The sync loop"). */
   trigger(reason: SyncTriggerReason): void;
+  /** Syncs now because someone asked. If that fails, `connection` says why at once. Never rejects. */
+  refresh(): Promise<void>;
   /**
    * /v1/live stays open only in the foreground. Coming back also runs a cycle.
    * Background sync during a workout (spec-review finding 2) waits on dixit's spec change.
@@ -196,6 +185,12 @@ export function startSync(options: {
     trigger(reason) {
       if (reason === "local_write") count();
       return engine.trigger(reason);
+    },
+    async refresh() {
+      await engine.requestCycle("manual_refresh");
+      const { status } = engine.getState();
+      if (!stopped && (status === "backoff" || status === "blocked"))
+        connection.onAsked();
     },
     setForeground(active) {
       if (stopped) return;

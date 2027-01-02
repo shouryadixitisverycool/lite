@@ -133,8 +133,8 @@ export function useFocusedRead<T>(
   const onRefresh = () => {
     Haptic.tick();
     setRefreshing(true);
-    void app.sync.engine
-      .requestCycle("manual_refresh")
+    void app.sync
+      .refresh()
       .then(() => {
         if (mounted.current) return refreshRef.current();
       })

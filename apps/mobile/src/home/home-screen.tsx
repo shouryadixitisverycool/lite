@@ -11,6 +11,8 @@ import { useSelfRead } from "@/history/use-self-read";
 import { Bell } from "@/inbox/bell";
 import { currentMonth, periodName } from "@/recap/logic";
 import { useNowToday } from "@/routines/use-today";
+import { useConnectionStatus, useLogSafe } from "@/sync/connection-sheet";
+import { ConnectionStatus, FitStatus } from "@/sync/connection-status";
 import { useAppearance } from "@/ui/appearance";
 import { Button } from "@/ui/button";
 import { FailedRead } from "@/ui/message-page";
@@ -68,9 +70,11 @@ export function HomeScreen({ running }: { running: boolean }) {
   const month = currentMonth(serverNow);
   const days = weekStrip(data?.home.trainedDays ?? [], serverNow);
   const week = data && homeWeek(data, days);
+  const { said, open, sheet } = useConnectionStatus(useLogSafe());
 
   return (
     <View style={[styles.screen, { paddingTop: top }]}>
+      {sheet}
       <Stack.Screen options={{ headerShown: false }} />
       {!data && failure && <FailedRead {...failure} />}
       {data && week && (
@@ -94,7 +98,28 @@ export function HomeScreen({ running }: { running: boolean }) {
                     params: { year: month.year, month: month.month },
                   })
                 }
-              />
+              >
+                {said?.words && (
+                  <FitStatus
+                    text={said.text}
+                    tries={[
+                      { words: said.text.short, role: "heading" },
+                      { words: said.text.short, role: "small" },
+                    ]}
+                    onPress={open}
+                  />
+                )}
+              </Head>
+              {said && !said.words && (
+                <View style={styles.connection}>
+                  <ConnectionStatus
+                    text={said.text}
+                    words={null}
+                    role="heading"
+                    onPress={open}
+                  />
+                </View>
+              )}
               <Bell count={data.unread} />
             </View>
             <WeekStrip days={days} rows={week.rows} />
@@ -216,6 +241,7 @@ const useStyles = themedStyles((c) => ({
   screen: { flex: 1, backgroundColor: c.background },
   // The bell's picture ends at the edge, not its touch target.
   top: { flexDirection: "row", paddingLeft: 16, paddingRight: 4, gap: 8 },
+  connection: { minHeight: 48, justifyContent: "center", paddingLeft: 4 },
   section: { paddingHorizontal: 16, marginTop: 24 },
   plate: { paddingHorizontal: 16, marginTop: 16 },
   steps: { paddingHorizontal: 16, gap: 8 },

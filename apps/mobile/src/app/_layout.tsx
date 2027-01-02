@@ -52,7 +52,7 @@ export default function RootLayout() {
       {/* Onboarding renders outside the Stack, so the root view carries the background too. */}
       <View style={{ flex: 1, backgroundColor: c.background }}>
         <DemoShell>
-          {/* The tab bar hides during onboarding with the rest, and sits under the sync banner. It hides itself off the four tab paths. */}
+          {/* The tab bar hides during onboarding with the rest, and sits under the screens. It hides itself off the four tab paths. */}
           <AppStoreProvider footer={<AppTabBar />}>
             <ActiveWorkoutProvider>
               {/* The in-progress bar sits under the screens, and above the tab bar on a tab screen. */}

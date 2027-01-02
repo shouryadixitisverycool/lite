@@ -6,7 +6,6 @@ import {
   SafeAreaInsetsContext,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import { useBannerShown } from "@/data/app-store";
 import { durationLabel } from "@/friends/logic";
 import { useAppearance } from "@/ui/appearance";
 import { WindowBottomInset } from "@/ui/bottom-sheet";
@@ -60,7 +59,7 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
   const tab = tabForPath(pathname);
   const keyboardUp = useKeyboardUp();
   const floats = oneUi && !keyboardUp;
-  const under = useBannerShown() ? 0 : insets.bottom;
+  const under = insets.bottom;
   // The in-progress card and the inset change its height, so one measured with others doesn't count.
   const card = !!workout;
   const [measured, setMeasured] = useState({ card, under, room: 0 });
@@ -110,7 +109,7 @@ export function WorkoutBarFrame({ children }: { children: ReactNode }) {
       {show && !floats && (
         <WorkoutBar
           workout={workout}
-          // On a tab screen the tab bar sits under the bar and carries the inset, and elsewhere the sync banner does while it shows.
+          // On a tab screen the tab bar sits under the bar and carries the inset.
           bottomInset={tab === null ? under : 0}
         />
       )}

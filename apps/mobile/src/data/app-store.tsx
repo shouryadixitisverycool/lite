@@ -44,12 +44,7 @@ import {
 import { usePushRegistration } from "@/push/use-registration";
 import { accountApi } from "@/settings/account-api";
 import { phoneNetwork } from "@/sync/network";
-import {
-  cycleChangedRows,
-  type SyncLoop,
-  startSync,
-  updateBanner,
-} from "@/sync/sync-loop";
+import { cycleChangedRows, type SyncLoop, startSync } from "@/sync/sync-loop";
 import { useAppearance } from "@/ui/appearance";
 import { ConfirmHost } from "@/ui/confirm-sheet";
 import { NavigationBar } from "@/ui/navigation-bar";
@@ -168,10 +163,6 @@ async function openAppStore(
 }
 
 const AppStoreContext = createContext<AppStore | null>(null);
-const BannerShown = createContext(false);
-
-/** True while the sync banner sits under the screens, where it carries the bottom inset for anything floating over them. */
-export const useBannerShown = () => use(BannerShown);
 
 /**
  * Opens the local database and the saved session at launch. With no session it
@@ -182,7 +173,7 @@ export function AppStoreProvider({
   footer,
 }: {
   children: ReactNode;
-  /** Bottom chrome under the sync banner, like the tab bar. Hidden with the rest until signed in. */
+  /** Bottom chrome under the screens, like the tab bar. Hidden with the rest until signed in. */
   footer?: ReactNode;
 }) {
   const [local, setLocal] = useState<LocalDb | null>(null);
@@ -202,9 +193,6 @@ export function AppStoreProvider({
     unit: WeightUnit;
   } | null>(null);
   // Sync stopped until one side updates; logging carries on.
-  const [banner, setBanner] = useState<{ app: AppStore; text: string } | null>(
-    null,
-  );
   useEffect(() => {
     let active = true;
     // Start session reads in parallel with opening SQLite so native cold start
@@ -342,13 +330,10 @@ export function AppStoreProvider({
     const onBlock = (block: SyncBlockState) => {
       if (block.kind === "unauthorized")
         return signingOut.current ? undefined : signInAgain();
-      const text = updateBanner(block);
-      if (text) setBanner({ app, text });
     };
     const unsubscribe = app.sync.engine.subscribe((e) => {
       if (cycleChangedRows(e)) void readUnit();
       if (e.type === "blocked") onBlock(e.block);
-      if (e.type === "unblocked") setBanner(null);
     });
     // The first cycle starts with the store and can finish, or be refused,
     // before this effect subscribes, so check both once now as well.
@@ -395,8 +380,7 @@ export function AppStoreProvider({
   if (!value) return null;
   return (
     <AppStoreContext value={value}>
-      <BannerShown value={banner?.app === app}>{children}</BannerShown>
-      {banner?.app === app && <SyncBanner text={banner.text} />}
+      {children}
       {footer}
       <AppQuestions />
     </AppStoreContext>
@@ -446,31 +430,7 @@ function OpenFailed() {
   );
 }
 
-function SyncBanner({ text }: { text: string }) {
-  const c = useColors();
-  const styles = useStyles();
-  const insets = useSafeAreaInsets();
-  // Above the docked tab bar, that bar keeps clear of the home indicator instead.
-  const { nav } = useAppearance();
-  const docked = tabForPath(usePathname()) !== null && nav === "material";
-  const bottom = docked ? 0 : insets.bottom;
-  return (
-    <View
-      style={[styles.banner, { paddingBottom: 12 + bottom }]}
-      accessibilityRole="alert"
-    >
-      <NavigationBar color={c.secondary} layer="sync banner" />
-      <Text>{text}</Text>
-    </View>
-  );
-}
-
 const useStyles = themedStyles((c) => ({
-  banner: {
-    backgroundColor: c.secondary,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
   failed: {
     flexGrow: 1,
     justifyContent: "center",

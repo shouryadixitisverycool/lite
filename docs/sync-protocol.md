@@ -79,11 +79,11 @@ Every request to `/v1/*` except `/v1/meta` carries `X-Lite-Protocol: <n>`, the c
 
 | Client version `n` | Server does | App shows |
 |---|---|---|
-| `n < minProtocolVersion` | `426 {"error":"protocol_too_old","minProtocolVersion":m}` | "Update lite to keep syncing." Logging keeps working offline and the outbox keeps growing. |
+| `n < minProtocolVersion` | `426 {"error":"protocol_too_old","minProtocolVersion":m}` | "Update lite to sync" with "Get the update". Logging keeps working offline and the outbox keeps growing. |
 | `min <= n <= protocolVersion` | Normal service | Nothing |
 | `n > protocolVersion` | `400 {"error":"protocol_too_new","protocolVersion":p}` | Nothing if the app still supports version `p`, see [below](#a-server-older-than-the-app). Otherwise "Your lite server is older than this app. Ask whoever runs it to update." |
 
-The app checks `/v1/meta` at launch and before each sync cycle if the last check is over an hour old, so it can show the banner without waiting for a failed request.
+The app checks `/v1/meta` at launch and before each sync cycle if the last check is over an hour old, so it can say so without waiting for a failed request.
 
 Update order: server first, then apps. The server owner is in the friend group, so this is a message in the group chat, not a process.
 
@@ -259,6 +259,8 @@ The engine gives each failed cycle a cause, `SyncFailure` in `packages/core/src/
 - Time in the background doesn't count toward these waits, unless trouble showed before.
 - The network only decides words. Without one the app still syncs as usual, and an answer from the server hides "You're offline", because a server at home can be reached on Wi-Fi without internet. Only Android reports its network. Elsewhere the app never says offline.
 - "This phone is signed out" covers a sign-out, a removal from the device list and an account the server no longer has. The server answers `401` to all three, and sign-ins don't expire.
+- When the phone can't save, because it's full or its database is broken, sets someone logs may be lost. That shows at once and keeps its words, unlike other faults in the app. `storageFault` knows it from SQLite's message.
+- After a failed pull to refresh the reason shows at once, without the waits.
 
 ## Routes
 

@@ -38,7 +38,7 @@ Every app in the research shows the same row: last time's values greyed out, and
   - Without sets there is no ring and no count, and the sentence says "no sets yet".
   - Where the line doesn't fit beside Zen and Finish, which is below about 406 wide at normal text size, it goes under them, across the screen.
   - The ring turns to its new place in 250 ms. With "Remove animations" on it's there at once.
-- When sync is failing and logged sets wait in the outbox, the header says "3 not synced yet" on a line of its own. UI v1 dropped the Material 3 wavy indicator.
+- When sync has trouble, the line with the time and the sets says so. See [The connection](#the-connection). UI v1 dropped the Material 3 wavy indicator.
 - A set type the app doesn't know, logged by a friend on a newer app, shows as "Set".
 
 ## The running workout's menu
@@ -114,7 +114,7 @@ A tab screen ends its list with `useTabRoom()`, which is how much the floating b
 
 The title in a screen's header grows with the system text size, on Android too (`header-title.android.ts`). It has one line, so on Android it stops growing where it would be cut off. Give a screen its title with `ScreenTitle` in `apps/mobile/src/ui/screen-title.tsx`.
 
-Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar, the sync banner and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's open deck and the accent in Zen. Under the closed deck, which floats, it's the background. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
+Android's own bar with Back, Home and Recents follows the app's theme, not the phone's mode. `<NavigationBar color>` takes the colour the app draws behind it. The docked tab bar and the in-progress bar each set their own, and the lowest one on the screen counts. Otherwise it's the screen's: the background, or what `<ScreenNavigationBar color>` says, such as `surface` under the workout's open deck and the accent in Zen. Under the closed deck, which floats, it's the background. The strip under the buttons gets that colour at 80%, and the buttons turn dark or light, whichever reads better on it. With gestures there's no strip. A sheet is a window of its own, and there Android picks a plain light or dark strip.
 
 ## How you do it
 
@@ -627,14 +627,14 @@ The workout with everything else off the screen: one set at a time, read from th
 
 What people change most works right on the screen. Everything else is a row that says what's set and opens a page of its own, so you can read your settings without opening them. From the top:
 
-- **Account.** Your name and "Synced", or what's wrong in red: "3 changes didn't sync", "Can't reach your server".
+- **Account.** Your name and "Synced", or what's wrong with [the connection](#the-connection). Its icon stays on your picture while it lasts.
 - **Rest.** The switch, the default as one big number (see "Rest timer"), and what happens at the end: Silent, Vibrate, Sound or Both (Android only). A line under them says what the Rest page has set. Off leaves only the switch.
 - **Look.** System, Light or Dark. "Themes and bottom bar" shows the themes you have now and opens a page with every theme and the navigation bar. Light and dark each have their own theme: a card's name sets both, and each of its circles sets one. Material You takes the wallpaper's colours and shows only on Android 12 and up. A new wallpaper shows the next time the app starts. On this phone only, and signing out keeps it.
 - **Friends, Zen, Weights** and **Import from Hevy.** The import's row says how many workouts it skipped because you deleted them, when there are any.
 
 The pages:
 
-- **Account.** Sync first: "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". The changes the server refused are under it with its message, each with Dismiss, then Clear all. Five show, and "Show more" has the others. The error code shows only when the message is blank. Dismissing removes the message only; the row keeps its `sync_error` flag. The workout's "Your server refused to sync" opens this page. Then your display name (Save appears once it changes), every signed-in device with Revoke, the server and your username. While the devices load, a loading line takes the height of one. Sign out is alone at the end. It asks first, and says that workouts stay on the phone or how many changes haven't synced. If the server can't be reached, it asks again before signing out on this phone only.
+- **Account.** Sync first: "Synced", "N pending changes", "Waiting for first sync", or "Sync paused" when a protocol or auth block stops it, with the reason under it and "Sync now". The changes the server refused are under it with its message, each with Dismiss, then Clear all. Five show, and "Show more" has the others. The error code shows only when the message is blank. Dismissing removes the message only; the row keeps its `sync_error` flag. "See the changes" opens this page. Then your display name (Save appears once it changes), every signed-in device with Revoke, the server and your username. While the devices load, a loading line takes the height of one. Sign out is alone at the end. It asks first, and says that workouts stay on the phone or how many changes haven't synced. If the server can't be reached, it asks again before signing out on this phone only.
 - **Rest.** Buzz (Short or Long, while it vibrates), Alert me (Once or Until I stop it, unless it's silent), Clock (Counts down or Counts up), Keep screen on, and Rest by exercise once an exercise has its own. On this phone only.
 - **Friends.** "Who sees new workouts": Friends or Only me (see "Private workouts"). It syncs to your other devices, and friends can't see it. "Tell me when a friend" has a switch per alert, and they apply to all your phones. If Android blocks lite's notifications, a "Turn on" button comes first. A server without push says so instead. Until the server answers, the rows are there without a switch position, and you can't switch them yet. See [push-notifications.md](push-notifications.md). "Invite someone new" opens Add friend on "New to lite".
 - **Zen.** "Open every workout in Zen", "Quiet other apps" (Android only) and "Keep screen on", for all of Zen and apart from the rest's (see "Zen"). While Android doesn't allow the quiet, a note says which app to pick, with "Allow" beside it. On this phone only.

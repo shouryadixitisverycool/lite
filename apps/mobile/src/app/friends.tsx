@@ -37,11 +37,12 @@ import { useIsLive } from "@/friends/use-is-live";
 import { notifyFailure } from "@/settings/failure";
 import { castCrew } from "@/stage/people";
 import { holdStills } from "@/stage/stills";
+import { useFriendsSafe } from "@/sync/connection-sheet";
+import { ConnectionTitle } from "@/sync/connection-title";
 import { Button } from "@/ui/button";
 import { IconButton } from "@/ui/icon-button";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
-import { ScreenTitle } from "@/ui/screen-title";
 import { useTabRoom } from "@/ui/tab-room";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import { roles } from "@/ui/type";
@@ -113,6 +114,7 @@ export default function FriendsScreen() {
       router.push({ pathname: "/friend-workout/[id]", params: { id } }),
     [router],
   );
+  const safe = useFriendsSafe();
   const [choosing, setChoosing] = useState<string | null>(null);
   const [liveShown, setLiveShown] = useState(true);
   // Not from onViewableItemsChanged, which can wait for a scroll that a short page never has.
@@ -146,7 +148,14 @@ export default function FriendsScreen() {
     return { friends, live, items };
   }, [data, removedIds]);
 
-  const header = <ScreenTitle title="Friends" headerRight={renderAddFriend} />;
+  const header = (
+    <ConnectionTitle
+      title="Friends"
+      beside={48}
+      headerRight={renderAddFriend}
+      safe={safe}
+    />
+  );
   if (!data || !shown)
     return (
       <>

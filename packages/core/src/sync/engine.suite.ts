@@ -2728,7 +2728,8 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
       expect(engine.getState().failure).toBeNull();
     });
 
-    it("calls a crash in the app's own code local, not the server's fault", async () => {
+    it("calls a crash in the app's own code local, and says when the phone can't save", async () => {
+      let crash = "undefined is not a function";
       const engine = createTestEngine({
         store: await harness.create(),
         transport: {
@@ -2743,12 +2744,19 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
             data: { rev: 1, results: [] },
           }),
           pull: async () => {
-            throw new Error("disk I/O error");
+            throw new Error(crash);
           },
         },
       });
-      await engine.runCycle();
-      expect(engine.getState().failure).toEqual({ kind: "local" });
+      for (const [message, storage] of [
+        [crash, null],
+        ["database or disk is full", "full"],
+        ["disk I/O error", "broken"],
+      ] as const) {
+        crash = message;
+        await engine.runCycle();
+        expect(engine.getState().failure).toEqual({ kind: "local", storage });
+      }
     });
 
     it("enforces single-flight push-then-pull, rejects missing owners without wiping data, and ignores unknown fields/enums", async () => {

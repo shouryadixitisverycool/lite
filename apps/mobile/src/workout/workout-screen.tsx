@@ -73,8 +73,9 @@ import { type Kit, nextLighter, rigFor } from "@/iron/load";
 import { DoneAsRow, useDoneAs } from "@/routines/done-as-sheet";
 import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
-import { type SyncTrouble, syncTrouble } from "@/settings/logic";
+import { plural } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
+import { useConnectionStatus } from "@/sync/connection-sheet";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
@@ -193,6 +194,7 @@ import {
 import { type Help, useHelp } from "./use-help";
 import { revealSet, useRevealAdded } from "./use-reveal-added";
 import { WorkoutMenu } from "./workout-menu";
+import { WorkoutStatus } from "./workout-status";
 import { openFocus } from "./zen-logic";
 import { ZenScreen } from "./zen-screen";
 import { ZenSheet } from "./zen-sheet";
@@ -261,8 +263,6 @@ const REPS_SLOP = { left: 18, right: 12 };
 const ROOM_FOR_REST = 585;
 /** How much taller all three get when the text doubles. */
 const REST_TEXT_ROOM = 220;
-/** What a sync warning adds to the header, for each step of text size. */
-const WARNING = 50;
 /** Under the last row of the list, or between it and an open deck. */
 const LIST_END = 8;
 
@@ -436,13 +436,14 @@ export function WorkoutScreen({
   const prSeq = useRef(0);
   // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
   const [justTicked, setJustTicked] = useState<string | null>(null);
-  const trouble = useSyncTrouble(app, view.unsynced, refresh);
-  // The warning takes a few lines of the header.
-  const forDeck = room - (trouble ? WARNING * fontScale : 0);
+  const waiting = app.sync.connection.get()?.waiting ?? 0;
+  const connection = useConnectionStatus(
+    `This workout is saved on this phone.${waiting > 0 ? ` ${plural(waiting, "change")} ${waiting === 1 ? "hasn't" : "haven't"} reached your server yet.` : ""}`,
+  );
   const tight =
-    largeText && forDeck < ROOM_FOR_SETS + SETS_TEXT_ROOM * (fontScale - 1);
+    largeText && room < ROOM_FOR_SETS + SETS_TEXT_ROOM * (fontScale - 1);
   const roomForRest =
-    !tight || forDeck >= ROOM_FOR_REST + REST_TEXT_ROOM * (fontScale - 1);
+    !tight || room >= ROOM_FOR_REST + REST_TEXT_ROOM * (fontScale - 1);
   useMinuteTick();
   const zen = useZenOn(view.id, view.entries);
   const zenStarted = useZen().started;
@@ -1506,42 +1507,15 @@ export function WorkoutScreen({
       onCommit={(title) => write((tx) => edits.meta(tx, workoutId, { title }))}
     />
   );
-  // With large text on a short phone, the number pad needs the warning's room.
-  const showTrouble = !(tight && padOpen);
   const status = (
-    <>
-      <HeaderStatus
-        elapsedMs={Math.max(0, Date.now() - startedMs)}
-        done={p.done}
-        total={p.total}
-        isPrivate={view.private}
-      />
-      {trouble === "stopped" && view.unsynced > 0 && (
-        <Text role="small">{view.unsynced} not synced yet</Text>
-      )}
-      {showTrouble && trouble === "unreachable" && (
-        <Text role="small" style={styles.syncTrouble}>
-          Can't reach your server
-          {view.unsynced > 0 ? `, ${view.unsynced} not synced yet` : ""}
-        </Text>
-      )}
-      {showTrouble && trouble === "rejected" && (
-        <Pressable
-          feedback="dim"
-          onPress={() => router.push("/settings/account")}
-          hitSlop={4}
-          accessibilityRole="link"
-          accessibilityLabel="Your server refused to sync. Check your account"
-          accessibilityHint="Opens your account in Settings"
-          style={styles.syncLink}
-        >
-          <Text role="small" style={styles.syncTrouble}>
-            Your server refused to sync. Check your account
-          </Text>
-          <Icon name="chevron_right" size="small" color="error" />
-        </Pressable>
-      )}
-    </>
+    <WorkoutStatus
+      said={connection.said}
+      onConnection={connection.open}
+      elapsedMs={Math.max(0, Date.now() - startedMs)}
+      done={p.done}
+      total={p.total}
+      isPrivate={view.private}
+    />
   );
   const headerButtons = (
     <>
@@ -1978,6 +1952,7 @@ export function WorkoutScreen({
       />
 
       {finishSheet}
+      {connection.sheet}
       {stillGoing}
       {zenSheet && (
         <ZenSheet workoutId={workoutId} onClose={() => setZenSheet(false)} />
@@ -2086,40 +2061,6 @@ export function WorkoutScreen({
       {tapCover}
     </GestureHandlerRootView>
   );
-}
-
-/**
- * Why sync is stuck, for the header. It holds through a retry's own cycle
- * until one succeeds. The count only changes when a push lands, which re-reads
- * nothing on its own, so while sets wait this re-reads after every cycle.
- */
-function useSyncTrouble(
-  app: AppStore,
-  unsynced: number,
-  refresh: () => Promise<void>,
-): SyncTrouble | null {
-  const [trouble, setTrouble] = useState(() =>
-    syncTrouble(app.sync.engine.getState()),
-  );
-  const waiting = useRef(unsynced);
-  waiting.current = unsynced;
-  useEffect(
-    () =>
-      app.sync.engine.subscribe((e) => {
-        if (e.type === "cycle_backoff") {
-          setTrouble("unreachable");
-          void refresh();
-        } else if (e.type === "blocked") {
-          setTrouble(syncTrouble({ status: "blocked", block: e.block }));
-          void refresh();
-        } else if (e.type === "cycle_succeeded") {
-          setTrouble(null);
-          if (waiting.current > 0) void refresh();
-        }
-      }),
-    [app, refresh],
-  );
-  return trouble;
 }
 
 /** Re-renders every 30 s, so the header's minutes stay current. */
@@ -3793,8 +3734,6 @@ const useStyles = themedStyles((c, dark) => ({
   workout: { flex: 1, backgroundColor: c.background },
   hidden: { display: "none" },
   grow: { flex: 1, minWidth: 0 },
-  syncTrouble: { flexShrink: 1, color: c.error },
-  syncLink: { flexDirection: "row", alignItems: "center" },
   disabled: { opacity: 0.4 },
   strong: { fontWeight: "600" },
   header: { paddingHorizontal: 4, paddingTop: 12, paddingBottom: 16 },

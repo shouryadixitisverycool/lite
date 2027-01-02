@@ -17,7 +17,6 @@ import {
   serverHost,
   sortDevices,
   syncSummary,
-  syncTrouble,
 } from "./logic";
 
 const NOW = Date.parse("2026-12-21T12:00:00.000Z");
@@ -109,23 +108,6 @@ describe("syncSummary", () => {
         "Your lite server is older than this app. Ask whoever runs it to update. 3 changes waiting.",
       tone: "error",
     });
-  });
-});
-
-describe("syncTrouble", () => {
-  it("names why sync is stuck", () => {
-    expect(syncTrouble(idle)).toBeNull();
-    expect(syncTrouble({ status: "syncing", block: null })).toBeNull();
-    expect(syncTrouble({ status: "backoff", block: null })).toBe("unreachable");
-    expect(
-      syncTrouble({
-        status: "blocked",
-        block: { kind: "client_error", status: 422, code: null, message: null },
-      }),
-    ).toBe("rejected");
-    expect(
-      syncTrouble({ status: "blocked", block: { kind: "unauthorized" } }),
-    ).toBe("stopped");
   });
 });
 

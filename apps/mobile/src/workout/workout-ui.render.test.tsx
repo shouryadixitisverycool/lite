@@ -7569,61 +7569,68 @@ describe("active workout", () => {
     expect(scrollTo).toHaveBeenCalled();
   });
 
-  it("says when the server can't be reached, with the count waiting", async () => {
+  it("says when the server doesn't answer, first with words and then with its icon", async () => {
     await open();
     net.server.pushFails = "network";
     await fireEvent.press(screen.getByRole("checkbox", { name: "Set 2 done" }));
-    await act(() => jest.advanceTimersByTimeAsync(1_000));
-    expect(
-      await screen.findByText("Can't reach your server, 1 not synced yet"),
-    ).toBeTruthy();
-    expect(screen.queryByText(/^\d+ not synced yet/)).toBeNull();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(screen.queryByText("Connecting")).toBeNull();
+    await act(() => jest.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText("Connecting")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(7_500));
+    expect(screen.getByText("Your server isn't answering")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(4_500));
+    expect(screen.queryByText("Your server isn't answering")).toBeNull();
 
-    // The next retry gets through and the line goes away.
-    net.server.pushFails = null;
-    await act(() => jest.advanceTimersByTimeAsync(120_000));
-    await waitFor(() =>
-      expect(screen.queryByText(/Can't reach your server/)).toBeNull(),
+    // The icon says more.
+    await fireEvent.press(
+      screen.getByRole("button", { name: "Your server isn't answering" }),
     );
+    expect(await screen.findByText(/^If you use a VPN/)).toBeTruthy();
+    expect(screen.getByText(/stays on this phone until it syncs/)).toBeTruthy();
+
+    // "Try again" gets through, and the line says so for a moment.
+    net.server.pushFails = null;
+    await press("Try again");
+    expect(await screen.findByText("Everything is synced")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(3_000));
+    expect(screen.queryByRole("button", { name: /synced|server/i })).toBeNull();
   });
 
-  it("gives the number pad the sync warning's room, with large text on a small phone", async () => {
+  it("gives the number pad the connection's room, with large text on a small phone", async () => {
     const before = Dimensions.get("window");
     Dimensions.set({
       window: { width: 320, height: 711, scale: 2, fontScale: 2 },
     });
+    const icon = { name: "Your server isn't answering" };
     try {
       await open();
       net.server.pushFails = "network";
       await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-      await act(() => jest.advanceTimersByTimeAsync(3_000));
-      expect(await screen.findByText(/Can't reach your server/)).toBeTruthy();
+      await act(() => jest.advanceTimersByTimeAsync(12_000));
+      expect(screen.getByRole("button", icon)).toBeTruthy();
       await press("Show more controls");
-      expect(screen.getByText(/Can't reach your server/)).toBeTruthy();
+      expect(screen.getByRole("button", icon)).toBeTruthy();
       await fireEvent.press(
         screen.getByRole("button", { name: /^Weight \d+ kg/ }),
       );
-      expect(screen.queryByText(/Can't reach your server/)).toBeNull();
+      expect(screen.queryByRole("button", icon)).toBeNull();
     } finally {
       net.server.pushFails = null;
       await act(() => Dimensions.set({ window: before }));
     }
   });
 
-  it("says when the server refuses to sync and opens Settings", async () => {
+  it("keeps the words when the server refuses to sync", async () => {
     await open();
     net.server.pushFails = 422;
     await fireEvent.press(screen.getByRole("button", { name: "Add set" }));
-    const link = await screen.findByRole("link", {
-      name: "Your server refused to sync. Check your account",
-    });
-    expect(screen.queryByText(/not synced yet/)).toBeNull();
-    await fireEvent.press(link);
-    expect(await screen.findByText("Sync paused")).toBeTruthy();
+    expect(await screen.findByText("Your server refused to sync")).toBeTruthy();
+    await act(() => jest.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByText("Refused")).toBeTruthy();
+    await press("Your server refused to sync");
     expect(
-      screen.getByText(
-        "The server refused to sync: Bad batch 1 change waiting.",
-      ),
+      await screen.findByText(/^Trying again may help\. If it doesn't/),
     ).toBeTruthy();
   });
 

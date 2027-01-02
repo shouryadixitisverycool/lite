@@ -6,7 +6,7 @@ import { PUSH_CATEGORIES } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
 import { DEMO } from "@/demo";
 import { usePushSettings } from "@/push/hooks";
-import { AccountRow } from "@/settings/account-sections";
+import { AccountRow } from "@/settings/account-row";
 import { LookSection } from "@/settings/appearance-sections";
 import { Row } from "@/settings/components";
 import { useSyncDiagnostics } from "@/settings/hooks";

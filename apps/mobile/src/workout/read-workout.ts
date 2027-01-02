@@ -1,10 +1,4 @@
-import {
-  ANY_SIDE_LOGGED_SQL,
-  type Sides,
-  type SplitFields,
-  type SqlDatabase,
-  type Uuid,
-} from "@lite/core";
+import type { Sides, SplitFields, SqlDatabase, Uuid } from "@lite/core";
 import { type LastSet, readLastTime } from "./last-time";
 import type { SetTime } from "./logic";
 
@@ -45,8 +39,6 @@ export interface WorkoutView {
   /** Only you can see it. */
   private: boolean;
   entries: EntryView[];
-  /** Logged sets of this workout still waiting in the outbox. */
-  unsynced: number;
 }
 
 /** Parses the JSON `pr_kinds_json` column. A bad value reads as no PRs rather than breaking the screen. */
@@ -105,11 +97,6 @@ export async function readActiveWorkout(
      FROM sets WHERE workout_id = ? ORDER BY position, id`,
     [workout.id],
   );
-  const unsynced = await db.get<{ n: number }>(
-    `SELECT COUNT(DISTINCT o.row_id) AS n FROM outbox o JOIN sets s ON s.id = o.row_id
-     WHERE o.entity = 'set' AND s.workout_id = ? AND ${ANY_SIDE_LOGGED_SQL}`,
-    [workout.id],
-  );
   // One statement at a time: expo-sqlite gives no ordering promise for overlapping calls on one connection.
   const views: EntryView[] = [];
   for (const e of entries) {
@@ -138,6 +125,5 @@ export async function readActiveWorkout(
     ...workout,
     private: workout.private === 1,
     entries: views,
-    unsynced: unsynced?.n ?? 0,
   };
 }

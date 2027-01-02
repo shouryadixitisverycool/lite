@@ -55,7 +55,6 @@ jest.mock("@/workout/active-workout", () => ({
 jest.mock("@/routines/actions", () => ({
   useRoutineActions: () => ({ busy: null, start: jest.fn() }),
 }));
-jest.mock("@/data/app-store", () => ({ useBannerShown: () => false }));
 
 const saved = () => JSON.parse(mockKvStore.get("appearance") ?? "null");
 const radio = (name: string | RegExp) => screen.getByRole("radio", { name });

@@ -35,12 +35,13 @@ import {
   volumeOrZero,
 } from "@/friends/stats";
 import { useFocusedRead } from "@/friends/use-focused-read";
+import { useFriendsSafe } from "@/sync/connection-sheet";
+import { ConnectionTitle } from "@/sync/connection-title";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { FailedRead } from "@/ui/message-page";
 import { Pressable } from "@/ui/pressable";
-import { ScreenTitle } from "@/ui/screen-title";
 import { Segmented } from "@/ui/segmented";
 import { useListEnd } from "@/ui/tab-room";
 import { TextField } from "@/ui/text-field";
@@ -75,6 +76,7 @@ export default function LeaderboardsScreen() {
   const end = useListEnd(32);
   const c = useColors();
   const app = useAppStore();
+  const safe = useFriendsSafe();
   const [board, setBoard] = useState<Board>("activity");
   const [refreshing, setRefreshing] = useState(false);
   const refreshActive = useRef<(() => Promise<void>) | null>(null);
@@ -89,8 +91,8 @@ export default function LeaderboardsScreen() {
   const onRefresh = () => {
     Haptic.tick();
     setRefreshing(true);
-    void app.sync.engine
-      .requestCycle("manual_refresh")
+    void app.sync
+      .refresh()
       .then(() => refreshActive.current?.())
       .finally(() => {
         if (mounted.current) setRefreshing(false);
@@ -110,7 +112,7 @@ export default function LeaderboardsScreen() {
         />
       }
     >
-      <ScreenTitle title="Leaderboards" />
+      <ConnectionTitle title="Leaderboards" shows="asked" safe={safe} />
       <Segmented
         label="Leaderboard"
         value={board}

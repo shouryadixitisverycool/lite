@@ -193,9 +193,25 @@ describe("a server that doesn't answer", () => {
 
   it("says when the phone itself is at fault", async () => {
     tracker.onSocketStatus("connected");
-    fail({ kind: "local" });
+    fail({ kind: "local", storage: null });
     await wait(10_000);
     expect(now()).toBe("local");
+  });
+
+  it("says at once that the phone can't save, and keeps saying it", async () => {
+    fail({ kind: "local", storage: "full" });
+    expect(now()).toBe("full");
+    // A server that talks or a new network doesn't make room on the phone.
+    tracker.onSocketStatus("connected");
+    tracker.onNetwork(false);
+    tracker.onNetwork(true);
+    expect(now()).toBe("full");
+    tracker.setForeground(false);
+    await wait(60_000);
+    tracker.setForeground(true);
+    expect(now()).toBe("full");
+    fail({ kind: "local", storage: "broken" });
+    expect(now()).toBe("unsaved");
   });
 });
 

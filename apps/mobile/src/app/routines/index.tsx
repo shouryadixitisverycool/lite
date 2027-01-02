@@ -29,13 +29,14 @@ import {
 } from "@/routines/routine-stage";
 import { useNowToday } from "@/routines/use-today";
 import { people } from "@/stage/engine";
+import { useLogSafe } from "@/sync/connection-sheet";
+import { ConnectionTitle } from "@/sync/connection-title";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { IconButton } from "@/ui/icon-button";
 import { FailedRead } from "@/ui/message-page";
 import { PillButton } from "@/ui/pill-button";
 import { Popover, useBeside } from "@/ui/popover";
-import { ScreenTitle } from "@/ui/screen-title";
 import { Segmented } from "@/ui/segmented";
 import { useTabRoom } from "@/ui/tab-room";
 import { themedStyles, useColors } from "@/ui/theme";
@@ -84,11 +85,12 @@ export default function RoutinesScreen() {
   const onRefresh = () => {
     Haptic.tick();
     setRefreshing(true);
-    void app.sync.engine
-      .requestCycle("manual_refresh")
+    void app.sync
+      .refresh()
       .then(refresh)
       .finally(() => setRefreshing(false));
   };
+  const safe = useLogSafe();
   const newRoutine = useCallback(
     (folderId?: Uuid) =>
       router.push(
@@ -193,8 +195,10 @@ export default function RoutinesScreen() {
     onEdit: edit,
   });
   const header = (
-    <ScreenTitle
+    <ConnectionTitle
       title="Routines"
+      shows="act"
+      safe={safe}
       beside={folder ? 96 : 48}
       headerRight={() =>
         data ? (
