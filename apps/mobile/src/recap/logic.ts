@@ -254,16 +254,25 @@ export function bestThings(
   const two = people.length === 2;
   const shared = new Set(group.sharedDays);
   const most = two ? "More" : "Most";
+  const liftWords = (r: Recap) => {
+    const lift = r.bestLifts[0];
+    if (!lift) return "";
+    const set =
+      gramsToUnit(lift.weightG, unit) > 0
+        ? `${formatWeight(lift.weightG, unit)} × ${lift.reps}`
+        : countLabel(lift.reps, "rep");
+    return lift.exerciseName ? `${set}, ${lift.exerciseName}` : set;
+  };
   const kinds: {
     of: (r: Recap) => number;
     title: string;
     detail: (n: number, r: Recap) => string;
   }[] = [
     {
-      of: (r) => r.bestLifts[0]?.weightG ?? 0,
-      title: two ? "Heavier lift" : "Heaviest lift",
-      detail: (_n, r) =>
-        `${formatWeight(r.bestLifts[0]?.weightG ?? 0, unit)}, ${r.bestLifts[0]?.exerciseName ?? ""}`,
+      // Best lifts come in this order, so the first one is the strongest.
+      of: (r) => r.bestLifts[0]?.oneRmG ?? 0,
+      title: two ? "Stronger lift" : "Strongest lift",
+      detail: (_n, r) => liftWords(r),
     },
     {
       of: (r) => r.totals.workouts,
@@ -313,17 +322,22 @@ export function bestThings(
     }
   }
   const taken = new Set<string>();
+  // Of all their sets. Core's share is of the sets that have a muscle.
+  const share = (r: Recap, muscle: string) =>
+    Math.min(
+      1,
+      (r.muscles.find((m) => m.muscle === muscle)?.sets ?? 0) /
+        Math.max(1, r.totals.sets),
+    );
   let company = false;
   for (const { owner, recap } of order) {
     if (out.has(owner.userId)) continue;
-    const share = (r: Recap, muscle: string) =>
-      r.muscles.find((m) => m.muscle === muscle)?.share ?? 0;
     const into = recap.muscles
       .filter((m) => !taken.has(m.muscle))
       .map((m) => ({
         ...m,
         over:
-          m.share -
+          share(recap, m.muscle) -
           Math.max(
             0,
             ...people
@@ -337,7 +351,7 @@ export function bestThings(
       taken.add(into.muscle);
       out.set(owner.userId, {
         title: `${most} into ${muscleLabel(into.muscle).toLowerCase()}`,
-        detail: `${Math.round(into.share * 100)}% of their sets`,
+        detail: `${Math.round(share(recap, into.muscle) * 100)}% of their sets`,
         muscle: into.muscle,
       });
     } else if (days > 0 && !company) {
@@ -354,7 +368,7 @@ export function bestThings(
           ? "Best lift"
           : countLabel(recap.totals.workouts, "workout"),
         detail: lift
-          ? `${formatWeight(lift.weightG, unit)}, ${lift.exerciseName ?? ""}`
+          ? liftWords(recap)
           : `${recapTime(recap.totals.durationMs)} trained`,
         muscle: null,
       });
@@ -371,11 +385,13 @@ export const nameOf = (
 export const daysOf = (group: GroupRecap) =>
   new Set(group.members.flatMap((m) => m.recap.trainedDays)).size;
 
-/** "Together, on 24 days, two or more of you on 9". */
+/** "Together, on 24 days, two or more of you on 9". Only "On 2 days" when one of you trained. */
 export function togetherLine(group: GroupRecap): string {
   const days = daysOf(group);
   const both = group.sharedDays.length;
-  const on = `Together, on ${days} ${days === 1 ? "day" : "days"}`;
+  const trained = group.members.filter((m) => m.recap.totals.workouts > 0);
+  if (trained.length < 2) return `On ${countLabel(days, "day")}`;
+  const on = `Together, on ${countLabel(days, "day")}`;
   if (both === 0) return on;
   if (days === 1) return "Together, on the same day";
   return group.members.length === 2

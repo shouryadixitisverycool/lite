@@ -233,6 +233,8 @@ describe("the group", () => {
       "Together, on 2 days, two or more of you on 1",
     );
     expect(togetherLine(group([me, mira]))).toBe("Together, on 1 day");
+    const away = member("away", { totals: totals({ workouts: 0 }) });
+    expect(togetherLine(group([jun, away]))).toBe("On 2 days");
     expect(togetherLine(group([me, me], dec(1)))).toBe(
       "Together, on the same day",
     );
@@ -250,9 +252,14 @@ describe("the group", () => {
         }),
         exerciseCount: 12 - i,
         bestLifts: [
-          { weightG: (100 - i) * 1000, exerciseName: "Barbell Squat" },
+          {
+            weightG: (100 - i) * 1000,
+            oneRmG: (120 - i) * 1000,
+            reps: 5,
+            exerciseName: "Barbell Squat",
+          },
         ],
-        muscles: [{ muscle: "chest", sets: 10 - i, share: 0.5 + i / 100 }],
+        muscles: [{ muscle: "chest", sets: 50 + i, share: 0.9 }],
         trainedDays: dec(i + 1),
       }),
     );
@@ -261,15 +268,39 @@ describe("the group", () => {
       "kg",
     );
     expect([...best.keys()].sort()).toEqual(people.map((p) => p.owner.userId));
-    expect(best.get("p0")?.title).toBe("Heaviest lift");
+    expect(best.get("p0")).toMatchObject({
+      title: "Strongest lift",
+      detail: "100 kg × 5, Barbell Squat",
+    });
     expect(best.get("p7")).toMatchObject({
       title: "Most into chest",
       detail: "57% of their sets",
     });
     const firsts = [...best.values()]
       .map((b) => b.title)
-      .filter((t) => t.startsWith("Most") || t.startsWith("Heaviest"));
+      .filter((t) => t.startsWith("Most") || t.startsWith("Strongest"));
     expect(new Set(firsts).size).toBe(firsts.length);
+  });
+
+  it("gives the strongest lift to the best set, not the most weight", () => {
+    const lifted = (weight: number, reps: number, oneRm: number) => ({
+      bestLifts: [
+        {
+          weightG: weight * 1000,
+          reps,
+          oneRmG: oneRm * 1000,
+          exerciseName: "Deadlift",
+        },
+      ],
+    });
+    const a = member("a", lifted(140, 1, 140));
+    const b = member("b", lifted(130, 8, 165));
+    const best = bestThings(group([a, b]), "kg");
+    expect(best.get("b")).toMatchObject({
+      title: "Stronger lift",
+      detail: "130 kg × 8, Deadlift",
+    });
+    expect(best.get("a")?.title).not.toBe("Stronger lift");
   });
 
   it("says more, not most, for two", () => {

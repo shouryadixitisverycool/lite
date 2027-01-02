@@ -45,7 +45,13 @@ export function spotsOf(
 export function frameOf(spots: ReadonlyMap<Uuid, Spot>) {
   const across = Math.max(...[...spots.values()].map((s) => Math.abs(s.x)));
   const rows = [...spots.values()].some((s) => s.lift > 0);
-  return { across, rows, width: across * 2 + 1.3, height: rows ? 2.5 : 2.05 };
+  return {
+    across,
+    width: across * 2 + 1.3,
+    height: rows ? 2.5 : 2.05,
+    /** How high the camera looks. */
+    middle: rows ? 1.12 : 0.93,
+  };
 }
 
 /** `who` has stepped forward, with a ring around their feet. */
@@ -61,7 +67,7 @@ export function photoOf(
     selfId,
     members.map((m) => m.owner.userId),
   );
-  const { across, rows, width, height } = frameOf(spots);
+  const { across, width, height, middle } = frameOf(spots);
   return {
     room,
     subject: [...spots.keys()].join(" "),
@@ -87,7 +93,7 @@ export function photoOf(
         },
       ];
     }),
-    camera: { at: [0, rows ? 1.12 : 0.93, 0], height, width, pitch: 0.12 },
+    camera: { at: [0, middle, 0], height, width, pitch: 0.12 },
     inset,
     floor: { radius: across + 0.9 },
   };

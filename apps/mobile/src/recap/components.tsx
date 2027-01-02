@@ -56,16 +56,19 @@ export function PeriodArrows({
 /** A name or a number, as wide as its box. */
 export function Huge({
   children,
+  like = children,
   width,
   most = 112,
   height = 130,
 }: {
   children: string;
+  /** As big as this would be, so a shorter one in its place moves nothing. */
+  like?: string;
   width: number;
   most?: number;
   height?: number;
 }) {
-  const size = nameSize(children, { width, height }, [30, most]);
+  const size = nameSize(like, { width, height }, [30, most]);
   return (
     <Text
       role="readout"
@@ -82,26 +85,32 @@ export function Huge({
 export function PeriodName({
   data: { recap, nowMs },
   width,
+  month,
 }: {
   data: RecapData;
   width: number;
+  /** The month picked in a year, which takes the line under it. */
+  month?: string | undefined;
 }) {
   const styles = useStyles();
   const { period, status } = recap;
   const [name = "", year] = periodName(period, nowMs).split(" ");
   const day = new Date(nowMs);
+  const soFar =
+    status === "partial"
+      ? `So far, to ${day.getDate()} ${MONTHS_SHORT[day.getMonth()]}`
+      : null;
+  const line = month ?? year ?? soFar;
   return (
     <View
       accessible
       accessibilityRole="header"
-      accessibilityLabel={recapTitle(recap, nowMs)}
+      accessibilityLabel={month ? `${month} ${name}` : recapTitle(recap, nowMs)}
     >
       <Huge width={width}>{name}</Huge>
-      {(status === "partial" || year) && (
-        <Text style={styles.quiet}>
-          {year ??
-            `So far, to ${day.getDate()} ${MONTHS_SHORT[day.getMonth()]}`}
-        </Text>
+      {/* A year keeps the line's room, so a pick moves nothing. */}
+      {(line || period.kind === "year") && (
+        <Text style={month ? styles.strong : styles.quiet}>{line ?? " "}</Text>
       )}
     </View>
   );
@@ -233,7 +242,11 @@ export function Days({
   return (
     <View
       accessible
-      accessibilityLabel={`Trained on ${trained.length} ${trained.length === 1 ? "day" : "days"}: ${trained.join(", ")}`}
+      accessibilityLabel={
+        trained.length === 0
+          ? "No days trained"
+          : `Trained on ${trained.length} ${trained.length === 1 ? "day" : "days"}: ${trained.join(", ")}`
+      }
     >
       <View style={styles.week}>
         {LETTERS.map((l, i) => (
@@ -287,6 +300,7 @@ export function Days({
 const useStyles = themedStyles((c) => ({
   arrows: { flexDirection: "row", gap: 12 },
   quiet: { color: c.muted },
+  strong: { fontWeight: "600" },
   totals: {
     flexDirection: "row",
     flexWrap: "wrap",

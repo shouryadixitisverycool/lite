@@ -93,7 +93,11 @@ export function You({
     };
   }, [heat, room, width, part, about]);
   const column = (width - 32) * part;
-  const line = month || isEmpty ? null : compareLine(recap, nowMs);
+  const line = isEmpty ? null : compareLine(recap, nowMs);
+  const rows = Array.from(
+    { length: Math.min(3, recap.muscles.length) },
+    (_, i) => shown.muscles[i],
+  );
   const { workouts } = shown.totals;
   return (
     <>
@@ -107,30 +111,51 @@ export function You({
               style={[styles.stage, { height: tall }]}
             />
           )}
-          <PeriodName data={data} width={width - 32} />
+          <PeriodName
+            data={data}
+            width={width - 32}
+            month={month && monthAt !== null ? MONTHS_LONG[monthAt] : undefined}
+          />
           <View style={{ width: column }}>
-            {monthAt !== null && month && (
-              <Text style={styles.strong}>{MONTHS_LONG[monthAt]}</Text>
-            )}
             {isEmpty ? (
               <Text role="title">{nothingIn(recap)}</Text>
             ) : (
               <View
                 accessible
-                accessibilityLabel={[countLabel(workouts, "workout"), line]
+                accessibilityLabel={[
+                  countLabel(workouts, "workout"),
+                  !month && line,
+                ]
                   .filter(Boolean)
                   .join(", ")}
               >
-                <Huge width={column} most={96}>
+                <Huge
+                  width={column}
+                  most={96}
+                  like={groupDigits(recap.totals.workouts)}
+                >
                   {groupDigits(workouts)}
                 </Huge>
                 <Text>{workouts === 1 ? "workout" : "workouts"}</Text>
-                {line && <Text role="small">{line}</Text>}
+                {/* It's about the whole year, but a picked month keeps its room. */}
+                {line && (
+                  <Text role="small" style={month && styles.unseen}>
+                    {line}
+                  </Text>
+                )}
               </View>
             )}
-            {shown.muscles.length > 0 && (
+            {rows.length > 0 && (
               <View style={styles.muscles}>
-                {shown.muscles.slice(0, 3).map((m) => {
+                {rows.map((m, i) => {
+                  if (!m)
+                    return (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: only room, for a month with fewer
+                      <View key={i} style={styles.muscle}>
+                        <Text> </Text>
+                        <Text role="small"> </Text>
+                      </View>
+                    );
                   const on = m.muscle === muscle;
                   const name = muscleLabel(m.muscle);
                   return (
@@ -143,7 +168,9 @@ export function You({
                       accessibilityRole="button"
                       accessibilityState={{ selected: on }}
                       accessibilityLabel={`${name}, ${countLabel(m.sets, "set")}`}
-                      accessibilityHint="Shows it on your body"
+                      accessibilityHint={
+                        month || !has3d ? undefined : "Shows it on your body"
+                      }
                       style={styles.muscle}
                     >
                       <Text
@@ -193,7 +220,15 @@ export function You({
           />
         </View>
       )}
-      <LiftRow lifts={recap.bestLifts} customs={data.customs} unit={unit} />
+      <LiftRow
+        // They stay the year's while a month is picked.
+        title={
+          period.kind === "year" ? `Best lifts of ${period.year}` : "Best lifts"
+        }
+        lifts={recap.bestLifts}
+        customs={data.customs}
+        unit={unit}
+      />
     </>
   );
 }
@@ -201,7 +236,7 @@ export function You({
 const RAIL = 84;
 
 /** The year's months as one line of bars. Drag along it and the body follows. */
-function Rail({
+export function Rail({
   data: { months, nowMs, recap },
   picked,
   hint,
@@ -294,6 +329,7 @@ const useStyles = themedStyles((c) => ({
   stage: { position: "absolute", top: 0, left: 0, right: 0 },
   strong: { fontWeight: "600" },
   quiet: { color: c.muted },
+  unseen: { opacity: 0 },
   faint: { color: c.faint },
   muscles: { marginTop: 12 },
   muscle: { minHeight: 48, justifyContent: "center", paddingVertical: 2 },

@@ -20,10 +20,12 @@ import { Text, themedStyles } from "@/ui/theme";
 import type { OwnData } from "./use-recaps";
 
 export function LiftRow({
+  title,
   lifts,
   customs,
   unit,
 }: {
+  title: string;
   lifts: readonly RecapLift[];
   customs: OwnData["customs"];
   unit: WeightUnit;
@@ -35,7 +37,7 @@ export function LiftRow({
   return (
     <View style={styles.block}>
       <Text role="heading" accessibilityRole="header" style={styles.title}>
-        Best lifts
+        {title}
       </Text>
       <ScrollView
         horizontal

@@ -31,6 +31,10 @@ import type { FriendsData } from "./use-recaps";
 const NO_EQUIPMENT: readonly never[] = [];
 /** Room under their feet, for the one who steps forward. */
 const FRONT = 54;
+/** Above this many metres, a tap is for the back row. */
+const HEADS = 1.85;
+/** The biggest a month's name gets, without the line under it. */
+const HEAD = 8 + 112 * 1.1;
 
 /** A tap or a swipe asks one of them to step out. */
 export function FriendsMonth({
@@ -54,7 +58,9 @@ export function FriendsMonth({
   const member = members[index];
   const best = useMemo(() => bestThings(recap, unit), [recap, unit]);
   const [top, setTop] = useState(110);
-  const tall = top + Math.max(310, Math.min(390, height * 0.36));
+  // The same for every month, as the 3D starts over when its size changes.
+  const tall =
+    HEAD + 24 * fontScale + Math.max(290, Math.min(370, height * 0.34));
   const spots = useMemo(() => spotsOf(members, ownerId), [members, ownerId]);
   const above = top - 12;
   const scene = useMemo(
@@ -75,7 +81,8 @@ export function FriendsMonth({
     width / frame.width,
     (tall - above - FRONT) / frame.height,
   );
-  const floor = tall - FRONT - (frame.rows ? 0.13 : 0.1) * scale;
+  // The camera looks at the middle of the free room. Their feet are under that.
+  const floor = (above + tall - FRONT) / 2 + frame.middle * scale;
   const choose = (i: number) => {
     Haptic.tick();
     setWho(members[i]?.owner.userId ?? null);
@@ -121,6 +128,9 @@ export function FriendsMonth({
               if (!spot) return null;
               const wide = Math.max(48, 0.62 * scale);
               const on = i === index;
+              // Whoever stepped forward is where photoOf puts them.
+              const x = on ? spot.x * 0.8 : spot.x;
+              const lift = on ? 0 : spot.lift;
               return (
                 <Pressable
                   key={m.owner.userId}
@@ -132,11 +142,12 @@ export function FriendsMonth({
                   accessibilityLabel={`${nameOf(m, ownerId)}, ${countLabel(m.recap.totals.workouts, "workout")}`}
                   style={{
                     position: "absolute",
-                    left: width / 2 + spot.x * scale - wide / 2,
+                    zIndex: on ? 1 : 0,
+                    left: width / 2 + x * scale - wide / 2,
                     width: wide,
-                    top: floor - (spot.lift ? spot.lift + 2.05 : 1.45) * scale,
+                    top: floor - (lift ? lift + 2.05 : HEADS) * scale,
                     // The back row is only tapped above the front one's heads.
-                    height: (spot.lift ? 0.95 : 1.45) * scale,
+                    height: (lift ? lift + 2.05 - HEADS : HEADS) * scale,
                   }}
                 />
               );
