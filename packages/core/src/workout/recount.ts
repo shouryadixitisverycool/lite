@@ -1,5 +1,6 @@
 import type { SqlDatabase } from "../sqlite/driver.ts";
 import {
+  readExerciseWorkoutSetsFrom,
   readExerciseWorkoutsFrom,
   readPriorExercisePrBests,
 } from "../sqlite/pr-history.ts";
@@ -9,6 +10,7 @@ import type {
   SyncStoreTx,
 } from "../sync/store.ts";
 import {
+  type LoadExerciseWorkoutSetsFrom,
   type LoadExerciseWorkoutsFrom,
   type LoadPriorExercisePrBests,
   recomputeExercisePrsFromWorkout,
@@ -25,12 +27,15 @@ import {
 export function createPrLoaders(db: SqlDatabase | null | undefined): {
   loadPriorBest?: LoadPriorExercisePrBests;
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+  loadExerciseWorkoutSetsFrom?: LoadExerciseWorkoutSetsFrom;
 } {
   if (!db) return {};
   return {
     loadPriorBest: (_tx, query) => readPriorExercisePrBests(db, query),
     loadExerciseWorkoutsFrom: (_tx, query) =>
       readExerciseWorkoutsFrom(db, query),
+    loadExerciseWorkoutSetsFrom: (_tx, query) =>
+      readExerciseWorkoutSetsFrom(db, query),
   };
 }
 

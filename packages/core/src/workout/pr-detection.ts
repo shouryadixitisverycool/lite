@@ -116,6 +116,28 @@ export type LoadExerciseWorkoutsFrom = (
   query: ExerciseWorkoutsFromQuery,
 ) => Promise<StoredWorkout[]>;
 
+export interface ExerciseWorkoutSetEntry {
+  set: StoredWorkoutSet;
+  entry: Pick<StoredExerciseEntry, "id" | "position" | "sides">;
+}
+
+export interface ExerciseWorkoutWithSets {
+  workout: Pick<StoredWorkout, "id" | "startedAt">;
+  sets: ExerciseWorkoutSetEntry[];
+}
+
+/**
+ * Loads all sets (eligible and ineligible, including unlogged split sets) of
+ * `ownerId` for `exerciseId` in workouts with `startedAt >= fromStartedAt`
+ * (excluding `excludeWorkoutId`), grouped by workout. Backed by a single
+ * indexed SQL join in SQLite so later-workout PR recomputes avoid per-workout
+ * N+1 entry/set lookups.
+ */
+export type LoadExerciseWorkoutSetsFrom = (
+  tx: SyncStoreTx,
+  query: ExerciseWorkoutsFromQuery,
+) => Promise<ExerciseWorkoutWithSets[]>;
+
 export interface CreatePrDetectorOptions {
   loadPriorBest?: LoadPriorExercisePrBests;
 }
@@ -138,6 +160,7 @@ export interface RecomputeWorkoutExercisePrsOptions {
 export interface RecomputeExercisePrsFromWorkoutOptions
   extends Omit<RecomputeWorkoutExercisePrsOptions, "noNewVolumeAtBothSides"> {
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+  loadExerciseWorkoutSetsFrom?: LoadExerciseWorkoutSetsFrom;
 }
 
 export interface RecomputeExercisePrsAfterDeletionOptions {
@@ -149,6 +172,7 @@ export interface RecomputeExercisePrsAfterDeletionOptions {
   exerciseId: Uuid;
   loadPriorBest?: LoadPriorExercisePrBests;
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+  loadExerciseWorkoutSetsFrom?: LoadExerciseWorkoutSetsFrom;
 }
 
 export interface PatchSetAndRecomputeExercisePrsOptions {
@@ -163,6 +187,7 @@ export interface PatchSetAndRecomputeExercisePrsOptions {
   alwaysIncludePrKinds?: boolean;
   loadPriorBest?: LoadPriorExercisePrBests;
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+  loadExerciseWorkoutSetsFrom?: LoadExerciseWorkoutSetsFrom;
 }
 
 type SetMetricInput = SplitFields &
@@ -403,8 +428,8 @@ export function compareTimestamps(a: Timestamp, b: Timestamp): number {
 }
 
 function compareWorkoutsChronologically(
-  a: StoredWorkout,
-  b: StoredWorkout,
+  a: Pick<StoredWorkout, "id" | "startedAt">,
+  b: Pick<StoredWorkout, "id" | "startedAt">,
 ): number {
   return (
     compareTimestamps(a.startedAt, b.startedAt) ||
@@ -414,9 +439,9 @@ function compareWorkoutsChronologically(
 
 function compareSameWorkoutSets(
   aSet: StoredWorkoutSet,
-  aEntry: StoredExerciseEntry,
+  aEntry: Pick<StoredExerciseEntry, "id" | "position">,
   bSet: StoredWorkoutSet,
-  bEntry: StoredExerciseEntry,
+  bEntry: Pick<StoredExerciseEntry, "id" | "position">,
 ): number {
   const timeCmp = compareTimestamps(
     lastLoggedAt(aSet) as Timestamp,
@@ -510,24 +535,71 @@ async function loadExerciseWorkoutsFromTx(
   return result;
 }
 
+interface LoadedWorkoutExerciseSets {
+  eligible: ExerciseWorkoutSetEntry[];
+  ineligible: StoredWorkoutSet[];
+  /** True when any of the sets is split, logged or not. */
+  splitWorkout: boolean;
+}
+
+interface RecomputeTargetWorkout {
+  id: Uuid;
+  startedAt: Timestamp;
+  sets?: readonly ExerciseWorkoutSetEntry[];
+}
+
+function partitionWorkoutExerciseSets(
+  items: readonly ExerciseWorkoutSetEntry[],
+  ownerId: Uuid,
+): LoadedWorkoutExerciseSets {
+  const eligible: ExerciseWorkoutSetEntry[] = [];
+  const ineligible: StoredWorkoutSet[] = [];
+  let splitWorkout = false;
+
+  for (const { set, entry } of items) {
+    if (set.ownerId !== ownerId) continue;
+    splitWorkout ||= isSplit(set);
+    if (!isPrEligible(set)) {
+      ineligible.push(set);
+    } else {
+      eligible.push({ set, entry });
+    }
+  }
+
+  return { eligible, ineligible, splitWorkout };
+}
+
+async function loadOtherExerciseWorkouts(
+  tx: SyncStoreTx,
+  query: ExerciseWorkoutsFromQuery,
+  options: {
+    loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+    loadExerciseWorkoutSetsFrom?: LoadExerciseWorkoutSetsFrom;
+  },
+): Promise<RecomputeTargetWorkout[]> {
+  if (options.loadExerciseWorkoutSetsFrom) {
+    const items = await options.loadExerciseWorkoutSetsFrom(tx, query);
+    return items.map(({ workout, sets }) => ({
+      id: workout.id,
+      startedAt: workout.startedAt,
+      sets,
+    }));
+  }
+  const loadFrom =
+    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
+  return loadFrom(tx, query);
+}
+
 async function loadWorkoutExerciseSets(
   tx: SyncStoreTx,
   ownerId: Uuid,
   workoutId: Uuid,
   exerciseId: Uuid,
   overrideSet?: StoredWorkoutSet,
-): Promise<{
-  eligible: Array<{ set: StoredWorkoutSet; entry: StoredExerciseEntry }>;
-  ineligible: StoredWorkoutSet[];
-  /** True when any of the sets is split, logged or not. */
-  splitWorkout: boolean;
-}> {
+): Promise<LoadedWorkoutExerciseSets> {
   const entries = await tx.listEntriesByWorkout(workoutId);
   const matchingEntries = entries.filter((e) => e.exerciseId === exerciseId);
-  const eligible: Array<{
-    set: StoredWorkoutSet;
-    entry: StoredExerciseEntry;
-  }> = [];
+  const eligible: ExerciseWorkoutSetEntry[] = [];
   const ineligible: StoredWorkoutSet[] = [];
   let splitWorkout = false;
 
@@ -561,20 +633,18 @@ async function recomputeLaterExerciseWorkouts(
   exerciseId: Uuid,
   rules: ExerciseRules,
   committedBest: ExercisePrBests,
-  sameStartSiblings: readonly StoredWorkout[],
-  laterWorkouts: StoredWorkout[],
+  sameStartSiblings: readonly RecomputeTargetWorkout[],
+  laterWorkouts: RecomputeTargetWorkout[],
 ): Promise<number> {
   if (laterWorkouts.length === 0) return 0;
 
   // Same-startedAt sibling workouts do not see each other, but strictly later
   // workouts see all of them.
   for (const sibling of sameStartSiblings) {
-    const { eligible } = await loadWorkoutExerciseSets(
-      tx,
-      ownerId,
-      sibling.id,
-      exerciseId,
-    );
+    const { eligible } =
+      sibling.sets !== undefined
+        ? partitionWorkoutExerciseSets(sibling.sets, ownerId)
+        : await loadWorkoutExerciseSets(tx, ownerId, sibling.id, exerciseId);
     for (const { set, entry } of eligible) {
       mergeMetricsIntoBest(committedBest, entryPrMetrics(set, entry, rules));
     }
@@ -585,16 +655,17 @@ async function recomputeLaterExerciseWorkouts(
 
   let index = 0;
   while (index < laterWorkouts.length) {
-    const groupStart = (laterWorkouts[index] as StoredWorkout).startedAt;
-    const group: StoredWorkout[] = [];
+    const groupStart = (laterWorkouts[index] as RecomputeTargetWorkout)
+      .startedAt;
+    const group: RecomputeTargetWorkout[] = [];
     while (
       index < laterWorkouts.length &&
       compareTimestamps(
-        (laterWorkouts[index] as StoredWorkout).startedAt,
+        (laterWorkouts[index] as RecomputeTargetWorkout).startedAt,
         groupStart,
       ) === 0
     ) {
-      group.push(laterWorkouts[index] as StoredWorkout);
+      group.push(laterWorkouts[index] as RecomputeTargetWorkout);
       index += 1;
     }
 
@@ -602,7 +673,9 @@ async function recomputeLaterExerciseWorkouts(
 
     for (const workout of group) {
       const { eligible, ineligible, splitWorkout } =
-        await loadWorkoutExerciseSets(tx, ownerId, workout.id, exerciseId);
+        workout.sets !== undefined
+          ? partitionWorkoutExerciseSets(workout.sets, ownerId)
+          : await loadWorkoutExerciseSets(tx, ownerId, workout.id, exerciseId);
       for (const set of ineligible) {
         if (!samePrKinds(set.prKinds, [])) {
           await writer.patchSet(tx, set.id, { prKinds: [] });
@@ -838,16 +911,18 @@ export async function recomputeExercisePrsFromWorkout(
     workoutId,
     exerciseId,
   );
-  const loadFrom =
-    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
-  const otherWorkouts = await loadFrom(tx, {
-    ownerId,
-    exerciseId,
-    fromStartedAt: workout.startedAt,
-    excludeWorkoutId: workout.id,
-  });
-  const sameStartSiblings: StoredWorkout[] = [];
-  const laterWorkouts: StoredWorkout[] = [];
+  const otherWorkouts = await loadOtherExerciseWorkouts(
+    tx,
+    {
+      ownerId,
+      exerciseId,
+      fromStartedAt: workout.startedAt,
+      excludeWorkoutId: workout.id,
+    },
+    options,
+  );
+  const sameStartSiblings: RecomputeTargetWorkout[] = [];
+  const laterWorkouts: RecomputeTargetWorkout[] = [];
   for (const other of otherWorkouts) {
     const cmp = compareTimestamps(other.startedAt, workout.startedAt);
     if (cmp === 0) sameStartSiblings.push(other);
@@ -920,16 +995,18 @@ export async function recomputeExercisePrsAfterDeletion(
 ): Promise<number> {
   const { ownerId, deletedWorkoutStartedAt, deletedWorkoutId, exerciseId } =
     options;
-  const loadFrom =
-    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
-  const otherWorkouts = await loadFrom(tx, {
-    ownerId,
-    exerciseId,
-    fromStartedAt: deletedWorkoutStartedAt,
-    excludeWorkoutId: deletedWorkoutId,
-  });
-  const sameStartSiblings: StoredWorkout[] = [];
-  const laterWorkouts: StoredWorkout[] = [];
+  const otherWorkouts = await loadOtherExerciseWorkouts(
+    tx,
+    {
+      ownerId,
+      exerciseId,
+      fromStartedAt: deletedWorkoutStartedAt,
+      excludeWorkoutId: deletedWorkoutId,
+    },
+    options,
+  );
+  const sameStartSiblings: RecomputeTargetWorkout[] = [];
+  const laterWorkouts: RecomputeTargetWorkout[] = [];
   for (const other of otherWorkouts) {
     const cmp = compareTimestamps(other.startedAt, deletedWorkoutStartedAt);
     if (cmp === 0) sameStartSiblings.push(other);
@@ -963,6 +1040,7 @@ export interface RecomputeExercisePrsOptions {
   ownerId: Uuid;
   exerciseId: Uuid;
   loadExerciseWorkoutsFrom?: LoadExerciseWorkoutsFrom;
+  loadExerciseWorkoutSetsFrom?: LoadExerciseWorkoutSetsFrom;
 }
 
 /** The earliest instant a `Date` can hold, so a range from here is all history. */
@@ -980,14 +1058,17 @@ export async function recomputeExercisePrs(
   options: RecomputeExercisePrsOptions,
 ): Promise<number> {
   const { ownerId, exerciseId } = options;
-  const loadFrom =
-    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
-  const workouts = await loadFrom(tx, {
-    ownerId,
-    exerciseId,
-    fromStartedAt: EARLIEST_TIMESTAMP,
-    excludeWorkoutId: "",
-  });
+  const workouts = await loadOtherExerciseWorkouts(
+    tx,
+    {
+      ownerId,
+      exerciseId,
+      fromStartedAt: EARLIEST_TIMESTAMP,
+      excludeWorkoutId: "",
+    },
+    options,
+  );
+  if (workouts.length === 0) return 0;
   return recomputeLaterExerciseWorkouts(
     tx,
     writer,
@@ -1052,8 +1133,6 @@ export async function patchSetAndRecomputeExercisePrs(
     return [];
   }
 
-  const loadFrom =
-    options.loadExerciseWorkoutsFrom ?? loadExerciseWorkoutsFromTx;
   const [{ eligible, ineligible, splitWorkout }, otherWorkouts] =
     await Promise.all([
       loadWorkoutExerciseSets(
@@ -1063,16 +1142,20 @@ export async function patchSetAndRecomputeExercisePrs(
         entry.exerciseId,
         updatedSet,
       ),
-      loadFrom(tx, {
-        ownerId: set.ownerId,
-        exerciseId: entry.exerciseId,
-        fromStartedAt: workout.startedAt,
-        excludeWorkoutId: workout.id,
-      }),
+      loadOtherExerciseWorkouts(
+        tx,
+        {
+          ownerId: set.ownerId,
+          exerciseId: entry.exerciseId,
+          fromStartedAt: workout.startedAt,
+          excludeWorkoutId: workout.id,
+        },
+        options,
+      ),
     ]);
 
-  const sameStartSiblings: StoredWorkout[] = [];
-  const laterWorkouts: StoredWorkout[] = [];
+  const sameStartSiblings: RecomputeTargetWorkout[] = [];
+  const laterWorkouts: RecomputeTargetWorkout[] = [];
   for (const other of otherWorkouts) {
     const cmp = compareTimestamps(other.startedAt, workout.startedAt);
     if (cmp === 0) sameStartSiblings.push(other);

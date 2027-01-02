@@ -1,20 +1,17 @@
 import {
   assertSetLogged,
   assertSideOf,
+  createPrLoaders,
   dropOpenSets,
   editSide,
   finishTime,
   isAnySideLogged,
   isTimedExercise,
-  type LoadExerciseWorkoutsFrom,
-  type LoadPriorExercisePrBests,
   type LocalWriter,
   logSide,
   newWorkoutPrivacy,
   type PrKind,
   patchSetAndRecomputeExercisePrs,
-  readExerciseWorkoutsFrom,
-  readPriorExercisePrBests,
   readStartingSides,
   type SetType,
   type SideName,
@@ -193,10 +190,7 @@ export function createSetActions(options: {
     return set;
   };
 
-  const loadPriorBest: LoadPriorExercisePrBests = (_tx, query) =>
-    readPriorExercisePrBests(db, query);
-  const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, query) =>
-    readExerciseWorkoutsFrom(db, query);
+  const prLoaders = createPrLoaders(db);
 
   return {
     async startWorkout(tx, ownerId, workoutId, startedAt) {
@@ -308,8 +302,7 @@ export function createSetActions(options: {
             ? { ...fill, completedAt }
             : logSide(stored, side, { ...set, ...fill, completedAt }),
         alwaysIncludePrKinds: true,
-        loadPriorBest,
-        loadExerciseWorkoutsFrom,
+        ...prLoaders,
       });
       // The other side's records had their moment when it was logged.
       return isAnySideLogged(stored)
@@ -323,8 +316,7 @@ export function createSetActions(options: {
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: side === null ? { completedAt: null } : unlogSide(set, side),
         alwaysIncludePrKinds: true,
-        loadPriorBest,
-        loadExerciseWorkoutsFrom,
+        ...prLoaders,
       });
     },
 
@@ -334,8 +326,7 @@ export function createSetActions(options: {
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: side === null ? { weightG } : editSide(set, side, { weightG }),
         alwaysIncludePrKinds: false,
-        loadPriorBest,
-        loadExerciseWorkoutsFrom,
+        ...prLoaders,
       });
     },
 
@@ -347,8 +338,7 @@ export function createSetActions(options: {
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: side === null ? { reps } : editSide(set, side, { reps }),
         alwaysIncludePrKinds: false,
-        loadPriorBest,
-        loadExerciseWorkoutsFrom,
+        ...prLoaders,
       });
     },
 
@@ -358,8 +348,7 @@ export function createSetActions(options: {
       await patchSetAndRecomputeExercisePrs(tx, writer, set, {
         patch: { durationS: Math.min(MAX_TIME_S, Math.max(1, durationS)) },
         alwaysIncludePrKinds: false,
-        loadPriorBest,
-        loadExerciseWorkoutsFrom,
+        ...prLoaders,
       });
     },
 

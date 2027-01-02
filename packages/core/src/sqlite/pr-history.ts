@@ -1,9 +1,12 @@
 import { getLibraryExercise } from "../library/catalog.ts";
+import { normalizeSides } from "../protocol/sides.ts";
+import type { Uuid } from "../protocol/types.ts";
 import type { StoredWorkout } from "../sync/store.ts";
 import {
   createPrDetector,
   type ExercisePrBests,
   type ExerciseWorkoutsFromQuery,
+  type ExerciseWorkoutWithSets,
   emptyExercisePrBests,
   exerciseRulesFrom,
   type HelpedReps,
@@ -11,7 +14,7 @@ import {
 } from "../workout/pr-detection.ts";
 import type { DetectPrKinds } from "../workout/set-actions.ts";
 import type { SqlDatabase } from "./driver.ts";
-import { workoutCodec } from "./rows.ts";
+import { numOrNull as rowNumOrNull, setCodec, workoutCodec } from "./rows.ts";
 import {
   ANY_SIDE_LOGGED_SQL,
   betterSideSql,
@@ -137,6 +140,34 @@ const WORKOUTS_FROM_BY_FALLBACK_SQL = `${WORKOUTS_FROM_BASE_SQL}
   AND w.started_at_ms IS NULL
   AND w.started_at >= ?`;
 
+const SET_COLUMNS = setCodec.columns.map((c) => `s.${c} AS ${c}`).join(", ");
+
+// CROSS JOIN locks the join order to e -> w -> s even after ANALYZE, so
+// workouts outside the date range are filtered before probing `sets_entry`.
+const WORKOUT_SETS_FROM_BASE_SQL = `
+SELECT
+  w.id AS w_id,
+  w.started_at AS w_started_at,
+  e.id AS e_id,
+  e.position AS e_position,
+  e.sides AS e_sides,
+  ${SET_COLUMNS}
+FROM exercise_entries e INDEXED BY exercise_entries_owner_exercise
+CROSS JOIN workouts w ON w.id = e.workout_id
+CROSS JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
+WHERE e.owner_id = ?
+  AND e.exercise_id = ?
+  AND +w.owner_id = ?
+  AND w.id != ?
+  AND +s.owner_id = ?`;
+
+const WORKOUT_SETS_FROM_BY_MS_SQL = `${WORKOUT_SETS_FROM_BASE_SQL}
+  AND (w.started_at_ms IS NULL OR w.started_at_ms >= ?)`;
+
+const WORKOUT_SETS_FROM_BY_FALLBACK_SQL = `${WORKOUT_SETS_FROM_BASE_SQL}
+  AND w.started_at_ms IS NULL
+  AND w.started_at >= ?`;
+
 function numOrNull(v: number | null | undefined): number | null {
   return v === null || v === undefined ? null : Number(v);
 }
@@ -223,6 +254,63 @@ export async function readExerciseWorkoutsFrom(
       ]);
 
   return rows.map((row) => workoutCodec.decode(row));
+}
+
+/**
+ * Loads all sets (eligible and ineligible, including unlogged split sets) of
+ * `ownerId` for `exerciseId` across every workout with
+ * `startedAt >= fromStartedAt` (excluding `excludeWorkoutId`), grouped by
+ * workout in a single indexed SQL query (`exercise_entries_owner_exercise` ->
+ * `workouts` PK -> `sets_entry`).
+ */
+export async function readExerciseWorkoutSetsFrom(
+  db: SqlDatabase,
+  query: ExerciseWorkoutsFromQuery,
+): Promise<ExerciseWorkoutWithSets[]> {
+  const fromMs = Date.parse(query.fromStartedAt);
+  const rows = Number.isFinite(fromMs)
+    ? await db.all(WORKOUT_SETS_FROM_BY_MS_SQL, [
+        query.ownerId,
+        query.exerciseId,
+        query.ownerId,
+        query.excludeWorkoutId,
+        query.ownerId,
+        fromMs,
+      ])
+    : await db.all(WORKOUT_SETS_FROM_BY_FALLBACK_SQL, [
+        query.ownerId,
+        query.exerciseId,
+        query.ownerId,
+        query.excludeWorkoutId,
+        query.ownerId,
+        query.fromStartedAt,
+      ]);
+
+  const byWorkout = new Map<Uuid, ExerciseWorkoutWithSets>();
+  for (const row of rows) {
+    const workoutId = String(row.w_id);
+    let group = byWorkout.get(workoutId);
+    if (!group) {
+      group = {
+        workout: {
+          id: workoutId,
+          startedAt: String(row.w_started_at),
+        },
+        sets: [],
+      };
+      byWorkout.set(workoutId, group);
+    }
+    group.sets.push({
+      set: setCodec.decode(row),
+      entry: {
+        id: String(row.e_id),
+        position: Number(row.e_position),
+        sides: normalizeSides(rowNumOrNull(row, "e_sides")),
+      },
+    });
+  }
+
+  return [...byWorkout.values()];
 }
 
 /**
