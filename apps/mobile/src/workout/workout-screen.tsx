@@ -75,6 +75,7 @@ import { confirmAction, notify } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
 import { type SyncTrouble, syncTrouble } from "@/settings/logic";
 import { useGlWorks } from "@/stage/gl-support";
+import { cycleChangedRows } from "@/sync/sync-loop";
 import { useAppearance } from "@/ui/appearance";
 import { BottomSheet, SheetScroll } from "@/ui/bottom-sheet";
 import { Button } from "@/ui/button";
@@ -308,12 +309,15 @@ interface PrMoment {
 export function WorkoutScreen({
   view,
   refresh,
+  onHistoryInvalidated,
   catalog,
   onEnding,
   onLeave,
 }: {
   view: WorkoutView;
   refresh: () => Promise<void>;
+  /** Clears cached other-workout history before a sync-failure refresh runs. */
+  onHistoryInvalidated?: () => void;
   catalog: Pick<ExerciseCatalog, "customById">;
   /** True while Finish or Discard saves, so the route doesn't leave too. False hands leaving back to the route. */
   onEnding: (ending: boolean) => void;
@@ -436,7 +440,12 @@ export function WorkoutScreen({
   const prSeq = useRef(0);
   // The last set or side ticked here, as its `partKey`, so its check pops. One that another phone ticked doesn't.
   const [justTicked, setJustTicked] = useState<string | null>(null);
-  const trouble = useSyncTrouble(app, view.unsynced, refresh);
+  const trouble = useSyncTrouble(
+    app,
+    view.unsynced,
+    refresh,
+    onHistoryInvalidated,
+  );
   // The warning takes a few lines of the header.
   const forDeck = room - (trouble ? WARNING * fontScale : 0);
   const tight =
@@ -2097,6 +2106,7 @@ function useSyncTrouble(
   app: AppStore,
   unsynced: number,
   refresh: () => Promise<void>,
+  onHistoryInvalidated?: () => void,
 ): SyncTrouble | null {
   const [trouble, setTrouble] = useState(() =>
     syncTrouble(app.sync.engine.getState()),
@@ -2108,16 +2118,19 @@ function useSyncTrouble(
       app.sync.engine.subscribe((e) => {
         if (e.type === "cycle_backoff") {
           setTrouble("unreachable");
+          onHistoryInvalidated?.();
           void refresh();
         } else if (e.type === "blocked") {
           setTrouble(syncTrouble({ status: "blocked", block: e.block }));
+          onHistoryInvalidated?.();
           void refresh();
         } else if (e.type === "cycle_succeeded") {
           setTrouble(null);
-          if (waiting.current > 0) void refresh();
+          // WorkoutRoute already calls check() when cycleChangedRows(e) is true.
+          if (waiting.current > 0 && !cycleChangedRows(e)) void refresh();
         }
       }),
-    [app, refresh],
+    [app, refresh, onHistoryInvalidated],
   );
   return trouble;
 }

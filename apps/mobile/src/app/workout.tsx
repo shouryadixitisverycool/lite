@@ -1,11 +1,16 @@
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useVisibleWorkout } from "@/push/hooks";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
-import { readActiveWorkout, type WorkoutView } from "@/workout/read-workout";
+import {
+  createActiveWorkoutHistoryCache,
+  readActiveWorkout,
+  shouldInvalidateWorkoutHistory,
+  type WorkoutView,
+} from "@/workout/read-workout";
 import { workoutScreen } from "@/workout/workout-on-stack";
 import { WorkoutScreen } from "@/workout/workout-screen";
 
@@ -27,10 +32,22 @@ export default function WorkoutRoute() {
   // True while Finish or Discard saves, and once this screen is leaving, so
   // another read that finds no workout doesn't navigate too.
   const ending = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fresh cache per store or signed-in owner
+  const historyCache = useMemo(
+    () => createActiveWorkoutHistoryCache(),
+    [app.store, app.ownerId],
+  );
+  const invalidateHistory = useCallback(
+    () => historyCache.invalidate(),
+    [historyCache],
+  );
 
   const read = useCallback(
-    () => app.store.read((db) => readActiveWorkout(db, app.ownerId)),
-    [app],
+    () =>
+      app.store.read((db) =>
+        readActiveWorkout(db, app.ownerId, { historyCache }),
+      ),
+    [app, historyCache],
   );
   const leave = useCallback(
     () => (router.canGoBack() ? router.back() : router.replace("/")),
@@ -59,15 +76,20 @@ export default function WorkoutRoute() {
   );
   useFocusEffect(
     useCallback(() => {
+      // Another screen may have edited or deleted past workouts while this route was unfocused.
+      historyCache.invalidate();
       void check();
-    }, [check]),
+    }, [check, historyCache]),
   );
   useEffect(
     () =>
       app.sync.engine.subscribe((e) => {
+        if (shouldInvalidateWorkoutHistory(e)) {
+          historyCache.invalidate();
+        }
         if (cycleChangedRows(e)) void check();
       }),
-    [app, check],
+    [app, check, historyCache],
   );
 
   // Wait for the catalog too, or a custom exercise would show as
@@ -80,6 +102,7 @@ export default function WorkoutRoute() {
       key={view.id}
       view={view}
       refresh={refresh}
+      onHistoryInvalidated={invalidateHistory}
       catalog={catalog}
       onEnding={(on) => {
         ending.current = on;
