@@ -27,17 +27,22 @@ interface Carried {
 const STAGE = { y: 0.925, height: 2.23 };
 let carried: Carried | null = null;
 
-/** Call it as the tap opens the workout. */
+/** Call it as the tap opens the workout. `then` says whether it did. */
 export function carry(
   view: HostInstance | null,
   uri: string | null,
-  then: () => void,
+  then: () => boolean,
   frame?: Frame,
 ) {
-  if (!view || !uri) return then();
-  view.measureInWindow((x, y, width) => {
-    carried = { uri, x, y, size: width, frame, at: performance.now() };
+  if (!view || !uri) {
     then();
+    return;
+  }
+  view.measureInWindow((x, y, width) => {
+    const before = carried;
+    carried = { uri, x, y, size: width, frame, at: performance.now() };
+    // Another tap was first, so its picture stays.
+    if (!then()) carried = before;
   });
 }
 

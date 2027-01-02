@@ -14,7 +14,8 @@ import { bestText, type Trained } from "./trained";
 import { frameOf, SMALL, useBodyPicture } from "./your-pictures";
 
 export interface Opens {
-  open: (id: Uuid) => void;
+  /** False when another tap already opened one. */
+  open: (id: Uuid) => boolean;
   unit: WeightUnit;
 }
 

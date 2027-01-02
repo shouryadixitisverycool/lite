@@ -71,8 +71,9 @@ export default function WorkoutsScreen() {
   const open = useCallback(
     (id: Uuid) => {
       // The second of two quick taps would open it twice.
-      if (navigation.isFocused())
-        router.push({ pathname: "/history/[id]", params: { id } });
+      if (!navigation.isFocused()) return false;
+      router.push({ pathname: "/history/[id]", params: { id } });
+      return true;
     },
     [router, navigation],
   );
