@@ -285,7 +285,7 @@ function mapError(res: Reply): {
     return {
       ok: false,
       kind: "unauthorized",
-      message: "Your session expired. Sign in again.",
+      message: "This phone is signed out. Sign in again.",
     };
   }
   if (res.status === 426 || code === "protocol_too_old") {

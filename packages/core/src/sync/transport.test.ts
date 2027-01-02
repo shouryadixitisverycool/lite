@@ -170,6 +170,7 @@ describe("createFetchSyncTransport", () => {
       ok: false,
       kind: "http",
       status: 500,
+      notJson: true,
     });
 
     const r4 = await transport.getMeta();

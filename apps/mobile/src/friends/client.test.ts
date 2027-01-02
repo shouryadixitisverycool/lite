@@ -527,7 +527,7 @@ describe("common error mapping and transport failures", () => {
         body: { error: "unauthorized", message: "Sign in again." },
       },
       "unauthorized",
-      "Your session expired. Sign in again.",
+      "This phone is signed out. Sign in again.",
     ],
     [
       "426 protocol_too_old",

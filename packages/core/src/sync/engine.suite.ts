@@ -3,6 +3,7 @@ import {
   buildPushBatch,
   createLocalWriter,
   EVEN_SET,
+  type HttpErrorResult,
   type HttpResult,
   type MetaResponse,
   type OutboxEntry,
@@ -26,6 +27,7 @@ import {
   type SyncEngineEvent,
   type SyncEngineOptions,
   type SyncErrorEntry,
+  type SyncFailure,
   type SyncMetadata,
   type SyncScheduler,
   type SyncStore,
@@ -2579,6 +2581,174 @@ export function defineEngineSuite(harness: EngineSuiteHarness): void {
           message: "bad limit",
         },
       });
+    });
+
+    it("tries again after a refusal only when someone asks, and keeps the outbox", async () => {
+      const store = await makeSyncedStore(harness);
+      const writer = createLocalWriter({ ownerId: SAM });
+      await store.transaction(async (tx) => {
+        await writer.createWorkout(tx, "0193c8a1-0000-7000-8000-000000012101", {
+          title: "Refused once",
+          startedAt: "2026-12-15T09:00:00.000Z",
+        });
+      });
+      let refuse = true;
+      let pushes = 0;
+      const events: SyncEngineEvent[] = [];
+      const engine = createTestEngine({
+        store,
+        transport: {
+          getMeta: async () => ({
+            ok: true,
+            status: 200,
+            data: makeDefaultMeta(),
+          }),
+          push: async ({ ops }) => {
+            pushes += 1;
+            return refuse
+              ? {
+                  ok: false,
+                  kind: "http",
+                  status: 403,
+                  errorBody: null,
+                  retryAfterMs: null,
+                }
+              : {
+                  ok: true,
+                  status: 200,
+                  data: {
+                    rev: 1,
+                    results: ops.map(({ opId }) => ({
+                      opId,
+                      status: "applied",
+                    })),
+                  },
+                };
+          },
+          pull: async () => ({ ok: true, status: 200, data: makeEmptyPull() }),
+        },
+        onEvent: (e) => events.push(e),
+      });
+      engine.start();
+      await flushMicrotasks();
+      expect(engine.getState().block).toMatchObject({ kind: "client_error" });
+      expect(pushes).toBe(1);
+
+      // Nothing the app does by itself asks the same thing of the server again.
+      for (const reason of [
+        "local_write",
+        "foreground",
+        "online",
+        "live_hello",
+      ] as const)
+        await engine.requestCycle(reason);
+      expect(pushes).toBe(1);
+
+      await engine.requestCycle("manual_refresh");
+      expect(pushes).toBe(2);
+      expect(engine.getState().block).toMatchObject({ kind: "client_error" });
+      expect(store.getOutbox()).toHaveLength(1);
+
+      refuse = false;
+      await engine.requestCycle("manual_refresh");
+      expect(engine.getState()).toMatchObject({ status: "idle", block: null });
+      expect(store.getOutbox()).toHaveLength(0);
+      expect(
+        events
+          .map((e) => e.type)
+          .filter((t) => t === "blocked" || t === "unblocked"),
+      ).toEqual(["blocked", "unblocked", "blocked", "unblocked"]);
+      engine.stop();
+    });
+
+    it("says why a sync failed until one works", async () => {
+      const http = (status: number): HttpErrorResult => ({
+        ok: false,
+        kind: "http",
+        status,
+        errorBody: null,
+        retryAfterMs: null,
+      });
+      let answer: HttpResult<PullResponse>;
+      const failures: unknown[] = [];
+      const engine = createTestEngine({
+        store: await harness.create(),
+        transport: {
+          getMeta: async () => ({
+            ok: true,
+            status: 200,
+            data: makeDefaultMeta(),
+          }),
+          push: async () => ({
+            ok: true,
+            status: 200,
+            data: { rev: 1, results: [] },
+          }),
+          pull: async () => answer,
+        },
+        onEvent: (e) => {
+          if (e.type === "cycle_backoff") failures.push(e.failure);
+        },
+      });
+      const cases: [HttpResult<PullResponse>, SyncFailure][] = [
+        [
+          { ok: false, kind: "network", message: "Network request failed" },
+          { kind: "unreachable", timedOut: false },
+        ],
+        [
+          {
+            ok: false,
+            kind: "network",
+            message: "Request timed out",
+            timeout: "total",
+          },
+          { kind: "unreachable", timedOut: true },
+        ],
+        [http(502), { kind: "server_error", status: 502 }],
+        [http(429), { kind: "server_error", status: 429 }],
+        // A Wi-Fi sign-in page answers 200 with a page of its own.
+        [{ ...http(500), notJson: true }, { kind: "not_lite" }],
+        [
+          {
+            ok: true,
+            status: 200,
+            data: makeEmptyPull({ owners: [] }),
+          },
+          { kind: "server_error", status: 200 },
+        ],
+      ];
+      for (const [next, failure] of cases) {
+        answer = next;
+        await engine.runCycle();
+        expect(engine.getState().failure).toEqual(failure);
+        expect(failures.at(-1)).toEqual(failure);
+      }
+      answer = { ok: true, status: 200, data: makeEmptyPull() };
+      await engine.runCycle();
+      expect(engine.getState().failure).toBeNull();
+    });
+
+    it("calls a crash in the app's own code local, not the server's fault", async () => {
+      const engine = createTestEngine({
+        store: await harness.create(),
+        transport: {
+          getMeta: async () => ({
+            ok: true,
+            status: 200,
+            data: makeDefaultMeta(),
+          }),
+          push: async () => ({
+            ok: true,
+            status: 200,
+            data: { rev: 1, results: [] },
+          }),
+          pull: async () => {
+            throw new Error("disk I/O error");
+          },
+        },
+      });
+      await engine.runCycle();
+      expect(engine.getState().failure).toEqual({ kind: "local" });
     });
 
     it("enforces single-flight push-then-pull, rejects missing owners without wiping data, and ignores unknown fields/enums", async () => {

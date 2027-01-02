@@ -6,6 +6,7 @@ import {
   createNodeSqliteDriver,
   DEFAULT_SYNC_ERRORS_LIMIT,
   dismissSyncError,
+  readSyncCounts,
   readSyncDiagnostics,
   type SqlDatabase,
   SqliteSyncStore,
@@ -67,6 +68,11 @@ describe("SQLite sync diagnostics", () => {
       );
       expect(diag.pendingOutboxCount).toBe(2);
       expect(diag.heldOutboxCount).toBe(held);
+      expect(await store.read(readSyncCounts)).toEqual({
+        waiting: 2 - held,
+        held,
+        refused: 0,
+      });
     }
 
     store.stopCheckpoints();

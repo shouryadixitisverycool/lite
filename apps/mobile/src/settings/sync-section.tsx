@@ -153,6 +153,7 @@ function SyncErrors({ diag, refresh }: Props) {
     setBusy(key);
     try {
       await app.store.transaction(write);
+      app.sync.recount();
     } catch (e) {
       if (mounted.current) notifyFailure("Couldn't update the list", e);
     }

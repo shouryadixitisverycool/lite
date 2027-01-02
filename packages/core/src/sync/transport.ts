@@ -34,6 +34,8 @@ export interface HttpErrorResult {
   status: number;
   errorBody: ApiErrorBody | null;
   retryAfterMs: number | null;
+  /** A success whose body wasn't JSON, like a Wi-Fi sign-in page. `status` is 500 then. */
+  notJson?: true;
 }
 
 /** Which request timer fired. See "Timeouts" in docs/sync-protocol.md. */
@@ -439,6 +441,7 @@ export function createFetchSyncTransport(
               message: "Invalid JSON response from server.",
             },
             retryAfterMs: null,
+            notJson: true,
           };
         }
         return {

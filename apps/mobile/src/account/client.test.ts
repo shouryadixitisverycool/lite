@@ -185,6 +185,16 @@ describe("a bad server URL fails at /v1/meta, before any password is sent", () =
       "lite.example.test isn't a lite server. Check the URL.",
     ],
     [
+      "a lite server that's starting, or its proxy without it",
+      { status: 502, body: "<html>Bad gateway</html>" },
+      "lite.example.test answered with an error. Try again in a moment.",
+    ],
+    [
+      "a busy server",
+      { status: 429, body: { error: "rate_limited" } },
+      "lite.example.test is busy. Try again in a moment.",
+    ],
+    [
       "a 200 that isn't meta",
       { status: 200, body: { hello: "world" } },
       "lite.example.test isn't a lite server. Check the URL.",
@@ -384,7 +394,7 @@ describe("signOut", () => {
     expect(await signOut({ ...AUTH_BASE, fetch: unauth.fetch })).toEqual({
       ok: false,
       kind: "unauthorized",
-      message: "Your session expired. Sign in again.",
+      message: "This phone is signed out. Sign in again.",
     });
 
     const offline = fakeServer({
@@ -407,7 +417,7 @@ describe("signOut", () => {
     ).toEqual({
       ok: false,
       kind: "unauthorized",
-      message: "Your session expired. Sign in again.",
+      message: "This phone is signed out. Sign in again.",
     });
     expect(emptyToken.calls).toHaveLength(0);
   });

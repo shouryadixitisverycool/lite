@@ -68,6 +68,7 @@ import { useUnposted } from "@/friends/unposted";
 import { useIsLive } from "@/friends/use-is-live";
 import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
 import { useGlWorks } from "@/stage/gl-support";
+import { NotHereYet } from "@/sync/not-here-yet";
 import { Haptic } from "@/ui/haptic";
 import { useLargeText } from "@/ui/large-text";
 import { FailedRead, MessagePage } from "@/ui/message-page";
@@ -241,6 +242,17 @@ export default function FriendWorkoutScreen() {
     );
   const { detail, bodies, social, nowMs, fresh } = view;
   const reactions = social?.reactions ?? [];
+  if (awaiting && awaiting !== "loading")
+    return (
+      <>
+        {header}
+        <NotHereYet
+          what="workout"
+          trouble={awaiting}
+          back={{ label: "Back", onPress: goBack }}
+        />
+      </>
+    );
   if (awaiting)
     return (
       <View style={styles.screen}>

@@ -7,11 +7,12 @@ import {
   SqliteSyncStore,
   type Uuid,
 } from "@lite/core";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { wipeLocalData } from "../data/account-switch";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
 import { LIVE_GRACE_MS } from "./live-data";
+import type { Network } from "./network";
 import { cycleChangedRows, startSync, updateBanner } from "./sync-loop";
 
 const ME: Uuid = "0193c8a1-0000-7000-8000-000000000001";
@@ -55,7 +56,10 @@ const emptyPull = () => ({
   reset: false,
 });
 
-async function setup(server: FetchLike = offline) {
+async function setup(
+  server: FetchLike = offline,
+  more: Partial<Parameters<typeof startSync>[0]> = {},
+) {
   const db = expoSqliteDriver(fakeExpoDatabase(new DatabaseSync(":memory:")));
   const store = await SqliteSyncStore.open(db);
   const requests: string[] = [];
@@ -75,6 +79,7 @@ async function setup(server: FetchLike = offline) {
     fetch,
     generateId: newId,
     onCommentNotPosted: () => {},
+    ...more,
     createSocket: ({ url }) => {
       const s = {
         url,
@@ -185,6 +190,82 @@ it("a cycle that succeeds after an offline one reopens a live socket waiting to 
   await sync.engine.requestCycle("online");
   expect(sockets).toHaveLength(2);
   sync.stop();
+});
+
+describe("a move to another network", () => {
+  const moving = () => {
+    let tell: (has: boolean | null) => void = () => {};
+    const network: Network = {
+      watch: (onChange) => {
+        tell = onChange;
+        onChange(true);
+        return () => {};
+      },
+      lookUp: async () => null,
+    };
+    return { network, move: () => tell(true) };
+  };
+
+  it("retries a sync that waits", async () => {
+    const { network, move } = moving();
+    const { sync, requests } = await setup(offline, { network });
+    expect(sync.engine.getState().status).toBe("backoff");
+    const before = requests.length;
+    move();
+    await flush();
+    expect(requests.length).toBeGreaterThan(before);
+    sync.stop();
+  });
+
+  it("retries right after a request that hung on the old one", async () => {
+    const { network, move } = moving();
+    let giveUp = () => {};
+    const { sync, requests } = await setup(
+      () =>
+        new Promise((_, reject) => {
+          giveUp = () => reject(new Error("timed out"));
+        }),
+      { network },
+    );
+    expect(sync.engine.getState().status).toBe("syncing");
+    expect(requests).toHaveLength(1);
+    move();
+    giveUp();
+    await flush();
+    await flush();
+    expect(requests).toHaveLength(2);
+    sync.stop();
+  });
+});
+
+it("checks on the server when the socket drops, but leaves a failed sync to its own retry", async () => {
+  vi.spyOn(Math, "random").mockReturnValue(0.99);
+  let online = true;
+  const { sync, sockets } = await setup(async (url) => {
+    if (!online) throw new Error("offline");
+    return json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull());
+  });
+  const probed = async () => {
+    const trigger = vi.spyOn(sync.engine, "trigger");
+    sockets.at(-1)?.onopen?.();
+    sockets.at(-1)?.onmessage?.({
+      data: JSON.stringify({ t: "hello", v: PROTOCOL_VERSION, self: ME }),
+    });
+    await flush();
+    sockets.at(-1)?.onclose?.({ code: 1006 });
+    await new Promise((r) => setTimeout(r, 1_600));
+    const calls = trigger.mock.calls.filter(([why]) => why === "online").length;
+    trigger.mockRestore();
+    return calls;
+  };
+  expect(await probed()).toBe(1);
+  online = false;
+  await sync.engine.requestCycle("manual_refresh");
+  await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(1), 5_000);
+  expect(sync.engine.getState().status).toBe("backoff");
+  expect(await probed()).toBe(0);
+  sync.stop();
+  vi.restoreAllMocks();
 });
 
 it("records a rejected op with the app's id generator, so it leaves the outbox", async () => {
@@ -437,6 +518,85 @@ it("friends' rows count as live from the first sync with the socket open until t
   expect(sync.liveData.era()).toBeNull();
   clock.mockRestore();
   sync.stop();
+});
+
+describe("what the app says about the connection", () => {
+  const answering: FetchLike = async (url) =>
+    json(new URL(url).pathname === "/v1/meta" ? meta : emptyPull());
+
+  const fakeNetwork = () => {
+    let tell: (has: boolean | null) => void = () => {};
+    const hosts: string[] = [];
+    const network: Network = {
+      watch(onChange) {
+        tell = onChange;
+        onChange(true);
+        return () => {
+          tell = () => {};
+        };
+      },
+      async lookUp(host) {
+        hosts.push(host);
+        return false;
+      },
+    };
+    return { network, hosts, tell: (has: boolean) => tell(has) };
+  };
+
+  it("looks up the server's host after a failed sync", async () => {
+    const { network, hosts } = fakeNetwork();
+    const { sync } = await setup(offline, { network });
+    expect(hosts).toEqual(["lite.test"]);
+    sync.stop();
+  });
+
+  it("syncs as soon as the network is back, and also while there is none", async () => {
+    const { network, tell } = fakeNetwork();
+    const { sync, requests } = await setup(answering, { network });
+    tell(false);
+    const before = requests.length;
+    sync.trigger("local_write");
+    await flush();
+    expect(requests.length).toBeGreaterThan(before);
+
+    const without = requests.length;
+    tell(true);
+    await flush();
+    expect(requests.length).toBeGreaterThan(without);
+
+    sync.stop();
+    const stopped = requests.length;
+    tell(false);
+    tell(true);
+    await flush();
+    expect(requests.length).toBe(stopped);
+  });
+
+  it("counts again when asked to", async () => {
+    let refused = 2;
+    const { sync } = await setup(answering, {
+      readCounts: async () => ({ waiting: 0, refused, held: 0 }),
+    });
+    expect(sync.connection.get()).toMatchObject({ id: "rejected", refused: 2 });
+    refused = 0;
+    sync.recount();
+    await new Promise((r) => setTimeout(r, 1_100));
+    expect(sync.connection.get()).toBeNull();
+    sync.stop();
+  });
+
+  it("counts again after each sync", async () => {
+    let refused = 0;
+    const { sync } = await setup(answering, {
+      readCounts: async () => ({ waiting: 0, refused, held: 0 }),
+    });
+    expect(sync.connection.get()).toBeNull();
+    refused = 2;
+    await sync.engine.requestCycle("manual_refresh");
+    await flush();
+    expect(sync.connection.get()).toMatchObject({ id: "rejected", refused: 2 });
+    sync.stop();
+  });
 });
 
 it("repairs old finish times after the first full sync, and again for another account", async () => {

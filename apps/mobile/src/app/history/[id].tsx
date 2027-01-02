@@ -41,6 +41,7 @@ import { useSelfRead } from "@/history/use-self-read";
 import { useAwaitingSync, useVisibleWorkout } from "@/push/hooks";
 import { confirmAction } from "@/settings/confirm";
 import { NOTHING_CHANGED, notifyFailure } from "@/settings/failure";
+import { NotHereYet } from "@/sync/not-here-yet";
 import { Button } from "@/ui/button";
 import { Haptic } from "@/ui/haptic";
 import { Icon } from "@/ui/icon";
@@ -213,6 +214,17 @@ export default function SelfWorkoutScreen() {
       </>
     );
 
+  if (awaiting && awaiting !== "loading")
+    return (
+      <>
+        {header}
+        <NotHereYet
+          what="workout"
+          trouble={awaiting}
+          back={{ label: "Back", onPress: goBack }}
+        />
+      </>
+    );
   if (awaiting)
     return (
       <View style={styles.message}>

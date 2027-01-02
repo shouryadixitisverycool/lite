@@ -11,6 +11,7 @@ import {
 import type { Session } from "@/account/client";
 import { DEMO } from "@/demo";
 import { seedFakeFriends } from "@/friends/dev-seed";
+import { alwaysConnected } from "@/sync/connection";
 import { alwaysLive } from "@/sync/live-data";
 import type { SyncLoop } from "@/sync/sync-loop";
 import type { LocalDb } from "./app-store";
@@ -352,6 +353,8 @@ function createOfflineSyncLoop(local: LocalDb, ownerId: Uuid): SyncLoop {
     engine,
     // Sample data, so nobody in it has moved on.
     liveData: alwaysLive,
+    connection: alwaysConnected,
+    recount: () => {},
     trigger() {},
     setForeground() {},
     stop() {

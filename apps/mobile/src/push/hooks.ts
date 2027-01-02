@@ -1,11 +1,22 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { AppState } from "react-native";
 import type { PushCategory, PushSettings } from "@/account/client";
 import { useAppStore } from "@/data/app-store";
 import { accountApi } from "@/settings/account-api";
 import { notify } from "@/settings/confirm";
 import { useMounted } from "@/settings/hooks";
+import {
+  alwaysConnected,
+  type ConnectionId,
+  type ConnectionState,
+} from "@/sync/connection";
 import { PushNative } from "./native";
 
 // Marks the screen in front. A screen opened on top mounts before the one below
@@ -62,7 +73,7 @@ export function useListInFront() {
         if (syncs && AppState.currentState === "active")
           PushNative.clearListed();
       });
-      engine.trigger("manual_refresh");
+      engine.trigger("online");
       return () => {
         sub.remove();
         unsubscribe();
@@ -74,40 +85,52 @@ export function useListInFront() {
   return inFront;
 }
 
-// Long enough for a slow connection, short enough that "gone" still shows up.
-const ARRIVAL_TIMEOUT_MS = 10_000;
+/** What a page waits behind. Anything else says nothing about why it isn't here. */
+const KEEPS_IT_AWAY: ReadonlySet<ConnectionId> = new Set([
+  "offline",
+  "notfound",
+  "silent",
+  "error",
+  "local",
+  "appold",
+  "serverold",
+  "refused",
+]);
 
 /**
  * A tapped alert can open a workout or a friend this phone hasn't pulled yet.
- * While `missing`, asks for a sync and returns true until one succeeds, so the
- * screen can wait before saying it's gone. Offline it gives up after a while.
+ * While `missing`, asks for a sync, and only says it's really gone by returning
+ * null once one has succeeded. Until then it returns why sync can't bring it,
+ * or "loading".
  */
 export function useAwaitingSync(
   missing: boolean,
   refresh: () => Promise<void>,
-): boolean {
-  const { engine } = useAppStore().sync;
+): "loading" | ConnectionState | null {
+  const { engine, connection } = useAppStore().sync;
+  const state = useSyncExternalStore(connection.subscribe, connection.get);
   // Which read was waited for, so another one on the same screen waits too.
   const [waitedFor, setWaitedFor] = useState<unknown>(null);
-  const waited = waitedFor === refresh;
+  // The web preview never syncs, so there is nothing to wait for.
+  const waited = waitedFor === refresh || connection === alwaysConnected;
   useEffect(() => {
     if (!missing || waited) return;
     let active = true;
-    const done = () => {
-      if (active) setWaitedFor(() => refresh);
-    };
-    const timer = setTimeout(done, ARRIVAL_TIMEOUT_MS);
     const unsubscribe = engine.subscribe((e) => {
-      if (e.type === "cycle_succeeded") void refresh().then(done);
+      if (e.type === "cycle_succeeded")
+        void refresh().then(() => {
+          if (active) setWaitedFor(() => refresh);
+        });
     });
-    engine.trigger("manual_refresh");
+    // Not "manual_refresh": that also repeats what the server refused, which is for a person to ask.
+    engine.trigger("online");
     return () => {
       active = false;
-      clearTimeout(timer);
       unsubscribe();
     };
   }, [engine, missing, waited, refresh]);
-  return missing && !waited;
+  if (!missing || waited) return null;
+  return state && KEEPS_IT_AWAY.has(state.id) ? state : "loading";
 }
 
 export type PushState =

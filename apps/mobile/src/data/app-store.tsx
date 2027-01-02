@@ -1,6 +1,7 @@
 import {
   createLocalWriter,
   type LocalWriter,
+  readSyncCounts,
   type SqlDatabase,
   type SqliteSyncStore,
   type SyncBlockState,
@@ -42,6 +43,7 @@ import {
 } from "@/push/registration";
 import { usePushRegistration } from "@/push/use-registration";
 import { accountApi } from "@/settings/account-api";
+import { phoneNetwork } from "@/sync/network";
 import {
   cycleChangedRows,
   type SyncLoop,
@@ -139,6 +141,8 @@ async function openAppStore(
         store: local.store,
         generateId: local.newId,
         createSocket: createLiveSocket,
+        network: phoneNetwork,
+        readCounts: () => local.store.read(readSyncCounts),
         onCommentNotPosted: ({ workoutId, text }) =>
           keepUnposted({ id: local.newId(), workoutId, text }),
       });
