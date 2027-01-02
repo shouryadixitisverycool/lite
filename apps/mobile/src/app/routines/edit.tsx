@@ -69,6 +69,7 @@ import { WeekdayPicker } from "@/routines/weekday-picker";
 import { toggleWeekday } from "@/routines/weekdays";
 import { confirmAction } from "@/settings/confirm";
 import { notifyFailure } from "@/settings/failure";
+import { AddNote } from "@/ui/add-note";
 import { Button } from "@/ui/button";
 import { Chip } from "@/ui/chip";
 import { Haptic } from "@/ui/haptic";
@@ -683,12 +684,10 @@ export default function RoutineEditorScreen() {
               />
             </View>
             {!note.shown && (
-              <Chip
-                icon="add"
-                label="Note"
-                accessibilityLabel="Add a note"
-                haptic="tap"
+              <AddNote
+                label="Add a note"
                 onPress={note.open}
+                style={styles.addNote}
               />
             )}
           </View>
@@ -919,7 +918,14 @@ export default function RoutineEditorScreen() {
 const useStyles = themedStyles((c) => ({
   flex: { flex: 1 },
   screen: { padding: 16, paddingBottom: 24, gap: 12 },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  chips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 12,
+  },
+  // As tall as the chip beside it. The rest of its 48 is over the gaps.
+  addNote: { marginVertical: -6 },
   empty: { paddingVertical: 48, textAlign: "center", color: c.muted },
   // Docked, so Save and Add exercises stay in reach of a thumb.
   footer: {

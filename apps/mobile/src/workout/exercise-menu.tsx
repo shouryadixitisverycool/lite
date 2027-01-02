@@ -6,6 +6,7 @@ import {
   useState,
 } from "react";
 import { type ScrollView, View } from "react-native";
+import { AddNote } from "@/ui/add-note";
 import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Segmented } from "@/ui/segmented";
@@ -144,22 +145,20 @@ export function ExerciseMenu({
             noteY.current = e.nativeEvent.layout.y;
           }}
         >
-          <NoteBox notes={notes} />
+          <NoteBox notes={notes} onEmpty={() => setWriting(false)} />
         </View>
+      ) : note === "" ? (
+        <AddNote label="Add note" onPress={() => setWriting(true)} />
       ) : (
         <Pressable
           haptic="tap"
           onPress={() => setWriting(true)}
           accessibilityRole="button"
-          accessibilityLabel={note ? `Note, ${note}` : "Add note"}
+          accessibilityLabel={`Note, ${note}`}
           style={styles.note}
         >
-          {!note && <Icon name="add" size="small" />}
-          <Text
-            style={note ? styles.noteText : styles.strong}
-            numberOfLines={2}
-          >
-            {note || "Note"}
+          <Text style={styles.noteText} numberOfLines={2}>
+            {note}
           </Text>
         </Pressable>
       )}
@@ -175,13 +174,21 @@ export function ExerciseMenu({
 }
 
 /** Both notes in one box. The picker under it says how long the one you write stays. */
-function NoteBox({ notes }: { notes: Notes }) {
+function NoteBox({
+  notes,
+  onEmpty,
+}: {
+  notes: Notes;
+  /** You left the field and neither note has text. */
+  onEmpty: () => void;
+}) {
   const styles = useStyles();
   const [kind, setKind] = useState<keyof Notes>(
     notes.today.value && !notes.always.value ? "today" : "always",
   );
   const always = kind === "always";
   const has = (k: keyof Notes) => notes[k].value.trim() !== "";
+  const other = has(always ? "today" : "always");
   return (
     <View style={styles.box}>
       <NotesInput
@@ -191,6 +198,9 @@ function NoteBox({ notes }: { notes: Notes }) {
         placeholder={always ? "Seat height, grip" : "How did it go?"}
         label={always ? "Note for every time" : "Note for today"}
         autoFocus
+        onWriting={(writing) => {
+          if (!writing && !other) onEmpty();
+        }}
       />
       <Segmented
         label="How long the note stays"
@@ -236,7 +246,6 @@ const useStyles = themedStyles((c) => ({
     gap: 8,
     backgroundColor: c.background,
   },
-  strong: { fontWeight: "600" },
   noteText: { flex: 1 },
   box: { gap: 12 },
 }));

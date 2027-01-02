@@ -2,15 +2,17 @@ import { expect, it, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useState } from "react";
 import { DeviceEventEmitter, TextInput } from "react-native";
-import { ExerciseNote } from "./exercise-note";
+import { QuietNote } from "./quiet-note";
 
 const onCommit = jest.fn((_: string) => {});
 
 function Page({ start = "", saves = true }) {
   const [note, setNote] = useState(start);
   return (
-    <ExerciseNote
-      name="Row"
+    <QuietNote
+      addLabel="Add a note for Row"
+      label="Row note"
+      placeholder="Note"
       value={note}
       onCommit={async (text) => {
         onCommit(text);
@@ -70,7 +72,13 @@ it("doesn't open the keyboard for a note you have, or one that comes in", async 
   expect(field()?.props.autoFocus).toBe(false);
   await screen.unmount();
   const note = (value: string) => (
-    <ExerciseNote name="Row" value={value} onCommit={async () => true} />
+    <QuietNote
+      addLabel="Add a note for Row"
+      label="Row note"
+      placeholder="Note"
+      value={value}
+      onCommit={async () => true}
+    />
   );
   await render(note(""));
   await screen.rerender(note("Seat at 4"));

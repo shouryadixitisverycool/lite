@@ -45,8 +45,8 @@ Every app in the research shows the same row: last time's values greyed out, and
 
 The button at the header's right end opens it as a popover, from the top:
 
-- Exercise and Note, side by side. An empty workout has its own Add exercise button in the list, so there the menu has only Note.
-- Note opens a text box under the two, and saves when you leave the box or the menu closes. After that the button shows the note's first line. The note isn't on the page.
+- Exercise, with a small grey "+ Note" beside it. An empty workout has its own Add exercise button in the list, so there the menu has only "+ Note".
+- "+ Note" opens a text box under Exercise, and saves when you leave the box or the menu closes. After that a button beside Exercise shows the note's first line. The note isn't on the page.
 - Friends, with how many train now ("2 training"). It says nothing when nobody does, or while that may be out of date.
 - Who can see the workout, and a bin that discards it after asking.
 
@@ -171,8 +171,8 @@ A split set has a left and a right side, each with its own weight, reps, check, 
 - Add exercises and Save sit in a bar at the bottom, in reach of a thumb. The header has only back and the title. With the keyboard up on a screen under 700 tall, the bar hides so the sets keep the room. Large text stacks its two buttons.
 - Folder and rest are one chip each, showing the current value. The folder chip opens a card beside it with every folder and New folder, which turns the card into a field for the name.
 - The days a routine is planned for are seven toggles in a row, Monday first, all off by default. They sit under the folder chip and not in a sheet: a sheet would cost two more taps, and the row already shows what's picked.
-- A note is a "Note" chip until it has text. Then its field shows.
-- An exercise's card has its name, the rest and note chips, and its sets. The dots and the rest chip open one sheet, laid out like the exercise menu in a workout: the rest dial, "Move exercise" with its place, like "2 of 5", and a bin that removes it. The bin doesn't ask, since nothing is saved until Save.
+- A note is a small grey "+ Note" until it has text. Then its field shows.
+- An exercise's card has its name, the rest chip, its note, and its sets. The dots and the rest chip open one sheet, laid out like the exercise menu in a workout: the rest dial, "Move exercise" with its place, like "2 of 5", and a bin that removes it. The bin doesn't ask, since nothing is saved until Save.
 - "Move exercise" opens [the list that puts them in order](#putting-exercises-in-order). With one exercise it isn't there.
 - "How you do it" in that sheet shows [your answer](#how-you-do-it) and opens the question in its place (`src/routines/done-as-sheet.tsx`). A pick changes the exercise's planned sets behind the sheet at once. The answer is the exercise's, so it goes for every workout and routine from Save on, but other routines keep their planned sets. Discard drops it, and picking the answer it had saves nothing. Tapping the answer it's already on leaves the plan alone. A line under the answers says how the sets here are planned, because that can differ. The arrow at the top and Android's back go to the exercise's menu.
 - Joining two sides keeps the left's numbers. If the right had others, a line says so at once, and they come back when you split again, for as long as the editor is open. A number that only copied the left takes what the left has by then.
@@ -292,8 +292,9 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - An exercise can keep one note, like a seat height. It shows under the exercise's name whenever that exercise is open in a workout, however it got there. Only you see it.
 - The other note is for one workout, and friends see it with the workout. It sits below the lasting one, under "This workout only". The lasting note has no label.
 - Neither takes any space until it has text. You write both under Note in the exercise's menu, where "Every time" or "Today only" picks which one. Closing the menu saves. Once there is one, you can also edit it on the page. Clearing the text removes it.
-- The exercise's page has the lasting note under the name, so you don't need Edit for it. Until you write one it's only a small grey "+ Note". A tap opens the field, and leaving it blank puts the button back.
-- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an empty one still looks like something to type in. Only the exercise's page hides an empty one behind its button.
+- The exercise's page has the lasting note under the name, so you don't need Edit for it. It starts as the same "+ Note" as everywhere.
+- Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an open one looks like something to type in.
+- An empty note is a small grey "+ Note" everywhere you can write one: the exercise's page, a finished workout, both menus of a running workout and the routine editor (`ui/add-note.tsx`). A tap opens the field. Leaving it blank, also with Android's back, puts the button back.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
 ## Timed sets

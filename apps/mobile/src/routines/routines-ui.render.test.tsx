@@ -1502,7 +1502,7 @@ describe("routines, folders and the tab bar", () => {
     expect(screen.queryByLabelText("Folder name")).toBeNull();
     await fireEvent.press(await findButton("PPL"));
 
-    // The note field opens from its chip.
+    // The note field opens from its button.
     expect(screen.queryByLabelText("Routine notes")).toBeNull();
     await fireEvent.press(button("Add a note"));
     await fireEvent.changeText(

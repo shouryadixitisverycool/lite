@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
 import { useTrainingCount } from "@/friends/use-training-count";
+import { AddNote } from "@/ui/add-note";
 import { useLargeText } from "@/ui/large-text";
 import { PillButton, RoundButton } from "@/ui/pill-button";
 import { Popover, type Spot } from "@/ui/popover";
@@ -67,14 +68,18 @@ function Rows({
             onPress={go(onAddExercise)}
           />
         )}
-        <PillButton
-          label={note || "Note"}
-          icon={note ? undefined : "add"}
-          accessibilityLabel={note ? `Note, ${note}` : "Add note"}
-          expanded={writing}
-          share={!large}
-          onPress={() => setWriting(!writing)}
-        />
+        {note !== "" && (
+          <PillButton
+            label={note}
+            accessibilityLabel={`Note, ${note}`}
+            expanded={writing}
+            share={!large}
+            onPress={() => setWriting(!writing)}
+          />
+        )}
+        {note === "" && !writing && (
+          <AddNote label="Add note" onPress={() => setWriting(true)} />
+        )}
       </View>
       {writing && (
         <NotesInput
@@ -83,6 +88,7 @@ function Rows({
           placeholder="How's it going?"
           label="Workout notes"
           autoFocus
+          onWriting={setWriting}
         />
       )}
       <PillButton
