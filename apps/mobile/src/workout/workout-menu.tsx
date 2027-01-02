@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
 import { useTrainingCount } from "@/friends/use-training-count";
+import { AddNote } from "@/ui/add-note";
 import { useLargeText } from "@/ui/large-text";
 import { PillButton, RoundButton } from "@/ui/pill-button";
 import { Popover, type Spot } from "@/ui/popover";
@@ -56,26 +57,37 @@ function Rows({
   };
   return (
     <>
-      <View style={[styles.row, large && styles.stacked]}>
-        {onAddExercise && (
-          <PillButton
-            label="Exercise"
-            icon="add"
-            accessibilityLabel="Add exercise"
-            share={!large}
-            haptic="none"
-            onPress={go(onAddExercise)}
-          />
-        )}
-        <PillButton
-          label={note || "Note"}
-          icon={note ? undefined : "add"}
-          accessibilityLabel={note ? `Note, ${note}` : "Add note"}
-          expanded={writing}
-          share={!large}
-          onPress={() => setWriting(!writing)}
-        />
-      </View>
+      {/* Empty while you write the first note of an empty workout. The gap around it would still show. */}
+      {(onAddExercise || note !== "" || !writing) && (
+        <View style={[styles.row, large && styles.stacked]}>
+          {onAddExercise && (
+            <PillButton
+              label="Exercise"
+              icon="add"
+              accessibilityLabel="Add exercise"
+              share={!large}
+              haptic="none"
+              onPress={go(onAddExercise)}
+            />
+          )}
+          {note !== "" && (
+            <PillButton
+              label={note}
+              accessibilityLabel={`Note, ${note}`}
+              expanded={writing}
+              share={!large}
+              onPress={() => setWriting(!writing)}
+            />
+          )}
+          {note === "" && !writing && (
+            <AddNote
+              label="Add note"
+              onPress={() => setWriting(true)}
+              style={styles.addNote}
+            />
+          )}
+        </View>
+      )}
       {writing && (
         <NotesInput
           {...noteField}
@@ -83,6 +95,7 @@ function Rows({
           placeholder="How's it going?"
           label="Workout notes"
           autoFocus
+          onWriting={setWriting}
         />
       )}
       <PillButton
@@ -173,6 +186,8 @@ function LastRow({
 
 const useStyles = themedStyles(() => ({
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
+  // As tall as the buttons beside it, so nothing moves when it goes.
+  addNote: { marginVertical: -4 },
   stacked: { flexDirection: "column", alignItems: "stretch" },
   who: { flex: 1, minWidth: 0 },
 }));

@@ -136,7 +136,14 @@ async function post(path, body) {
 
 /** One for each version shown: `{ v, column, box, frame, bar, head }`. */
 let phones = [];
-const app = (phone) => phone.frame.contentWindow?.lab;
+const app = (phone) => {
+  // The browser's own error page is there when nothing answered, and nobody may look into that.
+  try {
+    return phone.frame.contentWindow?.lab;
+  } catch {
+    return undefined;
+  }
+};
 /** What can't change while the app runs. */
 const pageKey = ({ exp, data, text, now }) =>
   JSON.stringify([exp, data, text, now, pathOf()]);
@@ -161,6 +168,15 @@ function makePhone(v) {
     column: el("div", { className: "column" }, head, box),
   };
   frame.addEventListener("load", () => {
+    clearTimeout(phone.again);
+    if (phone.key && !app(phone)) {
+      // The lab was starting again, so the app's page or its code didn't come. Ask again until they do.
+      phone.again = setTimeout(() => {
+        const { src } = frame;
+        frame.src = src;
+      }, 3000);
+      return;
+    }
     // The frame's own link is from when it opened, and a switch may have changed since.
     app(phone)?.set(sentTo(phone.v));
     watchSwipes(phone);

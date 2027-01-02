@@ -1,6 +1,7 @@
 export * from "./copy-workout.ts";
 export * from "./drops.ts";
 export * from "./exercise-settings.ts";
+export * from "./finish-time.ts";
 export * from "./finish-workout.ts";
 export * from "./old-help.ts";
 export * from "./order.ts";

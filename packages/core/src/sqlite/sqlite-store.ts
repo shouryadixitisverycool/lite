@@ -83,6 +83,7 @@ interface MetaRow extends SqlRow {
   last_protocol_version: number | null;
   first_sync_done: number;
   pull_unfinished: number;
+  finish_times_repaired: number;
   pending_pr_recompute: number;
   server_clock_offset_ms: number;
   hevy_deleted_skipped_ids_json: string;
@@ -99,7 +100,7 @@ interface OwnerRow extends SqlRow {
 
 export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
   const meta = await db.get<MetaRow>(
-    "SELECT cursor, last_protocol_version, first_sync_done, pending_pr_recompute, server_clock_offset_ms, hevy_deleted_skipped_ids_json, activity_seen_ms, pull_unfinished FROM sync_meta WHERE id = 1",
+    "SELECT cursor, last_protocol_version, first_sync_done, pending_pr_recompute, server_clock_offset_ms, hevy_deleted_skipped_ids_json, activity_seen_ms, pull_unfinished, finish_times_repaired FROM sync_meta WHERE id = 1",
   );
   const owners = await db.all<OwnerRow>(
     "SELECT user_id, self, display_name, friends_since, invited FROM owners ORDER BY position",
@@ -129,6 +130,7 @@ export async function readSyncMetadata(db: SqlDatabase): Promise<SyncMetadata> {
     activitySeenMs:
       meta.activity_seen_ms === null ? null : Number(meta.activity_seen_ms),
     pullUnfinished: Number(meta.pull_unfinished) === 1,
+    finishTimesRepaired: Number(meta.finish_times_repaired) === 1,
   };
 }
 
@@ -142,6 +144,7 @@ const META_COLUMNS: Partial<
   serverClockOffsetMs: (v: number) => ["server_clock_offset_ms", Math.round(v)],
   activitySeenMs: (v: number | null) => ["activity_seen_ms", v],
   pullUnfinished: (v: boolean) => ["pull_unfinished", v ? 1 : 0],
+  finishTimesRepaired: (v: boolean) => ["finish_times_repaired", v ? 1 : 0],
   hevyDeletedSkippedIds: (v: Uuid[]) => [
     "hevy_deleted_skipped_ids_json",
     JSON.stringify(v),
