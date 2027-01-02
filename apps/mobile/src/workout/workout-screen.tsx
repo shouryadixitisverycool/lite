@@ -3,6 +3,7 @@ import {
   type ExerciseItem,
   effectiveRestSecondsAfter,
   epley1RM,
+  finishTime,
   formatWeight,
   gramsToUnit,
   lastLoggedSide,
@@ -59,6 +60,8 @@ import type { ExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { setValueLabel } from "@/friends/logic";
 import { countLabel, oneRmLabel } from "@/friends/stats";
 import {
+  clockTime,
+  dayMonthLabel,
   type KnownSetType,
   nextSetType,
   prBannerTitle,
@@ -1354,6 +1357,7 @@ export function WorkoutScreen({
       title={view.title.trim() || "workout"}
       toDrop={p.toDrop}
       halfDone={p.halfDone}
+      endsMs={leftRunningUntil(view, Date.now())}
       isPrivate={pickedPrivate ?? view.private}
       askPrivacy={askingPrivacy}
       onPrivate={setPickedPrivate}
@@ -2127,10 +2131,26 @@ function useMinuteTick() {
   }, []);
 }
 
+/** When a workout left running will end if it's finished now: its last set. Null for one that ends now. */
+function leftRunningUntil(view: WorkoutView, nowMs: number): number | null {
+  const sets = view.entries.flatMap((e) => e.sets.map(asSplit));
+  const tapped = new Date(nowMs).toISOString();
+  const end = finishTime(view.startedAt, sets, tapped);
+  return end === tapped ? null : Date.parse(end);
+}
+
+/** "at 11:05", or "on 5 Dec at 11:05" on another day. */
+function endLabel(ms: number, nowMs: number): string {
+  const at = `at ${clockTime(ms)}`;
+  return new Date(ms).toDateString() === new Date(nowMs).toDateString()
+    ? at
+    : `on ${dayMonthLabel(ms, nowMs)} ${at}`;
+}
+
 /**
- * The bottom sheet Finish opens, with how many planned sets it drops and
- * whether the workout is private. Holding Finish adds the choice of who can
- * see it. Tapping outside keeps going.
+ * The bottom sheet Finish opens, with how many planned sets it drops, when a
+ * workout left running ended and whether it is private. Holding Finish adds the
+ * choice of who can see it. Tapping outside keeps going.
  */
 function FinishSheet(props: {
   visible: boolean;
@@ -2138,6 +2158,8 @@ function FinishSheet(props: {
   toDrop: number;
   /** Split sets with one side done. */
   halfDone: number;
+  /** The end of a workout that was left running, which is its last set. Null for one that ends now. */
+  endsMs: number | null;
   isPrivate: boolean;
   askPrivacy: boolean;
   onPrivate(isPrivate: boolean): void;
@@ -2172,6 +2194,11 @@ function FinishSheet(props: {
             {half === 1
               ? "1 set has one side done. The other side will be dropped."
               : `${half} sets have one side done. Their other sides will be dropped.`}
+          </Text>
+        )}
+        {props.endsMs !== null && (
+          <Text role="small" style={styles.sheetLine}>
+            {`It ends ${endLabel(props.endsMs, Date.now())}, when you logged your last set.`}
           </Text>
         )}
         {props.askPrivacy ? (

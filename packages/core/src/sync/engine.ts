@@ -143,6 +143,8 @@ export type SyncEngineEvent =
   | { type: "unblocked" }
   | { type: "pull_progress"; progress: SyncPullProgress }
   | { type: "pr_recomputed" }
+  /** `repairRows` changed local rows. */
+  | { type: "rows_repaired" }
   | WorkoutDeletedNotice
   | CommentNotPostedNotice;
 
@@ -210,6 +212,13 @@ export interface SyncEngineOptions {
    * Required so full resyncs never silently skip PR reconciliation.
    */
   recomputePrs: (tx: SyncStoreTx) => Promise<void>;
+  /**
+   * One-time repairs of the user's own rows. Called in a transaction each time
+   * a pull finishes, after `recomputePrs`, so it must keep its own "done" flag.
+   * Returns whether it changed a row. If it throws, its changes roll back, the
+   * sync goes on, and the next one calls it again.
+   */
+  repairRows?: (tx: SyncStoreTx) => Promise<boolean>;
   onEvent?: (event: SyncEngineEvent) => void;
 }
 
@@ -636,6 +645,9 @@ export class SyncEngine {
   private readonly scheduler: SyncScheduler;
   private readonly generateId: () => Uuid;
   private readonly recomputePrs: (tx: SyncStoreTx) => Promise<void>;
+  private readonly repairRows:
+    | ((tx: SyncStoreTx) => Promise<boolean>)
+    | undefined;
   private readonly listeners = new Set<(event: SyncEngineEvent) => void>();
 
   private status: SyncEngineStatus = "idle";
@@ -727,6 +739,7 @@ export class SyncEngine {
     this.generateId =
       options.generateId ?? createUuidv7Generator({ now: this.now });
     this.recomputePrs = options.recomputePrs;
+    this.repairRows = options.repairRows;
     if (options.onEvent) {
       this.listeners.add(options.onEvent);
     }
@@ -1678,6 +1691,23 @@ export class SyncEngine {
     });
   }
 
+  /** Runs `repairRows` in its own transaction. Returns whether it changed a row. */
+  private async runRepairs(gen: number): Promise<boolean> {
+    const repairRows = this.repairRows;
+    if (!repairRows) return false;
+    try {
+      return await this.store.transaction(async (tx) => {
+        if (this.isAborted(gen)) throw new SyncAbortedError();
+        const changed = await repairRows(tx);
+        if (this.isAborted(gen)) throw new SyncAbortedError();
+        return changed;
+      });
+    } catch {
+      // Syncing matters more than a repair, which runs again after the next pull.
+      return false;
+    }
+  }
+
   private abortResult(): SyncCycleResult {
     if (this.block !== null) {
       return { status: "blocked", block: this.block };
@@ -2022,6 +2052,10 @@ export class SyncEngine {
           if (didRecompute) {
             totals.prRecomputed = true;
             this.emit({ type: "pr_recomputed" });
+          }
+          if (await this.runRepairs(gen)) this.emit({ type: "rows_repaired" });
+          if (this.isAborted(gen)) {
+            return this.abortResult();
           }
 
           // If ops accumulated during pull or recompute (or were deferred during full resync),

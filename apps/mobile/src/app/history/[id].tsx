@@ -74,9 +74,10 @@ import { Pressable } from "@/ui/pressable";
 import { useListEnd } from "@/ui/tab-room";
 import { Text, themedStyles } from "@/ui/theme";
 import { useAndroidBack } from "@/ui/use-android-back";
-import { NotesInput, TitleInput, useDrafts } from "@/workout/components";
+import { TitleInput, useDrafts } from "@/workout/components";
 import { cleanNotes, workoutEdits } from "@/workout/edits";
 import { setLabels } from "@/workout/logic";
+import { QuietNote } from "@/workout/quiet-note";
 import { SetValue } from "@/workout/set-value";
 import { SidesPill, SidesSheet } from "@/workout/sides";
 import { countsSides, exampleSet } from "@/workout/sides-logic";
@@ -518,9 +519,14 @@ export default function SelfWorkoutScreen() {
                       <Text role="small" style={styles.recordLabel}>
                         {r.label}
                       </Text>
-                      <View style={styles.recordNumbers}>
+                      <View
+                        style={[
+                          styles.recordNumbers,
+                          large && styles.recordNumbersLarge,
+                        ]}
+                      >
                         {r.before !== null && (
-                          <>
+                          <View style={styles.recordValue}>
                             <Text role="date" style={styles.was}>
                               {r.before}
                             </Text>
@@ -529,10 +535,12 @@ export default function SelfWorkoutScreen() {
                               size="small"
                               color="muted"
                             />
-                          </>
+                          </View>
                         )}
-                        <Text role="date">{r.after}</Text>
-                        {r.unit !== "" && <Text role="small">{r.unit}</Text>}
+                        <View style={styles.recordValue}>
+                          <Text role="date">{r.after}</Text>
+                          {r.unit !== "" && <Text role="small">{r.unit}</Text>}
+                        </View>
                       </View>
                     </View>
                   ))}
@@ -560,9 +568,11 @@ export default function SelfWorkoutScreen() {
           )}
 
           <View style={styles.block}>
-            <NotesInput
+            <QuietNote
+              addLabel="Add a note"
+              addStyle={styles.addNote}
               value={workout.notes ?? ""}
-              placeholder="Add notes about this workout"
+              placeholder="How did it go?"
               label="Workout notes"
               drafts={drafts}
               onCommit={(text) =>
@@ -905,6 +915,8 @@ const useStyles = themedStyles((c) => ({
     borderColor: c.line,
   },
   blockHead: { flexDirection: "row", alignItems: "center", gap: 12 },
+  // The space inside its block is enough.
+  addNote: { marginVertical: -12 },
   recordGroup: { marginTop: 6 },
   // The numbers go under the label when large text leaves no room for both.
   record: {
@@ -915,13 +927,12 @@ const useStyles = themedStyles((c) => ({
     paddingVertical: 2,
   },
   recordLabel: { flexGrow: 1, flexShrink: 1 },
-  recordNumbers: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "baseline",
-    columnGap: 8,
-    flexShrink: 1,
-  },
+  // No wrap here: a row only as wide as what's in it can round to a hair less, and its last part drops a line.
+  recordNumbers: { flexDirection: "row", alignItems: "baseline", columnGap: 8 },
+  // A whole line, where the new number can go under the old one.
+  recordNumbersLarge: { width: "100%", flexWrap: "wrap" },
+  // The unit stays with its number.
+  recordValue: { flexDirection: "row", alignItems: "baseline", columnGap: 8 },
   was: { color: c.muted },
   // A line above and below, none between its exercises. The margin puts the next block's top line over the lower one.
   superset: {
