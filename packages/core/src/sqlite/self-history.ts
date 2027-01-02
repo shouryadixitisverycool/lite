@@ -77,11 +77,14 @@ export interface SelfWorkoutCursor {
   id: Uuid;
 }
 
-export interface SelfHomeStats {
+export interface SelfHomeBaseStats {
   /** Total finished workouts for `ownerId` (including any with unparseable `startedAt`). */
   totalWorkouts: number;
   /** Finished workouts started in `[adjustedNowMs - 30d, adjustedNowMs]`. */
   workoutsLast30Days: number;
+}
+
+export interface SelfHomeStats extends SelfHomeBaseStats {
   /** Sum of `weightG * reps * sides` across completed sets in finished workouts where `weightG > 0 && reps > 0`. */
   totalVolumeG: number;
   /** Count of completed sets across finished workouts, each with its drops as one. */
@@ -139,7 +142,7 @@ export interface ReadSelfHomeOptions {
   includeTotals?: boolean | undefined;
 }
 
-export interface SelfHome {
+export interface SelfHomeWithoutTotals {
   serverClockOffsetMs: number;
   streak: WeeklyStreak;
   /**
@@ -148,8 +151,12 @@ export interface SelfHome {
    * `ownerId` started a finished workout.
    */
   trainedDays: string[];
-  stats: SelfHomeStats;
+  stats: SelfHomeBaseStats;
   recentWorkouts: SelfWorkoutSummary[];
+}
+
+export interface SelfHome extends SelfHomeWithoutTotals {
+  stats: SelfHomeStats;
 }
 
 export interface ReadSelfWorkoutsOptions {
@@ -577,8 +584,20 @@ export async function readSelfWorkouts(
  */
 export async function readSelfHome(
   db: SqlDatabase,
+  options: ReadSelfHomeOptions & { includeTotals: false },
+): Promise<SelfHomeWithoutTotals>;
+export async function readSelfHome(
+  db: SqlDatabase,
+  options: ReadSelfHomeOptions & { includeTotals?: true | undefined },
+): Promise<SelfHome>;
+export async function readSelfHome(
+  db: SqlDatabase,
   options: ReadSelfHomeOptions,
-): Promise<SelfHome> {
+): Promise<SelfHome | SelfHomeWithoutTotals>;
+export async function readSelfHome(
+  db: SqlDatabase,
+  options: ReadSelfHomeOptions,
+): Promise<SelfHome | SelfHomeWithoutTotals> {
   const { ownerId, nowMs } = options;
   assertFiniteNowMs(nowMs);
 
@@ -635,23 +654,30 @@ export async function readSelfHome(
   const streak = computeWeeklyStreak(startedAtMsList, adjustedNowMs);
   const trainedDays = Array.from(trainedDaySet).sort(compareBinaryAsc);
 
-  // 2. Aggregate completed sets & volume across finished workouts.
-  const totals =
-    options.includeTotals === false
-      ? { volumeG: 0, completedSets: 0 }
-      : await readFinishedSetTotals(db, ownerId);
+  // 2. Recent finished workouts.
+  const recentPage = await readSelfWorkouts(db, {
+    ownerId,
+    limit: recentWorkoutsLimit,
+  });
+
+  if (options.includeTotals === false) {
+    return {
+      serverClockOffsetMs,
+      streak,
+      trainedDays,
+      stats: { totalWorkouts, workoutsLast30Days },
+      recentWorkouts: recentPage.workouts,
+    };
+  }
+
+  // 3. Aggregate completed sets & volume across finished workouts.
+  const totals = await readFinishedSetTotals(db, ownerId);
   const stats: SelfHomeStats = {
     totalWorkouts,
     workoutsLast30Days,
     totalVolumeG: totals.volumeG,
     totalCompletedSets: totals.completedSets,
   };
-
-  // 3. Recent finished workouts.
-  const recentPage = await readSelfWorkouts(db, {
-    ownerId,
-    limit: recentWorkoutsLimit,
-  });
 
   return {
     serverClockOffsetMs,

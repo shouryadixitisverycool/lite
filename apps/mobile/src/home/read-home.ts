@@ -8,7 +8,7 @@ import {
   readSelfHome,
   readSelfWorkoutDetail,
   readSelfWorkouts,
-  type SelfHome,
+  type SelfHomeWithoutTotals,
   type SelfWorkoutSummary,
   type SqlDatabase,
   type Uuid,
@@ -42,7 +42,7 @@ export type Session = {
 );
 
 export interface HomeData {
-  home: SelfHome;
+  home: SelfHomeWithoutTotals;
   /** The latest workouts with something logged, newest first. */
   recent: SelfWorkoutSummary[];
   sessions: Session[];

@@ -1890,11 +1890,12 @@ describe("EXPLAIN QUERY PLAN for self-history queries", () => {
     expect(fast).toEqual({
       ...full,
       stats: {
-        ...full.stats,
-        totalVolumeG: 0,
-        totalCompletedSets: 0,
+        totalWorkouts: full.stats.totalWorkouts,
+        workoutsLast30Days: full.stats.workoutsLast30Days,
       },
     });
+    expect("totalVolumeG" in fast.stats).toBe(false);
+    expect("totalCompletedSets" in fast.stats).toBe(false);
     expect(statements.some((sql) => sql.includes("completed_sets"))).toBe(
       false,
     );
