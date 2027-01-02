@@ -590,8 +590,9 @@ describe("batched readExerciseWorkoutSetsFrom parity vs db=null", () => {
         });
       }
 
-      // Unparseable timestamps (sort after all valid timestamps).
-      for (const badTs of ["zzz-bad-1", "zzz-bad-2"]) {
+      // Unparseable timestamps (truly NaN in Date.parse; sort after all valid timestamps).
+      for (const badTs of ["not-a-timestamp-b", "not-a-timestamp-c"]) {
+        expect(Number.isNaN(Date.parse(badTs))).toBe(true);
         const wb = gen();
         const eb = gen();
         await sam.createWorkout(tx, wb, {
@@ -820,12 +821,14 @@ describe("batched readExerciseWorkoutSetsFrom parity vs db=null", () => {
   it("matches db=null when starting from an unparseable timestamp (fallback SQL path)", async () => {
     const fast = await seedRichHistory();
     const slow = await seedRichHistory();
+    const badStart = "not-a-timestamp-a";
+    expect(Number.isNaN(Date.parse(badStart))).toBe(true);
 
     try {
       const fastCount = await fast.store.transaction((tx) =>
         recomputeExercisePrsAfterDeletion(tx, fast.writer, {
           ownerId: SAM,
-          deletedWorkoutStartedAt: "zzz-bad-0",
+          deletedWorkoutStartedAt: badStart,
           deletedWorkoutId: "0193c8a1-0000-7000-8000-ffffffffffff",
           exerciseId: BENCH,
           ...createPrLoaders(fast.counted.db),
@@ -834,16 +837,156 @@ describe("batched readExerciseWorkoutSetsFrom parity vs db=null", () => {
       const slowCount = await slow.store.transaction((tx) =>
         recomputeExercisePrsAfterDeletion(tx, slow.writer, {
           ownerId: SAM,
-          deletedWorkoutStartedAt: "zzz-bad-0",
+          deletedWorkoutStartedAt: badStart,
           deletedWorkoutId: "0193c8a1-0000-7000-8000-ffffffffffff",
           exerciseId: BENCH,
         }),
       );
 
+      expect(fastCount).toBeGreaterThan(0);
       expect(fastCount).toBe(slowCount);
       expect(await snapshotSetsAndOutbox(fast.store, SAM)).toEqual(
         await snapshotSetsAndOutbox(slow.store, SAM),
       );
+    } finally {
+      fast.raw.close();
+      slow.raw.close();
+    }
+  });
+
+  it("respects e.sides override and unlogged split sets in batched later-workout recounts", async () => {
+    const day = (n: number) =>
+      new Date(
+        Date.parse("2025-01-01T09:00:00.000Z") + n * 86_400_000,
+      ).toISOString();
+    const seedEdge = async () => {
+      const raw = new DatabaseSync(":memory:");
+      const counted = countingDriver(createNodeSqliteDriver(raw));
+      const store = await SqliteSyncStore.open(counted.db);
+      const gen = makeIdGen();
+      const writer = createLocalWriter({ ownerId: SAM, generateId: gen });
+
+      // W1: 80 kg x 5 at sides=1 (volume = 400k, bothSidesVolume = 800k).
+      const w1 = gen();
+      const e1 = gen();
+      const s1 = gen();
+      // W2: sides=2 override, 50 kg x 5 (volume = 500k > 400k, bothSidesVolume = 500k).
+      // Also has an UNLOGGED split set, which makes splitWorkout=true so volume compares
+      // bothSidesVolume (500k < 800k -> NO volume PR!). If unlogged split sets were
+      // dropped by the query, W2 would falsely earn a volume PR.
+      const w2 = gen();
+      const e2 = gen();
+      const s2 = gen();
+      // W3: sides=2 override, 60 kg x 6 (volume = 720k > 500k -> volume PR ONLY when
+      // e.sides=2 is decoded; if e.sides were dropped to null/1, volume=360k < 400k -> NO volume PR).
+      const w3 = gen();
+      const e3 = gen();
+      const s3 = gen();
+
+      await store.transaction(async (tx) => {
+        await writer.createWorkout(tx, w1, {
+          title: "W1",
+          startedAt: day(1),
+          finishedAt: day(1),
+        });
+        await writer.createEntry(tx, e1, {
+          workoutId: w1,
+          exerciseId: BENCH,
+          position: 0,
+          sides: 1,
+        });
+        await writer.createSet(tx, s1, {
+          workoutId: w1,
+          entryId: e1,
+          position: 0,
+          weightG: 80_000,
+          reps: 5,
+          completedAt: day(1),
+          prKinds: [],
+        });
+
+        await writer.createWorkout(tx, w2, {
+          title: "W2 Split Open",
+          startedAt: day(2),
+          finishedAt: day(2),
+        });
+        await writer.createEntry(tx, e2, {
+          workoutId: w2,
+          exerciseId: BENCH,
+          position: 0,
+          sides: 2,
+        });
+        await writer.createSet(tx, s2, {
+          workoutId: w2,
+          entryId: e2,
+          position: 0,
+          weightG: 50_000,
+          reps: 5,
+          completedAt: day(2),
+          prKinds: ["volume"],
+        });
+        await writer.createSet(tx, gen(), {
+          workoutId: w2,
+          entryId: e2,
+          position: 1,
+          weightG: 50_000,
+          reps: 5,
+          side: "left",
+          otherWeightG: 50_000,
+          otherReps: 5,
+          completedAt: null,
+          otherCompletedAt: null,
+          prKinds: [],
+        });
+
+        await writer.createWorkout(tx, w3, {
+          title: "W3 Sides Override",
+          startedAt: day(3),
+          finishedAt: day(3),
+        });
+        await writer.createEntry(tx, e3, {
+          workoutId: w3,
+          exerciseId: BENCH,
+          position: 0,
+          sides: 2,
+        });
+        await writer.createSet(tx, s3, {
+          workoutId: w3,
+          entryId: e3,
+          position: 0,
+          weightG: 60_000,
+          reps: 6,
+          completedAt: day(3),
+          prKinds: [],
+        });
+      });
+      return { raw, counted, store, writer, s2, s3 };
+    };
+
+    const fast = await seedEdge();
+    const slow = await seedEdge();
+    try {
+      await fast.store.transaction((tx) =>
+        recomputeExercisePrs(tx, fast.writer, {
+          ownerId: SAM,
+          exerciseId: BENCH,
+          ...createPrLoaders(fast.counted.db),
+        }),
+      );
+      await slow.store.transaction((tx) =>
+        recomputeExercisePrs(tx, slow.writer, {
+          ownerId: SAM,
+          exerciseId: BENCH,
+        }),
+      );
+
+      expect(await snapshotSetsAndOutbox(fast.store, SAM)).toEqual(
+        await snapshotSetsAndOutbox(slow.store, SAM),
+      );
+      const s2After = await fast.store.transaction((tx) => tx.getSet(fast.s2));
+      const s3After = await fast.store.transaction((tx) => tx.getSet(fast.s3));
+      expect(s2After?.prKinds).not.toContain("volume");
+      expect(s3After?.prKinds).toContain("volume");
     } finally {
       fast.raw.close();
       slow.raw.close();

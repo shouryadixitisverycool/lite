@@ -168,7 +168,7 @@ const WORKOUT_SETS_FROM_BY_FALLBACK_SQL = `${WORKOUT_SETS_FROM_BASE_SQL}
   AND w.started_at_ms IS NULL
   AND w.started_at >= ?`;
 
-function numOrNull(v: number | null | undefined): number | null {
+function toNumberOrNull(v: number | null | undefined): number | null {
   return v === null || v === undefined ? null : Number(v);
 }
 
@@ -210,13 +210,13 @@ export async function readPriorExercisePrBests(
       )
     : [];
   return {
-    weight: numOrNull(assisted ? row.max_line_weight_g : row.max_weight_g),
-    oneRm: numOrNull(row.max_scaled_one_rm),
-    volume: numOrNull(row.max_volume),
-    reps: numOrNull(assisted ? row.max_reps_without_help : row.max_reps),
-    duration: numOrNull(row.max_duration_s),
-    distance: numOrNull(row.max_distance_m),
-    bothSidesVolume: numOrNull(row.max_both_sides_volume),
+    weight: toNumberOrNull(assisted ? row.max_line_weight_g : row.max_weight_g),
+    oneRm: toNumberOrNull(row.max_scaled_one_rm),
+    volume: toNumberOrNull(row.max_volume),
+    reps: toNumberOrNull(assisted ? row.max_reps_without_help : row.max_reps),
+    duration: toNumberOrNull(row.max_duration_s),
+    distance: toNumberOrNull(row.max_distance_m),
+    bothSidesVolume: toNumberOrNull(row.max_both_sides_volume),
     hasSplitSet: Number(row.has_split_set ?? 0) === 1,
     helpedReps: helpedReps.map(
       (r): HelpedReps => ({

@@ -131,7 +131,9 @@ export interface ExerciseWorkoutWithSets {
  * `ownerId` for `exerciseId` in workouts with `startedAt >= fromStartedAt`
  * (excluding `excludeWorkoutId`), grouped by workout. Backed by a single
  * indexed SQL join in SQLite so later-workout PR recomputes avoid per-workout
- * N+1 entry/set lookups.
+ * N+1 entry/set lookups. When both `loadExerciseWorkoutSetsFrom` and
+ * `loadExerciseWorkoutsFrom` are supplied, `loadExerciseWorkoutSetsFrom` takes
+ * precedence.
  */
 export type LoadExerciseWorkoutSetsFrom = (
   tx: SyncStoreTx,
@@ -599,26 +601,18 @@ async function loadWorkoutExerciseSets(
 ): Promise<LoadedWorkoutExerciseSets> {
   const entries = await tx.listEntriesByWorkout(workoutId);
   const matchingEntries = entries.filter((e) => e.exerciseId === exerciseId);
-  const eligible: ExerciseWorkoutSetEntry[] = [];
-  const ineligible: StoredWorkoutSet[] = [];
-  let splitWorkout = false;
+  const items: ExerciseWorkoutSetEntry[] = [];
 
   for (const entry of matchingEntries) {
     const sets = await tx.listSetsByEntry(entry.id);
     for (const rawSet of sets) {
       const set =
         overrideSet && rawSet.id === overrideSet.id ? overrideSet : rawSet;
-      if (set.ownerId !== ownerId) continue;
-      splitWorkout ||= isSplit(set);
-      if (!isPrEligible(set)) {
-        ineligible.push(set);
-      } else {
-        eligible.push({ set, entry });
-      }
+      items.push({ set, entry });
     }
   }
 
-  return { eligible, ineligible, splitWorkout };
+  return partitionWorkoutExerciseSets(items, ownerId);
 }
 
 /**

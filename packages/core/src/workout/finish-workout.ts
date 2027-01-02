@@ -26,7 +26,7 @@ export async function finishWorkout(
   writer: LocalWriter,
   workoutId: Uuid,
   finishedAt: Timestamp,
-  db?: SqlDatabase | null,
+  db?: SqlDatabase | null | undefined,
 ): Promise<boolean> {
   const workout = await tx.getWorkout(workoutId);
   if (workout?.finishedAt) return false;
@@ -76,7 +76,7 @@ export async function dropOpenSets(
   tx: SyncStoreTx,
   writer: LocalWriter,
   workoutId: Uuid,
-  db?: SqlDatabase | null,
+  db?: SqlDatabase | null | undefined,
 ): Promise<void> {
   /** The entries that lost an open split set. */
   const unsplit = new Set<Uuid>();

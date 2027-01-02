@@ -8,9 +8,8 @@ import {
   applyPullPageInTx,
   createLocalWriter,
   createNodeSqliteDriver,
+  createPrLoaders,
   EVEN_SET,
-  type LoadExerciseWorkoutsFrom,
-  type LoadPriorExercisePrBests,
   type PullOwner,
   type PullResponse,
   type PullWorkout,
@@ -485,10 +484,7 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
   it(`completes and edits sets via patchSetAndRecomputeExercisePrs, p95 < ${BUDGET_SAVE_SET_MS} ms`, async () => {
     const writer = createLocalWriter({ ownerId: SELF, generateId: id });
     const driver = createNodeSqliteDriver(db);
-    const loadPriorBest: LoadPriorExercisePrBests = (_tx, q) =>
-      readPriorExercisePrBests(driver, q);
-    const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, q) =>
-      readExerciseWorkoutsFrom(driver, q);
+    const prLoaders = createPrLoaders(driver);
     const prWorkoutId = id();
     const prEntryId = id();
     const setIds: Uuid[] = [];
@@ -530,8 +526,7 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
               ? { completedAt }
               : { weightG: 100_000 + i * 250 },
           alwaysIncludePrKinds: existing.completedAt === null,
-          loadPriorBest,
-          loadExerciseWorkoutsFrom,
+          ...prLoaders,
         });
       });
       samples.push(performance.now() - started);
@@ -543,10 +538,7 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
   it(`edits an earlier workout with many later workouts via patchSetAndRecomputeExercisePrs, p95 < ${BUDGET_HISTORICAL_PR_EDIT_MS} ms`, async () => {
     const writer = createLocalWriter({ ownerId: SELF, generateId: id });
     const driver = createNodeSqliteDriver(db);
-    const loadPriorBest: LoadPriorExercisePrBests = (_tx, q) =>
-      readPriorExercisePrBests(driver, q);
-    const loadExerciseWorkoutsFrom: LoadExerciseWorkoutsFrom = (_tx, q) =>
-      readExerciseWorkoutsFrom(driver, q);
+    const prLoaders = createPrLoaders(driver);
 
     // Pick a seeded workout of SELF for liveExerciseId ~1 year before NOW_MS
     // so dozens of strictly later workouts containing liveExerciseId are
@@ -588,8 +580,7 @@ describe("SQLite speed budgets (docs/ARCHITECTURE.md)", () => {
         await patchSetAndRecomputeExercisePrs(tx, writer, existing, {
           patch: { weightG },
           alwaysIncludePrKinds: false,
-          loadPriorBest,
-          loadExerciseWorkoutsFrom,
+          ...prLoaders,
         });
       });
       samples.push(performance.now() - started);
