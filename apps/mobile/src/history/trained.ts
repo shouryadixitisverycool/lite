@@ -53,6 +53,20 @@ export interface SetRow {
   pr_kinds_json: string;
 }
 
+/** Less than any plate adds. An import can round the same weight two ways. */
+const SAME_G = 100;
+const RECORD = 1e7;
+
+/** To compare sets. A record says more than a heavier lift that isn't one. Less help says more than reps with more help. */
+const scoreOf = (s: SetRow, grams: number, record: boolean): number => {
+  const reps = s.reps ?? 0;
+  const own =
+    grams < 0
+      ? Math.max(0, 1 + grams / 1e6) + reps / 1e8
+      : grams + reps + (s.duration_s ?? 0) / 60;
+  return (record ? RECORD : 0) + own;
+};
+
 /** Each workout with its best lift. `sets` has every set there is, the oldest workout first. */
 export function trainedOf(
   workouts: readonly SelfWorkoutSummary[],
@@ -81,7 +95,7 @@ export function trainedOf(
   };
   const close = (h: { wasG: number; top: SetRow }) => {
     const grams = h.top.weight_g ?? 0;
-    if (h.wasG <= 0 || grams <= h.wasG) return;
+    if (h.wasG <= 0 || grams < h.wasG + SAME_G) return;
     const there = gains.get(h.top.workout_id) ?? [];
     there.push({ best: toBest(h.top, true, grams), wasG: h.wasG });
     gains.set(h.top.workout_id, there);
@@ -93,12 +107,9 @@ export function trainedOf(
       kinds.includes('"weight"') ||
       (grams <= 0 &&
         (kinds.includes('"reps"') || kinds.includes('"duration"')));
-    // A record says more than a heavier lift that isn't one.
-    const score =
-      (record ? 1e9 : 0) +
-      Math.max(0, grams) +
-      (s.reps ?? 0) +
-      (s.duration_s ?? 0) / 60;
+    const score = scoreOf(s, grams, record);
+    // Only a distance, which has no words here.
+    if (score === 0) continue;
     const old = bestSet.get(s.workout_id);
     if (!old || score > old[0]) bestSet.set(s.workout_id, [score, s, record]);
     if (grams <= 0) continue;
@@ -157,6 +168,22 @@ export const byMonth = (workouts: readonly Trained[]): Month[] =>
     startMs: items[0]?.startMs ?? 0,
     items,
   }));
+
+/** That month, or the closest one there is. */
+export function nearestMonth(
+  months: readonly Pick<Month, "key" | "startMs">[],
+  to: Pick<Month, "key" | "startMs"> | null,
+): number {
+  if (!to) return 0;
+  const same = months.findIndex((m) => m.key === to.key);
+  if (same >= 0) return same;
+  const far = (m: Pick<Month, "startMs"> | undefined) =>
+    Math.abs((m?.startMs ?? 0) - to.startMs);
+  return months.reduce(
+    (best, m, i) => (far(m) < far(months[best]) ? i : best),
+    0,
+  );
+}
 
 /** The lift that went up most in a month, or the month's heaviest when none did. */
 export function topOfMonth(

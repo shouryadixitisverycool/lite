@@ -10,6 +10,7 @@ import { me } from "@/stage/people";
 import { doingSet, figureSpec, standing } from "@/stage/person-figure";
 import { StageBox } from "@/stage/stage-box";
 import { useRoom } from "@/stage/use-room";
+import { useReduceMotion } from "@/ui/reduce-motion";
 import type { Lift } from "./finished-lifts";
 
 const NONE: readonly never[] = [];
@@ -34,12 +35,13 @@ export function You({
   const key = muscles.join();
   // From a picture of you lifting, you put the weight down first.
   const [came, setCame] = useState(arriving);
+  const still = useReduceMotion() !== false;
   useEffect(() => {
     if (!came) return;
     const t = setTimeout(() => setCame(null), 1100);
     return () => clearTimeout(t);
   }, [came]);
-  const first = lift ? null : came;
+  const first = lift || still ? null : came;
   const setId = (lift ? lift.top?.id : first?.id) ?? "";
   // The weight the page says, also when another set has the record.
   const grams = (lift ? lift.view?.weightG : first?.weightG) ?? null;

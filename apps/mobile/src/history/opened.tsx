@@ -3,6 +3,7 @@ import type { SqlDatabase, Uuid, WeightUnit } from "@lite/core";
 import { type ComponentRef, useCallback, useMemo, useRef } from "react";
 import { Image, useWindowDimensions, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
+import { durationLabel } from "@/friends/logic";
 import { countLabel, muscleTags, volumeLabel } from "@/friends/stats";
 import { carry } from "@/stage/carry";
 import { BigText } from "@/ui/big-text";
@@ -18,7 +19,7 @@ import { readFinished } from "./read-finished";
 import type { Trained } from "./trained";
 import { useSelfRead } from "./use-self-read";
 import { dayOf, type Opens, socialOf } from "./workout-row";
-import { FULL, useBodyPicture } from "./your-pictures";
+import { FULL, LARGE, useBodyPicture } from "./your-pictures";
 
 function useLifts(id: Uuid, unit: WeightUnit) {
   const { ownerId } = useAppStore();
@@ -38,7 +39,7 @@ export function Opened({ w, unit, open }: Opens & { w: Trained }) {
   const lifts = useLifts(workout.id, unit);
   const { uri, failed } = useBodyPicture(
     workout.primaryMuscles,
-    384,
+    LARGE,
     undefined,
     FULL,
   );
@@ -65,7 +66,7 @@ export function Opened({ w, unit, open }: Opens & { w: Trained }) {
           title,
           when,
           volume,
-          sets,
+          `${countLabel(workout.totalSets, "set")} in ${durationLabel(workout.durationMs ?? 0)}`,
           muscles,
           said,
           workout.private && "only you can see it",

@@ -8,7 +8,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { FlatList, useWindowDimensions, View } from "react-native";
+import {
+  FlatList,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { countLabel } from "@/friends/stats";
 import { holdStills } from "@/stage/stills";
 import { BigText } from "@/ui/big-text";
@@ -19,7 +25,7 @@ import { tie } from "@/ui/tie";
 import { compactVolume, MONTHS_LONG } from "./logic";
 import { heightOf, keyOf, MonthDays, topOf, Weekdays } from "./month-days";
 import { Opened } from "./opened";
-import type { Month, Trained } from "./trained";
+import { type Month, nearestMonth, type Trained } from "./trained";
 import { type Opens, WorkoutRow } from "./workout-row";
 
 /** Where the day you tapped and its workout are. */
@@ -45,8 +51,8 @@ export function Calendar({
 }: Opens & {
   /** The newest first. Only the ones you trained in. */
   months: readonly Month[];
-  month: string | null;
-  onMonth: (key: string) => void;
+  month: Pick<Month, "key" | "startMs"> | null;
+  onMonth: (month: Month) => void;
   nowMs: number;
   /** Scrolls down to the day's workout. */
   reveal: (place: Place) => void;
@@ -57,10 +63,10 @@ export function Calendar({
   const still = useReduceMotion() !== false;
   const pager = useRef<FlatList<Month>>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const at = Math.max(
-    0,
-    months.findIndex((m) => m.key === month),
-  );
+  // Where an arrow is taking you. The months on the way don't count.
+  const going = useRef<number | null>(null);
+  // Another name may not have this month.
+  const at = nearestMonth(months, month);
   const shown = months[at];
   // The swipe goes on while the workouts under it change.
   const under = useDeferredValue(shown);
@@ -68,20 +74,27 @@ export function Calendar({
   const day = under?.items.some((w) => keyOf(w) === picked) ? picked : null;
   // Another name has other months, and a turned phone another width.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a swipe moves it itself
-  useEffect(
-    () =>
-      pager.current?.scrollToOffset({ offset: at * width, animated: false }),
-    [width, months],
-  );
+  useEffect(() => {
+    going.current = at;
+    pager.current?.scrollToOffset({ offset: at * width, animated: false });
+  }, [width, months]);
   const turn = (i: number) => {
     const to = months[i];
     if (!to || i === at) return;
-    onMonth(to.key);
+    onMonth(to);
     setPicked(null);
   };
   const go = (i: number) => {
     turn(i);
+    going.current = i;
     pager.current?.scrollToOffset({ offset: i * width, animated: !still });
+  };
+  const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    holdStills();
+    const i = Math.round(e.nativeEvent.contentOffset.x / width);
+    if (going.current !== null && i !== going.current) return;
+    going.current = null;
+    turn(i);
   };
   const pick = useCallback(
     (key: string) => setPicked((old) => (old === key ? null : key)),
@@ -136,12 +149,18 @@ export function Calendar({
         windowSize={3}
         style={{ height: heightOf(shown), flexGrow: 0 }}
         scrollEventThrottle={16}
-        onScroll={(e) => {
-          holdStills();
-          turn(Math.round(e.nativeEvent.contentOffset.x / width));
+        testID="month-pager"
+        onScroll={scrolled}
+        onScrollBeginDrag={() => {
+          going.current = null;
+        }}
+        onScrollEndDrag={scrolled}
+        onMomentumScrollEnd={(e) => {
+          going.current = null;
+          scrolled(e);
         }}
         renderItem={({ item }) => (
-          <View style={[styles.pad, { width }]}>
+          <View style={[styles.pad, { width }]} aria-hidden={item !== shown}>
             <MonthDays
               month={item}
               nowMs={nowMs}

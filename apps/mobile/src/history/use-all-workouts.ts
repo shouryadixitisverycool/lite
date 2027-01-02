@@ -66,11 +66,12 @@ export function useAllWorkouts() {
   };
 }
 
-const EVERY = "all workouts";
+/** No workout has an empty name. */
+const EVERY = "";
 
 /** The names you train under most, to find an old one by. */
 export function useNames(workouts: readonly Trained[] | undefined) {
-  const [name, setName] = useState(EVERY);
+  const [picked, setName] = useState(EVERY);
   const options = useMemo(() => {
     const counts = new Map<string, number>();
     for (const w of workouts ?? [])
@@ -86,6 +87,8 @@ export function useNames(workouts: readonly Trained[] | undefined) {
         ]
       : [];
   }, [workouts]);
+  // Its last workouts can be renamed or deleted, and then there's no button to leave it.
+  const name = options.some((o) => o.value === picked) ? picked : EVERY;
   const shown = useMemo(
     () =>
       name === EVERY ? workouts : workouts?.filter((w) => w.title === name),

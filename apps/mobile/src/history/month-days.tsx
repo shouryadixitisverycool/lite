@@ -7,7 +7,7 @@ import { Icon } from "@/ui/icon";
 import { Pressable } from "@/ui/pressable";
 import { Text, themedStyles, useColors } from "@/ui/theme";
 import type { Month, Trained } from "./trained";
-import { useBodyPicture } from "./your-pictures";
+import { SMALL, useBodyPicture } from "./your-pictures";
 
 export const keyOf = (w: Trained) => localDateKey(w.startMs);
 const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -153,7 +153,7 @@ function Day({
   const styles = useStyles();
   const c = useColors();
   const muscles = [...new Set(items.flatMap((w) => w.workout.primaryMuscles))];
-  const { uri } = useBodyPicture(muscles, 192, c.surface);
+  const { uri } = useBodyPicture(muscles, SMALL, c.surface);
   const record = items.some((w) => w.best?.record);
   return (
     <Pressable
@@ -174,7 +174,11 @@ function Day({
         .join(", ")}
     >
       {uri && <Image source={{ uri }} style={styles.body} accessible={false} />}
-      <Text role="minimum" style={styles.dayNumber} maxFontSizeMultiplier={1.5}>
+      <Text
+        role="minimum"
+        style={[styles.dayNumber, today && styles.today]}
+        maxFontSizeMultiplier={1.5}
+      >
         {day}
       </Text>
       {record && (

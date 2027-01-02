@@ -22,12 +22,14 @@ import {
   type Best,
   bestText,
   byMonth,
+  type Month,
+  nearestMonth,
   type Trained,
   topOfMonth,
 } from "@/history/trained";
 import { useAllWorkouts, useNames } from "@/history/use-all-workouts";
 import { dayOf, type Opens, socialOf, WorkoutRow } from "@/history/workout-row";
-import { liftFrame, useLiftPicture } from "@/history/your-pictures";
+import { LARGE, liftFrame, useLiftPicture } from "@/history/your-pictures";
 import { carry } from "@/stage/carry";
 import { holdStills } from "@/stage/stills";
 import { BigText } from "@/ui/big-text";
@@ -87,17 +89,23 @@ export default function WorkoutsScreen() {
     [months],
   );
   // The month you're at, in both views.
-  const [month, setMonth] = useState<string | null>(null);
-  const toggle = (key: string) => {
-    setMonth(key);
+  const [month, setMonth] = useState<Pick<Month, "key" | "startMs"> | null>(
+    null,
+  );
+  const toggle = (to: Pick<Month, "key" | "startMs">) => {
+    setMonth(to);
     setCalendar(!calendar);
   };
   const scroll = useRef<FlatList<Row>>(null);
+  /** How often it may still try to get to that month. */
+  const tries = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only right after the switch
   useEffect(() => {
-    const index = rows.findIndex((r) => r.key === month);
-    if (!calendar && index > 0)
-      scroll.current?.scrollToIndex({ index, animated: false });
+    const key = months[nearestMonth(months, month)]?.key;
+    const index = rows.findIndex((r) => r.key === key);
+    if (calendar || index <= 0) return;
+    tries.current = 20;
+    scroll.current?.scrollToIndex({ index, animated: false });
   }, [calendar]);
   // The day's workout starts near the bottom of the screen when you tap it.
   const still = useReduceMotion() !== false;
@@ -161,15 +169,19 @@ export default function WorkoutsScreen() {
         windowSize={7}
         contentContainerStyle={end}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
-          // Far down, it isn't measured yet. Go near it, then to it.
+          // Far down, it isn't measured yet. Go near it, then to it, unless you scroll yourself.
+          if (tries.current-- <= 0) return;
           scroll.current?.scrollToOffset({
             offset: averageItemLength * index,
             animated: false,
           });
-          setTimeout(
-            () => scroll.current?.scrollToIndex({ index, animated: false }),
-            60,
-          );
+          setTimeout(() => {
+            if (tries.current > 0)
+              scroll.current?.scrollToIndex({ index, animated: false });
+          }, 60);
+        }}
+        onScrollBeginDrag={() => {
+          tries.current = 0;
         }}
         ListHeaderComponent={<NameFilter names={names} />}
         ListFooterComponent={
@@ -193,7 +205,7 @@ export default function WorkoutsScreen() {
                   icon="calendar_month"
                   color="text"
                   label="Show calendar"
-                  onPress={() => toggle(r.key)}
+                  onPress={() => toggle(r)}
                 />
               }
             />
@@ -297,12 +309,13 @@ function Poster({
 }: Opens & { w: Trained; best: Best; wasG: number }) {
   const styles = useStyles();
   const { width } = useWindowDimensions();
-  const { uri, failed } = useLiftPicture(best, unit, 640);
+  const { uri, failed } = useLiftPicture(best, unit, LARGE);
   const picture = useRef<ComponentRef<typeof Image>>(null);
   const side = Math.min(width - 32, 320);
   const social = socialOf(w);
   const text = bestText(best, unit);
-  const [number = "", size] = text.split(/\s/);
+  // Help stays with its unit, or "20 kg help" would read as 20 kg lifted.
+  const [, number = text, size] = text.match(/^(\S+)\s(.+)$/) ?? [];
   const up = wasG > 0 && `${formatWeight((best.weightG ?? 0) - wasG, unit)} up`;
   return (
     <Pressable
@@ -320,7 +333,7 @@ function Poster({
       accessibilityLabel={[
         best.name,
         text,
-        up && `${up} this month`,
+        up ? `${up} this month` : best.record && "New best",
         w.title,
         dayOf(w.startMs),
         social,
@@ -374,5 +387,10 @@ const useStyles = themedStyles(() => ({
   // The picture has air over the head, and the words use it.
   picture: { alignSelf: "flex-end", marginTop: -24, marginRight: -16 },
   words: { zIndex: 1 },
-  big: { flexDirection: "row", alignItems: "baseline", gap: 6 },
+  big: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    columnGap: 6,
+  },
 }));

@@ -777,6 +777,14 @@ describe("home, history and progress", () => {
     );
     expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
     expect(later()).not.toBe(true);
+    // The slide starts nearer the month you left, and doesn't go back to it.
+    const { width } = Dimensions.get("window");
+    for (const x of [0.1, 0.6, 1]) {
+      await fireEvent.scroll(screen.getByTestId("month-pager"), {
+        nativeEvent: { contentOffset: { x: x * width, y: 0 } },
+      });
+      expect(screen.getByRole("header", { name: "May" })).toBeTruthy();
+    }
 
     await fireEvent.press(
       screen.getByRole("button", { name: "Show workouts" }),
@@ -784,6 +792,12 @@ describe("home, history and progress", () => {
     await fireEvent.press(screen.getByRole("tab", { name: "Pull" }));
     expect(await screen.findByText("30 workouts")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Push, / })).toBeNull();
+
+    // Without that name there's no button to leave it, so it's all of them again.
+    db().exec("UPDATE workouts SET title = 'Push' WHERE title = 'Pull'");
+    await act(() => expoRouter.push("/"));
+    await act(() => expoRouter.back());
+    expect(await screen.findByText("60 workouts")).toBeTruthy();
   });
 
   it("says on the page that the workouts didn't load, and tries again from there", async () => {

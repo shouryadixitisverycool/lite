@@ -11,7 +11,7 @@ import { Text, themedStyles } from "@/ui/theme";
 import { PrMark } from "@/workout/pr-mark";
 import { DAYS_SHORT } from "./logic";
 import { bestText, type Trained } from "./trained";
-import { frameOf, useBodyPicture } from "./your-pictures";
+import { frameOf, SMALL, useBodyPicture } from "./your-pictures";
 
 export interface Opens {
   open: (id: Uuid) => void;
@@ -40,7 +40,7 @@ export const WorkoutRow = memo(function WorkoutRow({
 }: Opens & { w: Trained }) {
   const styles = useStyles();
   const large = useLargeText();
-  const { uri, failed } = useBodyPicture(w.workout.primaryMuscles, 256);
+  const { uri, failed } = useBodyPicture(w.workout.primaryMuscles, SMALL);
   const picture = useRef<ComponentRef<typeof Image>>(null);
   const social = socialOf(w);
   const best = w.best && bestText(w.best, unit);

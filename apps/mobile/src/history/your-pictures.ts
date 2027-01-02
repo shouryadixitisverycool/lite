@@ -14,6 +14,10 @@ import { usePicture } from "@/stage/stills";
 import { useRoom } from "@/stage/use-room";
 import type { Best } from "./trained";
 
+/** Pixels a side. Every other size opens the 3D again, so there are only two. */
+export const SMALL = 256;
+export const LARGE = 640;
+
 const LEGS = new Set([
   "quadriceps",
   "hamstrings",

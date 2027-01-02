@@ -34,6 +34,8 @@ export function carry(
   then: () => void,
   frame?: Frame,
 ) {
+  // The second of two quick taps would open it twice.
+  if (carried && performance.now() - carried.at < 500) return;
   if (!view || !uri) return then();
   view.measureInWindow((x, y, width) => {
     carried = { uri, x, y, size: width, frame, at: performance.now() };
@@ -48,7 +50,7 @@ export const arriving = (): Frame["doing"] | null =>
 
 /** Lies over the 3D. `inset` is the part of it that words cover. */
 export function Landing({
-  inset = {},
+  inset: { left = 0, bottom = 0 } = {},
 }: {
   inset?: { left?: number; bottom?: number };
 }) {
@@ -71,8 +73,11 @@ export function Landing({
   useLayoutEffect(() => {
     carried = null;
     if (!from || reduced) return;
-    box.current?.measureInWindow((x, y, w, h) => setTo({ x, y, w, h }));
-  }, [from, reduced]);
+    box.current?.measureInWindow((x, y, w, h) =>
+      // No room for a picture, so the page just shows.
+      w > left && h > bottom ? setTo({ x, y, w, h }) : setGone(true),
+    );
+  }, [from, reduced, left, bottom]);
   useEffect(() => {
     if (!to) return;
     const run = Animated.sequence([
@@ -93,7 +98,6 @@ export function Landing({
     return () => run.stop();
   }, [to, move, fade]);
   if (!from || reduced || gone) return null;
-  const { left = 0, bottom = 0 } = inset;
   const room = to ? Math.min(to.w - left, to.h - bottom) : from.size;
   // A close-up grows to where that part of the body is on the page.
   const stage = from.frame?.stage ?? STAGE;
