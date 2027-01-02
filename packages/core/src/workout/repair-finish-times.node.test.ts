@@ -8,6 +8,7 @@ import {
   type PullWorkout,
   repairFinishTimes,
   SqliteSyncStore,
+  type StoredWorkoutSet,
   SyncEngine,
   type SyncEngineEvent,
   type SyncTransport,
@@ -186,7 +187,7 @@ it("leaves every workout it shouldn't touch", async () => {
             ...set,
             ...owner,
             entryId: entry.id,
-          });
+          } as StoredWorkoutSet);
       }
     }
   });
@@ -213,6 +214,11 @@ it("gives two phones that both repair the same result", async () => {
     expect(p.rows.getOutbox()).toEqual([]);
     expect(p.rows.getSyncErrors()).toEqual([]);
   }
+  // A phone that signs in later has nothing left to change.
+  const later = await phone(server);
+  await later.sync();
+  expect(later.finish(left)).toBe(LAST_SET);
+  expect(later.events).not.toContain("rows_repaired");
 });
 
 it("keeps what another phone changed or deleted meanwhile", async () => {
@@ -251,16 +257,10 @@ it("waits for the last page of a new sign-in", async () => {
   const pages: PullWorkout[] = [first, second];
   const transport: SyncTransport = {
     ...real,
-    pull: async (request) => {
+    pull: async (request, version) => {
       if (request.cursor !== null && !online)
-        return {
-          ok: false,
-          status: 0,
-          code: null,
-          message: "offline",
-          retryAfterMs: null,
-        };
-      const result = await real.pull(request);
+        return { ok: false, kind: "network", message: "offline" };
+      const result = await real.pull(request, version);
       if (!result.ok) return result;
       const page = request.cursor === null ? 0 : 1;
       return {
@@ -308,7 +308,7 @@ it("starts over after an interruption, and a failing repair doesn't stop sync", 
       ...writer,
       patchWorkout: async (tx, id, fields) => {
         if (fail && id === second.id) throw new Error("killed");
-        await writer.patchWorkout(tx, id, fields);
+        return writer.patchWorkout(tx, id, fields);
       },
     }),
   });

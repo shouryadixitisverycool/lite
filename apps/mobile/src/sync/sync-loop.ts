@@ -19,8 +19,9 @@ import { type LiveData, trackLiveData } from "./live-data";
 /**
  * Whether a cycle changed local rows: a pull brought some, the server
  * rejected a push and its row reverted, a first-sync PR recompute updated
- * local `prKinds` (even on a 0-row recovery page), or a repair changed some. Push-only cycles, one per
- * logged set, change nothing on screen, so readers skip them.
+ * local `prKinds` (even on a 0-row recovery page), or a repair changed some.
+ * Push-only cycles, one per logged set, change nothing on screen, so readers
+ * skip them.
  */
 export const cycleChangedRows = (e: SyncEngineEvent) =>
   e.type === "pr_recomputed" ||

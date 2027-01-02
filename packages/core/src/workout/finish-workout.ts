@@ -16,8 +16,8 @@ import { setSetType } from "./workout-edits.ts";
  * Finishes a workout (decision 11): deletes every set with nothing logged,
  * drops the open side of a half-done one, keeps a drop whose set wasn't logged
  * as a set of its own, then writes `finishedAt`. That is the last logged set's
- * time for a workout that was left running (`finishTime`). Returns false, and writes nothing, when it already was finished (a double tap, a
- * retry).
+ * time for a workout that was left running (`finishTime`). Returns false, and
+ * writes nothing, when it already was finished (a double tap, a retry).
  */
 export async function finishWorkout(
   tx: SyncStoreTx,

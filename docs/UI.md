@@ -458,7 +458,7 @@ Hevy plays a sound and shows a banner. Flexify shows a snackbar. In lite a PR is
 
 ## A workout left running
 
-- A workout finished more than three hours after its last logged set ends at that set. The finish sheet says so first: "It ends on 5 Dec at 11:05, when you logged your last set." Finishing on the watch does the same, without the line.
+- A workout finished more than three hours after its last logged set ends at that set. The finish sheet says so first: "It ends on 5 Dec at 11:05, when you logged your last set."
 - It ends when you tap Finish if a set's time can't be right, such as one later than now.
 - Workouts finished before this rule get the same end once, after the phone's next full sync (`repairFinishTimes` in `core`). Imported ones keep theirs.
 

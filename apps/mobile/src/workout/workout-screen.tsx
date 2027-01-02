@@ -2149,8 +2149,8 @@ function endLabel(ms: number, nowMs: number): string {
 
 /**
  * The bottom sheet Finish opens, with how many planned sets it drops, when a
- * workout left running ended and whether it is private. Holding Finish adds the choice of who can
- * see it. Tapping outside keeps going.
+ * workout left running ended and whether it is private. Holding Finish adds the
+ * choice of who can see it. Tapping outside keeps going.
  */
 function FinishSheet(props: {
   visible: boolean;
