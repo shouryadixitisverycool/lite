@@ -6,7 +6,9 @@ import {
   type SqlDatabase,
 } from "@lite/core";
 import {
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
   useCallback,
   useEffect,
   useMemo,
@@ -36,6 +38,8 @@ import { saveProfile } from "./profile";
 const PANEL = 372;
 /** The name's smallest and biggest size. */
 const SIZES = [34, 104] as const;
+/** Changing the name. `typed` is null until the first key, so until then the field follows a sync. */
+type Edit = { typed: string | null };
 /** Enough for the muscles you trained this week. */
 const RECENT = 10;
 
@@ -92,6 +96,8 @@ export function YouSection({
   const top = useRef(0);
   const card = useRef({ y: 0, height: 0 });
   const typing = useRef(false);
+  // Here, so what you typed stays when the 3D fails and the words move out of its panel.
+  const [edit, setEdit] = useState<Edit | null>(null);
   const show = () =>
     keep(
       typing.current
@@ -116,6 +122,8 @@ export function YouSection({
       <Name
         saved={name}
         onSaved={onSaved}
+        edit={edit}
+        setEdit={setEdit}
         width={
           works ? width * wordsPart(fontScale, large, width) - 16 : width - 32
         }
@@ -166,12 +174,17 @@ export function YouSection({
 function Name({
   saved,
   onSaved,
+  edit,
+  setEdit,
   width,
   onTyping,
   children,
 }: {
   saved: string;
   onSaved: () => Promise<void>;
+  /** Null while it shows the saved name. */
+  edit: Edit | null;
+  setEdit: Dispatch<SetStateAction<Edit | null>>;
   width: number;
   onTyping: (typing: boolean) => void;
   /** What's under it while you aren't changing it. */
@@ -181,8 +194,6 @@ function Name({
   const c = useColors();
   const app = useAppStore();
   const mounted = useMounted();
-  // null while it shows the saved name.
-  const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [justSaved, setJustSaved] = useState(false);
@@ -191,11 +202,12 @@ function Name({
   useEffect(() => {
     told.current = onTyping;
   });
-  const editing = draft !== null;
+  const editing = edit !== null;
   useEffect(() => {
     if (!editing) told.current(false);
   }, [editing]);
 
+  const draft = edit?.typed ?? null;
   const shown = draft ?? saved;
   const size = nameSize(
     shown || "Name",
@@ -209,13 +221,13 @@ function Name({
     color: c.text,
   };
   const stop = () => {
-    setDraft(null);
+    setEdit(null);
     setError(null);
   };
 
   const save = async () => {
-    if (draft === null || busy) return;
-    if (draft.trim() === saved) return stop();
+    if (busy) return;
+    if (draft === null || draft.trim() === saved) return stop();
     setBusy(true);
     setError(null);
     const r = await saveProfile(app, { displayName: draft });
@@ -232,7 +244,7 @@ function Name({
     if (!mounted.current) return;
     setBusy(false);
     // Text typed while it saved stays as the new draft.
-    setDraft((d) => (d === draft ? null : d));
+    setEdit((e) => (e?.typed === draft ? null : e));
     setJustSaved(true);
   };
 
@@ -242,7 +254,7 @@ function Name({
         <Pressable
           feedback="dim"
           onPress={() => {
-            setDraft(saved);
+            setEdit({ typed: null });
             setJustSaved(false);
           }}
           accessibilityRole="button"
@@ -283,7 +295,7 @@ function Name({
           allowFontScaling={false}
           value={shown}
           onChangeText={(t) => {
-            setDraft(t.replace(/\n/g, ""));
+            setEdit({ typed: t.replace(/\s*\n\s*/g, " ") });
             setError(null);
           }}
           onFocus={() => onTyping(true)}

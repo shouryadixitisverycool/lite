@@ -4,11 +4,12 @@ import {
   type SyncDiagnostics,
   type SyncErrorItem,
 } from "@lite/core";
-import { useRef, useState } from "react";
-import { View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, type TextInstance, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
+import { focusScreenReader } from "@/ui/screen-reader";
 import { Text, themedStyles } from "@/ui/theme";
 import { confirmAction } from "./confirm";
 import { notifyFailure } from "./failure";
@@ -24,15 +25,43 @@ export function useSyncStatus({ diag, refresh }: Props) {
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
   const [manual, setManual] = useState(false);
-  const summary = syncSummary(diag, state, nowMs, state.nextRetryAtMs);
   const syncing = manual || state.status === "syncing";
+  const now = syncSummary(
+    diag,
+    state.status === "syncing" ? { status: "idle", block: null } : state,
+    nowMs,
+    state.nextRetryAtMs,
+  );
   // A retry doesn't say yet whether it works, so nothing moves until it's over.
-  const failing = summary.tone === "error";
-  const [stuck, setStuck] = useState(failing);
-  if (!syncing && stuck !== failing) setStuck(failing);
+  const [before, setBefore] = useState(now);
+  if (
+    !syncing &&
+    (before.title !== now.title ||
+      before.detail !== now.detail ||
+      before.tone !== now.tone)
+  )
+    setBefore(now);
+  const summary = syncing ? before : now;
+  const trouble = summary.tone === "error" || diag.totalErrorCount > 0;
+
+  // Sync moves to another card then, and a screen reader would lose its place.
+  const title = useRef<TextInstance>(null);
+  const asked = useRef(false);
+  const was = useRef(trouble);
+  const words = [summary.title, summary.detail].filter(Boolean).join(". ");
+  useEffect(() => {
+    if (syncing) return;
+    if (was.current !== trouble) {
+      was.current = trouble;
+      if (asked.current) focusScreenReader(title.current);
+      else AccessibilityInfo.announceForAccessibility(words);
+    }
+    asked.current = false;
+  });
 
   const syncNow = () => {
     if (syncing) return;
+    asked.current = true;
     setManual(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -47,7 +76,8 @@ export function useSyncStatus({ diag, refresh }: Props) {
     syncing,
     syncNow,
     /** Sync stopped, or the server refused something. */
-    trouble: stuck || diag.totalErrorCount > 0,
+    trouble,
+    title,
   };
 }
 
@@ -55,7 +85,7 @@ export function useSyncStatus({ diag, refresh }: Props) {
 export function SyncSection({
   diag,
   refresh,
-  status: { summary, syncing, syncNow },
+  status: { summary, syncing, syncNow, title: titleRef },
 }: Props & { status: ReturnType<typeof useSyncStatus> }) {
   const styles = useStyles();
   const refused = diag.totalErrorCount > 0;
@@ -69,7 +99,11 @@ export function SyncSection({
     <View style={styles.section}>
       <Line
         title={title}
-        detail={syncing ? null : summary.detail}
+        // The old reason may not hold any more, but its room stays.
+        detail={summary.detail}
+        detailGone={syncing && summary.tone === "error"}
+        live
+        titleRef={titleRef}
         wrong={summary.tone === "error" && !syncing}
       >
         <Button

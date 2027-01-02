@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { View } from "react-native";
+import type { ReactNode, Ref } from "react";
+import { type TextInstance, View } from "react-native";
 import { Text, themedStyles } from "@/ui/theme";
 import { Words } from "./page";
 
@@ -7,24 +7,48 @@ import { Words } from "./page";
 export function Line({
   title,
   detail,
+  detailGone = false,
   wrong = false,
   strong = true,
+  live = false,
+  titleRef,
   children,
 }: {
   title: string;
   detail?: string | null;
+  /** Keeps the detail's room without showing it. */
+  detailGone?: boolean;
   wrong?: boolean;
   strong?: boolean;
+  /** A screen reader says the title when it changes. */
+  live?: boolean;
+  titleRef?: Ref<TextInstance>;
   children?: ReactNode;
 }) {
   const styles = useStyles();
   return (
     <View style={styles.line}>
-      <Words style={styles.words} accessibilityLiveRegion="polite">
-        <Text style={[strong && styles.strong, wrong && styles.wrong]}>
+      <Words style={styles.words}>
+        <Text
+          ref={titleRef}
+          accessibilityLiveRegion={live ? "polite" : "none"}
+          style={[strong && styles.strong, wrong && styles.wrong]}
+        >
           {title}
         </Text>
-        {detail ? <Text role="small">{detail}</Text> : null}
+        {detail ? (
+          <Text
+            role="small"
+            style={detailGone && styles.gone}
+            aria-hidden={detailGone}
+            accessibilityElementsHidden={detailGone}
+            importantForAccessibility={
+              detailGone ? "no-hide-descendants" : "auto"
+            }
+          >
+            {detail}
+          </Text>
+        ) : null}
       </Words>
       {children ? <View style={styles.side}>{children}</View> : null}
     </View>
@@ -44,6 +68,7 @@ const useStyles = themedStyles((c) => ({
   words: { gap: 2 },
   strong: { fontWeight: "600" },
   wrong: { color: c.error },
+  gone: { opacity: 0 },
   // A plain button's label lines up with the words around it.
   side: { marginHorizontal: -12 },
 }));
