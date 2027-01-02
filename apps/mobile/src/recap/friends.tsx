@@ -1,12 +1,7 @@
 // The month with your friends: everyone on one floor, each lit by their own month.
 import type { Uuid } from "@lite/core";
 import { useMemo, useState } from "react";
-import {
-  type LayoutChangeEvent,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { countLabel } from "@/friends/stats";
 import { nameSize } from "@/routines/page";
@@ -57,8 +52,8 @@ export function FriendsMonth({
   const index = members.findIndex((m) => m.owner.userId === who);
   const member = members[index];
   const best = useMemo(() => bestThings(recap, unit), [recap, unit]);
-  // Close to what it will measure, so they start in place.
-  const [top, setTop] = useState(Math.round(HEAD + 20 * fontScale));
+  // The biggest name's room, so they stand still when a longer month's name is smaller.
+  const top = Math.round(HEAD + 20 * fontScale);
   // The same for every month, as the 3D starts over when its size changes.
   const tall =
     HEAD + 24 * fontScale + Math.max(290, Math.min(370, height * 0.34));
@@ -120,12 +115,7 @@ export function FriendsMonth({
               style={StyleSheet.absoluteFill}
             />
           )}
-          <View
-            style={styles.hero}
-            onLayout={(e: LayoutChangeEvent) =>
-              setTop(Math.round(e.nativeEvent.layout.height))
-            }
-          >
+          <View style={styles.hero}>
             <PeriodName data={data} width={width - 32} />
           </View>
           {has3d &&

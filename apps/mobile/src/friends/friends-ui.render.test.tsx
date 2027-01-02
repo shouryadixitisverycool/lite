@@ -3678,6 +3678,27 @@ describe("friends and live follow-along", () => {
       expect(chest()).not.toBeSelected();
     });
 
+    it("starts another tab at its top, and keeps your place in another month", async () => {
+      const bench = exerciseId("Incline Dumbbell Press");
+      net.server.workouts.push(
+        finished(USER_ID, "Push", 3, [[bench, 60, 5]]),
+        finished(USER_ID, "Push", 40, [[bench, 40, 5]]),
+      );
+      await open("/recap");
+      await screen.findByRole("header", { name: "June so far" });
+      const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo" as never);
+      // It's already a mock, which has the earlier tests' calls.
+      scrollTo.mockClear();
+      await fireEvent.press(
+        screen.getByRole("button", { name: "Previous month" }),
+      );
+      await screen.findByRole("header", { name: "May" });
+      expect(scrollTo).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole("tab", { name: "Year" }));
+      await screen.findByRole("header", { name: "2026 so far" });
+      expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: false });
+    });
+
     it("keeps every number and month without 3D", async () => {
       const bench = exerciseId("Incline Dumbbell Press");
       net.server.workouts.push(finished(USER_ID, "Push", 3, [[bench, 60, 5]]));

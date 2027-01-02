@@ -1,6 +1,6 @@
 // Your month, your year and the month with your friends (docs/UI.md, "Recaps").
 import { Stack, useRouter } from "expo-router";
-import type { ReactNode } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { ScrollView, View } from "react-native";
 import { useHiddenFriends } from "@/friends/actions";
 import { holdStills } from "@/stage/stills";
@@ -29,6 +29,13 @@ export function RecapPage({ opens }: { opens: "own" | "friends" }) {
   const router = useRouter();
   const removedIds = useHiddenFriends();
   const { data, failure, go } = useRecaps(opens);
+  const scroll = useRef<ScrollView>(null);
+  const tab = data?.page;
+  // Another tab starts at its top. Another month stays where you were.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs as the tab changes
+  useLayoutEffect(() => {
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [tab]);
   if (!data)
     return (
       <>
@@ -110,6 +117,7 @@ export function RecapPage({ opens }: { opens: "own" | "friends" }) {
       </View>
       {note ?? (
         <ScrollView
+          ref={scroll}
           contentContainerStyle={[styles.scroll, end]}
           onScroll={holdStills}
           scrollEventThrottle={16}
