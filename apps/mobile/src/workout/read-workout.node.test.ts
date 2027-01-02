@@ -18,6 +18,7 @@ import {
   createActiveWorkoutHistoryCache,
   readActiveWorkout,
   readRunningWorkout,
+  shouldInvalidateWorkoutHistory,
   type WorkoutView,
 } from "./read-workout";
 import { createSetActions } from "./set-actions";
@@ -667,7 +668,7 @@ describe("readActiveWorkout parity and batching", () => {
     expect(spied.queries.length).toBe(4);
   });
 
-  it("invalidates properly on historical edits, workout switches, owner switches, concurrent invalidation and includeOwnWeights toggles", async () => {
+  it("invalidates properly on historical edits, workout switches, owner switches, concurrent invalidation and sync failures", async () => {
     const { db, store, writer, writerFor, actions } = await openTestDb();
 
     const wPast = nextId();
@@ -720,19 +721,10 @@ describe("readActiveWorkout parity and batching", () => {
 
     const cache = createActiveWorkoutHistoryCache();
 
-    // First read with includeOwnWeights: false must NOT poison historicalOwnWeightsG as [].
-    const light = await store.read((d) =>
-      readActiveWorkout(d, ME, {
-        historyCache: cache,
-        includeOwnWeights: false,
-      }),
-    );
-    expect(light?.entries[0]?.ownWeightsG).toEqual([]);
-    expect(light?.entries[0]?.lastTime.map((s) => s.weightG)).toEqual([60_000]);
-
     const full = await store.read((d) =>
       readActiveWorkout(d, ME, { historyCache: cache }),
     );
+    expect(full?.entries[0]?.lastTime.map((s) => s.weightG)).toEqual([60_000]);
     expect(full?.entries[0]?.ownWeightsG).toEqual([60_000]);
 
     // Simulate a pull or finished-workout edit updating historical weight from 60 kg to 62.5 kg.
@@ -1065,5 +1057,236 @@ describe("readActiveWorkout parity and batching", () => {
     await assertNoTableScans("before ANALYZE");
     raw.exec("ANALYZE");
     await assertNoTableScans("after ANALYZE");
+  });
+
+  it("invalidates history cache on partial pull, cycle_backoff, and blocked events (not push-only cycles)", async () => {
+    expect(
+      shouldInvalidateWorkoutHistory({
+        type: "cycle_succeeded",
+        pushedOps: 2,
+        rejectedOps: 0,
+        pulledRows: 0,
+        pages: 0,
+        durationMs: 10,
+      }),
+    ).toBe(false);
+    expect(
+      shouldInvalidateWorkoutHistory({
+        type: "cycle_succeeded",
+        pushedOps: 0,
+        rejectedOps: 0,
+        pulledRows: 3,
+        pages: 1,
+        durationMs: 10,
+      }),
+    ).toBe(true);
+    expect(
+      shouldInvalidateWorkoutHistory({
+        type: "pull_progress",
+        page: 1,
+        rowsApplied: 0,
+        hasMore: true,
+      }),
+    ).toBe(false);
+    expect(
+      shouldInvalidateWorkoutHistory({
+        type: "pull_progress",
+        page: 1,
+        rowsApplied: 5,
+        hasMore: true,
+      }),
+    ).toBe(true);
+    expect(
+      shouldInvalidateWorkoutHistory({
+        type: "cycle_backoff",
+        attempt: 1,
+        delayMs: 1_000,
+        error: new Error("timeout"),
+      }),
+    ).toBe(true);
+    expect(
+      shouldInvalidateWorkoutHistory({
+        type: "blocked",
+        block: { kind: "auth_required", message: "expired" },
+      }),
+    ).toBe(true);
+
+    // End-to-end simulation: page 1 commits a historical edit, page 2 fails -> cycle_backoff.
+    const { store, writer, actions } = await openTestDb();
+    const wPast = nextId();
+    const sPast = nextId();
+    const wActive = nextId();
+    const tPast = "2026-12-01T09:00:00.000Z";
+    const tActive = "2026-12-10T09:00:00.000Z";
+    await store.transaction(async (tx) => {
+      await writer.createWorkout(tx, wPast, {
+        title: "Past",
+        startedAt: tPast,
+      });
+      const ePast = nextId();
+      await writer.createEntry(tx, ePast, {
+        workoutId: wPast,
+        exerciseId: BENCH,
+        position: 0,
+      });
+      await writer.createSet(tx, sPast, {
+        workoutId: wPast,
+        entryId: ePast,
+        position: 0,
+        weightG: 60_000,
+        reps: 8,
+        completedAt: tPast,
+      });
+      await actions.finishWorkout(tx, wPast, "2026-12-01T10:00:00.000Z");
+
+      await writer.createWorkout(tx, wActive, {
+        title: "Active",
+        startedAt: tActive,
+      });
+      const eAct = nextId();
+      await writer.createEntry(tx, eAct, {
+        workoutId: wActive,
+        exerciseId: BENCH,
+        position: 0,
+      });
+      await writer.createSet(tx, nextId(), {
+        workoutId: wActive,
+        entryId: eAct,
+        position: 0,
+        weightG: null,
+        reps: null,
+        completedAt: null,
+      });
+    });
+
+    const cache = createActiveWorkoutHistoryCache();
+    const before = await store.read((d) =>
+      readActiveWorkout(d, ME, { historyCache: cache }),
+    );
+    expect(before?.entries[0]?.lastTime.map((s) => s.weightG)).toEqual([
+      60_000,
+    ]);
+
+    // Page 1 commits weight 70 kg, then cycle fails with cycle_backoff.
+    await store.transaction((tx) =>
+      writer.patchSet(tx, sPast, { weightG: 70_000 }),
+    );
+    const ev = {
+      type: "cycle_backoff" as const,
+      attempt: 1,
+      delayMs: 1_000,
+      error: new Error("page 2 failed"),
+    };
+    if (shouldInvalidateWorkoutHistory(ev)) cache.invalidate();
+    const after = await store.read((d) =>
+      readActiveWorkout(d, ME, { historyCache: cache }),
+    );
+    expect(after?.entries[0]?.lastTime.map((s) => s.weightG)).toEqual([70_000]);
+    expect(after?.entries[0]?.ownWeightsG).toEqual([70_000]);
+  });
+
+  it("matches reference on tied started_at_ms (unlogged vs logged) and NULL started_at_ms", async () => {
+    const { db, store, writer, actions } = await openTestDb();
+    const tiedAt = "2026-12-05T09:00:00.000Z";
+    const wNull = nextId();
+    const wLogged = nextId();
+    const wUnlogged = nextId();
+    const wActive = nextId();
+
+    await store.transaction(async (tx) => {
+      // Unparseable startedAt -> started_at_ms IS NULL.
+      await writer.createWorkout(tx, wNull, {
+        title: "Null Start",
+        startedAt: "not-a-date",
+      });
+      const eNull = nextId();
+      await writer.createEntry(tx, eNull, {
+        workoutId: wNull,
+        exerciseId: SQUAT,
+        position: 0,
+      });
+      await writer.createSet(tx, nextId(), {
+        workoutId: wNull,
+        entryId: eNull,
+        position: 0,
+        weightG: 90_000,
+        reps: 5,
+        completedAt: "2026-12-01T09:00:00.000Z",
+      });
+
+      // Two workouts with identical started_at_ms: one logged, one unlogged at higher position.
+      await writer.createWorkout(tx, wLogged, {
+        title: "Tied Logged",
+        startedAt: tiedAt,
+      });
+      const eLogged = nextId();
+      await writer.createEntry(tx, eLogged, {
+        workoutId: wLogged,
+        exerciseId: BENCH,
+        position: 0,
+      });
+      await writer.createSet(tx, nextId(), {
+        workoutId: wLogged,
+        entryId: eLogged,
+        position: 0,
+        weightG: 80_000,
+        reps: 6,
+        completedAt: tiedAt,
+      });
+      await actions.finishWorkout(tx, wLogged, "2026-12-05T10:00:00.000Z");
+
+      await writer.createWorkout(tx, wUnlogged, {
+        title: "Tied Unlogged",
+        startedAt: tiedAt,
+      });
+      const eUnlogged = nextId();
+      await writer.createEntry(tx, eUnlogged, {
+        workoutId: wUnlogged,
+        exerciseId: BENCH,
+        position: 5,
+      });
+      await writer.createSet(tx, nextId(), {
+        workoutId: wUnlogged,
+        entryId: eUnlogged,
+        position: 0,
+        weightG: 120_000,
+        reps: 1,
+        completedAt: null,
+      });
+
+      await writer.createWorkout(tx, wActive, {
+        title: "Active",
+        startedAt: "2026-12-10T09:00:00.000Z",
+      });
+      for (const [pos, ex] of [
+        [0, BENCH],
+        [1, SQUAT],
+      ] as const) {
+        const eid = nextId();
+        await writer.createEntry(tx, eid, {
+          workoutId: wActive,
+          exerciseId: ex,
+          position: pos,
+        });
+        await writer.createSet(tx, nextId(), {
+          workoutId: wActive,
+          entryId: eid,
+          position: 0,
+          weightG: null,
+          reps: null,
+          completedAt: null,
+        });
+      }
+    });
+
+    const expected = await readActiveWorkoutReference(db, ME);
+    const actual = await readActiveWorkout(db, ME);
+    expect(actual).toEqual(expected);
+    expect(actual?.entries[0]?.lastTime.map((s) => s.weightG)).toEqual([
+      80_000,
+    ]);
+    expect(actual?.entries[1]?.lastTime.map((s) => s.weightG)).toEqual([
+      90_000,
+    ]);
   });
 });

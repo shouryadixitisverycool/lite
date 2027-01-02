@@ -3,8 +3,10 @@ import {
   type Sides,
   type SplitFields,
   type SqlDatabase,
+  type SyncEngineEvent,
   type Uuid,
 } from "@lite/core";
+import { cycleChangedRows } from "../sync/sync-loop";
 import { type LastSet, readLastTimeBatch } from "./last-time";
 import type { SetTime } from "./logic";
 import { isDone } from "./parts";
@@ -60,8 +62,8 @@ export interface RunningWorkoutSummary {
 
 interface CachedExerciseHistory {
   lastTime: LastSet[];
-  /** Distinct non-zero weights (grams) from other workouts, sorted ascending. Null until loaded. */
-  historicalOwnWeightsG: number[] | null;
+  /** Distinct non-zero weights (grams) from other workouts, sorted ascending. */
+  historicalOwnWeightsG: number[];
 }
 
 /**
@@ -120,11 +122,33 @@ export function createActiveWorkoutHistoryCache(): ActiveWorkoutHistoryCache {
   return new HistoryCache();
 }
 
+/** Sync events that may have changed local rows, including partial pulls or reverted pushes before a failed cycle. */
+export function shouldInvalidateWorkoutHistory(e: SyncEngineEvent): boolean {
+  return (
+    cycleChangedRows(e) ||
+    e.type === "cycle_backoff" ||
+    e.type === "blocked" ||
+    (e.type === "pull_progress" && e.rowsApplied > 0)
+  );
+}
+
 export interface ReadActiveWorkoutOptions {
   /** Reuses historical `lastTime` and other-workout `ownWeightsG` across in-workout reads. */
   historyCache?: ActiveWorkoutHistoryCache;
-  /** Whether to load `ownWeightsG` (defaults to true). Set false when the caller skips the 3D shelf. */
-  includeOwnWeights?: boolean;
+}
+
+function addCurrentWeight(
+  byExercise: Map<Uuid, Set<number>>,
+  exerciseId: Uuid,
+  weightG: number | null,
+): void {
+  if (weightG === null || weightG === 0) return;
+  let weights = byExercise.get(exerciseId);
+  if (!weights) {
+    weights = new Set<number>();
+    byExercise.set(exerciseId, weights);
+  }
+  weights.add(weightG);
 }
 
 /** Parses the JSON `pr_kinds_json` column. A bad value reads as no PRs rather than breaking the screen. */
@@ -246,7 +270,6 @@ export async function readActiveWorkout(
 ): Promise<WorkoutView | null> {
   const cache =
     options?.historyCache instanceof HistoryCache ? options.historyCache : null;
-  const includeOwnWeights = options?.includeOwnWeights ?? true;
 
   const workout = await db.get<{
     id: Uuid;
@@ -323,118 +346,71 @@ export async function readActiveWorkout(
     }
     list.push({ ...s, prKinds: parsePrKinds(prKinds) });
 
-    if (includeOwnWeights) {
-      const exerciseId = entryExerciseById.get(entryId);
-      if (exerciseId) {
-        if (s.weightG !== null && s.weightG !== 0) {
-          let w = currentWeightsByExercise.get(exerciseId);
-          if (!w) {
-            w = new Set<number>();
-            currentWeightsByExercise.set(exerciseId, w);
-          }
-          w.add(s.weightG);
-        }
-        if (s.otherWeightG !== null && s.otherWeightG !== 0) {
-          let w = currentWeightsByExercise.get(exerciseId);
-          if (!w) {
-            w = new Set<number>();
-            currentWeightsByExercise.set(exerciseId, w);
-          }
-          w.add(s.otherWeightG);
-        }
-      }
+    const exerciseId = entryExerciseById.get(entryId);
+    if (exerciseId) {
+      addCurrentWeight(currentWeightsByExercise, exerciseId, s.weightG);
+      addCurrentWeight(currentWeightsByExercise, exerciseId, s.otherWeightG);
     }
   }
 
   const lastTimeByExercise = new Map<Uuid, LastSet[]>();
   const historicalOwnWeightsByExercise = new Map<Uuid, number[]>();
-  const missingLastTimeIds: Uuid[] = [];
-  const missingOwnWeightsIds: Uuid[] = [];
+  const missingExerciseIds: Uuid[] = [];
 
   for (const exerciseId of uniqueExerciseIds) {
     const cached = cache?.get(exerciseId);
     if (cached) {
       lastTimeByExercise.set(exerciseId, cached.lastTime);
-      if (includeOwnWeights) {
-        if (cached.historicalOwnWeightsG !== null) {
-          historicalOwnWeightsByExercise.set(
-            exerciseId,
-            cached.historicalOwnWeightsG,
-          );
-        } else {
-          missingOwnWeightsIds.push(exerciseId);
-        }
-      }
+      historicalOwnWeightsByExercise.set(
+        exerciseId,
+        cached.historicalOwnWeightsG,
+      );
     } else {
-      missingLastTimeIds.push(exerciseId);
-      if (includeOwnWeights) missingOwnWeightsIds.push(exerciseId);
+      missingExerciseIds.push(exerciseId);
     }
   }
 
-  if (missingLastTimeIds.length > 0) {
+  if (missingExerciseIds.length > 0) {
     const fetchedLastTime = await readLastTimeBatch(
       db,
       ownerId,
-      missingLastTimeIds,
+      missingExerciseIds,
       workout.id,
     );
-    for (const exerciseId of missingLastTimeIds) {
-      lastTimeByExercise.set(exerciseId, fetchedLastTime.get(exerciseId) ?? []);
-    }
-  }
-
-  if (missingOwnWeightsIds.length > 0) {
     const fetchedOwnWeights = await readHistoricalOwnWeightsBatch(
       db,
       ownerId,
-      missingOwnWeightsIds,
+      missingExerciseIds,
       workout.id,
     );
-    for (const exerciseId of missingOwnWeightsIds) {
-      historicalOwnWeightsByExercise.set(
-        exerciseId,
-        fetchedOwnWeights.get(exerciseId) ?? [],
-      );
-    }
-  }
-
-  if (
-    cache &&
-    (missingLastTimeIds.length > 0 || missingOwnWeightsIds.length > 0)
-  ) {
-    const toCache = new Set([...missingLastTimeIds, ...missingOwnWeightsIds]);
-    for (const exerciseId of toCache) {
-      const existing = cache.get(exerciseId);
-      cache.setIfCurrent(gen, ownerId, workout.id, exerciseId, {
-        lastTime:
-          lastTimeByExercise.get(exerciseId) ?? existing?.lastTime ?? [],
-        historicalOwnWeightsG: includeOwnWeights
-          ? (historicalOwnWeightsByExercise.get(exerciseId) ?? [])
-          : (existing?.historicalOwnWeightsG ?? null),
+    for (const exerciseId of missingExerciseIds) {
+      const lastTime = fetchedLastTime.get(exerciseId) ?? [];
+      const historicalOwnWeightsG = fetchedOwnWeights.get(exerciseId) ?? [];
+      lastTimeByExercise.set(exerciseId, lastTime);
+      historicalOwnWeightsByExercise.set(exerciseId, historicalOwnWeightsG);
+      cache?.setIfCurrent(gen, ownerId, workout.id, exerciseId, {
+        lastTime,
+        historicalOwnWeightsG,
       });
     }
   }
 
   const ownWeightsByExercise = new Map<Uuid, number[]>();
-  if (includeOwnWeights) {
-    for (const exerciseId of uniqueExerciseIds) {
-      ownWeightsByExercise.set(
-        exerciseId,
-        mergeOwnWeights(
-          historicalOwnWeightsByExercise.get(exerciseId) ?? [],
-          currentWeightsByExercise.get(exerciseId),
-        ),
-      );
-    }
+  for (const exerciseId of uniqueExerciseIds) {
+    ownWeightsByExercise.set(
+      exerciseId,
+      mergeOwnWeights(
+        historicalOwnWeightsByExercise.get(exerciseId) ?? [],
+        currentWeightsByExercise.get(exerciseId),
+      ),
+    );
   }
 
   const views: EntryView[] = entries.map((e) => ({
     ...e,
     sets: setsByEntry.get(e.id) ?? [],
     lastTime: [...(lastTimeByExercise.get(e.exerciseId) ?? [])],
-    ownWeightsG: includeOwnWeights
-      ? [...(ownWeightsByExercise.get(e.exerciseId) ?? [])]
-      : [],
+    ownWeightsG: [...(ownWeightsByExercise.get(e.exerciseId) ?? [])],
   }));
 
   return {

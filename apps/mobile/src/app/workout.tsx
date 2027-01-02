@@ -1,14 +1,14 @@
 import { useFocusEffect, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "@/data/app-store";
 import { useExerciseCatalog } from "@/exercises/use-exercise-catalog";
 import { useVisibleWorkout } from "@/push/hooks";
 import { cycleChangedRows } from "@/sync/sync-loop";
 import { notifyLoadError, useActiveWorkout } from "@/workout/active-workout";
 import {
-  type ActiveWorkoutHistoryCache,
   createActiveWorkoutHistoryCache,
   readActiveWorkout,
+  shouldInvalidateWorkoutHistory,
   type WorkoutView,
 } from "@/workout/read-workout";
 import { workoutScreen } from "@/workout/workout-on-stack";
@@ -32,23 +32,15 @@ export default function WorkoutRoute() {
   // True while Finish or Discard saves, and once this screen is leaving, so
   // another read that finds no workout doesn't navigate too.
   const ending = useRef(false);
-  const historyCacheRef = useRef<{
-    store: typeof app.store;
-    ownerId: typeof app.ownerId;
-    cache: ActiveWorkoutHistoryCache;
-  } | null>(null);
-  if (
-    !historyCacheRef.current ||
-    historyCacheRef.current.store !== app.store ||
-    historyCacheRef.current.ownerId !== app.ownerId
-  ) {
-    historyCacheRef.current = {
-      store: app.store,
-      ownerId: app.ownerId,
-      cache: createActiveWorkoutHistoryCache(),
-    };
-  }
-  const historyCache = historyCacheRef.current.cache;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fresh cache per store or signed-in owner
+  const historyCache = useMemo(
+    () => createActiveWorkoutHistoryCache(),
+    [app.store, app.ownerId],
+  );
+  const invalidateHistory = useCallback(
+    () => historyCache.invalidate(),
+    [historyCache],
+  );
 
   const read = useCallback(
     () =>
@@ -92,10 +84,10 @@ export default function WorkoutRoute() {
   useEffect(
     () =>
       app.sync.engine.subscribe((e) => {
-        if (cycleChangedRows(e)) {
+        if (shouldInvalidateWorkoutHistory(e)) {
           historyCache.invalidate();
-          void check();
         }
+        if (cycleChangedRows(e)) void check();
       }),
     [app, check, historyCache],
   );
@@ -110,6 +102,7 @@ export default function WorkoutRoute() {
       key={view.id}
       view={view}
       refresh={refresh}
+      onHistoryInvalidated={invalidateHistory}
       catalog={catalog}
       onEnding={(on) => {
         ending.current = on;
