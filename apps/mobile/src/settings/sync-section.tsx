@@ -60,15 +60,15 @@ export function useSyncStatus({ diag, refresh }: Props) {
     .join(". ");
   const was = useRef({ trouble, refused });
   useEffect(() => {
-    if (syncing) return;
-    const moved = was.current.trouble !== trouble;
     // Only you can clear these, and the button you tapped went with them.
     const cleared = was.current.refused > 0 && refused === 0;
+    if (syncing && !cleared) return;
+    const moved = was.current.trouble !== trouble;
     was.current = { trouble, refused };
     const yours = asked.current || cleared;
-    asked.current = false;
+    if (!syncing) asked.current = false;
     if (!focused || !(moved || cleared)) return;
-    if (yours) focusScreenReader(titleRef.current);
+    if (yours) focusScreenReader(titleRef);
     else AccessibilityInfo.announceForAccessibility(words);
   });
 

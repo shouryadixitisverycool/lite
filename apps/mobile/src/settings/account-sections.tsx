@@ -120,9 +120,12 @@ export function PhonesSection() {
 
   if (state.kind === "error")
     return (
-      <Line title="Couldn't load your phones" detail={state.message}>
-        <Button label="Try again" kind="plain" onPress={reload} />
-      </Line>
+      <View>
+        <Line title={thisDevice.name} detail="This phone" />
+        <Line title="Couldn't load your phones" detail={state.message}>
+          <Button label="Try again" kind="plain" onPress={reload} />
+        </Line>
+      </View>
     );
   if (state.kind === "loading")
     return (

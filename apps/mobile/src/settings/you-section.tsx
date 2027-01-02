@@ -214,7 +214,7 @@ function Name({
   useEffect(() => {
     if (!editing) told.current(false);
     // The field and its buttons are gone, and a screen reader was on them.
-    if (!editing && wasEditing.current) focusScreenReader(button.current);
+    if (!editing && wasEditing.current) focusScreenReader(button);
     wasEditing.current = editing;
   }, [editing]);
 
@@ -234,6 +234,7 @@ function Name({
   const stop = () => {
     setEdit(null);
     setError(null);
+    setJustSaved(false);
   };
 
   const save = async () => {
@@ -264,6 +265,7 @@ function Name({
       <View style={{ width }}>
         <Pressable
           ref={button}
+          style={styles.change}
           feedback="dim"
           onPress={() => {
             setEdit({ typed: null });
@@ -354,6 +356,7 @@ const useStyles = themedStyles((c) => ({
   strong: { fontWeight: "600" },
   quiet: { color: c.muted },
   wrong: { color: c.error },
+  change: { minHeight: 48 },
   editing: { gap: 12 },
   field: { borderBottomWidth: 2, borderColor: c.text },
   fieldWrong: { borderColor: c.error },
@@ -365,6 +368,7 @@ const useStyles = themedStyles((c) => ({
     right: 0,
     bottom: 0,
     padding: 0,
+    textAlignVertical: "top",
     outlineWidth: 0,
   },
   buttons: { flexDirection: "row", flexWrap: "wrap", gap: 4 },

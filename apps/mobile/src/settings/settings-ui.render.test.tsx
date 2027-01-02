@@ -618,6 +618,33 @@ describe("settings and Hevy import", () => {
       ).toBeTruthy();
     });
 
+    it("puts a screen reader back on your name after Save and after Cancel", async () => {
+      const follow = jest
+        .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+        .mockClear();
+      await open("/settings/account");
+      const change = async (from: string) =>
+        fireEvent.press(
+          await screen.findByRole("button", { name: `Change name, ${from}` }),
+        );
+      await change("alex");
+      await fireEvent.changeText(
+        screen.getByLabelText("Name your friends see"),
+        "Alex B",
+      );
+      expect(follow).not.toHaveBeenCalled();
+      await fireEvent.press(screen.getByRole("button", { name: "Save name" }));
+      await screen.findByText("Saved. Friends see it after the next sync.");
+      // Android drops an event for a view that isn't on screen yet.
+      expect(follow).not.toHaveBeenCalled();
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
+
+      await change("Alex B");
+      await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
+      expect(follow).toHaveBeenLastCalledWith(expect.anything(), "focus");
+    });
+
     it("keeps a name another phone changed while the field was open and untouched", async () => {
       await open("/settings/account");
       const change = async (from: string) => {
@@ -921,6 +948,8 @@ describe("settings and Hevy import", () => {
           "Couldn't reach the server. Check your connection and try again.",
         ),
       ).toBeTruthy();
+      expect(screen.getByText(thisDevice.name)).toBeTruthy();
+      expect(screen.getByText("This phone")).toBeTruthy();
       net.server.offline = false;
       await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
 
@@ -988,7 +1017,9 @@ describe("settings and Hevy import", () => {
       expect(await screen.findByText("Synced")).toBeTruthy();
       await waitFor(() => expect(first()).toBe("phones"));
       // Your tap moved it, so a screen reader goes along.
-      expect(follow).toHaveBeenCalledWith(expect.anything(), "focus");
+      await waitFor(() =>
+        expect(follow).toHaveBeenCalledWith(expect.anything(), "focus"),
+      );
     });
 
     it("tells a screen reader about changes refused while you were away", async () => {
@@ -1038,7 +1069,7 @@ describe("settings and Hevy import", () => {
       await waitFor(() =>
         expect(screen.queryByText("The server refused 1 change")).toBeNull(),
       );
-      expect(follow).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
       expect(screen.getByText("Can't reach your server")).toBeTruthy();
     });
 

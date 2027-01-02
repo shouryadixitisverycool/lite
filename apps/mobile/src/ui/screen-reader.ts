@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type RefObject, useEffect, useState } from "react";
 import {
   AccessibilityInfo,
   Platform,
@@ -21,12 +21,22 @@ export function useScreenReader(): boolean {
   return on;
 }
 
-/** Moves a screen reader to this text or button. In a browser it takes the keyboard's focus, which is what one follows there. */
-export function focusScreenReader(text: TextInstance | ViewInstance | null) {
-  if (!text) return;
-  if (Platform.OS !== "web")
-    return AccessibilityInfo.sendAccessibilityEvent(text, "focus");
-  const element = text as unknown as HTMLElement;
+/** Android drops the event, without a retry, if it arrives before the view it's for is on screen. */
+const MOUNTED_MS = 100;
+
+/** Moves a screen reader to this text or button, also one that only just rendered. In a browser it takes the keyboard's focus, which is what one follows there. */
+export function focusScreenReader(
+  text: RefObject<TextInstance | ViewInstance | null>,
+) {
+  if (Platform.OS !== "web") {
+    setTimeout(() => {
+      if (text.current)
+        AccessibilityInfo.sendAccessibilityEvent(text.current, "focus");
+    }, MOUNTED_MS);
+    return;
+  }
+  if (!text.current) return;
+  const element = text.current as unknown as HTMLElement;
   // A button has its place in the tab order already.
   if (element.tabIndex < 0) element.tabIndex = -1;
   element.focus();
