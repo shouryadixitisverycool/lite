@@ -26,7 +26,7 @@ export function connectionText(state: ConnectionState): ConnectionText {
       return {
         kind: "wait",
         title: "Connecting",
-        detail: "Your server hasn't answered yet.",
+        detail: "Trying to sync with your server.",
         button: null,
       };
     case "offline":

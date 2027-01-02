@@ -25,16 +25,15 @@ const native = requireOptionalNativeModule<NetworkModule>("LiteNetwork");
 export const phoneNetwork: Network = {
   watch(onChange) {
     if (!native) return () => {};
-    const sub = native.addListener("onChange", (e) => onChange(e.connected));
-    const stop = () => sub.remove();
+    let sub: { remove(): void } | undefined;
     try {
+      sub = native.addListener("onChange", (e) => onChange(e.connected));
       onChange(native.isConnected());
-      return stop;
     } catch {
       // It only decides words, so it mustn't keep the app from opening.
       onChange(null);
-      return stop;
     }
+    return () => sub?.remove();
   },
   lookUp: (host) => native?.resolves(host) ?? Promise.resolve(null),
 };

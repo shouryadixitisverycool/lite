@@ -44,7 +44,9 @@ class NetworkModule : Module() {
     Events("onChange")
 
     Function("isConnected") {
-      watcher.let { if (it != null) it.connected else manager.look(manager.activeNetwork).connected }
+      // Expo starts observing a moment after the app asks. What the app hears here has to be
+      // what the watcher compares with, or a change in between is lost.
+      watch().connected
     }
 
     // Not on the modules' own thread: a lookup without an answer takes many seconds.
@@ -60,20 +62,24 @@ class NetworkModule : Module() {
       }
     }
 
-    OnStartObserving("onChange") { watch() }
+    OnStartObserving("onChange") {
+      watch()
+      Unit
+    }
 
     OnStopObserving("onChange") { unwatch() }
 
     OnDestroy { unwatch() }
   }
 
-  private fun watch() {
-    if (watcher != null) return
-    watcher = Watcher(manager) { sendEvent("onChange", bundleOf("connected" to it)) }.also {
+  @Synchronized
+  private fun watch(): Watcher = watcher
+    ?: Watcher(manager) { sendEvent("onChange", bundleOf("connected" to it)) }.also {
       it.start()
+      watcher = it
     }
-  }
 
+  @Synchronized
   private fun unwatch() {
     watcher?.stop()
     watcher = null
@@ -168,13 +174,14 @@ private class Watcher(
   }
 
   private fun tell(now: Link) {
-    synchronized(this) {
+    val next = synchronized(this) {
       // The block belongs to the network it was told about.
       if (now.network != link.network && now.connected == false) blocked = false
       val next = if (blocked && now.connected == true) now.copy(connected = null) else now
       if (next == link) return
       link = next
+      next
     }
-    onChange(link.connected)
+    onChange(next.connected)
   }
 }

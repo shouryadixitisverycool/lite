@@ -311,10 +311,15 @@ export function trackConnection(options: {
         lifted = null;
         // What hung on the network before this one says nothing about the server.
         if (moved && doubtSince !== null) doubtSince = now();
-        doubt(moved ? undefined : (cycleSince ?? undefined));
         failure = e.failure;
-        if (failure.kind === "local") localSince ??= cycleSince ?? now();
-        else localSince = null;
+        // The app's own trouble says nothing about the server.
+        if (failure.kind === "local") {
+          localSince ??= cycleSince ?? now();
+          synced = false;
+        } else {
+          localSince = null;
+          doubt(moved ? undefined : (cycleSince ?? undefined));
+        }
         // Something answered, so the phone isn't cut off.
         if (failure.kind === "server_error" || failure.kind === "not_lite")
           networkLostAt = null;
@@ -367,16 +372,17 @@ export function trackConnection(options: {
       update();
     },
     onNetwork(has: boolean | null) {
-      if (has && network !== null) moved = true;
-      if (has === network) return;
+      const arrived = has === true && network !== null;
+      if (has === network && !arrived) return;
       const at = now();
+      if (arrived) moved = true;
       if (has === false) {
         networkLostAt = at;
         regainedAt = null;
-      } else if (network === false) {
+      } else if (arrived || network === false) {
         networkLostAt = null;
         regainedAt = at;
-        // What failed without a network says nothing about the server.
+        // What failed on the last network, or without one, says nothing about this one.
         if (doubtSince !== null) {
           doubtSince = at;
           forgetFailure();

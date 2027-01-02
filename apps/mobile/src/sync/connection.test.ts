@@ -212,6 +212,29 @@ describe("a server that doesn't answer", () => {
     expect(now()).toBe("back");
   });
 
+  it("never says it's connecting when only the app fails", async () => {
+    connect();
+    fail({ kind: "local" });
+    await wait(10_000);
+    expect(seen).toEqual(["local"]);
+  });
+
+  it("doesn't say offline when the app fails on a server it reached without a network", async () => {
+    connect();
+    tracker.onNetwork(false);
+    start();
+    page();
+    tracker.onSyncEvent({
+      type: "cycle_backoff",
+      attempt: 0,
+      delayMs: 1_000,
+      reason: "x",
+      failure: { kind: "local" },
+    });
+    await wait(10_000);
+    expect(seen).toEqual(["local"]);
+  });
+
   it("says when the phone itself is at fault", async () => {
     tracker.onSocketStatus("connected");
     fail({ kind: "local" });
@@ -406,6 +429,24 @@ describe("offline next to other signs", () => {
     connect();
     await wait(60_000);
     expect(seen).toEqual([]);
+  });
+
+  it("starts over on another network while sync waits to retry", async () => {
+    found = false;
+    connect();
+    drop();
+    fail();
+    await wait(12_000);
+    expect(now()).toBe("notfound");
+    tracker.onNetwork(true);
+    // The name can lead somewhere on this network, like with a VPN.
+    await wait(3_000);
+    expect(now()).toBe("connecting");
+    await wait(6_900);
+    expect(now()).toBe("connecting");
+    fail();
+    await wait(100);
+    expect(now()).toBe("notfound");
   });
 
   it("stays through a short trip to another app", async () => {
