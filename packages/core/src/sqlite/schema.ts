@@ -406,6 +406,13 @@ ALTER TABLE sync_meta ADD COLUMN pull_unfinished INTEGER NOT NULL DEFAULT 0;
 UPDATE sync_meta SET pull_unfinished = 1 WHERE cursor IS NOT NULL;
 `,
   },
+  {
+    version: 14,
+    // Whether `repairFinishTimes` (workout/finish-time.ts) has run here.
+    sql: `
+ALTER TABLE sync_meta ADD COLUMN finish_times_repaired INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];
 
 export const SQLITE_SCHEMA_VERSION: number =

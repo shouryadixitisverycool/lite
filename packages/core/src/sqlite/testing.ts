@@ -68,6 +68,7 @@ export function inspectSqliteStore(
         activitySeenMs:
           meta.activity_seen_ms === null ? null : Number(meta.activity_seen_ms),
         pullUnfinished: Number(meta.pull_unfinished) === 1,
+        finishTimesRepaired: Number(meta.finish_times_repaired) === 1,
       };
     },
     getOutbox: () =>
