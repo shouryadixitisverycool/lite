@@ -168,8 +168,13 @@ async function beforeOption({ searchParams }) {
   return `resolver.before=${name}&`;
 }
 
-function proxy(req, res, option) {
+/** How long a file waits for Metro. It starts in seconds, and in a minute or two when the machine is busy. */
+const METRO_WAIT_MS = 180_000;
+
+function proxy(req, res, option, since = Date.now()) {
   const up = request(toMetro(req), (from) => {
+    // Half a file would be kept as a whole one.
+    from.on("error", () => res.destroy());
     if (req.method !== "GET" || from.statusCode !== 200) {
       res.writeHead(from.statusCode, from.headers);
       from.pipe(res);
@@ -193,7 +198,19 @@ function proxy(req, res, option) {
     });
   });
   up.on("error", () => {
-    // Metro takes a few seconds to start.
+    if (res.headersSent || res.destroyed) return res.destroy();
+    // A page says that it's starting. The app's code, its database and its pictures have nowhere to say it, and break
+    // on an error, so they wait.
+    if (
+      req.method === "GET" &&
+      !/^i?frame$|^document$/.test(req.headers["sec-fetch-dest"] ?? "") &&
+      Date.now() - since < METRO_WAIT_MS
+    ) {
+      setTimeout(() => {
+        if (!res.destroyed) proxy(req, res, option, since);
+      }, 500);
+      return;
+    }
     res.writeHead(503, { "content-type": "text/html", "retry-after": "2" });
     res.end('<meta http-equiv="refresh" content="2">Starting the app...');
   });
