@@ -442,7 +442,7 @@ export const ExerciseBlock = memo(function ExerciseBlock({
 });
 
 /**
- * A note stays behind an "Add a note" chip until it has text. While it's
+ * A note stays behind a small "+ Note" button until it has text. While it's
  * focused it stays open, so clearing it doesn't take the field away.
  */
 export function useNote(text: string) {

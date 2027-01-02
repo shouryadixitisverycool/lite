@@ -294,7 +294,7 @@ When `useGlWorks()` is false the deck is flat, and `NumberStepper` copies Kenko.
 - Neither takes any space until it has text. You write both under Note in the exercise's menu, where "Every time" or "Today only" picks which one. Closing the menu saves. Once there is one, you can also edit it on the page. Clearing the text removes it.
 - The exercise's page has the lasting note under the name, so you don't need Edit for it. It starts as the same "+ Note" as everywhere.
 - Every notes field here, and the one for the whole workout, has `TextField`'s fill, outline and focus border, so an open one looks like something to type in.
-- An empty note is a small grey "+ Note" everywhere you can write one: the exercise's page, a finished workout, both menus of a running workout and the routine editor (`ui/add-note.tsx`). A tap opens the field. Leaving it blank, also with Android's back, puts the button back.
+- An empty note is a small grey "+ Note" everywhere you can write one: the exercise's page, a finished workout, both menus of a running workout and the routine editor (`ui/add-note.tsx`). A tap opens the field. Leaving it blank, also with Android's back, puts the button back. Only the box in the exercise's menu stays until the menu closes, because it has a picker under the field.
 - Copying a workout or using a routine doesn't copy the lasting note anywhere. It shows because the exercise is there.
 
 ## Timed sets

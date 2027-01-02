@@ -145,7 +145,7 @@ export function ExerciseMenu({
             noteY.current = e.nativeEvent.layout.y;
           }}
         >
-          <NoteBox notes={notes} onEmpty={() => setWriting(false)} />
+          <NoteBox notes={notes} />
         </View>
       ) : note === "" ? (
         <AddNote label="Add note" onPress={() => setWriting(true)} />
@@ -173,22 +173,18 @@ export function ExerciseMenu({
   );
 }
 
-/** Both notes in one box. The picker under it says how long the one you write stays. */
-function NoteBox({
-  notes,
-  onEmpty,
-}: {
-  notes: Notes;
-  /** You left the field and neither note has text. */
-  onEmpty: () => void;
-}) {
+/**
+ * Both notes in one box. The picker under it says how long the one you write
+ * stays. A blank one stays until the menu closes, so you can leave the field
+ * for the picker.
+ */
+function NoteBox({ notes }: { notes: Notes }) {
   const styles = useStyles();
   const [kind, setKind] = useState<keyof Notes>(
     notes.today.value && !notes.always.value ? "today" : "always",
   );
   const always = kind === "always";
   const has = (k: keyof Notes) => notes[k].value.trim() !== "";
-  const other = has(always ? "today" : "always");
   return (
     <View style={styles.box}>
       <NotesInput
@@ -198,9 +194,6 @@ function NoteBox({
         placeholder={always ? "Seat height, grip" : "How did it go?"}
         label={always ? "Note for every time" : "Note for today"}
         autoFocus
-        onWriting={(writing) => {
-          if (!writing && !other) onEmpty();
-        }}
       />
       <Segmented
         label="How long the note stays"
