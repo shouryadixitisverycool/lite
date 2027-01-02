@@ -178,8 +178,8 @@ export function startSync(options: {
     liveData: tracker.data,
     connection: connection.connection,
     trigger(reason) {
-      engine.trigger(reason);
       if (reason === "local_write") count();
+      return engine.trigger(reason);
     },
     setForeground(active) {
       if (stopped) return;
