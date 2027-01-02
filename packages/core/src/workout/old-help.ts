@@ -43,37 +43,30 @@ export interface AddedWeightSet {
   set: StoredWorkoutSet;
 }
 
+const SET_COLUMNS = setCodec.columns.map((c) => `s.${c} AS ${c}`).join(", ");
+
 /** `ownerId`'s logged sets of an exercise with added weight, in finished workouts, newest workout first. */
 export async function readAddedWeightSets(
   db: SqlDatabase,
   { ownerId, exerciseId }: { ownerId: Uuid; exerciseId: Uuid },
 ): Promise<AddedWeightSet[]> {
-  const places = await db.all<{
-    entry_id: string;
-    started_at: string;
-    [column: string]: unknown;
-  }>(
-    `SELECT e.id AS entry_id, w.started_at AS started_at
+  const rows = await db.all(
+    `SELECT ${SET_COLUMNS}, w.started_at AS workout_started_at
      FROM exercise_entries e INDEXED BY exercise_entries_owner_exercise
      JOIN workouts w ON w.id = e.workout_id
+     JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
      WHERE e.owner_id = ? AND e.exercise_id = ?
        AND +w.owner_id = ? AND w.finished_at IS NOT NULL
-     ORDER BY w.started_at_ms DESC, w.id DESC, e.position, e.id`,
-    [ownerId, exerciseId, ownerId],
+       AND +s.owner_id = ?
+       AND (s.weight_g > 0 OR s.other_weight_g > 0)
+     ORDER BY w.started_at_ms DESC, w.id DESC, e.position, e.id, s.position, s.id`,
+    [ownerId, exerciseId, ownerId, ownerId],
   );
   const found: AddedWeightSet[] = [];
-  for (const place of places) {
-    const rows = await db.all(
-      `${selectSql(setCodec)} WHERE entry_id = ? AND owner_id = ?
-         AND (weight_g > 0 OR other_weight_g > 0)
-       ORDER BY position, id`,
-      [place.entry_id, ownerId],
-    );
-    for (const row of rows) {
-      const set = setCodec.decode(row);
-      if (Object.keys(asHelp(set)).length > 0)
-        found.push({ startedAt: String(place.started_at), set });
-    }
+  for (const row of rows) {
+    const set = setCodec.decode(row);
+    if (Object.keys(asHelp(set)).length > 0)
+      found.push({ startedAt: String(row.workout_started_at), set });
   }
   return found;
 }

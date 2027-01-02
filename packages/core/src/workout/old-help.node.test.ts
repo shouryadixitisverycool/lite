@@ -16,6 +16,7 @@ import {
   readAddedWeightSets,
   readPlannedAddedWeight,
   recomputeExercisePrs,
+  type SqlDatabase,
   SqliteSyncStore,
   type StoredWorkoutSet,
   startWorkoutFromRoutine,
@@ -107,6 +108,7 @@ async function setup() {
     );
   const read = () => readAddedWeightSets(db, TARGET);
   return {
+    raw,
     db,
     id,
     store,
@@ -192,6 +194,277 @@ describe("old help stored as added weight", () => {
     expect(await hasAddedWeightSets(t.db, TARGET)).toBe(true);
     expect(all).toHaveBeenCalledTimes(1);
     expect(await all.mock.results[0]?.value).toHaveLength(1);
+  });
+
+  it("reads added weight sets in one indexed query without scanning sets_owner", async () => {
+    const t = await setup();
+    for (let day = 1; day <= 5; day++) {
+      await t.log(day, [{ weightG: 20_000 }, { weightG: 15_000 }]);
+      await t.log(day, [{ weightG: 40_000 }], { exerciseId: PULLUPS });
+    }
+
+    const inspectPlan = async () => {
+      const statements: string[] = [];
+      const recording: SqlDatabase = {
+        ...t.db,
+        get: (sql, params) => {
+          statements.push(sql);
+          return t.db.get(sql, params);
+        },
+        all: (sql, params) => {
+          statements.push(sql);
+          return t.db.all(sql, params);
+        },
+      };
+      const results = await readAddedWeightSets(recording, TARGET);
+      expect(results).toHaveLength(10);
+      expect(statements).toHaveLength(1);
+      const sql = statements[0];
+      expect(sql).toBeDefined();
+      const placeholders = (sql?.match(/\?/g) ?? []).map(() => "x");
+      const plan = t.raw
+        .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+        .all(...placeholders) as Array<{ detail: string }>;
+      const details = plan.map((p) => p.detail);
+      for (const detail of details) {
+        expect(/^SCAN\s+/.test(detail), `${detail}\n  in ${sql}`).toBe(false);
+        expect(detail, `${detail}\n  in ${sql}`).not.toContain("sets_owner");
+      }
+      expect(
+        details.some((d) => d.includes("exercise_entries_owner_exercise")),
+      ).toBe(true);
+      expect(details.some((d) => d.includes("sets_entry"))).toBe(true);
+    };
+
+    await inspectPlan();
+    t.raw.exec("ANALYZE");
+    await inspectPlan();
+  });
+
+  it("orders across workouts, entries, and sets, and filters split and edge-case sets", async () => {
+    const t = await setup();
+    const day1 = "2026-11-01T09:00:00.000Z";
+    const day2 = "2026-11-02T09:00:00.000Z";
+    const day3 = "2026-11-03T09:00:00.000Z";
+
+    // Explicit IDs to exercise deterministic tie-breakers (w.id DESC, e.id ASC, s.id ASC).
+    const wOld: Uuid = "0193c8a1-0000-7000-8100-000000000001";
+    const wTieLo: Uuid = "0193c8a1-0000-7000-8100-000000000002";
+    const wTieHi: Uuid = "0193c8a1-0000-7000-8100-000000000003";
+    const wUnfinished: Uuid = "0193c8a1-0000-7000-8100-000000000004";
+    const wOtherOwner: Uuid = "0193c8a1-0000-7000-8100-000000000005";
+
+    const eOld: Uuid = "0193c8a1-0000-7000-8200-000000000001";
+    const eTieHiPos2: Uuid = "0193c8a1-0000-7000-8200-000000000002";
+    const eTieHiPos0B: Uuid = "0193c8a1-0000-7000-8200-000000000004";
+    const eTieHiPos0A: Uuid = "0193c8a1-0000-7000-8200-000000000003";
+    const eTieLo: Uuid = "0193c8a1-0000-7000-8200-000000000005";
+    const eUnfinished: Uuid = "0193c8a1-0000-7000-8200-000000000006";
+    const eOtherOwner: Uuid = "0193c8a1-0000-7000-8200-000000000007";
+
+    const sOldMaxHelp: Uuid = "0193c8a1-0000-7000-8300-000000000001";
+    const sOldTooHeavy: Uuid = "0193c8a1-0000-7000-8300-000000000002";
+    const sOldOtherTooHeavy: Uuid = "0193c8a1-0000-7000-8300-000000000003";
+    const sTieHi0APos0A: Uuid = "0193c8a1-0000-7000-8300-000000000004";
+    const sTieHi0APos0B: Uuid = "0193c8a1-0000-7000-8300-000000000005";
+    const sTieHi0APos1: Uuid = "0193c8a1-0000-7000-8300-000000000006";
+    const sTieHi0BOnlyRight: Uuid = "0193c8a1-0000-7000-8300-000000000007";
+    const sTieHi0BOnlyLeft: Uuid = "0193c8a1-0000-7000-8300-000000000008";
+    const sTieHi0BUncompleted: Uuid = "0193c8a1-0000-7000-8300-000000000009";
+    const sTieHi0BWrongOwner: Uuid = "0193c8a1-0000-7000-8300-000000000010";
+    const sTieHiPos2: Uuid = "0193c8a1-0000-7000-8300-000000000011";
+    const sTieLo: Uuid = "0193c8a1-0000-7000-8300-000000000012";
+    const sUnfinished: Uuid = "0193c8a1-0000-7000-8300-000000000013";
+    const sOtherOwner: Uuid = "0193c8a1-0000-7000-8300-000000000014";
+
+    const baseSet = (
+      id: Uuid,
+      workoutId: Uuid,
+      entryId: Uuid,
+      position: number,
+      at: string,
+      overrides: Partial<StoredWorkoutSet> = {},
+    ): StoredWorkoutSet => ({
+      ownerId: SAM,
+      syncError: false,
+      ...EVEN_SET,
+      id,
+      workoutId,
+      entryId,
+      position,
+      type: "normal",
+      weightG: 20_000,
+      reps: 8,
+      durationS: null,
+      distanceM: null,
+      rpe: null,
+      completedAt: at,
+      prKinds: [],
+      ...overrides,
+    });
+
+    await t.store.transaction(async (tx) => {
+      const addWorkout = (
+        id: Uuid,
+        startedAt: string,
+        { ownerId = SAM, finished = true } = {},
+      ) =>
+        tx.upsertWorkout({
+          ownerId,
+          syncError: false,
+          id,
+          updatedAt: startedAt,
+          title: "Pull",
+          notes: null,
+          startedAt,
+          finishedAt: finished ? startedAt : null,
+          routineId: null,
+          source: "app",
+          private: false,
+        });
+
+      const addEntry = (
+        id: Uuid,
+        workoutId: Uuid,
+        position: number,
+        ownerId: Uuid = SAM,
+      ) =>
+        tx.upsertEntry({
+          ownerId,
+          syncError: false,
+          id,
+          workoutId,
+          exerciseId: BAND_PULL_UP,
+          position,
+          supersetGroup: null,
+          restSeconds: null,
+          notes: null,
+          sides: null,
+        });
+
+      await addWorkout(wOld, day1);
+      await addWorkout(wTieLo, day2);
+      await addWorkout(wTieHi, day2);
+      await addWorkout(wUnfinished, day3, { finished: false });
+      await addWorkout(wOtherOwner, day3, { ownerId: MIRA });
+
+      await addEntry(eOld, wOld, 0);
+      await addEntry(eTieHiPos2, wTieHi, 2);
+      await addEntry(eTieHiPos0B, wTieHi, 0);
+      await addEntry(eTieHiPos0A, wTieHi, 0);
+      await addEntry(eTieLo, wTieLo, 0);
+      await addEntry(eUnfinished, wUnfinished, 0);
+      await addEntry(eOtherOwner, wOtherOwner, 0, MIRA);
+
+      // Insert sets intentionally out of final sort order.
+      await tx.upsertSet(baseSet(sTieHi0APos1, wTieHi, eTieHiPos0A, 1, day2));
+      await tx.upsertSet(baseSet(sTieHi0APos0B, wTieHi, eTieHiPos0A, 0, day2));
+      await tx.upsertSet(
+        baseSet(sTieHi0APos0A, wTieHi, eTieHiPos0A, 0, day2, {
+          weightG: 15_000,
+          reps: 10,
+          rpe: 8.5,
+          prKinds: ["weight"],
+        }),
+      );
+      // Split set where only otherCompletedAt is set (left uncompleted).
+      await tx.upsertSet(
+        baseSet(sTieHi0BOnlyRight, wTieHi, eTieHiPos0B, 0, day2, {
+          side: "left",
+          weightG: 25_000,
+          completedAt: null,
+          otherWeightG: 12_500,
+          otherReps: 7,
+          otherCompletedAt: day2,
+        }),
+      );
+      // Split set where only completedAt is set (right uncompleted).
+      await tx.upsertSet(
+        baseSet(sTieHi0BOnlyLeft, wTieHi, eTieHiPos0B, 1, day2, {
+          side: "left",
+          weightG: 18_000,
+          completedAt: day2,
+          otherWeightG: 18_000,
+          otherReps: 7,
+          otherCompletedAt: null,
+        }),
+      );
+      // Uncompleted on both sides: must be excluded.
+      await tx.upsertSet(
+        baseSet(sTieHi0BUncompleted, wTieHi, eTieHiPos0B, 2, day2, {
+          side: "left",
+          weightG: 20_000,
+          completedAt: null,
+          otherWeightG: 20_000,
+          otherReps: 7,
+          otherCompletedAt: null,
+        }),
+      );
+      // Another owner's set under SAM's entry: must be excluded via +s.owner_id.
+      await tx.upsertSet(
+        baseSet(sTieHi0BWrongOwner, wTieHi, eTieHiPos0B, 3, day2, {
+          ownerId: MIRA,
+        }),
+      );
+      await tx.upsertSet(baseSet(sTieHiPos2, wTieHi, eTieHiPos2, 0, day2));
+      await tx.upsertSet(baseSet(sTieLo, wTieLo, eTieLo, 0, day2));
+      await tx.upsertSet(
+        baseSet(sOldMaxHelp, wOld, eOld, 0, day1, { weightG: 500_000 }),
+      );
+      // Over MAX_HELP_G on primary or split side: must be excluded.
+      await tx.upsertSet(
+        baseSet(sOldTooHeavy, wOld, eOld, 1, day1, { weightG: 500_001 }),
+      );
+      await tx.upsertSet(
+        baseSet(sOldOtherTooHeavy, wOld, eOld, 2, day1, {
+          side: "left",
+          weightG: -20_000,
+          otherWeightG: 500_001,
+          otherReps: 8,
+          otherCompletedAt: day1,
+        }),
+      );
+      await tx.upsertSet(
+        baseSet(sUnfinished, wUnfinished, eUnfinished, 0, day3),
+      );
+      await tx.upsertSet(
+        baseSet(sOtherOwner, wOtherOwner, eOtherOwner, 0, day3, {
+          ownerId: MIRA,
+        }),
+      );
+    });
+
+    const found = await t.read();
+    expect(found.map((x) => [x.startedAt, x.set.id])).toEqual([
+      [day2, sTieHi0APos0A],
+      [day2, sTieHi0APos0B],
+      [day2, sTieHi0APos1],
+      [day2, sTieHi0BOnlyRight],
+      [day2, sTieHi0BOnlyLeft],
+      [day2, sTieHiPos2],
+      [day2, sTieLo],
+      [day1, sOldMaxHelp],
+    ]);
+    expect(found[0]?.set).toMatchObject({
+      id: sTieHi0APos0A,
+      ownerId: SAM,
+      workoutId: wTieHi,
+      entryId: eTieHiPos0A,
+      position: 0,
+      weightG: 15_000,
+      reps: 10,
+      rpe: 8.5,
+      completedAt: day2,
+      prKinds: ["weight"],
+    });
+    expect(found[3]?.set).toMatchObject({
+      id: sTieHi0BOnlyRight,
+      side: "left",
+      completedAt: null,
+      otherWeightG: 12_500,
+      otherReps: 7,
+      otherCompletedAt: day2,
+    });
   });
 
   it("changes the picked sets, recounts the records, and sends normal edits", async () => {
