@@ -1,4 +1,7 @@
-import { getLibraryExercise } from "../library/catalog.ts";
+import {
+  ALL_LIBRARY_EXERCISES,
+  getLibraryExercise,
+} from "../library/catalog.ts";
 import { normalizeSides } from "../protocol/sides.ts";
 import type { Sides, Uuid } from "../protocol/types.ts";
 import {
@@ -109,21 +112,29 @@ export const VOLUME_COLUMNS_SQL = `
   ) AS override_volume_g`;
 
 /**
- * The set that `sets s` counts under: itself, or for a drop, the set above it.
- * Drops with none above count as one, under their entry. Counting distinct ones
- * counts a set and its drops once. The rule is `groupSets` in `workout/drops.ts`.
+ * Counts completed sets in `sets s`, each with its drops as one, without a temp
+ * DISTINCT B-tree. Every completed non-drop leads its own group and counts as 1.
+ * A completed drop counts as 1 iff no earlier completed set belongs to its drop
+ * group, which holds iff the nearest earlier set in its entry that is either a
+ * non-drop or completed does not exist or is uncompleted. The rule is
+ * `groupSets` in `workout/drops.ts`.
  */
-export const SET_GROUP_SQL = `
-  CASE WHEN s.type != 'drop' THEN s.id ELSE COALESCE((
-    SELECT h.id
+export const COUNT_SET_GROUPS_SQL = `COALESCE(SUM(
+  CASE WHEN s.type != 'drop' THEN 1 ELSE COALESCE((
+    SELECT h.completed_at IS NULL
     FROM sets h INDEXED BY sets_entry
     WHERE h.entry_id = s.entry_id
       AND +h.owner_id = s.owner_id
-      AND h.type != 'drop'
+      AND (h.type != 'drop' OR h.completed_at IS NOT NULL)
       AND (h.position, h.id) < (s.position, s.id)
     ORDER BY h.position DESC, h.id DESC
     LIMIT 1
-  ), s.entry_id) END`;
+  ), 1) END
+), 0)`;
+
+const LIBRARY_SIDES_2_SQL = ALL_LIBRARY_EXERCISES.filter((e) => e.sides === 2)
+  .map((e) => `'${e.id.replace(/'/g, "''")}'`)
+  .join(", ");
 
 export interface VolumeColumns {
   /** Weight x reps of entries without an override, before their default applies. */
@@ -214,10 +225,10 @@ async function sumTotals(
   return { completedSets, volumeG };
 }
 
-const FINISHED_TOTALS_SQL = `
+const FINISHED_TOTALS_GROUPED_SQL = `
 SELECT
   e.exercise_id AS exercise_id,
-  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_sets,
+  ${COUNT_SET_GROUPS_SQL} AS completed_sets,
   ${VOLUME_COLUMNS_SQL}
 FROM workouts w INDEXED BY workouts_owner_finished
 JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
@@ -227,6 +238,42 @@ WHERE w.owner_id = ?
   AND +e.owner_id = ?
   AND +s.owner_id = ?
   AND s.completed_at IS NOT NULL`;
+
+function finishedTotalsFlatSql(
+  customSides2Count: number,
+  range?: { sinceMs: number; untilMs: number; sharedOnly?: boolean },
+): string {
+  const twoSidedSql =
+    customSides2Count === 0
+      ? `e.exercise_id IN (${LIBRARY_SIDES_2_SQL})`
+      : `(e.exercise_id IN (${LIBRARY_SIDES_2_SQL}) OR e.exercise_id IN (${Array.from({ length: customSides2Count }, () => "?").join(", ")}))`;
+  return `
+SELECT
+  ${COUNT_SET_GROUPS_SQL} AS completed_sets,
+  COALESCE(
+    SUM(
+      CASE
+        WHEN s.side IS NOT NULL THEN ${SPLIT_VOLUME_SQL}
+        WHEN s.weight_g > 0 AND s.reps > 0 THEN
+          s.weight_g * s.reps * COALESCE(e.sides, CASE WHEN ${twoSidedSql} THEN 2 ELSE 1 END)
+        ELSE 0
+      END
+    ),
+    0
+  ) AS volume_g
+FROM workouts w INDEXED BY workouts_owner_finished
+JOIN exercise_entries e INDEXED BY exercise_entries_workout ON e.workout_id = w.id
+JOIN sets s INDEXED BY sets_entry ON s.entry_id = e.id
+WHERE w.owner_id = ?
+  AND w.finished_at IS NOT NULL
+  AND +e.owner_id = ?
+  AND +s.owner_id = ?
+  AND s.completed_at IS NOT NULL${
+    range
+      ? `\n  AND w.started_at_ms >= ?\n  AND w.started_at_ms <= ?${range.sharedOnly ? "\n  AND w.private = 0" : ""}`
+      : ""
+  }`;
+}
 
 /**
  * Totals across an owner's finished workouts, optionally only those started in
@@ -238,16 +285,45 @@ export async function readFinishedSetTotals(
   ownerId: Uuid,
   range?: { sinceMs: number; untilMs: number; sharedOnly?: boolean },
 ): Promise<SetTotals> {
+  const customSides2Rows = await db.all<{ id: string }>(
+    "SELECT id FROM custom_exercises WHERE owner_id = ? AND sides = 2",
+    [ownerId],
+  );
+  const customSides2 = customSides2Rows
+    .map((r) => String(r.id))
+    .filter((id) => getLibraryExercise(id) === null);
+
+  if (customSides2.length <= LOOKUP_CHUNK_SIZE) {
+    const params = range
+      ? [
+          ...customSides2,
+          ownerId,
+          ownerId,
+          ownerId,
+          range.sinceMs,
+          range.untilMs,
+        ]
+      : [...customSides2, ownerId, ownerId, ownerId];
+    const row = await db.get<{ completed_sets: number; volume_g: number }>(
+      finishedTotalsFlatSql(customSides2.length, range),
+      params,
+    );
+    return {
+      completedSets: Number(row?.completed_sets ?? 0),
+      volumeG: Number(row?.volume_g ?? 0),
+    };
+  }
+
   const rows = range
     ? await db.all<SetTotalsRow>(
-        `${FINISHED_TOTALS_SQL}
+        `${FINISHED_TOTALS_GROUPED_SQL}
   AND w.started_at_ms >= ?
   AND w.started_at_ms <= ?${range.sharedOnly ? "\n  AND w.private = 0" : ""}
 GROUP BY e.exercise_id`,
         [ownerId, ownerId, ownerId, range.sinceMs, range.untilMs],
       )
     : await db.all<SetTotalsRow>(
-        `${FINISHED_TOTALS_SQL}
+        `${FINISHED_TOTALS_GROUPED_SQL}
 GROUP BY e.exercise_id`,
         [ownerId, ownerId, ownerId],
       );
@@ -257,7 +333,7 @@ GROUP BY e.exercise_id`,
 const WORKOUT_TOTALS_SQL = `
 SELECT
   e.exercise_id AS exercise_id,
-  COUNT(DISTINCT ${SET_GROUP_SQL}) AS completed_sets,
+  ${COUNT_SET_GROUPS_SQL} AS completed_sets,
   COALESCE(SUM(${SET_REPS_SQL}), 0) AS total_reps,
   ${VOLUME_COLUMNS_SQL}
 FROM sets s INDEXED BY sets_workout

@@ -4,7 +4,6 @@ import type { Timestamp, Uuid } from "../protocol/types.ts";
 import type { StoredWorkoutSet } from "../sync/store.ts";
 import type { SqlDatabase, SqlRow } from "./driver.ts";
 import { readRecentFriendActivity } from "./friend-profile.ts";
-import { readServerClockOffsetMs } from "./friends-internal.ts";
 import {
   type IncomingActivityItem,
   nameOf,
@@ -118,11 +117,25 @@ const MAX_WORKOUTS = 60;
  * How far the user has read. Until the first full sync ends, everything counts
  * as read.
  */
-async function readMarks(db: SqlDatabase, ownerId: Uuid) {
-  const meta = await db.get<{
+async function readMarks(
+  db: SqlDatabase,
+  ownerId: Uuid,
+  metaRow?: {
     activity_seen_ms: number | null;
     pull_unfinished: number;
-  }>("SELECT activity_seen_ms, pull_unfinished FROM sync_meta WHERE id = 1");
+    server_clock_offset_ms: number;
+  } | null,
+) {
+  const meta =
+    metaRow === undefined
+      ? await db.get<{
+          activity_seen_ms: number | null;
+          pull_unfinished: number;
+          server_clock_offset_ms: number;
+        }>(
+          "SELECT activity_seen_ms, pull_unfinished, server_clock_offset_ms FROM sync_meta WHERE id = 1",
+        )
+      : metaRow;
   const rows = await db.all<{
     key: string;
     seen_ms: number | null;
@@ -137,7 +150,12 @@ async function readMarks(db: SqlDatabase, ownerId: Uuid) {
     start === null || start === undefined
       ? Number.MAX_SAFE_INTEGER
       : Math.max(Number(start), Number(all?.seen_ms ?? 0));
+  const allClearedMs = Number(all?.cleared_ms ?? 0);
+  const serverClockOffsetMs = Number(meta?.server_clock_offset_ms ?? 0);
   return {
+    seenMs,
+    allClearedMs,
+    serverClockOffsetMs,
     /** A later page can bring something older than what's here. */
     complete:
       start !== null &&
@@ -147,14 +165,10 @@ async function readMarks(db: SqlDatabase, ownerId: Uuid) {
       atMs > Math.max(seenMs, Number(marks.get(key)?.seen_ms ?? 0)),
     /** Up to when things under this key were swiped away. 0 for never. */
     clearedMs: (key: string) =>
-      Math.max(
-        Number(all?.cleared_ms ?? 0),
-        Number(marks.get(key)?.cleared_ms ?? 0),
-      ),
+      Math.max(allClearedMs, Number(marks.get(key)?.cleared_ms ?? 0)),
     /** For what happens only once, where `atMs` may come from a wrong clock. */
     cleared: (key: string, atMs: number) =>
-      (marks.get(key)?.cleared_ms ?? null) !== null ||
-      Number(all?.cleared_ms ?? 0) >= atMs,
+      (marks.get(key)?.cleared_ms ?? null) !== null || allClearedMs >= atMs,
   };
 }
 
@@ -173,19 +187,28 @@ interface AnswerRow extends SqlRow {
 
 // The same rule as the `answer` push alert (docs/push-notifications.md): the
 // comment isn't yours, the workout isn't yours, and you commented before it.
+// Drives from `owners` into `comments_target` so only comments after `sinceMs`
+// are inspected instead of scanning all-time comments by `owner_id`.
 const ANSWERS_SQL = `
 SELECT c.id, c.owner_id AS author_id, c.text, c.created_at_ms AS at_ms,
   ${nameOf("c.owner_id")} AS display_name,
   w.id AS workout_id, w.title AS workout_title, w.started_at AS workout_started_at
-FROM (
-  SELECT workout_id, created_at_ms AS first_ms, id AS first_id,
-    ROW_NUMBER() OVER (PARTITION BY workout_id ORDER BY created_at_ms, id) AS n
-  FROM comments INDEXED BY comments_owner
-  WHERE owner_id = ? AND target_owner_id != ? AND created_at_ms IS NOT NULL
-) mine
-CROSS JOIN comments c INDEXED BY comments_workout ON c.workout_id = mine.workout_id
+FROM owners
+CROSS JOIN comments c INDEXED BY comments_target
+  ON c.target_owner_id = owners.user_id AND c.created_at_ms > ?
 JOIN workouts w ON w.id = c.workout_id
-WHERE mine.n = 1 AND c.owner_id != ? AND (c.created_at_ms, c.id) > (mine.first_ms, mine.first_id) AND c.created_at_ms > ?
+WHERE owners.self = 0
+  AND owners.user_id != ?
+  AND c.owner_id != ?
+  AND EXISTS (
+    SELECT 1
+    FROM comments m INDEXED BY comments_workout
+    WHERE m.workout_id = c.workout_id
+      AND m.owner_id = ?
+      AND m.target_owner_id != ?
+      AND m.created_at_ms IS NOT NULL
+      AND (m.created_at_ms, m.id) < (c.created_at_ms, c.id)
+  )
 ORDER BY c.created_at_ms DESC, c.id DESC
 LIMIT ?`;
 
@@ -241,10 +264,11 @@ async function readAboutYou(
 
   const answers = new Map<string, InboxAnswer>();
   const rows = await db.all<AnswerRow>(ANSWERS_SQL, [
-    ownerId,
-    ownerId,
-    ownerId,
     sinceMs,
+    ownerId,
+    ownerId,
+    ownerId,
+    ownerId,
     MAX_ROWS,
   ]);
   for (const row of rows) {
@@ -297,9 +321,10 @@ async function readAboutYou(
 }
 
 async function start(db: SqlDatabase, { ownerId, nowMs }: ReadInboxOptions) {
-  const serverNowMs = nowMs + (await readServerClockOffsetMs(db));
+  const marks = await readMarks(db, ownerId);
+  const serverNowMs = nowMs + marks.serverClockOffsetMs;
   return {
-    marks: await readMarks(db, ownerId),
+    marks,
     sinceMs: serverNowMs - INBOX_DAYS * DAY_MS,
   };
 }
@@ -309,8 +334,23 @@ export async function readInboxUnreadCount(
   db: SqlDatabase,
   options: ReadInboxOptions,
 ): Promise<number> {
-  const { marks, sinceMs } = await start(db, options);
-  const items = await readAboutYou(db, options.ownerId, sinceMs, marks);
+  const meta = await db.get<{
+    activity_seen_ms: number | null;
+    pull_unfinished: number;
+    server_clock_offset_ms: number;
+  }>(
+    "SELECT activity_seen_ms, pull_unfinished, server_clock_offset_ms FROM sync_meta WHERE id = 1",
+  );
+  // Before the first full sync finishes, nothing counts as unread.
+  if (meta?.activity_seen_ms === null || meta?.activity_seen_ms === undefined) {
+    return 0;
+  }
+  const marks = await readMarks(db, options.ownerId, meta);
+  if (marks.seenMs === Number.MAX_SAFE_INTEGER) return 0;
+  const sinceMs =
+    options.nowMs + marks.serverClockOffsetMs - INBOX_DAYS * DAY_MS;
+  const floorMs = Math.max(sinceMs, marks.seenMs, marks.allClearedMs);
+  const items = await readAboutYou(db, options.ownerId, floorMs, marks);
   return items.filter((i) => i.unread).length;
 }
 

@@ -1,7 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
+import { createLocalWriter, type SqlDatabase } from "@lite/core";
 import { describe, expect, it } from "vitest";
 import { expoSqliteDriver } from "../data/expo-sqlite-driver";
 import { fakeExpoDatabase } from "../data/fake-expo-database";
+import { readActiveWorkout } from "../workout/read-workout";
 import {
   BENCH,
   CURL,
@@ -11,7 +13,7 @@ import {
   PLANK,
   PUSHUPS,
 } from "./home.testing";
-import { weightText } from "./lifts";
+import { runningLifts, weightText } from "./lifts";
 import { readHome } from "./read-home";
 
 // Local time on purpose: Wednesday 17 June 2026, 18:00.
@@ -221,6 +223,213 @@ describe("readHome", () => {
     const t = await setup();
     await t.workout("Empty", [-3, -2], []);
     expect(await t.read()).toMatchObject({ sessions: [], recent: [] });
+  });
+
+  it("matches readActiveWorkout + runningLifts across warmups, drops, split sets, help weights, PRs, custom lifts, and empty entries without querying ownWeightsG", async () => {
+    const t = await setup();
+    const customId = "0193c8a1-0000-7000-8000-000000099901";
+    let seq = 5000;
+    const genId = () =>
+      `0193c8a1-0000-7000-8000-${String(++seq).padStart(12, "0")}`;
+    const writer = createLocalWriter({ ownerId: ME, generateId: genId });
+    const iso = (h: number) => new Date(NOW + h * 3_600_000).toISOString();
+
+    await t.store.transaction(async (tx) => {
+      await tx.upsertCustomExercise({
+        id: customId,
+        ownerId: ME,
+        updatedAt: iso(-60),
+        name: "Cable Fly",
+        kind: "weightReps",
+        equipment: "cable",
+        primaryMuscles: ["chest"],
+        secondaryMuscles: [],
+        archived: false,
+        sides: 1,
+        syncError: false,
+      });
+    });
+
+    // Previous finished workout with weights for every exercise so lastTime fallback is observable.
+    await t.workout(
+      "Prior",
+      [-48, -47],
+      [
+        [BENCH, [kg(95, 5)]],
+        [CURL, [kg(35, 10)]],
+        [PUSHUPS, [kg(-15, 8)]],
+        [customId, [kg(22.5, 12)]],
+      ],
+    );
+
+    // Active workout covering every edge case in runningLifts.
+    await t.store.transaction(async (tx) => {
+      const wid = genId();
+      await writer.createWorkout(tx, wid, {
+        title: "Full Body",
+        startedAt: iso(-0.5),
+      });
+
+      // 1. Logged weighted working set + drop + PR -> skips lastTime.
+      const e1 = genId();
+      await writer.createEntry(tx, e1, {
+        workoutId: wid,
+        exerciseId: BENCH,
+        position: 0,
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e1,
+        position: 0,
+        weightG: 100_000,
+        reps: 5,
+        completedAt: iso(-0.4),
+        prKinds: ["weight"],
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e1,
+        position: 1,
+        type: "drop",
+        weightG: 80_000,
+        reps: 8,
+        completedAt: iso(-0.39),
+      });
+
+      // 2. Warmup logged with weight + unlogged unweighted working set -> heaviest(logged) wins, skips lastTime.
+      const e2 = genId();
+      await writer.createEntry(tx, e2, {
+        workoutId: wid,
+        exerciseId: CURL,
+        position: 1,
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e2,
+        position: 0,
+        type: "warmup",
+        weightG: 20_000,
+        reps: 10,
+        completedAt: iso(-0.35),
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e2,
+        position: 1,
+        type: "normal",
+        weightG: null,
+        reps: null,
+        completedAt: null,
+      });
+
+      // 3. Unlogged warmup with weight + unlogged unweighted working set -> heaviest(logged) and heaviest(sets) are null -> MUST fall back to lastTime!
+      const e3 = genId();
+      await writer.createEntry(tx, e3, {
+        workoutId: wid,
+        exerciseId: CURL,
+        position: 2,
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e3,
+        position: 0,
+        type: "warmup",
+        weightG: 15_000,
+        reps: 10,
+        completedAt: null,
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e3,
+        position: 1,
+        type: "normal",
+        weightG: null,
+        reps: null,
+        completedAt: null,
+      });
+
+      // 4. Split set: left logged, right planned heavier -> not done yet, shows heaviest logged weight.
+      const e4 = genId();
+      await writer.createEntry(tx, e4, {
+        workoutId: wid,
+        exerciseId: customId,
+        position: 3,
+      });
+      const s4 = genId();
+      await writer.createSet(tx, s4, {
+        workoutId: wid,
+        entryId: e4,
+        position: 0,
+        weightG: 18_000,
+        reps: 10,
+        completedAt: iso(-0.3),
+      });
+      await writer.patchSet(tx, s4, {
+        side: "left",
+        otherWeightG: 25_000,
+        otherReps: 10,
+        otherCompletedAt: null,
+      });
+
+      // 5. Negative help weight planned -> skips lastTime (negative is a number, not null).
+      const e5 = genId();
+      await writer.createEntry(tx, e5, {
+        workoutId: wid,
+        exerciseId: PUSHUPS,
+        position: 4,
+      });
+      await writer.createSet(tx, genId(), {
+        workoutId: wid,
+        entryId: e5,
+        position: 0,
+        weightG: -20_000,
+        reps: 8,
+        completedAt: null,
+      });
+
+      // 6. Empty entry (0 sets) -> falls back to lastTime.
+      const e6 = genId();
+      await writer.createEntry(tx, e6, {
+        workoutId: wid,
+        exerciseId: customId,
+        position: 5,
+      });
+    });
+
+    const queries: string[] = [];
+    const data = await t.store.read((db) => {
+      const spy: SqlDatabase = {
+        ...db,
+        get: (sql, params) => {
+          queries.push(sql);
+          return db.get(sql, params);
+        },
+        all: (sql, params) => {
+          queries.push(sql);
+          return db.all(sql, params);
+        },
+      };
+      return readHome(spy, ME, NOW);
+    });
+
+    const expectedLifts = await t.store.read(async (db) => {
+      const active = await readActiveWorkout(db, ME);
+      if (!active) throw new Error("expected active workout");
+      return runningLifts(active, data.customs);
+    });
+
+    expect(data.sessions).toHaveLength(1);
+    expect(data.sessions[0]?.kind).toBe("running");
+    expect(data.sessions[0]?.lifts).toEqual(expectedLifts);
+
+    // Must never query ownWeightsG, exercise_notes, or outbox during readHome.
+    expect(queries.some((sql) => sql.includes("WITH own AS"))).toBe(false);
+    expect(queries.some((sql) => sql.includes("exercise_notes"))).toBe(false);
+    expect(queries.some((sql) => sql.includes("FROM outbox"))).toBe(false);
+    // Only entries 3 (CURL) and 6 (customId) need readLastTime -> exactly 2 calls.
+    expect(
+      queries.filter((sql) => sql.includes("e.workout_id <> ?")),
+    ).toHaveLength(2);
   });
 });
 

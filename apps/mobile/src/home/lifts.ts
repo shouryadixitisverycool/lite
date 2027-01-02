@@ -15,9 +15,21 @@ import {
 } from "@lite/core";
 import { clockLabel, distanceLabel } from "../friends/logic";
 import { countLabel } from "../friends/stats";
+import type { LastSet } from "../workout/last-time";
 import { countDone, countLogged } from "../workout/logic";
 import { isLogged } from "../workout/parts";
-import type { WorkoutView } from "../workout/read-workout";
+import type { SetRow } from "../workout/read-workout";
+
+export interface RunningEntry {
+  id: Uuid;
+  exerciseId: Uuid;
+  sets: readonly SetRow[];
+  lastTime: readonly LastSet[];
+}
+
+export interface RunningWorkout {
+  entries: readonly RunningEntry[];
+}
 
 export interface LiftView {
   key: string;
@@ -108,7 +120,13 @@ export function plannedLifts(r: RoutineDetail, customs: Customs): LiftView[] {
   });
 }
 
-export function runningLifts(w: WorkoutView, customs: Customs): LiftView[] {
+/** True when `runningLifts` will fall back to `lastTime` for this entry's weight. */
+export function entryNeedsLastTime(sets: readonly SetRow[]): boolean {
+  const logged = sets.filter(isLogged);
+  return heaviest(logged) === null && heaviest(sets) === null;
+}
+
+export function runningLifts(w: RunningWorkout, customs: Customs): LiftView[] {
   return w.entries.map((e) => {
     const item = resolveExercise(e.exerciseId, customs) ?? null;
     const groups = groupSets(e.sets);

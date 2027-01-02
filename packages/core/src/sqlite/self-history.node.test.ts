@@ -1818,4 +1818,86 @@ describe("EXPLAIN QUERY PLAN for self-history queries", () => {
     }
     expect(sawExerciseIndex).toBe(true);
   });
+
+  it("skips scanning finished sets when includeTotals is false", async () => {
+    const { db, driver, store } = await openMemory();
+    const w1 = u(0x601);
+    const e1 = u(0x602);
+    const startedAt = new Date(NOW_MS - 2 * DAY_MS).toISOString();
+    const finishedAt = new Date(NOW_MS - 2 * DAY_MS + 3_600_000).toISOString();
+    await store.transaction(async (tx) => {
+      await tx.upsertWorkout(
+        makeWorkout({
+          id: w1,
+          ownerId: SAM,
+          title: "Push",
+          startedAt,
+          finishedAt,
+        }),
+      );
+      await tx.upsertEntry(
+        makeEntry({
+          id: e1,
+          ownerId: SAM,
+          workoutId: w1,
+          exerciseId: LIB_BENCH,
+          position: 0,
+        }),
+      );
+      await tx.upsertSet(
+        makeSet({
+          id: u(0x603),
+          ownerId: SAM,
+          workoutId: w1,
+          entryId: e1,
+          position: 0,
+          weightG: 100_000,
+          reps: 5,
+          completedAt: startedAt,
+        }),
+      );
+    });
+
+    const full = await readSelfHome(driver, {
+      ownerId: SAM,
+      nowMs: NOW_MS,
+      calendarDays: 7,
+      recentWorkoutsLimit: 5,
+    });
+    expect(full.stats.totalVolumeG).toBe(500_000);
+    expect(full.stats.totalCompletedSets).toBe(1);
+
+    const statements: string[] = [];
+    const recording: SqlDatabase = {
+      ...driver,
+      get: (sql, params) => {
+        statements.push(sql);
+        return driver.get(sql, params);
+      },
+      all: (sql, params) => {
+        statements.push(sql);
+        return driver.all(sql, params);
+      },
+    };
+    const fast = await readSelfHome(recording, {
+      ownerId: SAM,
+      nowMs: NOW_MS,
+      calendarDays: 7,
+      recentWorkoutsLimit: 5,
+      includeTotals: false,
+    });
+
+    expect(fast).toEqual({
+      ...full,
+      stats: {
+        ...full.stats,
+        totalVolumeG: 0,
+        totalCompletedSets: 0,
+      },
+    });
+    expect(statements.some((sql) => sql.includes("completed_sets"))).toBe(
+      false,
+    );
+    db.close();
+  });
 });

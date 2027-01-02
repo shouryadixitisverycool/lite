@@ -496,4 +496,83 @@ describe("the notification list", () => {
       }
     }
   });
+
+  it("matches readInbox unreadCount across boundaries, per-key marks, clears, and replies on old workouts", async () => {
+    const oldWorkout = workout(0x800, BEN, -60 * 24, {
+      comments: [
+        said(0x810, CAL, "nice lift two months ago", -59 * 24),
+        // Reply after seenMs on a >30-day-old workout still counts as unread.
+        said(0x811, ANA, "still strong", -2),
+      ],
+    });
+    const boundary = workout(0x820, CAL, -10, {
+      // Exact boundary at -4h (equals seenMs -> read) and -3h (after seenMs -> unread).
+      reactions: [clap(BEN, 0x820, -4)],
+      comments: [said(0x821, ANA, "at boundary", -4)],
+    });
+    const mixed = workout(0x830, CAL, -12, {
+      reactions: [clap(BEN, 0x830, -6), clap(ANA, 0x830, -1)],
+    });
+    const perKeySeen = workout(0x840, CAL, -15, {
+      comments: [said(0x841, BEN, "seen via key mark", -2)],
+    });
+
+    const { store, db, apply, inbox, count } = await open(
+      [oldWorkout, boundary, mixed, perKeySeen],
+      -4,
+    );
+    // Per-key seen mark hides `perKeySeen` without advancing global seenMs.
+    await apply({
+      inboxMarks: [
+        {
+          id: u(0x850),
+          ownerId: CAL,
+          updatedAt: at(-1),
+          key: `cheer:${u(0x840)}`,
+          seenAt: at(-1),
+          clearedAt: null,
+        },
+      ],
+    });
+
+    const full = await inbox();
+    expect(full.unreadCount).toBe(2); // oldWorkout answer + mixed cheer (boundary at -4 is read, perKeySeen is seen)
+    expect(await count()).toBe(full.unreadCount);
+
+    // Clearing everything past -1h leaves 0 unread.
+    await apply({
+      inboxMarks: [
+        {
+          id: u(0x851),
+          ownerId: CAL,
+          updatedAt: at(0),
+          key: "all",
+          seenAt: null,
+          clearedAt: at(-0.5),
+        },
+      ],
+    });
+    expect((await inbox()).unreadCount).toBe(0);
+    expect(await count()).toBe(0);
+
+    // Before first sync finishes (activity_seen_ms IS NULL), short-circuits to 0 in 1 query.
+    await db.run("UPDATE sync_meta SET activity_seen_ms = NULL WHERE id = 1");
+    const queries: string[] = [];
+    const spy = {
+      ...db,
+      get: ((sql: string, params?: never) => {
+        queries.push(sql);
+        return db.get(sql, params);
+      }) as typeof db.get,
+      all: ((sql: string, params?: never) => {
+        queries.push(sql);
+        return db.all(sql, params);
+      }) as typeof db.all,
+    };
+    expect(
+      await readInboxUnreadCount(spy, { ownerId: CAL, nowMs: NOW_MS }),
+    ).toBe(0);
+    expect(queries).toHaveLength(1);
+    store.stopCheckpoints();
+  });
 });

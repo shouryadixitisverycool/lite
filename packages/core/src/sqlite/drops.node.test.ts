@@ -288,4 +288,138 @@ describe("a set and its drops count as one", () => {
     const { routines } = await readRoutines(h.db, { ownerId: SAM });
     expect(routines[0]?.setCount).toBe(4);
   });
+
+  it("matches groupSets across all drop-set edge cases, tied positions, and custom two-sided lifts", async () => {
+    const h = await open();
+    const { countLogged, groupSets } = await import("../workout/drops.ts");
+    const { readFinishedSetTotals, readWorkoutSetTotals } = await import(
+      "./volume.ts"
+    );
+    const CUSTOM_2 = h.nextId();
+    await h.store.transaction((tx) =>
+      tx.upsertCustomExercise({
+        id: CUSTOM_2,
+        ownerId: SAM,
+        updatedAt: "2026-12-18T09:00:00.000Z",
+        name: "Single-arm Press",
+        kind: "weightReps",
+        equipment: "dumbbell",
+        primaryMuscles: ["shoulders"],
+        secondaryMuscles: [],
+        archived: false,
+        sides: 2,
+        syncError: false,
+      }),
+    );
+
+    const patterns: ReadonlyArray<
+      ReadonlyArray<{ pos: number; type: SetType; done: boolean }>
+    > = [
+      // Leading drops: open, done, open, done -> 1 logged group.
+      [
+        { pos: 0, type: "drop", done: false },
+        { pos: 1, type: "drop", done: true },
+        { pos: 2, type: "drop", done: false },
+        { pos: 3, type: "drop", done: true },
+      ],
+      // Uncompleted head with multiple completed drops -> 1 logged group.
+      [
+        { pos: 0, type: "normal", done: false },
+        { pos: 1, type: "drop", done: false },
+        { pos: 2, type: "drop", done: true },
+        { pos: 3, type: "drop", done: true },
+      ],
+      // Completed head followed by uncompleted head + completed drop + completed head + drops -> 3 groups.
+      [
+        { pos: 0, type: "normal", done: true },
+        { pos: 1, type: "drop", done: true },
+        { pos: 2, type: "normal", done: false },
+        { pos: 3, type: "drop", done: true },
+        { pos: 4, type: "failure", done: true },
+        { pos: 5, type: "drop", done: false },
+        { pos: 6, type: "drop", done: true },
+      ],
+      // Tied positions broken by id ascending: normal(open) < drop(done) < drop(done) -> 1 group.
+      [
+        { pos: 5, type: "normal", done: false },
+        { pos: 5, type: "drop", done: true },
+        { pos: 5, type: "drop", done: true },
+      ],
+      // All uncompleted -> 0 logged groups.
+      [
+        { pos: 0, type: "drop", done: false },
+        { pos: 1, type: "normal", done: false },
+      ],
+    ];
+
+    const at = "2026-12-18T10:00:00.000Z";
+    const workoutId = h.nextId();
+    let expectedGroups = 0;
+    let expectedVolume = 0;
+    await h.store.transaction(async (tx) => {
+      const w = h.writerFor(SAM);
+      await w.createWorkout(tx, workoutId, {
+        title: "Edge Drops",
+        startedAt: at,
+        finishedAt: "2026-12-18T11:00:00.000Z",
+      });
+      for (const [idx, pattern] of patterns.entries()) {
+        const entryId = h.nextId();
+        const exerciseId = idx % 2 === 0 ? BENCH : CUSTOM_2;
+        const sides = idx % 2 === 0 ? 1 : 2;
+        await w.createEntry(tx, entryId, {
+          workoutId,
+          exerciseId,
+          position: idx,
+        });
+        const built: {
+          id: Uuid;
+          position: number;
+          type: SetType;
+          completedAt: string | null;
+        }[] = [];
+        for (const item of pattern) {
+          const sid = h.nextId();
+          const completedAt = item.done ? at : null;
+          await w.createSet(tx, sid, {
+            workoutId,
+            entryId,
+            position: item.pos,
+            type: item.type,
+            weightG: 10_000,
+            reps: 5,
+            completedAt,
+          });
+          built.push({
+            id: sid,
+            position: item.pos,
+            type: item.type,
+            completedAt,
+          });
+          if (item.done) expectedVolume += 10_000 * 5 * sides;
+        }
+        built.sort(
+          (a, b) =>
+            a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        );
+        expectedGroups += countLogged(groupSets(built));
+      }
+    });
+
+    const finished = await readFinishedSetTotals(h.db, SAM);
+    expect(finished).toEqual({
+      completedSets: expectedGroups,
+      volumeG: expectedVolume,
+    });
+    const oneWorkout = await readWorkoutSetTotals(h.db, SAM, workoutId);
+    expect(oneWorkout.completedSets).toBe(expectedGroups);
+    expect(oneWorkout.volumeG).toBe(expectedVolume);
+    const recap = await readRecap(h.db, {
+      ownerId: SAM,
+      period: { kind: "month", year: 2026, month: 12 },
+      nowMs: NOW_MS,
+    });
+    expect(recap.totals.sets).toBe(expectedGroups);
+    expect(recap.totals.volumeG).toBe(expectedVolume);
+  });
 });

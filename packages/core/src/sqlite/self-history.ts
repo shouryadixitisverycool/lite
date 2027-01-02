@@ -131,6 +131,12 @@ export interface ReadSelfHomeOptions {
   calendarDays?: number | undefined;
   /** Maximum number of recent finished workouts to return. Defaults to 5. */
   recentWorkoutsLimit?: number | undefined;
+  /**
+   * Whether to sum all-time `totalVolumeG` and `totalCompletedSets` across
+   * finished workouts. Defaults to `true`. Pass `false` when the caller does
+   * not use them to skip scanning every finished set.
+   */
+  includeTotals?: boolean | undefined;
 }
 
 export interface SelfHome {
@@ -630,7 +636,10 @@ export async function readSelfHome(
   const trainedDays = Array.from(trainedDaySet).sort(compareBinaryAsc);
 
   // 2. Aggregate completed sets & volume across finished workouts.
-  const totals = await readFinishedSetTotals(db, ownerId);
+  const totals =
+    options.includeTotals === false
+      ? { volumeG: 0, completedSets: 0 }
+      : await readFinishedSetTotals(db, ownerId);
   const stats: SelfHomeStats = {
     totalWorkouts,
     workoutsLast30Days,

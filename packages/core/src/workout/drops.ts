@@ -1,7 +1,7 @@
 import type { Timestamp, Uuid } from "../protocol/types.ts";
 import { compareByPosition } from "./order.ts";
 
-// Which drops belong to which set. `SET_GROUP_SQL` in `sqlite/volume.ts` is the same rule for
+// Which drops belong to which set. `COUNT_SET_GROUPS_SQL` in `sqlite/volume.ts` is the same rule for
 // queries. Change both together.
 
 /** A drop belongs to the set above it. With none above, it's a set of its own. */

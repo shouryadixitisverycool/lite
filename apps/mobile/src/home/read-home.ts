@@ -15,13 +15,16 @@ import {
   type Weekday,
 } from "@lite/core";
 import { routinesInOrder } from "../routines/weekdays";
-import { readActiveWorkout } from "../workout/read-workout";
+import { type LastSet, readLastTime } from "../workout/last-time";
+import type { SetRow } from "../workout/read-workout";
 import { readRoutinesToStart } from "../workout/start-plan";
 import {
   type Customs,
   doneLifts,
+  entryNeedsLastTime,
   type LiftView,
   plannedLifts,
+  type RunningEntry,
   runningLifts,
 } from "./lifts";
 import { homePlan } from "./plan";
@@ -55,6 +58,103 @@ export interface HomeData {
 /** Two a day for a whole week, and the two before it that Home shows. */
 const RECENT_READ = 16;
 
+function parsePrKinds(raw: unknown): string[] {
+  if (typeof raw !== "string" || raw.length === 0 || raw === "[]") return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((k): k is string => typeof k === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Loads only what Home's `runningLifts` needs for an active workout: header,
+ * entries, sets, and `lastTime` solely for entries with no logged or planned
+ * weight. Skips exercise notes, outbox unsynced count, and `ownWeightsG`.
+ */
+async function readRunningForHome(
+  db: SqlDatabase,
+  ownerId: Uuid,
+): Promise<{
+  id: Uuid;
+  routineId: Uuid | null;
+  title: string;
+  entries: RunningEntry[];
+} | null> {
+  const workout = await db.get<{
+    id: Uuid;
+    routineId: Uuid | null;
+    title: string;
+  }>(
+    `SELECT id, routine_id AS routineId, title
+     FROM workouts INDEXED BY workouts_owner_in_progress
+     WHERE owner_id = ? AND finished_at IS NULL
+     ORDER BY started_at_ms DESC, id DESC LIMIT 1`,
+    [ownerId],
+  );
+  if (!workout) return null;
+
+  const entries = await db.all<{ id: Uuid; exerciseId: Uuid }>(
+    `SELECT id, exercise_id AS exerciseId
+     FROM exercise_entries
+     WHERE workout_id = ?
+     ORDER BY position, id`,
+    [workout.id],
+  );
+  const rawSets = await db.all<
+    Omit<SetRow, "prKinds"> & { entryId: Uuid; prKinds: unknown }
+  >(
+    `SELECT id, entry_id AS entryId, type, side, weight_g AS weightG, reps,
+       duration_s AS durationS, completed_at AS completedAt,
+       other_weight_g AS otherWeightG, other_reps AS otherReps,
+       other_completed_at AS otherCompletedAt, pr_kinds_json AS prKinds
+     FROM sets
+     WHERE workout_id = ?
+     ORDER BY position, id`,
+    [workout.id],
+  );
+
+  const setsByEntry = new Map<Uuid, SetRow[]>();
+  for (const { entryId, prKinds, ...rest } of rawSets) {
+    const list = setsByEntry.get(entryId);
+    const row: SetRow = { ...rest, prKinds: parsePrKinds(prKinds) };
+    if (list) list.push(row);
+    else setsByEntry.set(entryId, [row]);
+  }
+
+  const lastTimeCache = new Map<Uuid, LastSet[]>();
+  const views: RunningEntry[] = [];
+  for (const e of entries) {
+    const entrySets = setsByEntry.get(e.id) ?? [];
+    let lastTime: LastSet[] = [];
+    if (entryNeedsLastTime(entrySets)) {
+      const cached = lastTimeCache.get(e.exerciseId);
+      if (cached) {
+        lastTime = cached;
+      } else {
+        lastTime = await readLastTime(db, ownerId, e.exerciseId, workout.id);
+        lastTimeCache.set(e.exerciseId, lastTime);
+      }
+    }
+    views.push({
+      id: e.id,
+      exerciseId: e.exerciseId,
+      sets: entrySets,
+      lastTime,
+    });
+  }
+
+  return {
+    id: workout.id,
+    routineId: workout.routineId,
+    title: workout.title,
+    entries: views,
+  };
+}
+
 /** Run it inside `store.read()`. */
 export async function readHome(
   db: SqlDatabase,
@@ -67,6 +167,7 @@ export async function readHome(
     // Monday is at most six days back, so a week of days covers the strip.
     calendarDays: 7,
     recentWorkoutsLimit: RECENT_READ,
+    includeTotals: false,
   });
   const read = [...home.recentWorkouts];
   // A fuller week than that takes another read. Eight days always hold Monday.
@@ -91,7 +192,7 @@ export async function readHome(
     ),
   );
   const sessions: Session[] = [];
-  const running = await readActiveWorkout(db, ownerId);
+  const running = await readRunningForHome(db, ownerId);
   if (running)
     sessions.push({
       kind: "running",
