@@ -446,6 +446,7 @@ describe("a set and its drops count as one", () => {
         secondaryMuscles: [],
         archived: false,
         sides: 2,
+        syncError: false,
       });
       const w = h.writerFor(SAM);
       await w.createWorkout(tx, workoutId, {
