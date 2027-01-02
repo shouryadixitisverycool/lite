@@ -4,7 +4,6 @@ import { oneRmLabel } from "../friends/stats";
 import {
   bestsOf,
   dialCentre,
-  dialLaps,
   earnedReps,
   minutesBetween,
   recordRows,
@@ -36,13 +35,7 @@ describe("labels", () => {
     );
   });
 
-  it("lights the outer ring for the first hour and the inner ring for the second", () => {
-    expect(dialLaps(41)).toEqual([41, 0]);
-    expect(dialLaps(72)).toEqual([60, 12]);
-    expect(dialLaps(200)).toEqual([60, 60]);
-  });
-
-  it("shows hours in the dial from an hour up", () => {
+  it("counts in hours from an hour up", () => {
     expect(dialCentre(41)).toEqual({ value: "41", unit: "min" });
     expect(dialCentre(60)).toEqual({ value: "1:00", unit: "hours" });
     expect(dialCentre(1458)).toEqual({ value: "24:18", unit: "hours" });

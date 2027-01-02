@@ -12,7 +12,6 @@ import {
   LIBRARY_EXERCISES,
   type LiveSocket,
   MUSCLES,
-  muscleLabel,
   PROTOCOL_VERSION,
   type PullOwner,
   type PullResponse,
@@ -416,6 +415,14 @@ describe("home, history and progress", () => {
     return { push, pull, legs, old, benchSet };
   }
 
+  /** From a finished workout's first page to one of its exercises. */
+  const turnTo = async (name: string) =>
+    fireEvent.press(
+      await screen.findByRole("button", {
+        name: new RegExp(`^Show ${name}, \\d`),
+      }),
+    );
+
   it("shows this week, reactions and what came before on Home", async () => {
     const { push } = seedHistory();
     const router = await open("/");
@@ -449,6 +456,7 @@ describe("home, history and progress", () => {
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
     expect(await screen.findByLabelText("Workout title")).toBeTruthy();
+    await turnTo(BENCH_NAME);
     // Oldest first on the set itself.
     expect(
       screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
@@ -507,16 +515,20 @@ describe("home, history and progress", () => {
     net.server.workouts.push(push);
     await open(`/history/${push.id}`);
     expect(
-      await screen.findByRole("button", { name: BENCH_NAME }),
+      await screen.findByRole("button", {
+        name: `Show ${BENCH_NAME}, 2 of 3`,
+      }),
     ).toBeTruthy();
     expect(screen.queryByText("Barbell Curl")).toBeNull();
-    expect(screen.getByText("Bent Over Barbell Row")).toBeTruthy();
-    expect(screen.getByText("Skipped, sore back")).toBeTruthy();
-    expect(screen.getByText("set")).toBeTruthy();
-    expect(screen.queryByText("sets")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Bent Over Barbell Row, Not done" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/^1\sset in /)).toBeTruthy();
+    await turnTo("Bent Over Barbell Row");
+    expect(await screen.findByText("Skipped, sore back")).toBeTruthy();
   });
 
-  it("marks where a superset starts and ends with a label and lines", async () => {
+  it("names the others in a superset", async () => {
     const push = finished("Push", 1, [
       [BENCH, 100, 5],
       [CURL, 30, 10],
@@ -525,36 +537,85 @@ describe("home, history and progress", () => {
     for (const entry of push.entries.slice(0, 2)) entry.supersetGroup = 1;
     net.server.workouts.push(push);
     await open(`/history/${push.id}`);
-    const label = await screen.findByText("Superset, 2 exercises");
-    const group = label.parent;
-    if (!group) throw new Error("no group");
-    const inGroup = within(group);
-    expect(inGroup.getByRole("button", { name: BENCH_NAME })).toBeTruthy();
-    expect(inGroup.getByRole("button", { name: "Barbell Curl" })).toBeTruthy();
-    expect(inGroup.queryByText("Bent Over Barbell Row")).toBeNull();
+    await turnTo(BENCH_NAME);
+    expect(await screen.findByText("Superset with Barbell Curl")).toBeTruthy();
+    await turnTo("Barbell Curl");
+    expect(await screen.findByText(`Superset with ${BENCH_NAME}`)).toBeTruthy();
+    await turnTo("Bent Over Barbell Row");
+    await waitFor(() => expect(screen.queryByText(/^Superset/)).toBeNull());
+  });
 
-    /** The line above the block an exercise is in. */
-    const lineOver = (name: string) => {
-      let at = screen.getByRole("button", { name }).parent;
-      while (at) {
-        const { borderTopWidth } = StyleSheet.flatten(at.props.style) ?? {};
-        if (borderTopWidth !== undefined) return borderTopWidth;
-        at = at.parent;
-      }
-      throw new Error(`no block for ${name}`);
-    };
-    const groupStyle = StyleSheet.flatten(group.props.style);
-    expect(groupStyle).toMatchObject({
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-      // The next block's top line covers the lower one, so they don't double.
-      marginBottom: -1,
+  it("turns from the whole workout to each exercise with a swipe or a tap, and back to comment", async () => {
+    const { push } = seedHistory();
+    await open(`/history/${push.id}`);
+    const shown = () =>
+      screen
+        .getAllByRole("button", { name: /^Show .*, \d of 3/ })
+        .findIndex((b) => b.props.accessibilityState.selected);
+    expect(
+      await screen.findByRole("button", { name: "Add a note" }),
+    ).toBeTruthy();
+    expect(shown()).toBe(0);
+
+    // The line of an exercise opens its page, where its sets are.
+    // Its page is beside this one, where a screen reader doesn't find it yet.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Barbell Curl, 30\skg/ }),
+    );
+    expect(shown()).toBe(2);
+    expect(screen.getByText("30 kg × 10")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a note" })).toBeNull();
+
+    // The way there passes the pages between, and stays on the one you chose.
+    const { width } = Dimensions.get("window");
+    const scrollTo = (x: number) =>
+      fireEvent.scroll(screen.getByTestId("lift-pager"), {
+        nativeEvent: { contentOffset: { x, y: 0 } },
+      });
+    for (const x of [0.1, 0.9, 1.4, 1.9, 2]) {
+      await scrollTo(x * width);
+      expect(shown()).toBe(2);
+    }
+
+    await scrollTo(width);
+    expect(shown()).toBe(1);
+    expect(screen.getByText("100 kg × 5")).toBeTruthy();
+
+    // A finger that takes over on the way decides where it stops.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Show the whole workout/ }),
+    );
+    await fireEvent(screen.getByTestId("lift-pager"), "scrollBeginDrag");
+    await scrollTo(width);
+    expect(shown()).toBe(1);
+
+    // Also when it stops right on a page, and nothing scrolls after that.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Show the whole workout/ }),
+    );
+    await scrollTo(width);
+    await fireEvent(screen.getByTestId("lift-pager"), "scrollBeginDrag");
+    expect(shown()).toBe(0);
+    await fireEvent(screen.getByTestId("lift-pager"), "scrollEndDrag", {
+      nativeEvent: { contentOffset: { x: width, y: 0 } },
     });
-    expect(groupStyle).not.toHaveProperty("borderLeftWidth");
-    expect(groupStyle).not.toHaveProperty("marginLeft");
-    expect(lineOver(BENCH_NAME)).toBe(0);
-    expect(lineOver("Barbell Curl")).toBe(0);
-    expect(lineOver("Bent Over Barbell Row")).toBe(1);
+    expect(shown()).toBe(1);
+
+    // Turning the phone moves it back to the same page, past the others.
+    await fireEvent(screen.getByTestId("lift-pager"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width, height: 400 } },
+    });
+    await scrollTo(0);
+    expect(shown()).toBe(1);
+
+    // Comments are on the first page, so posting one turns back to it.
+    await fireEvent.changeText(
+      screen.getByLabelText("Add a comment"),
+      "Felt light",
+    );
+    await fireEvent.press(screen.getByRole("button", { name: "Post comment" }));
+    expect(await screen.findByText("Felt light")).toBeTruthy();
+    expect(shown()).toBe(0);
   });
 
   it("hides an empty note behind a small button, and goes back to it when you leave the field blank", async () => {
@@ -908,8 +969,9 @@ describe("home, history and progress", () => {
     const old = net.server.workouts.find((w) => w.title === "Old bench");
     if (!old) throw new Error("fixture");
     const router = await open(`/history/${push.id}`);
+    await turnTo(BENCH_NAME);
     expect(
-      await screen.findByLabelText("Set volume, 450 to 500 kg"),
+      await screen.findByText(/^Most in one set 500\skg, was 450\skg$/),
     ).toBeTruthy();
 
     // 90 × 5 × 2 is 900 kg, more than the later 500.
@@ -917,22 +979,24 @@ describe("home, history and progress", () => {
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${old.id}`),
     );
+    await turnTo(BENCH_NAME);
     await fireEvent(
       await screen.findByRole("button", {
         name: `${BENCH_NAME}, volume counts once`,
       }),
       "longPress",
     );
-    expect(await screen.findByText("900")).toBeTruthy();
+    await turnTo("the whole workout");
+    expect(await screen.findByText(/^900\skg$/)).toBeTruthy();
 
     await act(() => expoRouter.back());
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${push.id}`),
     );
     await waitFor(() =>
-      expect(screen.queryByLabelText(/^Set volume, /)).toBeNull(),
+      expect(screen.queryByText(/^Most in one set/)).toBeNull(),
     );
-    expect(screen.getByLabelText("Weight, 90 to 100 kg")).toBeTruthy();
+    expect(screen.getByText(/^Heaviest yet, was 90\skg$/)).toBeTruthy();
   });
 
   it("counts both sides in a finished workout, and shows the new volume and records", async () => {
@@ -944,7 +1008,8 @@ describe("home, history and progress", () => {
         .get(push.entries[0]?.id ?? "");
 
     // 100 × 5 + 30 × 10.
-    expect(await screen.findByText("800")).toBeTruthy();
+    expect(await screen.findByText(/^800\skg$/)).toBeTruthy();
+    await turnTo(BENCH_NAME);
     await fireEvent.press(
       screen.getByRole("button", { name: `${BENCH_NAME}, volume counts once` }),
     );
@@ -953,11 +1018,15 @@ describe("home, history and progress", () => {
         name: "Both sides, 100 × 5 × 2 is 1,000 kg",
       }),
     );
-    expect(await screen.findByText("1,300")).toBeTruthy();
-    expect(sides()).toEqual({ sides: 2 });
+    await waitFor(() => expect(sides()).toEqual({ sides: 2 }));
     // The set itself still says what was lifted, and the record counts both sides.
     expect(screen.getByText("100 kg × 5")).toBeTruthy();
-    expect(screen.getByLabelText(/^Set volume, 450 to 1,000 kg$/)).toBeTruthy();
+    expect(
+      await screen.findByText(/^Most in one set 1,000\skg, was 450\skg$/),
+    ).toBeTruthy();
+    await turnTo("the whole workout");
+    expect(await screen.findByText(/^1,300\skg$/)).toBeTruthy();
+    await turnTo(BENCH_NAME);
 
     await fireEvent(
       screen.getByRole("button", {
@@ -965,7 +1034,8 @@ describe("home, history and progress", () => {
       }),
       "longPress",
     );
-    expect(await screen.findByText("800")).toBeTruthy();
+    await turnTo("the whole workout");
+    expect(await screen.findByText(/^800\skg$/)).toBeTruthy();
     expect(sides()).toEqual({ sides: null });
   });
 
@@ -976,7 +1046,7 @@ describe("home, history and progress", () => {
 
     const title = await screen.findByLabelText("Workout title");
     // Pull came before it, but says nothing about a Push.
-    expect(screen.queryByText("vs last time")).toBeNull();
+    expect(screen.queryByText(/last time$/)).toBeNull();
     await fireEvent.changeText(title, "Push day");
     await fireEvent(title, "blur");
     await waitFor(() =>
@@ -997,46 +1067,29 @@ describe("home, history and progress", () => {
 
     // The reaction to the whole workout sits under its numbers.
     expect(screen.getByLabelText("Mira reacted 💪")).toBeTruthy();
-    expect(await screen.findByText("vs last time")).toBeTruthy();
-    expect(screen.getByText(/^Same title, Push day, /)).toBeTruthy();
-    expect(screen.getByLabelText(/^Sets( [+−]\d+|, no change)$/)).toBeTruthy();
-    expect(screen.getByLabelText(/^Volume( [+−]|, no change$)/)).toBeTruthy();
-    expect(screen.getByText("100 kg × 5")).toBeTruthy();
+    expect(
+      await screen.findByRole("button", {
+        name: /^350\skg more than last time\. .*, 10 more reps, 1 more set$/,
+      }),
+    ).toBeTruthy();
+    // Bench beat the old 90 kg session, so its line says so and its set holds the record.
+    expect(
+      screen.getByRole("button", {
+        name: new RegExp(
+          `^${BENCH_NAME}, 100\\skg, Heaviest yet, was 90\\skg$`,
+        ),
+      }),
+    ).toBeTruthy();
+    await turnTo(BENCH_NAME);
+    expect(await screen.findByText("100 kg × 5")).toBeTruthy();
     expect(
       screen.getByLabelText("Mira reacted 👏, Jun reacted 🔥"),
     ).toBeTruthy();
-    // Bench beat the old 90 kg session, so its set holds PRs, shown old to new.
+    expect(screen.getByLabelText("Set 1, new best")).toBeTruthy();
+    expect(screen.getByText(/^Heaviest yet, was 90\skg$/)).toBeTruthy();
     expect(
-      screen.getAllByLabelText(/^Set \d+, new best$/).length,
-    ).toBeGreaterThan(0);
-    expect(screen.getByText("New bests")).toBeTruthy();
-    expect(screen.getByLabelText(/^Weight, 90 to 100 kg$/)).toBeTruthy();
-    // Large text leaves no room for both, so the numbers can go under the label.
-    const max = screen.getByLabelText("Estimated max, 105 to 116.5 kg");
-    expect(StyleSheet.flatten(max.props.style).flexWrap).toBe("wrap");
-    // The unit shares a row with its number, and that row can't wrap.
-    const withUnit = within(max).getByText("116.5").parent;
-    expect(within(withUnit as never).getByText("kg")).toBeTruthy();
-    const numbers = withUnit?.parent;
-    for (const row of [withUnit, numbers])
-      expect(StyleSheet.flatten(row?.props.style)).toMatchObject({
-        flexDirection: "row",
-      });
-    const wraps = () =>
-      [withUnit, numbers].map(
-        (row) => StyleSheet.flatten(row?.props.style).flexWrap,
-      );
-    // The tests' own phone has large text, where the new number may go under the old one.
-    expect(wraps()).toEqual([undefined, "wrap"]);
-    const window = Dimensions.get("window");
-    try {
-      await act(async () =>
-        Dimensions.set({ window: { ...window, fontScale: 1 } }),
-      );
-      expect(wraps()).toEqual([undefined, undefined]);
-    } finally {
-      await act(async () => Dimensions.set({ window }));
-    }
+      screen.getByText(/^Estimated max 116.5\skg, was 105\skg$/),
+    ).toBeTruthy();
   });
 
   it("saves your own workout as a routine", async () => {
@@ -1371,14 +1424,15 @@ describe("home, history and progress", () => {
       const { push } = seedHistory();
       await open(`/history/${push.id}`);
       const panel = await screen.findByTestId("worked-figure");
-      expect(within(panel).getByText("Worked")).toBeTruthy();
+      expect(panel).toBeTruthy();
       const { bright, ...pose } = you();
       expect(pose).toEqual({ move: "idle", motion: "still" });
       expect(bright.length).toBeGreaterThan(0);
-      for (const m of bright)
-        expect(
-          within(panel).getByText(new RegExp(muscleLabel(m))),
-        ).toBeTruthy();
+      // In words too, for who can't see the colour.
+      expect(screen.getByText(/^Chest, /)).toBeTruthy();
+      // On the exercise's page you do it.
+      await turnTo(BENCH_NAME);
+      await waitFor(() => expect(you().move).toBe("bench"));
     });
 
     it("shows how an exercise goes, or only its muscles when the name doesn't say", async () => {

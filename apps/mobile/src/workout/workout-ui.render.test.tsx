@@ -8168,7 +8168,7 @@ describe("active workout", () => {
     await waitFor(() =>
       expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
     );
-    expect(await screen.findByText("vs last time")).toBeTruthy();
+    expect(await screen.findByText(/last time$/)).toBeTruthy();
     // The workout ended, so no bar.
     expect(screen.queryByTestId("workout-bar")).toBeNull();
     expect(
@@ -9810,11 +9810,11 @@ describe("active workout", () => {
       expect(screen.getByText("10 is next")).toBeTruthy();
       expect(announce).toHaveBeenCalledWith("Reached today: 1 record");
       // The summary isn't under it for a screen reader to find.
-      expect(screen.queryByText("vs last time")).toBeNull();
+      expect(screen.queryByText(/last time$/)).toBeNull();
       expect(buzzes()).toBe(before + 1);
 
       await fireEvent.press(button);
-      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(await screen.findByText(/last time$/)).toBeTruthy();
       expect(moment()).toBeNull();
       expect(screen.getByText("Reached today")).toBeTruthy();
       expect(await plate()).toBeTruthy();
@@ -9851,7 +9851,7 @@ describe("active workout", () => {
 
     it("goes straight to the summary when nothing was reached", async () => {
       await finish({ record: false });
-      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(await screen.findByText(/last time$/)).toBeTruthy();
       await wait(1_000);
       expect(moment()).toBeNull();
       expect(screen.queryByText("Reached today")).toBeNull();
@@ -9878,7 +9878,7 @@ describe("active workout", () => {
       const back = () =>
         act(async () => void DeviceEventEmitter.emit("hardwareBackPress"));
       await back();
-      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(await screen.findByText(/last time$/)).toBeTruthy();
       expect(router.getPathname()).toBe(`/history/${ACTIVE}`);
       await back();
       await waitFor(() => expect(router.getPathname()).toBe("/"));
@@ -9891,7 +9891,7 @@ describe("active workout", () => {
       });
       await finish();
       await wait(700);
-      expect(screen.getByText("vs last time")).toBeTruthy();
+      expect(screen.getByText(/last time$/)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Done" })).toBeTruthy();
       await act(async () => release());
       expect(await plate()).toBeTruthy();
@@ -9902,7 +9902,7 @@ describe("active workout", () => {
       mockReachedGate = Promise.reject(new Error("disk I/O error"));
       mockReachedGate.catch(() => {});
       await finish();
-      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(await screen.findByText(/last time$/)).toBeTruthy();
       expect(moment()).toBeNull();
       expect(alertSpy).not.toHaveBeenCalled();
     });
@@ -9922,7 +9922,7 @@ describe("active workout", () => {
       await waitFor(() =>
         expect(router.getPathname()).toBe(`/history/${ACTIVE}`),
       );
-      expect(await screen.findByText("vs last time")).toBeTruthy();
+      expect(await screen.findByText(/last time$/)).toBeTruthy();
       await wait(1_000);
       expect(moment()).toBeNull();
       expect(screen.queryByText("Reached today")).toBeNull();

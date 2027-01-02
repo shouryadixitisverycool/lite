@@ -4,36 +4,79 @@ import {
   type SyncDiagnostics,
   type SyncErrorItem,
 } from "@lite/core";
-import { useRef, useState } from "react";
-import { View } from "react-native";
+import { useIsFocused } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, type TextInstance, View } from "react-native";
 import { useAppStore } from "@/data/app-store";
 import { groupDigits } from "@/friends/stats";
 import { Button } from "@/ui/button";
+import { focusScreenReader } from "@/ui/screen-reader";
 import { Text, themedStyles } from "@/ui/theme";
 import { confirmAction } from "./confirm";
 import { notifyFailure } from "./failure";
 import { useEngineState, useMounted } from "./hooks";
+import { Line } from "./line";
 import { agoLabel, entityLabel, plural, syncSummary } from "./logic";
-import { Card, Words } from "./page";
 
-/** Where sync is, a "Sync now" button, and the changes the server refused. */
-export function SyncSection({
-  diag,
-  refresh,
-}: {
-  diag: SyncDiagnostics;
-  refresh: () => Promise<void>;
-}) {
-  const styles = useStyles();
+type Props = { diag: SyncDiagnostics; refresh: () => Promise<void> };
+
+/** How sync is going, for the whole page, since it decides where the section goes. */
+export function useSyncStatus({ diag, refresh }: Props) {
   const app = useAppStore();
   const mounted = useMounted();
   const { state, nowMs } = useEngineState();
   const [manual, setManual] = useState(false);
-  const summary = syncSummary(diag, state, nowMs, state.nextRetryAtMs);
   const syncing = manual || state.status === "syncing";
+  const now = syncSummary(
+    diag,
+    state.status === "syncing" ? { status: "idle", block: null } : state,
+    nowMs,
+    state.nextRetryAtMs,
+  );
+  // A retry doesn't say yet whether it works, so nothing moves until it's over.
+  const [before, setBefore] = useState(now);
+  if (
+    !syncing &&
+    (before.title !== now.title ||
+      before.detail !== now.detail ||
+      before.tone !== now.tone)
+  )
+    setBefore(now);
+  const summary = syncing ? before : now;
+  const trouble = summary.tone === "error" || diag.totalErrorCount > 0;
+
+  // Sync moves to another card then, and a screen reader would lose its place.
+  const titleRef = useRef<TextInstance>(null);
+  const asked = useRef(false);
+  const focused = useIsFocused();
+  const refused = diag.totalErrorCount;
+  // "Synced" over changes that weren't would be untrue.
+  const title =
+    refused > 0 && summary.tone === "ok"
+      ? "Everything else is synced"
+      : summary.title;
+  const words = [refused > 0 && refusedTitle(refused), title, summary.detail]
+    .filter(Boolean)
+    .join(". ");
+  const was = useRef({ trouble, refused });
+  useEffect(() => {
+    // Only you can clear these, and the button you tapped went with them.
+    const cleared = was.current.refused > 0 && refused === 0;
+    was.current.refused = refused;
+    if (syncing && !cleared) return;
+    const moved = was.current.trouble !== trouble;
+    was.current.trouble = trouble;
+    const yours = asked.current || cleared;
+    // The sync that's still running may move it again, away from where you are.
+    asked.current = syncing;
+    if (!focused || !(moved || cleared)) return;
+    if (yours) focusScreenReader(titleRef);
+    else AccessibilityInfo.announceForAccessibility(words);
+  });
 
   const syncNow = () => {
     if (syncing) return;
+    asked.current = true;
     setManual(true);
     void app.sync.engine
       .requestCycle("manual_refresh")
@@ -43,44 +86,58 @@ export function SyncSection({
         if (mounted.current) setManual(false);
       });
   };
+  return {
+    summary,
+    syncing,
+    syncNow,
+    /** Sync stopped, or the server refused something. */
+    trouble,
+    title,
+    titleRef,
+  };
+}
 
+/** How sync is going in one line, with "Sync now", and the changes the server refused. */
+export function SyncSection({
+  diag,
+  refresh,
+  status: { summary, syncing, syncNow, title, titleRef },
+}: Props & { status: ReturnType<typeof useSyncStatus> }) {
+  const styles = useStyles();
+  const refused = diag.totalErrorCount > 0;
   return (
-    <Card>
-      <View style={styles.line}>
-        <Words style={styles.words} accessibilityLiveRegion="polite">
-          <Text
-            role="heading"
-            style={summary.tone === "error" && !syncing && styles.wrong}
-          >
-            {summary.title}
-          </Text>
-          {summary.detail ? <Text role="small">{summary.detail}</Text> : null}
-        </Words>
+    <View style={styles.section}>
+      <Line
+        title={syncing ? "Syncing" : title}
+        // The old reason may not hold any more, but its room stays.
+        detail={summary.detail}
+        detailGone={syncing && summary.tone === "error"}
+        live
+        titleRef={titleRef}
+        wrong={summary.tone === "error" && !syncing}
+      >
         <Button
           label="Sync now"
-          kind="secondary"
+          kind="plain"
           busy={syncing}
           onPress={syncNow}
         />
-      </View>
-      {diag.totalErrorCount > 0 && <SyncErrors diag={diag} refresh={refresh} />}
-    </Card>
+      </Line>
+      {refused && <SyncErrors diag={diag} refresh={refresh} />}
+    </View>
   );
 }
 
 /** How many refused changes show before "Show more", so the rest of the page stays in reach. */
 const FIRST = 5;
 
+const refusedTitle = (count: number) =>
+  `The server refused ${plural(count, "change")}`;
+
 /** The server's message, or its code if the message is blank. */
 const reason = (e: SyncErrorItem) => e.message.trim() || e.code;
 
-function SyncErrors({
-  diag,
-  refresh,
-}: {
-  diag: SyncDiagnostics;
-  refresh: () => Promise<void>;
-}) {
+function SyncErrors({ diag, refresh }: Props) {
   const styles = useStyles();
   const app = useAppStore();
   const [all, setAll] = useState(false);
@@ -123,24 +180,19 @@ function SyncErrors({
 
   return (
     <View style={styles.refused}>
-      <Text style={[styles.strong, styles.wrong]}>
-        The server refused {plural(count, "change")}
-      </Text>
-      <Text role="small">
-        {count === 1 ? "It's" : "They're"} still on this phone.
-      </Text>
+      <View>
+        <Text style={styles.wrong}>{refusedTitle(count)}</Text>
+        <Text role="small">
+          {count === 1 ? "It's" : "They're"} still on this phone.
+        </Text>
+      </View>
       {shown.map((e) => (
-        <View key={e.id} style={styles.line}>
-          <Words style={styles.words}>
-            <Text style={styles.strong}>
-              {entityLabel(e.entity)}
-              <Text role="small">
-                {", "}
-                {agoLabel(e.createdAt, Date.now())}
-              </Text>
-            </Text>
-            <Text role="small">{reason(e)}</Text>
-          </Words>
+        <Line
+          key={e.id}
+          title={`${entityLabel(e.entity)}, ${agoLabel(e.createdAt, Date.now())}`}
+          detail={reason(e)}
+          strong={false}
+        >
           <Button
             label="Dismiss"
             kind="plain"
@@ -149,7 +201,7 @@ function SyncErrors({
             accessibilityLabel={`Dismiss ${entityLabel(e.entity)} error: ${reason(e)}`}
             onPress={() => dismiss(e)}
           />
-        </View>
+        </Line>
       ))}
       {all && count > shown.length && (
         <Text role="small">
@@ -179,18 +231,12 @@ function SyncErrors({
 }
 
 const useStyles = themedStyles((c) => ({
-  line: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  words: { gap: 2 },
-  strong: { fontWeight: "600" },
-  wrong: { color: c.error },
+  section: { gap: 12 },
+  wrong: { fontWeight: "600", color: c.error },
   refused: { gap: 8 },
+  // A plain button's label lines up with the words above it.
   actions: {
+    marginHorizontal: -12,
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "flex-end",
