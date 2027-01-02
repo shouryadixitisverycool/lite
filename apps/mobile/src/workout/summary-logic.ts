@@ -34,13 +34,7 @@ export function timeRange(startMs: number, endMs: number): string {
 export const minutesBetween = (startMs: number, endMs: number) =>
   Math.max(0, Math.round((endMs - startMs) / 60_000));
 
-/** How many ticks each ring of the hour dial lights: the first hour outside, the second inside (spec call 17). */
-export const dialLaps = (minutes: number): [number, number] => [
-  Math.min(60, minutes),
-  Math.min(60, Math.max(0, minutes - 60)),
-];
-
-/** The number in the dial's middle and the word under it: "41" and "min", or "1:13" and "hours" from an hour up. */
+/** How long it took, as a number and its word: "41" and "min", or "1:13" and "hours" from an hour up. */
 export function dialCentre(minutes: number): { value: string; unit: string } {
   if (minutes < 60) return { value: String(minutes), unit: "min" };
   const m = String(minutes % 60).padStart(2, "0");
@@ -81,6 +75,9 @@ export function bestsOf(
 type EarnedSet = Parameters<typeof setPrMetrics>[0] & {
   prKinds: readonly string[];
 };
+
+/** An assisted exercise done with none. */
+export const NO_HELP = "no help";
 
 /**
  * The reps record that `own`, one entry of an assisted exercise, earned with the least help. The
@@ -144,24 +141,22 @@ export function recordRows(
     if (kind === "volume") return groupDigits(gramsToUnit(v, unit));
     return String(gramsToUnit(v, unit));
   };
-  /** A weight of help beside one without: "20 help" and "no help". On its own the row's unit says it. */
+  /** A weight of help beside one without: "20 kg help" and "no help". */
   const helped = (g: number | null): string | null =>
-    g === null
-      ? null
-      : g === 0
-        ? "no help"
-        : `${gramsToUnit(Math.abs(g), unit)}${g < 0 ? "\u00a0help" : ""}`;
+    g === null ? null : g === 0 ? NO_HELP : formatWeight(g, unit);
   const helpRow = (kind: PrKind): RecordRow | null => {
     if (kind === "weight") {
       const [was, now] = [before.weight, after.weight];
-      if (now === null || (now > 0 && (was ?? 0) >= 0)) return null;
+      // Only an assisted exercise has an old best of 0.
+      if (now === null || (now > 0 && (was === null || was > 0))) return null;
       const both = now < 0 && (was === null || was < 0);
       return {
         kind,
-        label: "Help",
+        label: now > 0 ? (LABELS[kind] ?? kind) : "Help",
         before: both ? show(kind, was && Math.abs(was)) : helped(was),
         after: (both ? show(kind, Math.abs(now)) : helped(now)) ?? "",
-        unit: now === 0 ? "" : both ? `${unit} help` : unit,
+        // Beside each other, each has its own unit.
+        unit: both ? `${unit} help` : "",
       };
     }
     if (kind !== "reps" || !earned) return null;
