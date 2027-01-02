@@ -1,11 +1,7 @@
 import { TRAINING_NOW_WINDOW_MS } from "../protocol/constants.ts";
 import type { Timestamp, Uuid } from "../protocol/types.ts";
 import type { LocalWriter, SyncStoreTx } from "../sync/store.ts";
-import {
-  isAnySideLogged,
-  lastLoggedAt,
-  type SplitFields,
-} from "./split-sets.ts";
+import { hasTwoSides, type SplitFields } from "./split-sets.ts";
 
 /**
  * How long after its last set a workout can still be finished as usual. Later
@@ -17,29 +13,40 @@ const LEFT_RUNNING_MS = TRAINING_NOW_WINDOW_MS;
 /**
  * When a workout ended: the moment Finish was tapped, or the last logged set
  * when that was more than three hours earlier. It keeps the tapped time when no
- * set is logged, and when a set's time can't be right: unreadable, later than
- * the finish, or a last one that isn't after the start.
+ * set is logged, and when any set's time can't be right: unreadable, before the
+ * start or after the finish.
  */
 export function finishTime(
   startedAt: Timestamp,
   sets: readonly SplitFields[],
   tappedAt: Timestamp,
 ): Timestamp {
+  const startMs = Date.parse(startedAt);
   const tappedMs = Date.parse(tappedAt);
-  let last: Timestamp | null = null;
-  let lastMs = Number.NEGATIVE_INFINITY;
+  let last = startedAt;
+  let lastMs = startMs;
   for (const set of sets) {
-    if (!isAnySideLogged(set)) continue;
-    const at = lastLoggedAt(set);
-    const ms = Date.parse(at ?? "");
-    if (!(ms <= tappedMs)) return tappedAt;
-    if (ms > lastMs) {
-      last = at;
-      lastMs = ms;
+    for (const at of loggedTimes(set)) {
+      const ms = Date.parse(at);
+      if (!(ms >= startMs && ms <= tappedMs)) return tappedAt;
+      if (ms > lastMs) {
+        last = at;
+        lastMs = ms;
+      }
     }
   }
-  if (last === null || !(lastMs > Date.parse(startedAt))) return tappedAt;
-  return tappedMs - lastMs > LEFT_RUNNING_MS ? last : tappedAt;
+  return lastMs > startMs && tappedMs - lastMs > LEFT_RUNNING_MS
+    ? last
+    : tappedAt;
+}
+
+/** When each part of a set was logged: one time, or one for each side. */
+function loggedTimes(set: SplitFields): Timestamp[] {
+  const times = [
+    set.completedAt,
+    hasTwoSides(set) ? set.otherCompletedAt : null,
+  ];
+  return times.filter((at) => at !== null);
 }
 
 /**

@@ -109,6 +109,7 @@ it("keeps the tapped time when a set's time can't be right", () => {
     [set("2026-12-04T10:00:00.000Z")],
     [good, set("2026-12-13T10:00:00.000Z")],
     [good, set("yesterday")],
+    [good, set("2026-12-04T10:00:00.000Z")],
   ])
     expect(finishTime(START, sets, tapped)).toBe(tapped);
   expect(finishTime("yesterday", [good], tapped)).toBe(tapped);
