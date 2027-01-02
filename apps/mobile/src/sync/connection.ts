@@ -386,7 +386,7 @@ export function trackConnection(options: {
         networkLostAt = null;
         regainedAt = now();
         // A server that answers sync with errors can still take the socket.
-        if (failure?.kind !== "server_error" && failure?.kind !== "local") {
+        if (failure?.kind !== "server_error") {
           if (doubtSince !== null) resend();
           doubtSince = null;
           forgetFailure();

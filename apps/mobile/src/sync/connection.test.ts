@@ -219,6 +219,14 @@ describe("a server that doesn't answer", () => {
     expect(seen).toEqual(["local"]);
   });
 
+  it("doesn't blame the server when the live socket connects after the app failed", async () => {
+    fail({ kind: "local" });
+    await wait(200);
+    tracker.onSocketStatus("connected");
+    await wait(12_000);
+    expect(seen).toEqual(["local"]);
+  });
+
   it("doesn't say offline when the app fails on a server it reached without a network", async () => {
     connect();
     tracker.onNetwork(false);
