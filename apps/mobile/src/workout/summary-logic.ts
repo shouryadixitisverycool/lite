@@ -147,7 +147,8 @@ export function recordRows(
   const helpRow = (kind: PrKind): RecordRow | null => {
     if (kind === "weight") {
       const [was, now] = [before.weight, after.weight];
-      if (now === null || (now > 0 && (was ?? 0) >= 0)) return null;
+      // Only an assisted exercise has an old best of 0.
+      if (now === null || (now > 0 && (was === null || was > 0))) return null;
       const both = now < 0 && (was === null || was < 0);
       return {
         kind,

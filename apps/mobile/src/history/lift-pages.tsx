@@ -84,6 +84,11 @@ export function useLiftPager() {
       setAt(i);
       pager.current?.scrollTo({ x: i * width, animated: !still });
     },
+    /** The same page again when the phone turns. Its old place would count as another page. */
+    stay: () => {
+      if (at > 0) going.current = at;
+      pager.current?.scrollTo({ x: at * width, animated: false });
+    },
     /** Your finger takes over. */
     grab: () => {
       going.current = null;
@@ -101,7 +106,7 @@ export function useLiftPager() {
 /** Your workout one lift at a time, as on Home. The first page is the whole workout. */
 export function LiftPages({
   w,
-  turn: { at, go, pager, grab, passed },
+  turn: { at, go, stay, pager, grab, passed },
   toTop,
 }: {
   w: Finished;
@@ -115,11 +120,8 @@ export function LiftPages({
   const large = useLargeText();
   const index = Math.min(at, w.lifts.length);
   const lift = w.lifts[index - 1] ?? null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the same lift again when the phone turns
-  useEffect(
-    () => pager.current?.scrollTo({ x: index * width, animated: false }),
-    [width],
-  );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when the phone turns
+  useEffect(stay, [width]);
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const i = Math.round(e.nativeEvent.contentOffset.x / width);
     if (i >= 0 && i <= w.lifts.length) passed(i);
@@ -160,6 +162,14 @@ export function LiftPages({
           keyboardShouldPersistTaps="handled"
           onScrollBeginDrag={grab}
           onScroll={scrolled}
+          // A finger can stop it right on a page, and then nothing scrolls anymore.
+          onScrollEndDrag={scrolled}
+          onMomentumScrollEnd={(e) => {
+            grab();
+            scrolled(e);
+          }}
+          // It can't scroll further than its old size until it has the new one.
+          onLayout={stay}
         >
           <View style={page} aria-hidden={index !== 0}>
             <BigText
@@ -263,7 +273,12 @@ function LiftWords({
         feedback="dim"
         onPress={() => w.openLift(lift)}
         accessibilityRole="button"
-        accessibilityLabel={[lift.name, big, sets, beaten && "new best"]
+        accessibilityLabel={[
+          lift.name,
+          big,
+          big !== sets && sets,
+          beaten && "new best",
+        ]
           .filter(Boolean)
           .join(", ")}
         accessibilityHint="Shows this exercise's progress"

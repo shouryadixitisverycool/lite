@@ -586,6 +586,25 @@ describe("home, history and progress", () => {
     await scrollTo(width);
     expect(shown()).toBe(1);
 
+    // Also when it stops right on a page, and nothing scrolls after that.
+    await fireEvent.press(
+      screen.getByRole("button", { name: /^Show the whole workout/ }),
+    );
+    await scrollTo(width);
+    await fireEvent(screen.getByTestId("lift-pager"), "scrollBeginDrag");
+    expect(shown()).toBe(0);
+    await fireEvent(screen.getByTestId("lift-pager"), "scrollEndDrag", {
+      nativeEvent: { contentOffset: { x: width, y: 0 } },
+    });
+    expect(shown()).toBe(1);
+
+    // Turning the phone moves it back to the same page, past the others.
+    await fireEvent(screen.getByTestId("lift-pager"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width, height: 400 } },
+    });
+    await scrollTo(0);
+    expect(shown()).toBe(1);
+
     // Comments are on the first page, so posting one turns back to it.
     await fireEvent.changeText(
       screen.getByLabelText("Add a comment"),

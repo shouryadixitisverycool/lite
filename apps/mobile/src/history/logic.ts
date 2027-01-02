@@ -178,8 +178,9 @@ export function vsLastTimeWords(
     `${Math.abs(n)} ${n > 0 ? "more" : "fewer"} ${Math.abs(n) === 1 ? one : `${one}s`}`;
   const volume = volumeLabel(Math.abs(vs.volumeDeltaG), unit);
   const words = [
-    vs.volumeDeltaG !== 0 &&
-      volume &&
+    volume &&
+      // Too little to see after rounding.
+      volume !== `0 ${unit}` &&
       `${volume} ${vs.volumeDeltaG > 0 ? "more" : "less"}`,
     vs.repsDelta !== 0 && gap(vs.repsDelta, "rep"),
     vs.setsDelta !== 0 && gap(vs.setsDelta, "set"),
